@@ -1,0 +1,76 @@
+# Standalone file. Never layer onto the development stack.
+x-db: &db
+  MEZA_POSTGRES_URL: postgres://meza:smoke@postgres:5432/meza?sslmode=disable
+  MEZA_SCYLLA_HOSTS: scylla
+x-health: &health
+  interval: 2s
+  timeout: 6s
+  retries: 60
+networks:
+  default: {internal: true}
+volumes:
+  postgres: {}
+  scylla: {}
+  redis: {}
+  minio: {}
+services:
+  postgres:
+    init: false
+    image: postgres@sha256:0780ef0827baebe99b75a7feb7d97110d6ec1e4df3e5c4ec5b9a5143ef90ac3a
+    environment: {POSTGRES_USER: meza, POSTGRES_PASSWORD: smoke}
+    volumes: [postgres:/var/lib/postgresql/data]
+    healthcheck:
+      <<: *health
+      test: [CMD, pg_isready, -h, '127.0.0.1', -U, meza]
+  scylla:
+    init: false
+    image: scylladb/scylla@sha256:a9d904089abe9a4f8b5b893ebb5b5bf8b5a1bd0dc6658921cf05f89d3712289c
+    entrypoint: [/bin/bash, -ec]
+    command:
+      - |
+        ip=$$(hostname -i)
+        exec /usr/bin/scylla --options-file /etc/scylla/scylla.yaml --workdir /var/lib/scylla --smp 1 --memory 750M --overprovisioned --developer-mode 1 --listen-address "$$ip" --rpc-address "$$ip" --seed-provider-parameters "seeds=$$ip" --log-to-stdout 1 --log-to-syslog 0
+    volumes: [scylla:/var/lib/scylla]
+    healthcheck:
+      <<: *health
+      test: [CMD-SHELL, 'cqlsh "$$(hostname -i)" -e "SELECT now() FROM system.local"']
+  redis:
+    image: redis@sha256:02f2cc4882f8bf87c79a220ac958f58c700bdec0dfb9b9ea61b62fb0e8f1bfcf
+    volumes: [redis:/data]
+    healthcheck:
+      <<: *health
+      test: [CMD, redis-cli, ping]
+  nats:
+    image: nats@sha256:b83efabe3e7def1e0a4a31ec6e078999bb17c80363f881df35edc70fcb6bb927
+    command: [--http_port, '8222']
+    healthcheck:
+      <<: *health
+      test: [CMD, wget, -qO/dev/null, http://127.0.0.1:8222/healthz]
+  minio:
+    image: minio/minio@sha256:14cea493d9a34af32f524e538b8346cf79f3321eff8e708c1e2960462bd8936e
+    volumes: [minio:/data]
+    command: [server, /data]
+    healthcheck:
+      <<: *health
+      test: [CMD, mc, ready, local]
+  livekit:
+    image: livekit/livekit-server@sha256:289262ffae8b827f45186331aa315d08ed275eb30f9b0add337ec57948e44ca1
+    command: [--dev, --bind, 0.0.0.0, --node-ip, '127.0.0.1']
+  client:
+    image: ${SMOKE_IMAGE:?}
+    entrypoint: [sleep, infinity]
+    environment: *db
+  auth:
+    init: false
+    image: ${SMOKE_IMAGE:?}
+    entrypoint: [/smoke/auth]
+    environment:
+      <<: *db
+      MEZA_LISTEN_ADDR: ':8081'
+      MEZA_REDIS_URL: redis://redis:6379
+      MEZA_NATS_URL: nats://nats:4222
+      MEZA_HMAC_SECRET: ${SMOKE_HMAC:?}
+      MEZA_JWT_PRIVATE_KEY: ${SMOKE_KEY:?}
+    healthcheck:
+      <<: *health
+      test: [CMD, wget, -qO/dev/null, http://127.0.0.1:8081/health]
