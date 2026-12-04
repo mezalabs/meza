@@ -8,18 +8,10 @@ import (
 
 	"connectrpc.com/connect"
 	v1 "github.com/mezalabs/meza/gen/meza/v1"
+	"github.com/mezalabs/meza/internal/models"
 )
 
-// TestBulkPresenceEnumeration verifies that GetBulkPresence does not check
-// whether the caller has a relationship with the queried users.
-//
-// Severity: MEDIUM
-// Finding: GetBulkPresence accepts up to 200 user_ids without verifying the
-// caller shares a server with them. Any authenticated user can determine the
-// online/offline status of arbitrary users, enabling user enumeration.
-//
-// Remediation: Filter GetBulkPresence results to only return presence for
-// users who share at least one server with the caller.
+// A mixed query must return the other user who shares a server, and only that user.
 func TestBulkPresenceEnumeration(t *testing.T) {
 	ctx := context.Background()
 	suffix := uniqueSuffix(t)
@@ -30,42 +22,25 @@ func TestBulkPresenceEnumeration(t *testing.T) {
 
 	presence := newPresenceClient()
 
-	// User A queries User B's presence (no relationship exists).
-	resp, err := presence.GetBulkPresence(ctx, authedRequest(userA.AccessToken, &v1.GetBulkPresenceRequest{
-		UserIds: []string{userB.UserID},
-	}))
+	related := registerUser(t, "pres_c_"+suffix)
+	serverID := mustCreateServer(t, userA.AccessToken)
+	mustJoinServer(t, related.AccessToken, mustCreateInvite(t, userA.AccessToken, serverID))
+	// Neither target is the caller: both go through the relationship lookup.
+	resp, err := presence.GetBulkPresence(ctx, authedRequest(userA.AccessToken, &v1.GetBulkPresenceRequest{UserIds: []string{userB.UserID, related.UserID}}))
 	if err != nil {
-		code := connect.CodeOf(err)
-		if code == connect.CodePermissionDenied {
-			t.Log("Mitigated: GetBulkPresence requires relationship check")
-			return
-		}
-		t.Fatalf("GetBulkPresence: %v", err)
+		t.Fatal(err)
 	}
-
-	// If we got presence data back, the service didn't filter by relationship.
-	if len(resp.Msg.Presences) > 0 {
-		t.Error("VULNERABILITY: GetBulkPresence returns presence data for users with no relationship to caller")
-	} else {
-		t.Log("GetBulkPresence returned empty presences for unrelated user — may be filtered or user offline")
+	if len(resp.Msg.Presences) != 1 || resp.Msg.Presences[0].UserId != related.UserID {
+		t.Fatal("expected only the related non-self user")
 	}
 
 	// Test the 200-item limit enforcement.
 	manyIDs := make([]string, 201)
 	for i := range manyIDs {
-		manyIDs[i] = "fake-user-" + uniqueSuffix(t)
+		manyIDs[i] = models.NewID()
 	}
 	_, err = presence.GetBulkPresence(ctx, authedRequest(userA.AccessToken, &v1.GetBulkPresenceRequest{
 		UserIds: manyIDs,
 	}))
-	if err == nil {
-		t.Error("VULNERABILITY: GetBulkPresence accepted 201 user_ids (limit should be 200)")
-	} else {
-		code := connect.CodeOf(err)
-		if code == connect.CodeInvalidArgument || code == connect.CodeResourceExhausted {
-			t.Logf("Mitigated: 201 user_ids correctly rejected with %v", code)
-		} else {
-			t.Logf("201 user_ids rejected with unexpected code %v", code)
-		}
-	}
+	requireRPCCode(t, "201 presence IDs", err, connect.CodeInvalidArgument)
 }
