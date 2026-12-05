@@ -1,8 +1,7 @@
 import { create } from 'zustand';
-import { persist } from 'zustand/middleware';
 import { immer } from 'zustand/middleware/immer';
-
-const STORAGE_KEY = 'meza:federation';
+import type { Directory, Entry, Membership } from '../auth/spoke-directory.ts';
+import { assertAttached, boundOwner, currentAuth, repository } from './auth.ts';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -15,12 +14,9 @@ export type SpokeConnectionStatus =
   | 'disconnected'
   | 'error';
 
-export interface SpokeConnection {
-  instanceUrl: string;
-  accessToken: string;
-  refreshToken: string;
-  shadowUserId: string;
-  serverId: string;
+export interface SpokeConnection extends Entry {
+  /** Volatile identity of this join; survives token rotation and status updates. */
+  connectionId: symbol;
   /** Volatile — always initialised as 'disconnected' on reload. */
   status: SpokeConnectionStatus;
   lastError: string | null;
@@ -34,13 +30,18 @@ export interface FederationState {
 }
 
 export interface FederationActions {
-  addSpoke(spoke: Omit<SpokeConnection, 'status' | 'lastError'>): void;
-  removeSpoke(instanceUrl: string): void;
+  restore(directory: Directory): void;
+  addSpoke(
+    owner: string,
+    spoke: Membership,
+    recovering?: string,
+  ): Promise<void>;
+  removeSpoke(instanceUrl: string): Promise<void>;
   updateSpokeTokens(
     instanceUrl: string,
     accessToken: string,
     refreshToken: string,
-  ): void;
+  ): Promise<void>;
   updateSpokeStatus(
     instanceUrl: string,
     status: SpokeConnectionStatus,
@@ -64,8 +65,14 @@ function buildServerIndex(
   return idx;
 }
 
-/** Storage key exported for use by the setServers hydration guard. */
-export const FEDERATION_STORAGE_KEY = STORAGE_KEY;
+function connected(entry: Entry): SpokeConnection {
+  return {
+    ...entry,
+    connectionId: Symbol(),
+    status: 'disconnected',
+    lastError: null,
+  };
+}
 
 // ---------------------------------------------------------------------------
 // Store
@@ -77,83 +84,81 @@ const initialState: FederationState = {
 };
 
 export const useFederationStore = create<FederationState & FederationActions>()(
-  persist(
-    immer((set) => ({
-      ...initialState,
-
-      addSpoke: (spoke) => {
-        set((state) => {
-          state.spokes[spoke.instanceUrl] = {
-            ...spoke,
-            status: 'disconnected',
-            lastError: null,
-          };
-          state.serverIndex[spoke.serverId] = spoke.instanceUrl;
-        });
-      },
-
-      removeSpoke: (instanceUrl) => {
-        set((state) => {
-          const spoke = state.spokes[instanceUrl];
-          if (spoke) {
-            delete state.serverIndex[spoke.serverId];
-            delete state.spokes[instanceUrl];
-          }
-        });
-      },
-
-      updateSpokeTokens: (instanceUrl, accessToken, refreshToken) => {
-        set((state) => {
-          const spoke = state.spokes[instanceUrl];
-          if (spoke) {
-            spoke.accessToken = accessToken;
-            spoke.refreshToken = refreshToken;
-          }
-        });
-      },
-
-      updateSpokeStatus: (instanceUrl, status, lastError) => {
-        set((state) => {
-          const spoke = state.spokes[instanceUrl];
-          if (spoke) {
-            spoke.status = status;
-            spoke.lastError = lastError ?? null;
-          }
-        });
-      },
-
-      reset: () => {
-        set(() => ({ ...initialState }));
-      },
-    })),
-    {
-      name: STORAGE_KEY,
-      version: 1,
-      partialize: (state) => ({
-        // Persist only credentials — exclude volatile status/lastError
-        // (which trigger frequent writes) and serverIndex (derived on hydration).
-        spokes: Object.fromEntries(
-          Object.entries(state.spokes).map(([k, v]) => [
-            k,
-            {
-              instanceUrl: v.instanceUrl,
-              accessToken: v.accessToken,
-              refreshToken: v.refreshToken,
-              shadowUserId: v.shadowUserId,
-              serverId: v.serverId,
-            },
-          ]),
-        ),
-      }),
-      onRehydrateStorage: () => (state) => {
-        if (!state) return;
-        // Reset volatile fields and rebuild derived index.
-        for (const spoke of Object.values(state.spokes)) {
-          spoke.status = 'disconnected';
-          spoke.lastError = null;
-        }
-        state.serverIndex = buildServerIndex(state.spokes);
-      },
+  immer((set, get) => ({
+    ...initialState,
+    restore: (directory) => {
+      const spokes = Object.fromEntries(
+        Object.entries(directory).map(([url, entry]) => [
+          url,
+          connected(entry),
+        ]),
+      );
+      set({ spokes, serverIndex: buildServerIndex(spokes) });
     },
-  ),
+    addSpoke: async (owner, spoke, recovering) => {
+      assertAttached(owner);
+      const entry = await repository().mutateSpoke(owner, {
+        kind: 'join',
+        spoke,
+        recovering,
+      });
+      await currentAuth(owner);
+      assertAttached(owner);
+      if (!entry) throw new Error('Join not committed');
+      set((state) => {
+        state.spokes[spoke.instanceUrl] = connected(entry);
+        state.serverIndex = buildServerIndex(state.spokes);
+      });
+    },
+    removeSpoke: async (instanceUrl) => {
+      const owner = boundOwner(),
+        source = get().spokes[instanceUrl];
+      if (!source) return;
+      await repository().mutateSpoke(owner, {
+        kind: 'remove',
+        instanceUrl,
+        joinId: source.joinId,
+      });
+      assertAttached(owner);
+      set((state) => {
+        if (state.spokes[instanceUrl]?.connectionId === source.connectionId) {
+          delete state.spokes[instanceUrl];
+          state.serverIndex = buildServerIndex(state.spokes);
+        }
+      });
+    },
+    updateSpokeTokens: async (instanceUrl, accessToken, refreshToken) => {
+      const owner = boundOwner(),
+        source = get().spokes[instanceUrl];
+      if (!source) throw new Error('Spoke superseded');
+      await repository().mutateSpoke(owner, {
+        kind: 'rotate',
+        instanceUrl,
+        joinId: source.joinId,
+        previous: source.refreshToken,
+        accessToken,
+        refreshToken,
+      });
+      assertAttached(owner);
+      if (get().spokes[instanceUrl]?.connectionId !== source.connectionId)
+        throw new Error('Spoke superseded');
+      set((state) => {
+        state.spokes[instanceUrl].accessToken = accessToken;
+        state.spokes[instanceUrl].refreshToken = refreshToken;
+      });
+    },
+    updateSpokeStatus: (instanceUrl, status, lastError) => {
+      set((state) => {
+        const spoke = state.spokes[instanceUrl];
+        if (spoke) {
+          spoke.status = status;
+          spoke.lastError = lastError ?? null;
+        }
+      });
+    },
+
+    reset: () => {
+      set(() => ({ ...initialState }));
+    },
+  })),
 );

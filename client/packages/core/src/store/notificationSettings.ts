@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { immer } from 'zustand/middleware/immer';
 import type { SoundType } from '../sound/SoundManager.ts';
 import { soundManager } from '../sound/SoundManager.ts';
+import { repository, useAuthStore } from './auth.ts';
 
 const NOTIFICATION_SETTINGS_KEY = 'meza:notification_settings';
 
@@ -35,7 +36,7 @@ export interface NotificationSettingsActions {
   setEnabledSound: (type: SoundType, enabled: boolean) => void;
   setNotificationVolume: (volume: number) => void;
   setBadgeMode: (mode: BadgeMode) => void;
-  reset: () => void;
+  reset: (localOnly?: boolean) => void;
 }
 
 function defaultEnabledSounds(): Record<SoundType, boolean> {
@@ -96,20 +97,23 @@ function loadFromStorage(): Partial<NotificationSettingsState> {
   }
 }
 
-function saveToStorage(state: NotificationSettingsState) {
-  try {
-    localStorage.setItem(NOTIFICATION_SETTINGS_KEY, JSON.stringify(state));
-  } catch {
-    // Storage full or unavailable — silently ignore.
-  }
-}
-
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
 function debouncedSave(
   get: () => NotificationSettingsState & NotificationSettingsActions,
 ) {
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => saveToStorage(get()), 300);
+  const { owner, isAuthenticated } = useAuthStore.getState();
+  if (!isAuthenticated || !owner) return;
+  saveTimer = setTimeout(() => {
+    if (useAuthStore.getState().owner === owner)
+      void repository()
+        .storePreference(
+          owner,
+          NOTIFICATION_SETTINGS_KEY,
+          JSON.stringify(get()),
+        )
+        .catch(() => {});
+  }, 300);
 }
 
 export const useNotificationSettingsStore = create<
@@ -149,10 +153,10 @@ export const useNotificationSettingsStore = create<
       debouncedSave(get);
     },
 
-    reset: () => {
+    reset: (localOnly = false) => {
       clearTimeout(saveTimer);
       try {
-        localStorage.removeItem(NOTIFICATION_SETTINGS_KEY);
+        if (!localOnly) localStorage.removeItem(NOTIFICATION_SETTINGS_KEY);
       } catch {
         // Ignore
       }

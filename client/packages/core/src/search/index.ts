@@ -1,6 +1,7 @@
 export {
   backfillChannel,
   cancelBackfill,
+  detachSearchState,
   indexIncomingMessage,
   indexIncomingMessages,
   resetSearchState,

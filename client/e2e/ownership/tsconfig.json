@@ -1,0 +1,4 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "include": ["**/*.ts", "../../packages/core/src/types/vite.d.ts"]
+}

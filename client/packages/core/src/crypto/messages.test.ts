@@ -40,7 +40,10 @@ beforeEach(() => {
   clearChannelKeyCache();
   const masterKey = new Uint8Array(32);
   crypto.getRandomValues(masterKey);
-  initChannelKeys(alice, masterKey);
+  initChannelKeys(alice, 'unit', async () => ({
+    key: masterKey,
+    wrapped: 'fixture',
+  }));
 });
 
 describe('encryptMessage', () => {
@@ -226,7 +229,10 @@ describe('cross-user encryption', () => {
     clearChannelKeyCache();
     const masterKey = new Uint8Array(32);
     crypto.getRandomValues(masterKey);
-    initChannelKeys(alice, masterKey);
+    initChannelKeys(alice, 'unit', async () => ({
+      key: masterKey,
+      wrapped: 'fixture',
+    }));
     createChannelKey('01HZXK5M8E3J6Q9P2RVTYWN4AC');
 
     const content = new TextEncoder().encode('From Alice');

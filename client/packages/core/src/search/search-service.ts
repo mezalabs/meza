@@ -1,3 +1,4 @@
+import { assertAttached, boundOwner } from '../store/auth.ts';
 // search-service.ts — main thread wrapper for the search worker
 import type {
   IndexableMessage,
@@ -14,6 +15,8 @@ const pending = new Map<
 >();
 
 function getWorker(): Worker {
+  const owner = boundOwner();
+  assertAttached(owner);
   if (!worker) {
     // Worker is not available in test/SSR environments
     if (typeof Worker === 'undefined') {
@@ -21,6 +24,7 @@ function getWorker(): Worker {
     }
     worker = new Worker(new URL('./search-worker.ts', import.meta.url), {
       type: 'module',
+      name: `meza-index-${owner}-`,
     });
     worker.onmessage = (e: MessageEvent<WorkerResponse>) => {
       const p = pending.get(e.data.id);
@@ -44,8 +48,9 @@ function getWorker(): Worker {
 function call<T>(method: string, args: unknown[]): Promise<T> {
   return new Promise((resolve, reject) => {
     const id = nextId++;
+    const w = getWorker();
     pending.set(id, { resolve: resolve as (v: unknown) => void, reject });
-    getWorker().postMessage({ id, method, args });
+    w.postMessage({ id, method, args });
   });
 }
 
@@ -97,14 +102,7 @@ export function terminateSearchWorker(): void {
   if (worker) {
     const w = worker;
     worker = null;
-    // Best-effort flush then terminate — use postMessage directly
-    // to avoid getWorker() re-creating a new worker.
-    try {
-      w.postMessage({ id: -1, method: 'flush', args: [] });
-    } catch {
-      // Worker may already be dead
-    }
-    setTimeout(() => w.terminate(), 100);
+    w.terminate();
   }
   // Reject all pending promises
   for (const [, p] of pending) {

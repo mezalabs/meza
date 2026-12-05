@@ -1,5 +1,22 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+vi.mock('../store/auth.ts', () => ({
+  boundOwner: () => 'unit',
+  currentAuth: async () => {},
+  assertAttached: () => {},
+  repository: () => ({
+    storeWrapping: async (
+      _owner: string,
+      wrapped: string,
+      wrapping: string,
+    ) => {
+      localStorage.setItem('meza-mk', wrapped);
+      sessionStorage.setItem('meza-sk', wrapping);
+    },
+    storeChannelCache: vi.fn(),
+  }),
+}));
+
 /**
  * Tests for BroadcastChannel-based cross-tab session key sharing.
  *
@@ -167,7 +184,7 @@ describe('cross-tab session key sharing via BroadcastChannel', () => {
 
     // Simulate "another tab" that responds with the session key.
     // Since teardown closed the responder, we manually set one up.
-    const peerResponder = new MockBroadcastChannel('meza-session-sync');
+    const peerResponder = new MockBroadcastChannel('meza-session-sync:unit');
     peerResponder.onmessage = (event: MessageEvent) => {
       if (event.data?.type === 'session-key-request') {
         peerResponder.postMessage({
@@ -221,7 +238,7 @@ describe('cross-tab session key sharing via BroadcastChannel', () => {
     await teardownSession(false);
 
     // Peer responds with a WRONG session key
-    const peerResponder = new MockBroadcastChannel('meza-session-sync');
+    const peerResponder = new MockBroadcastChannel('meza-session-sync:unit');
     peerResponder.onmessage = (event: MessageEvent) => {
       if (event.data?.type === 'session-key-request') {
         // Send a valid-looking but wrong base64 key
@@ -253,7 +270,7 @@ describe('cross-tab session key sharing via BroadcastChannel', () => {
 
     // Simulate a "new tab" requesting the session key
     const received: string[] = [];
-    const requester = new MockBroadcastChannel('meza-session-sync');
+    const requester = new MockBroadcastChannel('meza-session-sync:unit');
     requester.onmessage = (event: MessageEvent) => {
       if (event.data?.type === 'session-key-response') {
         received.push(event.data.key);
@@ -277,7 +294,7 @@ describe('cross-tab session key sharing via BroadcastChannel', () => {
     const originalSk = sessionStorageMap.get('meza-sk');
 
     // Simulate another tab broadcasting a session key update
-    const updater = new MockBroadcastChannel('meza-session-sync');
+    const updater = new MockBroadcastChannel('meza-session-sync:unit');
     const newKey = btoa(
       String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))),
     );
@@ -297,7 +314,7 @@ describe('cross-tab session key sharing via BroadcastChannel', () => {
     // We can observe the broadcast by listening on the channel BEFORE bootstrap.
     // Bootstrap calls storeMasterKey(masterKey) which should broadcast.
     const updates: string[] = [];
-    const listener = new MockBroadcastChannel('meza-session-sync');
+    const listener = new MockBroadcastChannel('meza-session-sync:unit');
     listener.onmessage = (event: MessageEvent) => {
       if (event.data?.type === 'session-key-update') {
         updates.push(event.data.key);
@@ -324,7 +341,7 @@ describe('cross-tab logout via BroadcastChannel', () => {
     await bootstrapAndCaptureKeys();
 
     const received: unknown[] = [];
-    const listener = new MockBroadcastChannel('meza-session-sync');
+    const listener = new MockBroadcastChannel('meza-session-sync:unit');
     listener.onmessage = (event: MessageEvent) => {
       if (event.data?.type === 'session-teardown') {
         received.push(event.data);
@@ -346,7 +363,7 @@ describe('cross-tab logout via BroadcastChannel', () => {
     await bootstrapAndCaptureKeys();
 
     const received: unknown[] = [];
-    const listener = new MockBroadcastChannel('meza-session-sync');
+    const listener = new MockBroadcastChannel('meza-session-sync:unit');
     listener.onmessage = (event: MessageEvent) => {
       received.push(event.data);
     };
@@ -362,7 +379,7 @@ describe('cross-tab logout via BroadcastChannel', () => {
     listener.close();
   });
 
-  it('receiving session-teardown tears down local session and fires onCrossTabTeardown', async () => {
+  it('receiving session-teardown requests reconciliation, not destructive teardown', async () => {
     await bootstrapAndCaptureKeys();
     expect(isSessionReady()).toBe(true);
 
@@ -370,13 +387,13 @@ describe('cross-tab logout via BroadcastChannel', () => {
     const unsub = onCrossTabTeardown(cb);
 
     // Simulate another tab broadcasting session-teardown
-    const broadcaster = new MockBroadcastChannel('meza-session-sync');
+    const broadcaster = new MockBroadcastChannel('meza-session-sync:unit');
     broadcaster.postMessage({ type: 'session-teardown' });
 
     // Allow delivery + teardown + callback
     await new Promise((r) => setTimeout(r, 50));
 
-    expect(isSessionReady()).toBe(false);
+    expect(isSessionReady()).toBe(true);
     expect(cb).toHaveBeenCalledTimes(1);
 
     unsub();
@@ -391,7 +408,7 @@ describe('cross-tab logout via BroadcastChannel', () => {
     unsub(); // Unsubscribe immediately
 
     // Simulate another tab broadcasting session-teardown
-    const broadcaster = new MockBroadcastChannel('meza-session-sync');
+    const broadcaster = new MockBroadcastChannel('meza-session-sync:unit');
     broadcaster.postMessage({ type: 'session-teardown' });
 
     await new Promise((r) => setTimeout(r, 50));
@@ -405,7 +422,7 @@ describe('cross-tab logout via BroadcastChannel', () => {
   it('does not broadcast session-teardown if session is not active', async () => {
     // Session is not bootstrapped — teardown should not broadcast
     const received: unknown[] = [];
-    const listener = new MockBroadcastChannel('meza-session-sync');
+    const listener = new MockBroadcastChannel('meza-session-sync:unit');
     listener.onmessage = (event: MessageEvent) => {
       received.push(event.data);
     };
@@ -425,7 +442,7 @@ describe('BroadcastChannel message validation', () => {
     await bootstrapAndCaptureKeys();
 
     const received: unknown[] = [];
-    const requester = new MockBroadcastChannel('meza-session-sync');
+    const requester = new MockBroadcastChannel('meza-session-sync:unit');
     requester.onmessage = (event: MessageEvent) => {
       received.push(event.data);
     };
@@ -451,7 +468,7 @@ describe('BroadcastChannel message validation', () => {
     await teardownSession(false);
 
     // Peer that sends malformed responses followed by a valid one
-    const peerResponder = new MockBroadcastChannel('meza-session-sync');
+    const peerResponder = new MockBroadcastChannel('meza-session-sync:unit');
     let requestCount = 0;
     peerResponder.onmessage = (event: MessageEvent) => {
       if (event.data?.type === 'session-key-request') {

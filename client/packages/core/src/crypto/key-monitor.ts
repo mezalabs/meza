@@ -8,13 +8,11 @@
 
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
+import { assertAttached, boundOwner, repository } from '../store/auth.ts';
 import {
-  deleteVerification,
   loadAllVerifications,
   loadCachedKey,
   loadVerification,
-  storeCachedKey,
-  storeVerification,
   type VerificationRecord,
 } from './storage.ts';
 
@@ -44,11 +42,12 @@ export function onKeyChanged(
 export async function cachePublicKey(
   userId: string,
   publicKey: Uint8Array,
+  owner = boundOwner(),
 ): Promise<KeyCacheResult> {
   const cached = await loadCachedKey(userId);
 
   if (!cached) {
-    await storeCachedKey({
+    await repository().cachePublicKey(owner, {
       userId,
       publicKey,
       firstSeenAt: Date.now(),
@@ -61,11 +60,12 @@ export async function cachePublicKey(
   }
 
   // Key changed — update cache with new key
-  await storeCachedKey({
+  await repository().cachePublicKey(owner, {
     userId,
     publicKey,
     firstSeenAt: cached.firstSeenAt,
   });
+  assertAttached(owner);
   onKeyChangedCallback?.(userId);
   return 'changed';
 }
@@ -87,7 +87,7 @@ export async function markVerified(
   userId: string,
   publicKey: Uint8Array,
 ): Promise<void> {
-  await storeVerification({
+  await repository().updateVerification(boundOwner(), userId, {
     userId,
     verified: true,
     publicKeyHash: hashPublicKey(publicKey),
@@ -98,8 +98,11 @@ export async function markVerified(
 /**
  * Clear verification status for a user (e.g., on key change).
  */
-export async function clearVerification(userId: string): Promise<void> {
-  await deleteVerification(userId);
+export async function clearVerification(
+  userId: string,
+  owner = boundOwner(),
+): Promise<void> {
+  await repository().updateVerification(owner, userId, null);
 }
 
 /**
@@ -123,13 +126,14 @@ export async function isVerificationValid(
  * Returns the user IDs whose stale verifications were pruned.
  */
 export async function pruneStaleVerifications(): Promise<string[]> {
+  const owner = boundOwner();
   const records = await loadAllVerifications();
   const stale: string[] = [];
   for (const r of records) {
     if (!r.verified) continue;
     const cached = await loadCachedKey(r.userId);
     if (cached && r.publicKeyHash !== hashPublicKey(cached.publicKey)) {
-      await deleteVerification(r.userId);
+      await repository().updateVerification(owner, r.userId, null);
       stale.push(r.userId);
     }
   }

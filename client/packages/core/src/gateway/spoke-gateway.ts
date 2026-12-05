@@ -246,7 +246,10 @@ export function cleanupSpoke(
 ) {
   disconnectSpoke(instanceUrl);
   removeSpokeTransport(instanceUrl);
-  useFederationStore.getState().removeSpoke(instanceUrl);
+  void useFederationStore
+    .getState()
+    .removeSpoke(instanceUrl)
+    .catch(() => {});
   useServerStore.getState().removeServer(serverId);
   useChannelStore.getState().removeServerChannels(serverId);
   useRoleStore.getState().removeServerRoles(serverId);

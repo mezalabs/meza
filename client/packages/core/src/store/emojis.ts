@@ -3,15 +3,8 @@ import { create } from 'zustand';
 import { immer } from 'zustand/middleware/immer';
 import { loadEmojiCache } from '../lib/emojiCache.ts';
 
-function loadFromCache(): Partial<EmojiState> {
+export function loadFromCache(userId: string): Partial<EmojiState> {
   try {
-    // Read userId directly from localStorage to avoid circular import
-    // timing issues with useAuthStore (which may not be initialized yet).
-    const userJson = localStorage.getItem('meza:user');
-    const userId = userJson
-      ? (JSON.parse(userJson) as { id?: string }).id
-      : undefined;
-    if (!userId) return {};
     const cached = loadEmojiCache(userId);
     if (!cached) return {};
     // Track which data came from cache so UI components know to refresh
@@ -68,7 +61,6 @@ export const useEmojiStore = create<EmojiState & EmojiActions>()(
     error: null,
     cachedServerIds: {},
     personalFromCache: false,
-    ...loadFromCache(),
 
     setEmojis: (serverId, emojis) => {
       set((state) => {

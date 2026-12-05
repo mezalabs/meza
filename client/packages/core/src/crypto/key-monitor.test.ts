@@ -1,6 +1,8 @@
 import 'fake-indexeddb/auto';
 import { ed25519 } from '@noble/curves/ed25519.js';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { initTestAuth } from '../auth/test-store.ts';
+import { boundOwner, type StoredUser, useAuthStore } from '../store/auth.ts';
 import {
   cachePublicKey,
   clearVerification,
@@ -8,11 +10,7 @@ import {
   isVerificationValid,
   markVerified,
 } from './key-monitor.ts';
-import {
-  _resetForTesting,
-  clearCryptoStorage,
-  loadCachedKey,
-} from './storage.ts';
+import { clearCryptoStorage, loadCachedKey } from './storage.ts';
 
 const ALICE_SECRET = new Uint8Array(32).fill(0x01);
 const ALICE_PUBLIC = ed25519.getPublicKey(ALICE_SECRET);
@@ -23,12 +21,23 @@ const USER_A = '01HZXK5M8E3J6Q9P2RVTYWN4AB';
 const USER_B = '01HZXK5M8E3J6Q9P2RVTYWN4CD';
 
 beforeEach(async () => {
-  _resetForTesting();
-  const req = indexedDB.deleteDatabase('meza-crypto');
-  await new Promise<void>((resolve, reject) => {
-    req.onsuccess = () => resolve();
-    req.onerror = () => reject(req.error);
+  const slots = new Map<string, string>();
+  vi.stubGlobal('localStorage', {
+    getItem: (k: string) => slots.get(k) ?? null,
+    setItem: (k: string, v: string) => slots.set(k, v),
+    removeItem: (k: string) => slots.delete(k),
   });
+  await initTestAuth();
+  await useAuthStore.getState().setAuth(
+    'a',
+    'r',
+    {
+      id: 'test',
+      username: 'test',
+      connections: [],
+    } as unknown as StoredUser,
+    boundOwner(),
+  );
 });
 
 describe('cachePublicKey', () => {

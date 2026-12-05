@@ -8,6 +8,10 @@ import type {
   WorkerResponse,
 } from './types.ts';
 
+// A worker belongs to one login for its entire lifetime.
+const namespace = (self as unknown as { name: string }).name;
+if (!/^meza-index-[a-f0-9]{32}-$/.test(namespace))
+  throw new Error('Missing search owner');
 const MAX_HOT_CHANNELS = 10;
 const COMMIT_INTERVAL_MS = 5_000;
 const COMMIT_BATCH_THRESHOLD = 50;
@@ -63,7 +67,7 @@ async function evictIfNeeded(): Promise<void> {
 }
 
 async function doInit(channelId: string): Promise<void> {
-  const db = new IndexedDB(`meza-search-${channelId}`);
+  const db = new IndexedDB(`${namespace}${channelId}`);
   const index = new Document({
     document: {
       id: 'id',
@@ -284,7 +288,7 @@ async function clearAll(): Promise<void> {
     try {
       const allDbs = await indexedDB.databases();
       const searchDbs = allDbs.filter((db) =>
-        db.name?.startsWith('meza-search-'),
+        db.name?.startsWith(`flexsearch:${namespace}`),
       );
       await Promise.allSettled(
         searchDbs.map(

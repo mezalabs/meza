@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { initTestAuth } from '../auth/test-store.ts';
 import type { StoredUser } from './auth.ts';
-import { useAuthStore } from './auth.ts';
+import { boundOwner, useAuthStore } from './auth.ts';
 
 const mockUser: StoredUser = {
   id: '1',
@@ -23,13 +24,14 @@ const mockUser: StoredUser = {
 
 const mockStorage = new Map<string, string>();
 
-beforeEach(() => {
+beforeEach(async () => {
   mockStorage.clear();
   vi.stubGlobal('localStorage', {
     getItem: (key: string) => mockStorage.get(key) ?? null,
     setItem: (key: string, value: string) => mockStorage.set(key, value),
     removeItem: (key: string) => mockStorage.delete(key),
   });
+  await initTestAuth();
   useAuthStore.setState({
     accessToken: null,
     refreshToken: null,
@@ -52,8 +54,10 @@ describe('auth store', () => {
     expect(state.user).toBeNull();
   });
 
-  it('setAuth stores tokens and user', () => {
-    useAuthStore.getState().setAuth('access-123', 'refresh-456', mockUser);
+  it('setAuth stores tokens and user', async () => {
+    await useAuthStore
+      .getState()
+      .setAuth('access-123', 'refresh-456', mockUser, boundOwner());
     const state = useAuthStore.getState();
 
     expect(state.accessToken).toBe('access-123');
@@ -63,8 +67,10 @@ describe('auth store', () => {
     expect(state.error).toBeNull();
   });
 
-  it('setAuth persists to localStorage', () => {
-    useAuthStore.getState().setAuth('access-123', 'refresh-456', mockUser);
+  it('setAuth persists to localStorage', async () => {
+    await useAuthStore
+      .getState()
+      .setAuth('access-123', 'refresh-456', mockUser, boundOwner());
 
     expect(mockStorage.get('meza:access_token')).toBe('access-123');
     expect(mockStorage.get('meza:refresh_token')).toBe('refresh-456');
@@ -72,26 +78,18 @@ describe('auth store', () => {
     expect(JSON.parse(mockStorage.get('meza:user')!)).toEqual(mockUser);
   });
 
-  it('setTokens updates tokens without clearing user', () => {
-    useAuthStore.getState().setAuth('old-access', 'old-refresh', mockUser);
-    useAuthStore.getState().setTokens('new-access', 'new-refresh');
-
-    const state = useAuthStore.getState();
-    expect(state.accessToken).toBe('new-access');
-    expect(state.refreshToken).toBe('new-refresh');
-    expect(state.user).toEqual(mockUser);
-  });
-
-  it('clearAuth removes everything', () => {
-    useAuthStore.getState().setAuth('access-123', 'refresh-456', mockUser);
-    useAuthStore.getState().clearAuth();
+  it('clearAuth removes everything', async () => {
+    await useAuthStore
+      .getState()
+      .setAuth('access-123', 'refresh-456', mockUser, boundOwner());
+    await useAuthStore.getState().clearAuth(boundOwner());
 
     const state = useAuthStore.getState();
     expect(state.accessToken).toBeNull();
     expect(state.refreshToken).toBeNull();
     expect(state.user).toBeNull();
     expect(state.isAuthenticated).toBe(false);
-    expect(mockStorage.size).toBe(0);
+    expect([...mockStorage.keys()]).toEqual(['meza:origin_auth_format']);
   });
 
   it('setLoading updates loading state', () => {

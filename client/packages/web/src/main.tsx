@@ -7,11 +7,13 @@ import {
   bootstrapSession,
   clearPendingPushNav,
   consumePendingPushNav,
+  currentAuth,
+  detachAuth,
   ElectronBadgeAdapter,
   gatewayConnect,
-  gatewayDisconnect,
   initEmojiCachePersistence,
   isCapacitor,
+  isClosedBoundary,
   isElectron,
   isSessionReady,
   onCrossTabTeardown,
@@ -117,28 +119,18 @@ if (window.electronAPI?.deepLink) {
   });
 }
 
-// Connect/disconnect gateway based on auth state — outside React to avoid StrictMode double-mount.
-// Handle the case where the page reloads with an already-authenticated state from localStorage.
-const initialAuth = useAuthStore.getState();
-const { accessToken } = initialAuth;
-if (initialAuth.isAuthenticated && accessToken) {
-  // Bootstrap E2EE session before connecting the gateway. If sessionStorage
-  // is empty (new tab), bootstrapSession will request the session key from
-  // another open tab via BroadcastChannel. If no tab responds (all closed),
-  // bootstrap fails and we clear auth to force re-login — otherwise the
-  // chat UI renders but cannot decrypt any messages.
-  bootstrapSession()
-    .then((ok) => {
-      if (ok) {
-        gatewayConnect(accessToken);
-      } else if (useAuthStore.getState().isAuthenticated) {
-        useAuthStore.getState().clearAuth();
-      }
-    })
-    .catch(() => {
-      useAuthStore.getState().clearAuth();
-    });
+// Only a validated, still-attached owner may finish an asynchronous bootstrap.
+async function connectOwner(owner: string) {
+  try {
+    if (!(await bootstrapSession())) throw new Error('Missing tab key');
+    await gatewayConnect({ owner });
+  } catch {
+    detachAuth(owner, 'Sign in to restore this tab.');
+  }
 }
+const initialAuth = useAuthStore.getState();
+if (initialAuth.isAuthenticated && initialAuth.owner)
+  void connectOwner(initialAuth.owner);
 
 useAuthStore.subscribe((state, prevState) => {
   if (
@@ -146,15 +138,27 @@ useAuthStore.subscribe((state, prevState) => {
     state.accessToken &&
     !prevState.isAuthenticated
   ) {
-    gatewayConnect(state.accessToken);
+    if (state.owner) void connectOwner(state.owner);
     // On login, clear any tray notifications left over from a prior session
     // on this device. Defensive — the symmetric cleanup on logout below
     // already covers the common case, but logout can be killed mid-flight
     // (browser tab close, force quit on mobile).
-    void clearAllDeliveredNotifications();
+    const owner = state.owner;
+    if (owner)
+      void clearAllDeliveredNotifications(
+        async () => !!(await currentAuth(owner)),
+      );
+  } else if (
+    prevState.closing &&
+    !state.closing &&
+    !state.isAuthenticated &&
+    state.owner &&
+    state.owner !== prevState.owner
+  ) {
+    const tombstone = state.owner;
+    void clearAllDeliveredNotifications(() => isClosedBoundary(tombstone));
   } else if (!state.isAuthenticated && prevState.isAuthenticated) {
-    gatewayDisconnect();
-    teardownSession();
+    void teardownSession(false);
     resetE2EEKeyProvider();
     useNavigationStore.getState().reset();
     useTilingStore.getState().resetLayout();
@@ -162,9 +166,6 @@ useAuthStore.subscribe((state, prevState) => {
     // session and would otherwise navigate the next user into a stranger's
     // channel after re-login.
     clearPendingPushNav();
-    // Clear delivered notifications so they don't persist into the next
-    // user's session on a shared device.
-    void clearAllDeliveredNotifications();
   }
 });
 
@@ -174,8 +175,22 @@ initEmojiCachePersistence();
 
 // Cross-tab logout: when another tab tears down its session (logout),
 // clear auth locally so this tab also logs out.
-onCrossTabTeardown(() => {
-  useAuthStore.getState().clearAuth();
+function reconcile() {
+  const { isAuthenticated, owner } = useAuthStore.getState();
+  if (isAuthenticated && owner) void currentAuth(owner).catch(() => {});
+}
+onCrossTabTeardown(reconcile);
+window.addEventListener('storage', (e) => {
+  if (
+    e.key === null ||
+    [
+      'meza:access_token',
+      'meza:refresh_token',
+      'meza:user',
+      'meza:origin_auth_format',
+    ].includes(e.key)
+  )
+    reconcile();
 });
 
 // Initialize Capacitor when running inside a native shell.
@@ -233,8 +248,13 @@ navigator.serviceWorker?.addEventListener('message', (event) => {
   }
 });
 
+function AppRoot() {
+  const generation = useAuthStore((s) => s.sessionGeneration);
+  return <App key={generation} />;
+}
 function App() {
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
+  const closing = useAuthStore((s) => s.closing);
   const hasPendingInvite = useInviteStore((s) => !!s.pendingCode);
 
   // Wait for the E2EE session to be ready before rendering Shell.
@@ -270,15 +290,13 @@ function App() {
     if (sessionReady || !isAuthenticated) return;
     // Longer timeout on mobile — IndexedDB can be slower on Android WebViews
     const timeoutMs = isCapacitor() ? 15_000 : 8_000;
+    const owner = useAuthStore.getState().owner;
     const timer = setTimeout(() => {
       if (!isSessionReady()) {
         console.warn(
-          '[Meza] E2EE session bootstrap timed out — clearing auth to force re-login',
+          '[Meza] E2EE session bootstrap timed out — detaching this tab',
         );
-        useAuthStore
-          .getState()
-          .setError('Session setup timed out. Please sign in again.');
-        useAuthStore.getState().clearAuth();
+        if (owner) detachAuth(owner, 'Session setup timed out. Sign in again.');
       }
     }, timeoutMs);
     return () => clearTimeout(timer);
@@ -292,6 +310,7 @@ function App() {
         <DeepLinkInviteOverlay />
       </>
     );
+  else if (closing) content = <p>Signing out…</p>;
   else if (hasPendingInvite) content = <InviteLanding />;
   else if (!isAuthenticated) content = <LandingPage />;
   else {
@@ -318,5 +337,5 @@ function App() {
 
 const root = document.getElementById('root');
 if (root) {
-  createRoot(root).render(<App />);
+  createRoot(root).render(<AppRoot />);
 }

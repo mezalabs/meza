@@ -1,5 +1,22 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+vi.mock('../store/auth.ts', () => ({
+  boundOwner: () => 'unit',
+  currentAuth: async () => {},
+  assertAttached: () => {},
+  repository: () => ({
+    storeWrapping: async (
+      _owner: string,
+      wrapped: string,
+      wrapping: string,
+    ) => {
+      localStorage.setItem('meza-mk', wrapped);
+      sessionStorage.setItem('meza-sk', wrapping);
+    },
+    storeChannelCache: vi.fn(),
+  }),
+}));
+
 // Mock dependencies BEFORE importing the module under test
 vi.mock('./credentials.ts', () => ({
   restoreIdentity: vi.fn(),
@@ -91,7 +108,11 @@ describe('bootstrapSession', () => {
     expect(result).toBe(true);
     expect(isSessionReady()).toBe(true);
     expect(restoreIdentity).toHaveBeenCalledWith(masterKey);
-    expect(initChannelKeys).toHaveBeenCalledWith(fakeKeypair, masterKey);
+    expect(initChannelKeys).toHaveBeenCalledWith(
+      fakeKeypair,
+      'unit',
+      expect.any(Function),
+    );
     expect(loadCachedChannelKeys).toHaveBeenCalled();
   });
 
@@ -254,7 +275,7 @@ describe('teardownSession', () => {
     expect(getIdentity()).toBeNull();
   });
 
-  it('flushes channel keys and clears cache', async () => {
+  it('drops pending channel keys without flushing to shared storage', async () => {
     const masterKey = crypto.getRandomValues(new Uint8Array(32));
     vi.mocked(restoreIdentity).mockResolvedValue(fakeKeypair);
 
@@ -263,11 +284,11 @@ describe('teardownSession', () => {
 
     await teardownSession();
 
-    expect(flushChannelKeys).toHaveBeenCalled();
+    expect(flushChannelKeys).not.toHaveBeenCalled();
     expect(clearChannelKeyCache).toHaveBeenCalled();
   });
 
-  it('clears IndexedDB crypto storage', async () => {
+  it('does not erase shared IndexedDB on local detach', async () => {
     const masterKey = crypto.getRandomValues(new Uint8Array(32));
     vi.mocked(restoreIdentity).mockResolvedValue(fakeKeypair);
 
@@ -276,10 +297,21 @@ describe('teardownSession', () => {
 
     await teardownSession();
 
-    expect(clearCryptoStorage).toHaveBeenCalled();
+    expect(clearCryptoStorage).not.toHaveBeenCalled();
   });
 
-  it('removes encrypted master key from localStorage and session key from sessionStorage', async () => {
+  it('drops local identity even when sessionStorage removal is denied', async () => {
+    vi.mocked(restoreIdentity).mockResolvedValue(fakeKeypair);
+    await bootstrapSession(crypto.getRandomValues(new Uint8Array(32)));
+    mockSessionStorage.removeItem.mockImplementationOnce(() => {
+      throw new Error('storage denied');
+    });
+    await teardownSession(false);
+    expect(getIdentity()).toBeNull();
+    expect(isSessionReady()).toBe(false);
+  });
+
+  it('drops the web tab key, leaving shared erasure to the guarded boundary', async () => {
     const masterKey = crypto.getRandomValues(new Uint8Array(32));
     vi.mocked(restoreIdentity).mockResolvedValue(fakeKeypair);
 
@@ -288,7 +320,7 @@ describe('teardownSession', () => {
 
     await teardownSession();
 
-    expect(mockLocalStorage.removeItem).toHaveBeenCalledWith('meza-mk');
+    expect(mockLocalStorage.removeItem).not.toHaveBeenCalledWith('meza-mk');
     expect(mockSessionStorage.removeItem).toHaveBeenCalledWith('meza-sk');
   });
 });

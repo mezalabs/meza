@@ -6,6 +6,7 @@ import { gatewayConnect, useAuthStore, useGatewayStore } from '@meza/core';
  * Disconnected: red banner with manual reconnect button.
  */
 export function GatewayConnectionBanner() {
+  const owner = useAuthStore((s) => s.owner);
   const status = useGatewayStore((s) => s.status);
   const attempt = useGatewayStore((s) => s.reconnectAttempt);
 
@@ -34,8 +35,7 @@ export function GatewayConnectionBanner() {
           type="button"
           className="rounded px-2 py-0.5 text-xs font-medium text-text hover:bg-bg-surface transition-colors"
           onClick={() => {
-            const token = useAuthStore.getState().accessToken;
-            if (token) gatewayConnect(token);
+            if (owner) void gatewayConnect({ owner });
           }}
         >
           Reconnect

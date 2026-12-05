@@ -7,8 +7,8 @@
  * and the debounced write ensures the cache stays in sync.
  */
 
-import { useAuthStore } from '../store/auth.ts';
-import { useEmojiStore } from '../store/emojis.ts';
+import { repository, useAuthStore } from '../store/auth.ts';
+import { loadFromCache, useEmojiStore } from '../store/emojis.ts';
 
 const CACHE_KEY = 'meza:emoji-cache';
 const CACHE_VERSION = 1;
@@ -68,7 +68,6 @@ export function loadEmojiCache(userId: string): {
       cache.userId !== userId ||
       typeof cache.byServer !== 'object'
     ) {
-      localStorage.removeItem(CACHE_KEY);
       return null;
     }
     return {
@@ -77,10 +76,7 @@ export function loadEmojiCache(userId: string): {
       byId: cache.byId ?? {},
     };
   } catch {
-    // Corrupt data — discard
-    try {
-      localStorage.removeItem(CACHE_KEY);
-    } catch {}
+    // Disregard corrupt data without mutating another session’s cache.
     return null;
   }
 }
@@ -100,7 +96,8 @@ export function clearEmojiCache(): void {
 
 let writeTimer: ReturnType<typeof setTimeout> | null = null;
 
-function writeCache(): void {
+function writeCache(owner: string): void {
+  if (useAuthStore.getState().owner !== owner) return;
   const state = useEmojiStore.getState();
   const userId = useAuthStore.getState().user?.id;
   if (!userId) return;
@@ -122,7 +119,9 @@ function writeCache(): void {
           .map(([id, emoji]) => [id, toStored(emoji)]),
       ),
     };
-    localStorage.setItem(CACHE_KEY, JSON.stringify(cache));
+    void repository()
+      .storePreference(owner, 'meza:emoji-cache', JSON.stringify(cache))
+      .catch(() => {});
   } catch {
     // Quota exceeded or private browsing — silently skip
   }
@@ -136,14 +135,17 @@ function writeCache(): void {
  * Call once at app startup (e.g. in the store module or app entry).
  */
 export function initEmojiCachePersistence(): void {
+  const userId = useAuthStore.getState().user?.id;
+  if (userId) useEmojiStore.setState(loadFromCache(userId));
   // Persist emoji store changes to localStorage (debounced)
   useEmojiStore.subscribe(() => {
     // Skip writes when logged out (prevents ghost writes after reset)
-    if (!useAuthStore.getState().user?.id) return;
+    const { owner, isAuthenticated } = useAuthStore.getState();
+    if (!owner || !isAuthenticated) return;
     if (writeTimer) clearTimeout(writeTimer);
     writeTimer = setTimeout(() => {
       writeTimer = null;
-      writeCache();
+      writeCache(owner);
     }, DEBOUNCE_MS);
   });
 
@@ -155,7 +157,8 @@ export function initEmojiCachePersistence(): void {
     if (prevUserId && !userId) {
       // User logged out — clean up
       useEmojiStore.getState().reset();
-      clearEmojiCache();
+      if (writeTimer) clearTimeout(writeTimer);
+      writeTimer = null;
     }
     prevUserId = userId;
   });

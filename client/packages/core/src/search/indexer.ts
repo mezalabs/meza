@@ -154,10 +154,12 @@ export async function backfillChannel(channelId: string): Promise<void> {
       if (!res.hasMore) break;
     }
 
-    if (totalIndexed > 0) backfilled.add(channelId);
+    if (!ac.signal.aborted && totalIndexed > 0) backfilled.add(channelId);
   } finally {
-    backfilling.delete(channelId);
-    backfillControllers.delete(channelId);
+    if (backfillControllers.get(channelId) === ac) {
+      backfilling.delete(channelId);
+      backfillControllers.delete(channelId);
+    }
   }
 }
 
@@ -168,16 +170,16 @@ export function cancelBackfill(channelId: string): void {
 
 /** Clear all search state (indexes, backfill tracking). Called on logout. */
 export async function resetSearchState(): Promise<void> {
+  await clearAllSearchIndexes().catch(() => {});
+  detachSearchState();
+}
+
+export function detachSearchState() {
   // Cancel all in-progress backfills
   for (const ac of backfillControllers.values()) {
     ac.abort();
   }
   backfillControllers.clear();
-  try {
-    await clearAllSearchIndexes();
-  } catch {
-    // Worker not available (test/SSR environment)
-  }
   terminateSearchWorker();
   backfilling.clear();
   backfilled.clear();

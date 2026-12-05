@@ -1,4 +1,22 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('../store/auth.ts', () => ({
+  boundOwner: () => 'unit',
+  currentAuth: async () => {},
+  assertAttached: () => {},
+  repository: () => ({
+    storeWrapping: async (
+      _owner: string,
+      wrapped: string,
+      wrapping: string,
+    ) => {
+      localStorage.setItem('meza-mk', wrapped);
+      sessionStorage.setItem('meza-sk', wrapping);
+    },
+    storeChannelCache: vi.fn(),
+  }),
+}));
+
 import { generateIdentityKeypair } from './primitives.ts';
 
 // Mock storage

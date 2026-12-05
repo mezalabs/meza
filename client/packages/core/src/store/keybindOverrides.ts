@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { immer } from 'zustand/middleware/immer';
 import { KEYBINDS, type KeybindId } from '../keybinds/keybinds.ts';
+import { repository, useAuthStore } from './auth.ts';
 
 const STORAGE_KEY = 'meza:keybind_overrides';
 
@@ -11,7 +12,7 @@ export interface KeybindOverridesState {
 export interface KeybindOverridesActions {
   setOverride: (id: KeybindId, keys: string) => void;
   clearOverride: (id: KeybindId) => void;
-  resetAll: () => void;
+  resetAll: (localOnly?: boolean) => void;
   getEffectiveKeys: (id: KeybindId) => string;
   getConflicts: (keys: string, excludeId?: KeybindId) => KeybindId[];
 }
@@ -36,24 +37,19 @@ function loadFromStorage(): Partial<Record<KeybindId, string>> {
   }
 }
 
-function saveToStorage(overrides: Partial<Record<KeybindId, string>>) {
-  try {
-    if (Object.keys(overrides).length === 0) {
-      localStorage.removeItem(STORAGE_KEY);
-    } else {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(overrides));
-    }
-  } catch {
-    // Storage full or unavailable — silently ignore.
-  }
-}
-
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
 function debouncedSave(
   get: () => KeybindOverridesState & KeybindOverridesActions,
 ) {
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => saveToStorage(get().overrides), 300);
+  const { owner, isAuthenticated } = useAuthStore.getState();
+  if (!isAuthenticated || !owner) return;
+  saveTimer = setTimeout(() => {
+    if (useAuthStore.getState().owner === owner)
+      void repository()
+        .storePreference(owner, STORAGE_KEY, JSON.stringify(get().overrides))
+        .catch(() => {});
+  }, 300);
 }
 
 export const useKeybindOverridesStore = create<
@@ -76,13 +72,13 @@ export const useKeybindOverridesStore = create<
       debouncedSave(get);
     },
 
-    resetAll: () => {
+    resetAll: (localOnly = false) => {
       clearTimeout(saveTimer);
       set((state) => {
         state.overrides = {};
       });
       try {
-        localStorage.removeItem(STORAGE_KEY);
+        if (!localOnly) localStorage.removeItem(STORAGE_KEY);
       } catch {
         // Ignore
       }

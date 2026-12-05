@@ -1,27 +1,22 @@
 import {
   aesGcmEncrypt,
-  bootstrapSession,
-  clearCryptoStorage,
   createIdentity,
   decryptRecoveryBundle,
   deriveKeys,
   deriveRecoveryKey,
   deriveRecoveryVerifier,
-  deserializeIdentity,
   encryptRecoveryBundle,
   finalizeRegistration,
   generateRecoveryPhrase,
-  getIdentity,
   getRecoveryBundle,
   getSalt,
+  type LoginMaterial,
   login,
-  persistIdentity,
+  prepareLoginMaterial,
   recoverAccount,
   register,
-  registerPublicKey,
   type StoredUser,
   serializeIdentity,
-  storeKeyBundle,
   toStoredUser,
   useAuthStore,
   validateRecoveryPhrase,
@@ -36,6 +31,8 @@ interface DeferredAuth {
   accessToken: string;
   refreshToken: string;
   user: StoredUser;
+  expectedOwner: string;
+  material: LoginMaterial;
 }
 
 export function AuthForm() {
@@ -50,12 +47,26 @@ export function AuthForm() {
     setMode(m);
   }
 
-  const handleRecoveryConfirmed = useCallback(() => {
+  const handleRecoveryConfirmed = useCallback(async () => {
     // Finalize auth state now that the user has saved their phrase
     if (deferredAuth.current) {
-      const { accessToken, refreshToken, user } = deferredAuth.current;
+      const { accessToken, refreshToken, user, expectedOwner, material } =
+        deferredAuth.current;
       deferredAuth.current = null;
-      finalizeRegistration(accessToken, refreshToken, user);
+      try {
+        await finalizeRegistration(
+          accessToken,
+          refreshToken,
+          user,
+          expectedOwner,
+          material,
+        );
+      } catch {
+        if (useAuthStore.getState().owner === expectedOwner)
+          useAuthStore
+            .getState()
+            .setError('Session changed or setup failed. Sign in again.');
+      }
     }
     setRecoveryPhrase(null);
   }, []);
@@ -196,6 +207,11 @@ function RegisterForm({
       document.activeElement.blur();
     }
 
+    const expectedOwner = useAuthStore.getState().owner;
+    if (!expectedOwner) {
+      useAuthStore.getState().setError('Reload to sign in.');
+      return;
+    }
     setSubmitting(true);
     let masterKey: Uint8Array | undefined;
     let authKey: Uint8Array | undefined;
@@ -233,37 +249,35 @@ function RegisterForm({
           recoveryKeyBundleIv: recovery.iv,
           recoveryVerifier,
         },
-        { deferAuth: true },
+        { deferAuth: true, expectedOwner },
       );
-
-      // Clear any stale crypto state from a previous session
-      await clearCryptoStorage();
-
-      // Persist identity and bootstrap E2EE session
-      await persistIdentity(identity, masterKey);
-      const bootstrapped = await bootstrapSession(masterKey);
-      if (!bootstrapped) {
-        console.error('[RegisterForm] E2EE session bootstrap failed');
-        useAuthStore
-          .getState()
-          .setError('Failed to initialize encryption. Please try logging in.');
-        return;
-      }
 
       // Stash auth credentials — they'll be set after the user confirms the phrase
       if (res.user) {
-        deferredAuthRef.current = {
-          accessToken: res.accessToken,
-          refreshToken: res.refreshToken,
-          user: toStoredUser(res.user),
-        };
+        try {
+          deferredAuthRef.current = {
+            expectedOwner,
+            material: await prepareLoginMaterial(masterKey, iv, ciphertext),
+            accessToken: res.accessToken,
+            refreshToken: res.refreshToken,
+            user: toStoredUser(res.user),
+          };
+        } catch {
+          deferredAuthRef.current = null;
+          useAuthStore
+            .getState()
+            .setError('Sign in after saving your recovery phrase.');
+        }
       }
 
       // Show recovery phrase — auth will be finalized when user confirms
       onRecoveryPhrase(phrase);
     } catch (err) {
       console.error('[RegisterForm] registration failed:', err);
-      if (!useAuthStore.getState().error) {
+      if (
+        useAuthStore.getState().owner === expectedOwner &&
+        !useAuthStore.getState().error
+      ) {
         useAuthStore
           .getState()
           .setError(
@@ -372,6 +386,11 @@ function LoginForm({
       document.activeElement.blur();
     }
 
+    const expectedOwner = useAuthStore.getState().owner;
+    if (!expectedOwner) {
+      useAuthStore.getState().setError('Reload to sign in.');
+      return;
+    }
     setSubmitting(true);
     let masterKey: Uint8Array | undefined;
     let authKey: Uint8Array | undefined;
@@ -382,40 +401,37 @@ function LoginForm({
       const derived = await deriveKeys(password, salt);
       masterKey = derived.masterKey;
       authKey = derived.authKey;
-      const res = await login(identifier, authKey);
+      const res = await login(identifier, authKey, {
+        deferAuth: true,
+        expectedOwner,
+      });
 
-      // Store encrypted key bundle from server locally and bootstrap E2EE session
-      if (res?.encryptedKeyBundle?.length && res?.keyBundleIv?.length) {
-        // Pack as [12B iv][ciphertext] — same format persistIdentity uses
-        const packed = new Uint8Array(12 + res.encryptedKeyBundle.length);
-        packed.set(res.keyBundleIv, 0);
-        packed.set(res.encryptedKeyBundle, 12);
-        await storeKeyBundle(packed);
-        const bootstrapped = await bootstrapSession(masterKey);
-        if (!bootstrapped) {
-          console.error('[LoginForm] E2EE session bootstrap failed');
-          useAuthStore.getState().clearAuth();
-          useAuthStore
-            .getState()
-            .setError('Failed to initialize encryption. Please try again.');
-          return;
-        }
-        // Register public key so other users can encrypt for us
-        const id = getIdentity();
-        if (id) registerPublicKey(id.publicKey).catch(() => {});
-      } else {
-        // Server didn't return key bundle — can't establish E2EE session
-        console.error('[LoginForm] Login response missing key bundle');
-        useAuthStore.getState().clearAuth();
-        useAuthStore
-          .getState()
-          .setError('Login failed: missing encryption data. Please try again.');
-        return;
-      }
+      if (
+        !res.user ||
+        !res.encryptedKeyBundle.length ||
+        !res.keyBundleIv.length
+      )
+        throw new Error('Missing login material');
+      const material = await prepareLoginMaterial(
+        masterKey,
+        res.keyBundleIv,
+        res.encryptedKeyBundle,
+      );
+      await finalizeRegistration(
+        res.accessToken,
+        res.refreshToken,
+        toStoredUser(res.user),
+        expectedOwner,
+        material,
+        res.user.audioPreferences,
+      );
     } catch (err) {
       console.error('[LoginForm] login failed:', err);
       // getSalt() doesn't set the store error — surface it here
-      if (!useAuthStore.getState().error) {
+      if (
+        useAuthStore.getState().owner === expectedOwner &&
+        !useAuthStore.getState().error
+      ) {
         useAuthStore
           .getState()
           .setError(
@@ -515,6 +531,11 @@ function RecoverAccountForm({
       document.activeElement.blur();
     }
 
+    const expectedOwner = useAuthStore.getState().owner;
+    if (!expectedOwner) {
+      useAuthStore.getState().setError('Reload to sign in.');
+      return;
+    }
     setSubmitting(true);
     setFormError(null);
 
@@ -578,34 +599,24 @@ function RecoverAccountForm({
           recoveryVerifier,
           newRecoveryVerifier,
         },
-        { deferAuth: true },
+        { deferAuth: true, expectedOwner },
       );
 
-      // Bootstrap E2EE session with recovered key bundle
-      if (res) {
-        await clearCryptoStorage();
-        const identity = deserializeIdentity(keyBundle);
-        await persistIdentity(identity, masterKey);
-        const bootstrapped = await bootstrapSession(masterKey);
-        if (!bootstrapped) {
-          // Don't block — the user MUST save the new recovery phrase.
-          // The old phrase is already invalidated on the server.
-          // They can log in manually after, which will re-attempt bootstrap.
-          console.error(
-            '[RecoverForm] E2EE session bootstrap failed — proceeding to show phrase',
-          );
-        }
-
-        // Stash auth credentials — they'll be set after the user confirms the new phrase
-        if (res.user) {
+      // Recovery already committed on the server: always show its new phrase,
+      // even if this document can no longer activate the returned local login.
+      if (res.user) {
+        try {
           deferredAuthRef.current = {
+            expectedOwner,
+            material: await prepareLoginMaterial(masterKey, iv, ciphertext),
             accessToken: res.accessToken,
             refreshToken: res.refreshToken,
             user: toStoredUser(res.user),
           };
+        } catch {
+          deferredAuthRef.current = null;
         }
       }
-
       // Show new recovery phrase
       onRecoveryPhrase(newPhrase);
     } catch (err) {

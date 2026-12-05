@@ -20,6 +20,19 @@ vi.mock('../api/keys.ts', () => ({
   listMembersWithViewChannel: vi.fn(),
 }));
 
+vi.mock('../store/auth.ts', () => ({
+  repository: () => ({
+    storeChannelCache: async (
+      _owner: string,
+      record: { encryptedKeys: Uint8Array; iv: Uint8Array } | null,
+    ) => {
+      const storage = await import('./storage.ts');
+      if (record)
+        await storage.storeChannelKeys(record.encryptedKeys, record.iv);
+      else await storage.clearChannelKeysStorage();
+    },
+  }),
+}));
 // Mock storage module
 vi.mock('./storage.ts', () => ({
   storeChannelKeys: vi.fn(),
@@ -62,7 +75,10 @@ beforeEach(() => {
   clearChannelKeyCache();
   const masterKey = new Uint8Array(32);
   crypto.getRandomValues(masterKey);
-  initChannelKeys(alice, masterKey);
+  initChannelKeys(alice, 'unit', async () => ({
+    key: masterKey,
+    wrapped: 'fixture',
+  }));
 });
 
 describe('createChannelKey', () => {
@@ -289,7 +305,10 @@ describe('persistence', () => {
     clearChannelKeyCache();
     const masterKey = new Uint8Array(32);
     crypto.getRandomValues(masterKey);
-    initChannelKeys(alice, masterKey);
+    initChannelKeys(alice, 'unit', async () => ({
+      key: masterKey,
+      wrapped: 'fixture',
+    }));
 
     vi.mocked(loadChannelKeys).mockResolvedValue({ encryptedKeys, iv });
 

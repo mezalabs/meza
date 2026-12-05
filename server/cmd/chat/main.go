@@ -147,7 +147,7 @@ func main() {
 
 	mux := http.NewServeMux()
 	path, handler := mezav1connect.NewChatServiceHandler(svc, interceptor)
-	mux.Handle(path, chatLimiter.Wrap(handler))
+	registerChatRoutes(mux, path, chatLimiter.Wrap(handler))
 
 	// Start embed worker for link preview fetching.
 	embedWorker := embed.NewWorker(nc, linkPreviewStore)
@@ -203,6 +203,20 @@ func main() {
 	}
 
 	slog.Info("server stopped gracefully")
+}
+
+// GetServer is the only chat read needed to confirm a recovered membership.
+// It retains the same auth interceptor, rate limiter and membership check as
+// the same-origin route. Do not put CORS around the whole chat service.
+func registerChatRoutes(mux *http.ServeMux, path string, handler http.Handler) {
+	mux.Handle(path, handler)
+	getServer := middleware.FederationCORS(handler)
+	mux.HandleFunc(mezav1connect.ChatServiceGetServerProcedure, func(w http.ResponseWriter, r *http.Request) {
+		// A proxy-generated CORS-readable 401 alone does not identify this route.
+		w.Header().Set("Meza-Recovery-Read", mezav1connect.ChatServiceGetServerProcedure)
+		w.Header().Set("Access-Control-Expose-Headers", "Access-Control-Allow-Origin, Meza-Recovery-Read")
+		getServer.ServeHTTP(w, r)
+	})
 }
 
 func healthHandler(w http.ResponseWriter, _ *http.Request) {

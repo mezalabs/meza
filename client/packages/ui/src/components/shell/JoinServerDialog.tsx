@@ -1,13 +1,15 @@
 import {
+  boundOwner,
   connectSpoke,
-  createFederationAssertion,
   federationJoin,
   getBaseUrl,
   joinServer,
   mapFederationError,
+  recoverLegacySpoke,
   resolveInvite,
   resolveRemoteInvite,
   resolveSpokeInvitePreview,
+  useAuthStore,
   useFederationStore,
   useInviteStore,
   validateFederationUrl,
@@ -77,6 +79,7 @@ interface ServerPreview {
 }
 
 interface RemotePreview {
+  owner: string;
   instanceUrl: string;
   inviteCode: string;
   serverName?: string;
@@ -181,6 +184,7 @@ export function JoinServerDialog({
     } else {
       // Remote federation URL
       try {
+        const owner = boundOwner();
         validateFederationUrl(classification.url);
 
         // Check if already connected to this spoke (use origin comparison, not startsWith)
@@ -205,7 +209,13 @@ export function JoinServerDialog({
           inviteCode,
         );
 
+        if (
+          useAuthStore.getState().owner !== owner ||
+          !useAuthStore.getState().isAuthenticated
+        )
+          return;
         setRemotePreview({
+          owner,
           instanceUrl,
           inviteCode,
           serverName: spokePreview?.name,
@@ -252,7 +262,7 @@ export function JoinServerDialog({
 
   const handleRemoteJoin = async () => {
     if (!remotePreview) return;
-    const { instanceUrl, inviteCode } = remotePreview;
+    const { owner, instanceUrl, inviteCode } = remotePreview;
 
     const controller = new AbortController();
     abortRef.current = controller;
@@ -260,21 +270,18 @@ export function JoinServerDialog({
     setError(null);
 
     try {
-      // Step 1: Get assertion from origin
-      const assertionToken = await createFederationAssertion(instanceUrl);
-      if (controller.signal.aborted) return;
-
-      // Step 2: Join the spoke
       const { serverId } = await federationJoin(
+        owner,
         instanceUrl,
-        assertionToken,
         inviteCode,
+        controller.signal,
       );
-      if (controller.signal.aborted) {
-        // Join succeeded but dialog was closed — don't navigate.
-        // The spoke tokens are stored so the connection can resume.
+      if (
+        controller.signal.aborted ||
+        useAuthStore.getState().owner !== owner ||
+        !useAuthStore.getState().isAuthenticated
+      )
         return;
-      }
 
       // Step 3: Connect spoke gateway
       connectSpoke(instanceUrl);
@@ -303,6 +310,31 @@ export function JoinServerDialog({
     }
   };
 
+  const handleRecovery = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (loading || joining) return;
+    const input = String(new FormData(event.currentTarget).get('origin') ?? '');
+    const owner = boundOwner();
+    setJoining(true);
+    setError(null);
+    try {
+      const origin = await recoverLegacySpoke(owner, input);
+      if (
+        useAuthStore.getState().owner === owner &&
+        useAuthStore.getState().isAuthenticated
+      ) {
+        connectSpoke(origin);
+        handleOpenChange(false);
+      }
+    } catch {
+      setError(
+        'Could not verify this membership. Check the HTTPS origin or ask the server for a new invite.',
+      );
+    } finally {
+      setJoining(false);
+    }
+  };
+
   const hasPreview = !!preview || !!remotePreview;
 
   return (
@@ -322,6 +354,37 @@ export function JoinServerDialog({
             Join a Server
           </Dialog.Title>
 
+          {!hasPreview && (
+            <details className="mt-3 text-sm">
+              <summary>Recover a pre-upgrade membership</summary>
+              <p>
+                Enter the exact HTTPS origin of a server you recognize (no
+                invite needed). Verify sends that host a fresh home identity
+                assertion and its saved refresh token. No other saved hosts will
+                be contacted or listed.
+              </p>
+              <form className="mt-2 space-y-2" onSubmit={handleRecovery}>
+                <label>
+                  Known server origin
+                  <input
+                    className="block w-full rounded-md border border-border bg-bg-surface px-3 py-2"
+                    name="origin"
+                    type="url"
+                    placeholder="https://server.example"
+                    required
+                    disabled={joining}
+                  />
+                </label>
+                <button
+                  className="rounded-md bg-bg-surface border border-border px-3 py-2"
+                  type="submit"
+                  disabled={loading || joining}
+                >
+                  Verify membership
+                </button>
+              </form>
+            </details>
+          )}
           {!hasPreview ? (
             <form onSubmit={handlePreview} className="mt-4 space-y-4">
               <div>
@@ -338,7 +401,7 @@ export function JoinServerDialog({
                   onChange={(e) => setCode(e.target.value)}
                   placeholder="Enter a code (abc12345) or paste a URL"
                   required
-                  disabled={loading}
+                  disabled={joining || loading}
                   className="w-full rounded-md border border-border bg-bg-surface px-3 py-2 text-sm text-text placeholder:text-text-muted focus:border-accent focus:outline-none disabled:opacity-50"
                 />
               </div>
@@ -357,7 +420,7 @@ export function JoinServerDialog({
                 </Dialog.Close>
                 <button
                   type="submit"
-                  disabled={loading || !code.trim()}
+                  disabled={joining || loading || !code.trim()}
                   className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-black hover:bg-accent-hover disabled:opacity-50"
                 >
                   {loading ? 'Looking up...' : 'Preview'}
