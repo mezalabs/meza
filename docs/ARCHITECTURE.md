@@ -19,7 +19,7 @@ It supports text messaging, voice, and video — with end-to-end encryption by d
 
 | Layer | Technology | Version Target | Rationale |
 |-------|-----------|----------------|-----------|
-| Server language | Go | 1.25+ | Goroutine-per-connection model, low memory, fast compilation |
+| Server language | Go | 1.27.4 | Goroutine-per-connection model, low memory, fast compilation |
 | Client language | TypeScript | 5.x | Type safety, broad ecosystem |
 | Client framework | React | 19+ | Component model, hooks, concurrent rendering |
 | Desktop shell | Electron | 34+ | Cross-platform desktop (Windows, macOS, Linux) |

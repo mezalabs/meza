@@ -5,7 +5,7 @@ End-to-end encrypted, real-time chat platform. Self-hostable with Docker Compose
 
 [![CI](https://github.com/mezalabs/meza/actions/workflows/ci.yml/badge.svg)](https://github.com/mezalabs/meza/actions/workflows/ci.yml)
 [![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-blue.svg)](LICENSE)
-[![Go](https://img.shields.io/badge/Go-1.25-00ADD8.svg)](https://go.dev/)
+[![Go](https://img.shields.io/badge/Go-1.27.4-00ADD8.svg)](https://go.dev/)
 [![Node](https://img.shields.io/badge/Node.js-22-339933.svg)](https://nodejs.org/)
 
 ## Features
@@ -43,7 +43,7 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the full system design.
 
 ### Prerequisites
 
-- [Go](https://go.dev/) 1.25+
+- [Go](https://go.dev/) 1.27.4
 - [Node.js](https://nodejs.org/) 22+ (see `.nvmrc`)
 - [pnpm](https://pnpm.io/) 9+
 - [Docker](https://www.docker.com/) and Docker Compose
