@@ -24,7 +24,7 @@
     "emoji-regex": "^10.6.0",
     "hash-wasm": "^4.12.0",
     "highlight.js": "^11.11.1",
-    "immer": "^11.1.4",
+    "immer": "^11.2.13",
     "livekit-client": "2.17.3",
     "nanoid": "^5.1.6",
     "prosemirror-autocomplete": "^0.4.3",
@@ -45,7 +45,7 @@
     "remark-gfm": "^4.0.1",
     "strip-markdown": "^6.0.0",
     "unist-util-visit": "^5.1.0",
-    "zustand": "^5.0.11"
+    "zustand": "^5.1.0"
   },
   "peerDependencies": {
     "react": "^19.3.1",
