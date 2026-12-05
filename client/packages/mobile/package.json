@@ -16,17 +16,17 @@
     "build": "pnpm --filter @meza/web build && cap sync"
   },
   "dependencies": {
-    "@capawesome/capacitor-badge": "^7",
-    "@capacitor/app": "^7",
-    "@capacitor/core": "^7",
-    "@capacitor/keyboard": "^7.0.4",
-    "@capacitor/push-notifications": "^7",
-    "@capacitor/splash-screen": "^7",
-    "@capacitor/status-bar": "^7"
+    "@capawesome/capacitor-badge": "7.0.1",
+    "@capacitor/app": "7.1.2",
+    "@capacitor/core": "7.6.11",
+    "@capacitor/keyboard": "7.0.6",
+    "@capacitor/push-notifications": "7.0.7",
+    "@capacitor/splash-screen": "7.0.5",
+    "@capacitor/status-bar": "7.0.6"
   },
   "devDependencies": {
-    "@capacitor/android": "^7",
-    "@capacitor/cli": "^7",
-    "@capacitor/ios": "^7"
+    "@capacitor/android": "7.6.11",
+    "@capacitor/cli": "7.6.11",
+    "@capacitor/ios": "7.6.11"
   }
 }
