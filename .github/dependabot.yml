@@ -1,7 +1,11 @@
 version: 2
+# Routine updates wait seven days after release. Security-update PRs bypass
+# this cooldown; review fresh fixes before merging rather than auto-merging.
 updates:
   - package-ecosystem: gomod
     directory: /server
+    cooldown:
+      default-days: 7
     schedule:
       interval: weekly
       day: monday
@@ -14,6 +18,8 @@ updates:
 
   - package-ecosystem: npm
     directory: /client
+    cooldown:
+      default-days: 7
     schedule:
       interval: weekly
       day: monday
@@ -26,6 +32,8 @@ updates:
 
   - package-ecosystem: npm
     directory: /scripts/seed
+    cooldown:
+      default-days: 7
     schedule:
       interval: monthly
     open-pull-requests-limit: 3
