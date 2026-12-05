@@ -17,15 +17,15 @@
     "@meza/core": "workspace:^",
     "@meza/ui": "workspace:*",
     "@phosphor-icons/react": "^2.1.10",
-    "react": "^19.0.0",
-    "react-dom": "^19.0.0"
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   },
   "devDependencies": {
     "@fontsource-variable/geist": "^5.2.8",
     "@fontsource-variable/geist-mono": "^5.2.7",
     "@tailwindcss/vite": "^4.1.18",
-    "@types/react": "^19.0.0",
-    "@types/react-dom": "^19.0.0",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^4.3.0",
     "tailwindcss": "^4.1.18",
     "vite": "^6.4.3",
