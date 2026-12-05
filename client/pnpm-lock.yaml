@@ -186,36 +186,36 @@ importers:
   packages/mobile:
     dependencies:
       '@capacitor/app':
-        specifier: ^7
-        version: 7.1.2(@capacitor/core@7.5.0)
+        specifier: 7.1.2
+        version: 7.1.2(@capacitor/core@7.6.11)
       '@capacitor/core':
-        specifier: ^7
-        version: 7.5.0
+        specifier: 7.6.11
+        version: 7.6.11
       '@capacitor/keyboard':
-        specifier: ^7.0.4
-        version: 7.0.4(@capacitor/core@7.5.0)
+        specifier: 7.0.6
+        version: 7.0.6(@capacitor/core@7.6.11)
       '@capacitor/push-notifications':
-        specifier: ^7
-        version: 7.0.5(@capacitor/core@7.5.0)
+        specifier: 7.0.7
+        version: 7.0.7(@capacitor/core@7.6.11)
       '@capacitor/splash-screen':
-        specifier: ^7
-        version: 7.0.5(@capacitor/core@7.5.0)
+        specifier: 7.0.5
+        version: 7.0.5(@capacitor/core@7.6.11)
       '@capacitor/status-bar':
-        specifier: ^7
-        version: 7.0.5(@capacitor/core@7.5.0)
+        specifier: 7.0.6
+        version: 7.0.6(@capacitor/core@7.6.11)
       '@capawesome/capacitor-badge':
-        specifier: ^7
-        version: 7.0.1(@capacitor/core@7.5.0)
+        specifier: 7.0.1
+        version: 7.0.1(@capacitor/core@7.6.11)
     devDependencies:
       '@capacitor/android':
-        specifier: ^7
-        version: 7.5.0(@capacitor/core@7.5.0)
+        specifier: 7.6.11
+        version: 7.6.11(@capacitor/core@7.6.11)
       '@capacitor/cli':
-        specifier: ^7
-        version: 7.5.0
+        specifier: 7.6.11
+        version: 7.6.11
       '@capacitor/ios':
-        specifier: ^7
-        version: 7.5.0(@capacitor/core@7.5.0)
+        specifier: 7.6.11
+        version: 7.6.11(@capacitor/core@7.6.11)
 
   packages/ui:
     dependencies:
@@ -329,8 +329,8 @@ importers:
         version: 5.0.11(@types/react@19.2.14)(immer@11.1.4)(react@19.2.4)
     devDependencies:
       '@capacitor/app':
-        specifier: ^7
-        version: 7.1.2(@capacitor/core@7.5.0)
+        specifier: 7.1.2
+        version: 7.1.2(@capacitor/core@7.6.11)
       '@jitsi/rnnoise-wasm':
         specifier: ^0.2.1
         version: 0.2.1
@@ -356,17 +356,17 @@ importers:
   packages/web:
     dependencies:
       '@capacitor/app':
-        specifier: ^7
-        version: 7.1.2(@capacitor/core@7.5.0)
+        specifier: 7.1.2
+        version: 7.1.2(@capacitor/core@7.6.11)
       '@capacitor/core':
-        specifier: ^7
-        version: 7.5.0
+        specifier: 7.6.11
+        version: 7.6.11
       '@capacitor/push-notifications':
-        specifier: ^7
-        version: 7.0.5(@capacitor/core@7.5.0)
+        specifier: 7.0.7
+        version: 7.0.7(@capacitor/core@7.6.11)
       '@capacitor/status-bar':
-        specifier: ^7.0.5
-        version: 7.0.5(@capacitor/core@7.5.0)
+        specifier: 7.0.6
+        version: 7.0.6(@capacitor/core@7.6.11)
       '@meza/core':
         specifier: workspace:^
         version: link:../core
@@ -634,36 +634,36 @@ packages:
   '@bufbuild/protobuf@2.11.0':
     resolution: {integrity: sha512-sBXGT13cpmPR5BMgHE6UEEfEaShh5Ror6rfN3yEK5si7QVrtZg8LEPQb0VVhiLRUslD2yLnXtnRzG035J/mZXQ==}
 
-  '@capacitor/android@7.5.0':
-    resolution: {integrity: sha512-VjESuJYzQQH4vxvrOQV0yXuDv3Gx1bfb6YpAkoGfUHe0kiw0LY5nh5Kn7I5bI9hlht9SJ8YmSsCgFeMNyzKoWQ==}
+  '@capacitor/android@7.6.11':
+    resolution: {integrity: sha512-ukNpc4yWUAn6p69kL6PbhtdyCc0bhA5+0RJ2P1wb+6HsBl0/p/YH3qI7bfjNLorSxPUm5eyqO80w/c4ylvkH6w==}
     peerDependencies:
-      '@capacitor/core': ^7.5.0
+      '@capacitor/core': ^7.6.0
 
   '@capacitor/app@7.1.2':
     resolution: {integrity: sha512-d4I/oF/PRu4megL7/IGKYfe5j7yzSON1FRFgq6kH+m5kH6g7V+wyjHRLauCzGNjdRx4S+nWOumINds0qcRBtKg==}
     peerDependencies:
       '@capacitor/core': '>=7.0.0'
 
-  '@capacitor/cli@7.5.0':
-    resolution: {integrity: sha512-mlohsvLZjWrO5eAVTn1+dABNQwQawcphVp6NQVJZ3I4x2BAoNmJj53QflX7PYGUipL9gF9EM9Yiku3m1McxFZg==}
+  '@capacitor/cli@7.6.11':
+    resolution: {integrity: sha512-rmbToOSlm4xGB06kH45U8aFgFsVF0tOMsrgr7YpJlaRDaO/F1tf0dTOWnKsOLfOVPF4e+V2qGv4I0AmLokynPw==}
     engines: {node: '>=20.0.0'}
     hasBin: true
 
-  '@capacitor/core@7.5.0':
-    resolution: {integrity: sha512-4Y4trISe2Bp3lwsoGFoQIvgX4hiZO8S1Slmbz6oFaMxAuEc4noipQGCQx974PF4glwVVe/8+H3P9iEmCXtrUgA==}
+  '@capacitor/core@7.6.11':
+    resolution: {integrity: sha512-A5nsGGrbne4G067p67H+wT0Nu46kIuWC8vMm0fButl8R7ia7x+j+pwAjEVfkz7ilPu6C0Ab3gwNhLIWp0kLXfQ==}
 
-  '@capacitor/ios@7.5.0':
-    resolution: {integrity: sha512-HlEWLjmPMSyjD8pM2FSTYF7a7aoYDdrlUoA3Ybm8OnmOaby3R7L8jpzJr96igh/i2SpsHvDI7v3sO2FhSNKCKA==}
+  '@capacitor/ios@7.6.11':
+    resolution: {integrity: sha512-VAXzFv5PtvRHLblVaLr2uQnPKEd/YPxsmy/jgDpCld6N0OLY9NhBGT9V1IxQxqUjT54DvyhKuKzz/1shtEoRXQ==}
     peerDependencies:
-      '@capacitor/core': ^7.5.0
+      '@capacitor/core': ^7.6.0
 
-  '@capacitor/keyboard@7.0.4':
-    resolution: {integrity: sha512-kKHsuDOC0q9iC1XANhQBK35S+hFKx4EfY9I+SEMPR6RuUAIuXQXYaA3+D0LkdRdHIf3OrlTDznPvXQ5Dg2WrCA==}
+  '@capacitor/keyboard@7.0.6':
+    resolution: {integrity: sha512-mH9EHo4EnBA9zJAi6domGVB/PdEkcm0h27nJDHG4Y3fd2oKsheCxDRXlYrbgj8hcyQPe0cGWqAfzfwKzkWQoFQ==}
     peerDependencies:
       '@capacitor/core': '>=7.0.0'
 
-  '@capacitor/push-notifications@7.0.5':
-    resolution: {integrity: sha512-2tjbKGKp8kz3xcpGvqhuUL2Oh2nJSc7HynzdT5+vtn4qqER/v45HinL6WnOE+Q32/X5NtM/F3qEcQ3JQsyWTxg==}
+  '@capacitor/push-notifications@7.0.7':
+    resolution: {integrity: sha512-TgFsPV4uOez0RtFKsWPz3XCrLxc9th+UyAkillUY9vL6ezVKT35te9Sn4vGR0jeU2U0KUNU7Dt6oSCALnSiEKg==}
     peerDependencies:
       '@capacitor/core': '>=7.0.0'
 
@@ -672,8 +672,8 @@ packages:
     peerDependencies:
       '@capacitor/core': '>=7.0.0'
 
-  '@capacitor/status-bar@7.0.5':
-    resolution: {integrity: sha512-d0DI/Usy4RrNiV5xfnypXNRLmWYMixC2yAUAwe6sCQQ0HF7oskDf4RpCxcZqbxnpc4H4A0qqiOSltfJLFAYshg==}
+  '@capacitor/status-bar@7.0.6':
+    resolution: {integrity: sha512-7AVqj46b26QikImQzWfsJmzG8NUJZBGkrVSuoeTo+SX/YH3hXH0MqwwFgMqMGHfa/BICDgSvTjM9miVFlq0+RQ==}
     peerDependencies:
       '@capacitor/core': '>=7.0.0'
 
@@ -5539,15 +5539,15 @@ snapshots:
 
   '@bufbuild/protobuf@2.11.0': {}
 
-  '@capacitor/android@7.5.0(@capacitor/core@7.5.0)':
+  '@capacitor/android@7.6.11(@capacitor/core@7.6.11)':
     dependencies:
-      '@capacitor/core': 7.5.0
+      '@capacitor/core': 7.6.11
 
-  '@capacitor/app@7.1.2(@capacitor/core@7.5.0)':
+  '@capacitor/app@7.1.2(@capacitor/core@7.6.11)':
     dependencies:
-      '@capacitor/core': 7.5.0
+      '@capacitor/core': 7.6.11
 
-  '@capacitor/cli@7.5.0':
+  '@capacitor/cli@7.6.11':
     dependencies:
       '@ionic/cli-framework-output': 2.2.8
       '@ionic/utils-subprocess': 3.0.1
@@ -5569,33 +5569,33 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@capacitor/core@7.5.0':
+  '@capacitor/core@7.6.11':
     dependencies:
       tslib: 2.8.1
 
-  '@capacitor/ios@7.5.0(@capacitor/core@7.5.0)':
+  '@capacitor/ios@7.6.11(@capacitor/core@7.6.11)':
     dependencies:
-      '@capacitor/core': 7.5.0
+      '@capacitor/core': 7.6.11
 
-  '@capacitor/keyboard@7.0.4(@capacitor/core@7.5.0)':
+  '@capacitor/keyboard@7.0.6(@capacitor/core@7.6.11)':
     dependencies:
-      '@capacitor/core': 7.5.0
+      '@capacitor/core': 7.6.11
 
-  '@capacitor/push-notifications@7.0.5(@capacitor/core@7.5.0)':
+  '@capacitor/push-notifications@7.0.7(@capacitor/core@7.6.11)':
     dependencies:
-      '@capacitor/core': 7.5.0
+      '@capacitor/core': 7.6.11
 
-  '@capacitor/splash-screen@7.0.5(@capacitor/core@7.5.0)':
+  '@capacitor/splash-screen@7.0.5(@capacitor/core@7.6.11)':
     dependencies:
-      '@capacitor/core': 7.5.0
+      '@capacitor/core': 7.6.11
 
-  '@capacitor/status-bar@7.0.5(@capacitor/core@7.5.0)':
+  '@capacitor/status-bar@7.0.6(@capacitor/core@7.6.11)':
     dependencies:
-      '@capacitor/core': 7.5.0
+      '@capacitor/core': 7.6.11
 
-  '@capawesome/capacitor-badge@7.0.1(@capacitor/core@7.5.0)':
+  '@capawesome/capacitor-badge@7.0.1(@capacitor/core@7.6.11)':
     dependencies:
-      '@capacitor/core': 7.5.0
+      '@capacitor/core': 7.6.11
 
   '@capsizecss/unpack@4.0.0':
     dependencies:
