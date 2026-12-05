@@ -1,0 +1,126 @@
+scope,dependency,locked,policy_target,status,age_evidence,source,note
+client,@astrojs/check,0.9.8,0.9.12,deferred,2026-10-21T14:13:59.283Z,https://registry.npmjs.org/@astrojs%2Fcheck,patch; within declared ranges
+client,@astrojs/sitemap,3.7.2,3.7.6,deferred,2026-11-18T17:34:21.743Z,https://registry.npmjs.org/@astrojs%2Fsitemap,patch; within declared ranges
+client,@biomejs/biome,2.3.15,2.6.9,deferred,2026-11-24T15:13:44.710Z,https://registry.npmjs.org/@biomejs%2Fbiome,minor; within declared ranges
+client,@bufbuild/protobuf,2.11.0,2.17.0,deferred,2026-11-05T08:39:21.506Z,https://registry.npmjs.org/@bufbuild%2Fprotobuf,minor; within declared ranges
+client,@capacitor/android,7.6.11,7.6.11,hold,2026-11-25T19:19:51.744Z,https://registry.npmjs.org/@capacitor%2Fandroid,iOS 14 + Android API 23: retain Capacitor 7 ecosystem; eligible overall: 8.6.3
+client,@capacitor/app,7.1.2,7.1.2,hold,2026-02-12T18:10:57.120Z,https://registry.npmjs.org/@capacitor%2Fapp,iOS 14 + Android API 23: retain Capacitor 7 ecosystem; eligible overall: 8.1.2
+client,@capacitor/cli,7.6.11,7.6.11,hold,2026-11-25T19:19:58.242Z,https://registry.npmjs.org/@capacitor%2Fcli,iOS 14 + Android API 23: retain Capacitor 7 ecosystem; eligible overall: 8.6.3
+client,@capacitor/core,7.6.11,7.6.11,hold,2026-11-25T19:22:02.361Z,https://registry.npmjs.org/@capacitor%2Fcore,iOS 14 + Android API 23: retain Capacitor 7 ecosystem; eligible overall: 8.6.3
+client,@capacitor/ios,7.6.11,7.6.11,hold,2026-11-25T19:20:16.175Z,https://registry.npmjs.org/@capacitor%2Fios,iOS 14 + Android API 23: retain Capacitor 7 ecosystem; eligible overall: 8.6.3
+client,@capacitor/keyboard,7.0.6,7.0.6,hold,2026-03-25T17:08:28.413Z,https://registry.npmjs.org/@capacitor%2Fkeyboard,iOS 14 + Android API 23: retain Capacitor 7 ecosystem; eligible overall: 8.0.6
+client,@capacitor/push-notifications,7.0.7,7.0.7,hold,2026-07-03T15:16:21.381Z,https://registry.npmjs.org/@capacitor%2Fpush-notifications,iOS 14 + Android API 23: retain Capacitor 7 ecosystem; eligible overall: 8.1.3
+client,@capacitor/splash-screen,7.0.5,7.0.5,hold,2026-02-12T18:11:11.319Z,https://registry.npmjs.org/@capacitor%2Fsplash-screen,iOS 14 + Android API 23: retain Capacitor 7 ecosystem; eligible overall: 8.0.2
+client,@capacitor/status-bar,7.0.6,7.0.6,hold,2026-03-25T17:08:30.948Z,https://registry.npmjs.org/@capacitor%2Fstatus-bar,iOS 14 + Android API 23: retain Capacitor 7 ecosystem; eligible overall: 8.0.4
+client,@capawesome/capacitor-badge,7.0.1,7.0.1,hold,2025-02-01T09:42:27.800Z,https://registry.npmjs.org/@capawesome%2Fcapacitor-badge,iOS 14 + Android API 23: retain Capacitor 7 ecosystem; eligible overall: 8.0.4
+client,@connectrpc/connect,2.1.1,2.3.0,deferred,2026-10-27T11:23:36.152Z,https://registry.npmjs.org/@connectrpc%2Fconnect,minor; within declared ranges
+client,@connectrpc/connect-web,2.1.1,2.3.0,deferred,2026-10-27T11:23:39.736Z,https://registry.npmjs.org/@connectrpc%2Fconnect-web,minor; within declared ranges
+client,@dnd-kit/core,6.3.1,6.3.1,current,2024-12-05T17:10:19.974Z,https://registry.npmjs.org/@dnd-kit%2Fcore,
+client,@dnd-kit/sortable,10.0.0,10.0.0,current,2024-12-04T18:39:12.664Z,https://registry.npmjs.org/@dnd-kit%2Fsortable,
+client,@dnd-kit/utilities,3.2.2,3.2.2,current,2023-11-06T22:20:07.149Z,https://registry.npmjs.org/@dnd-kit%2Futilities,
+client,@fontsource-variable/geist,5.2.8,5.3.0,deferred,2026-07-19T03:50:13.458Z,https://registry.npmjs.org/@fontsource-variable%2Fgeist,minor; within declared ranges
+client,@fontsource-variable/geist-mono,5.2.7,5.3.0,deferred,2026-07-19T03:50:13.385Z,https://registry.npmjs.org/@fontsource-variable%2Fgeist-mono,minor; within declared ranges
+client,@jitsi/rnnoise-wasm,0.2.1,0.2.1,current,2025-02-03T12:29:28.649Z,https://registry.npmjs.org/@jitsi%2Frnnoise-wasm,
+client,@livekit/components-react,2.9.20,2.9.26,deferred,2026-11-20T14:43:54.432Z,https://registry.npmjs.org/@livekit%2Fcomponents-react,patch; outside at least one of declared ranges
+client,@noble/curves,2.4.0,2.4.0,current,2026-08-27T14:28:07.012Z,https://registry.npmjs.org/@noble%2Fcurves,
+client,@noble/hashes,2.4.0,2.4.0,current,2026-08-27T13:02:42.588Z,https://registry.npmjs.org/@noble%2Fhashes,
+client,@phosphor-icons/react,2.1.10,2.1.10,current,2025-05-22T04:43:33.972Z,https://registry.npmjs.org/@phosphor-icons%2Freact,
+client,@playwright/test,1.58.2,1.65.1,deferred,2026-11-13T21:12:37.610Z,https://registry.npmjs.org/@playwright%2Ftest,minor; within declared ranges
+client,@prosemirror-adapter/react,0.5.5,0.5.5,current,2026-07-24T19:39:48.763Z,https://registry.npmjs.org/@prosemirror-adapter%2Freact,
+client,@radix-ui/react-context-menu,2.4.1,2.4.1,current,2026-10-12T21:04:19.611Z,https://registry.npmjs.org/@radix-ui%2Freact-context-menu,
+client,@radix-ui/react-dialog,1.3.1,1.3.1,current,2026-10-12T21:03:50.186Z,https://registry.npmjs.org/@radix-ui%2Freact-dialog,
+client,@radix-ui/react-hover-card,1.2.1,1.2.1,current,2026-10-12T21:03:14.055Z,https://registry.npmjs.org/@radix-ui%2Freact-hover-card,
+client,@radix-ui/react-popover,1.3.1,1.3.1,current,2026-10-12T21:03:17.606Z,https://registry.npmjs.org/@radix-ui%2Freact-popover,
+client,@scure/bip39,2.4.0,2.4.0,current,2026-08-28T17:57:07.333Z,https://registry.npmjs.org/@scure%2Fbip39,
+client,@tailwindcss/vite,4.3.5,4.3.5,current,2026-11-06T15:16:27.506Z,https://registry.npmjs.org/@tailwindcss%2Fvite,
+client,@tanstack/react-virtual,3.13.23,3.14.28,deferred,2026-11-22T17:58:09.790Z,https://registry.npmjs.org/@tanstack%2Freact-virtual,minor; within declared ranges
+client,@types/mdast,4.0.4,4.0.4,current,2024-05-14T07:35:37.616Z,https://registry.npmjs.org/@types%2Fmdast,
+client,@types/node,24.12.0,26.6.11,deferred,2026-11-26T00:49:59.710Z,https://registry.npmjs.org/@types%2Fnode,major; outside at least one of declared ranges
+client,@types/pg,8.16.0,8.23.1,deferred,2026-08-17T20:10:18.296Z,https://registry.npmjs.org/@types%2Fpg,minor; within declared ranges
+client,@types/react,19.3.3,19.3.3,current,2026-11-25T14:37:51.670Z,https://registry.npmjs.org/@types%2Freact,
+client,@types/react-dom,19.3.0,19.3.0,current,2026-09-09T18:07:51.886Z,https://registry.npmjs.org/@types%2Freact-dom,
+client,@types/unist,3.0.3,3.0.3,current,2024-08-15T02:19:16.553Z,https://registry.npmjs.org/@types%2Funist,
+client,@vitejs/plugin-react,4.7.0,6.3.0,deferred,2026-11-09T06:12:31.033Z,https://registry.npmjs.org/@vitejs%2Fplugin-react,major; outside at least one of declared ranges
+client,astro,5.18.1,7.4.13,deferred,2026-11-18T17:35:55.105Z,https://registry.npmjs.org/astro,major; outside at least one of declared ranges
+client,electron,45.5.0,45.5.0,current,2026-11-24T20:36:15.197Z,https://registry.npmjs.org/electron,
+client,electron-builder,26.8.1,26.18.1,deferred,2026-10-26T12:34:16.990Z,https://registry.npmjs.org/electron-builder,minor; within declared ranges
+client,electron-store,11.0.2,12.0.0,deferred,2026-10-12T19:56:36.161Z,https://registry.npmjs.org/electron-store,major; outside at least one of declared ranges
+client,electron-updater,6.8.3,6.8.12,deferred,2026-10-26T12:34:24.796Z,https://registry.npmjs.org/electron-updater,patch; within declared ranges
+client,electron-vite,5.0.0,6.0.0,deferred,2026-10-14T16:05:05.464Z,https://registry.npmjs.org/electron-vite,major; outside at least one of declared ranges
+client,emoji-regex,10.6.0,11.0.0,deferred,2026-09-15T17:11:44.000Z,https://registry.npmjs.org/emoji-regex,major; outside at least one of declared ranges
+client,emojibase,17.0.0,18.0.0,deferred,2026-10-16T17:43:34.044Z,https://registry.npmjs.org/emojibase,major; outside at least one of declared ranges
+client,emojibase-data,17.0.0,18.0.0,deferred,2026-10-16T17:43:56.003Z,https://registry.npmjs.org/emojibase-data,major; outside at least one of declared ranges
+client,fake-indexeddb,6.2.5,6.2.8,deferred,2026-11-08T16:32:39.174Z,https://registry.npmjs.org/fake-indexeddb,patch; within declared ranges
+client,flexsearch,0.8.212,0.8.212,current,2025-09-06T23:41:14.877Z,https://registry.npmjs.org/flexsearch,
+client,hash-wasm,4.12.0,4.13.0,deferred,2026-11-07T15:04:18.613Z,https://registry.npmjs.org/hash-wasm,minor; within declared ranges
+client,highlight.js,11.11.1,11.12.0,deferred,2026-08-12T04:06:58.019Z,https://registry.npmjs.org/highlight.js,minor; within declared ranges
+client,immer,11.1.4,11.2.13,deferred,2026-11-26T19:51:55.276Z,https://registry.npmjs.org/immer,minor; within declared ranges
+client,livekit-client,2.17.3,2.25.0,deferred,2026-11-20T12:42:16.828Z,https://registry.npmjs.org/livekit-client,minor; outside at least one of declared ranges
+client,nanoid,5.1.6,6.0.2,deferred,2026-10-05T21:23:00.134Z,https://registry.npmjs.org/nanoid,major; outside at least one of declared ranges
+client,pg,8.18.0,8.23.1,deferred,2026-09-30T15:39:58.489Z,https://registry.npmjs.org/pg,minor; within declared ranges
+client,prosemirror-autocomplete,0.4.3,0.4.3,current,2022-11-23T17:50:59.819Z,https://registry.npmjs.org/prosemirror-autocomplete,
+client,prosemirror-commands,1.7.2,1.7.2,current,2026-08-05T12:32:07.672Z,https://registry.npmjs.org/prosemirror-commands,
+client,prosemirror-history,1.5.2,1.5.2,current,2026-11-19T12:50:03.473Z,https://registry.npmjs.org/prosemirror-history,
+client,prosemirror-inputrules,1.5.1,1.7.0,deferred,2026-11-19T12:47:14.911Z,https://registry.npmjs.org/prosemirror-inputrules,minor; within declared ranges
+client,prosemirror-keymap,1.2.3,1.2.3,current,2025-05-04T11:18:03.610Z,https://registry.npmjs.org/prosemirror-keymap,
+client,prosemirror-model,1.25.13,1.25.13,current,2026-11-08T09:17:16.626Z,https://registry.npmjs.org/prosemirror-model,
+client,prosemirror-state,1.4.4,1.4.4,current,2025-10-23T11:57:46.551Z,https://registry.npmjs.org/prosemirror-state,
+client,prosemirror-view,1.42.2,1.44.0,deferred,2026-11-24T14:30:52.486Z,https://registry.npmjs.org/prosemirror-view,minor; within declared ranges
+client,react,19.3.1,19.3.1,current,2026-10-14T16:47:15.290Z,https://registry.npmjs.org/react,
+client,react-dom,19.3.1,19.3.1,current,2026-10-14T16:49:10.081Z,https://registry.npmjs.org/react-dom,
+client,react-easy-crop,5.5.6,6.2.5,deferred,2026-11-09T22:17:38.956Z,https://registry.npmjs.org/react-easy-crop,major; outside at least one of declared ranges
+client,react-hotkeys-hook,5.2.4,5.4.0,deferred,2026-11-09T13:10:46.054Z,https://registry.npmjs.org/react-hotkeys-hook,minor; within declared ranges
+client,react-markdown,10.1.0,10.1.0,current,2025-03-07T10:32:53.222Z,https://registry.npmjs.org/react-markdown,
+client,rehype-highlight,7.0.2,7.0.2,current,2025-02-03T14:14:24.606Z,https://registry.npmjs.org/rehype-highlight,
+client,rehype-sanitize,6.0.0,6.0.0,current,2023-08-26T11:11:05.469Z,https://registry.npmjs.org/rehype-sanitize,
+client,remark,15.0.1,15.0.1,current,2023-09-18T10:20:58.543Z,https://registry.npmjs.org/remark,
+client,remark-breaks,4.0.0,4.0.0,current,2023-09-22T16:45:41.061Z,https://registry.npmjs.org/remark-breaks,
+client,remark-gfm,4.0.1,4.0.1,current,2025-02-10T12:43:10.735Z,https://registry.npmjs.org/remark-gfm,
+client,sharp,0.34.5,0.35.5,deferred,2026-09-27T13:46:24.509Z,https://registry.npmjs.org/sharp,minor; outside at least one of declared ranges
+client,strip-markdown,6.0.0,6.0.0,current,2023-10-25T14:39:38.868Z,https://registry.npmjs.org/strip-markdown,
+client,tailwindcss,4.3.5,4.3.5,current,2026-11-06T15:16:02.164Z,https://registry.npmjs.org/tailwindcss,
+client,tsx,4.21.0,4.23.15,deferred,2026-09-20T07:22:17.792Z,https://registry.npmjs.org/tsx,minor; within declared ranges
+client,typescript,5.9.3,7.0.2,deferred,2026-07-08T15:55:18.431Z,https://registry.npmjs.org/typescript,major; outside at least one of declared ranges
+client,unist-util-visit,5.1.0,5.2.0,deferred,2026-10-24T18:44:36.789Z,https://registry.npmjs.org/unist-util-visit,minor; within declared ranges
+client,vite,6.4.3,8.4.0,deferred,2026-11-26T10:59:36.131Z,https://registry.npmjs.org/vite,major; outside at least one of declared ranges
+client,vite-plugin-wasm,3.5.0,3.6.0,deferred,2026-03-15T17:39:44.504Z,https://registry.npmjs.org/vite-plugin-wasm,minor; within declared ranges
+client,vitest,4.1.9,5.1.2,deferred,2026-11-25T11:52:10.118Z,https://registry.npmjs.org/vitest,major; outside at least one of declared ranges
+client,zustand,5.0.11,5.1.0,deferred,2026-11-06T14:07:48.019Z,https://registry.npmjs.org/zustand,minor; within declared ranges
+scripts/seed,@bufbuild/protobuf,2.11.0,2.17.0,deferred,2026-11-05T08:39:21.506Z,https://registry.npmjs.org/@bufbuild%2Fprotobuf,minor; within declared ranges
+scripts/seed,@connectrpc/connect,2.1.1,2.3.0,deferred,2026-10-27T11:23:36.152Z,https://registry.npmjs.org/@connectrpc%2Fconnect,minor; within declared ranges
+scripts/seed,@connectrpc/connect-node,2.1.1,2.3.0,deferred,2026-10-27T11:23:48.506Z,https://registry.npmjs.org/@connectrpc%2Fconnect-node,minor; within declared ranges
+scripts/seed,@noble/curves,1.9.7,2.4.0,deferred,2026-08-27T14:28:07.012Z,https://registry.npmjs.org/@noble%2Fcurves,major; outside at least one of declared ranges
+scripts/seed,@noble/hashes,1.8.0,2.4.0,deferred,2026-08-27T13:02:42.588Z,https://registry.npmjs.org/@noble%2Fhashes,major; outside at least one of declared ranges
+scripts/seed,@scure/bip39,1.6.0,2.4.0,deferred,2026-08-28T17:57:07.333Z,https://registry.npmjs.org/@scure%2Fbip39,major; outside at least one of declared ranges
+scripts/seed,@types/pg,8.23.1,8.23.1,current,2026-08-17T20:10:18.296Z,https://registry.npmjs.org/@types%2Fpg,
+scripts/seed,cassandra-driver,4.10.0,4.10.0,current,2026-09-23T16:20:41.860Z,https://registry.npmjs.org/cassandra-driver,
+scripts/seed,hash-wasm,4.12.0,4.13.0,deferred,2026-11-07T15:04:18.613Z,https://registry.npmjs.org/hash-wasm,minor; within declared ranges
+scripts/seed,pg,8.23.1,8.23.1,current,2026-09-30T15:39:58.489Z,https://registry.npmjs.org/pg,
+scripts/seed,tsx,4.21.0,4.23.15,deferred,2026-09-20T07:22:17.792Z,https://registry.npmjs.org/tsx,minor; within declared ranges
+scripts/seed,typescript,5.9.3,7.0.2,deferred,2026-07-08T15:55:18.431Z,https://registry.npmjs.org/typescript,major; outside at least one of declared ranges
+server,connectrpc.com/connect,v1.19.2,v1.21.1,deferred,2026-10-14T13:51:53Z GitHub published release,https://github.com/connectrpc/connect-go/releases/tag/v1.21.1,Target go.mod: 1.26.0
+server,firebase.google.com/go/v4,v4.18.0,v4.23.0,deferred,2026-11-12T03:32:29Z GitHub published release,https://github.com/firebase/firebase-admin-go/releases/tag/v4.23.0,Target go.mod: 1.26.0
+server,github.com/SherClockHolmes/webpush-go,v1.4.0,v1.4.0,current,2025-01-02T22:55:42Z GitHub published release,https://github.com/SherClockHolmes/webpush-go/releases/tag/v1.4.0,Target go.mod: 1.13
+server,github.com/alicebob/miniredis/v2,v2.36.1,v2.41.0,deferred,2026-11-25T11:35:28Z GitHub published release,https://github.com/alicebob/miniredis/releases/tag/v2.41.0,Target go.mod: 1.17
+server,github.com/coder/websocket,v1.8.15,v1.8.15,current,2026-06-15T03:38:49Z GitHub published release,https://github.com/coder/websocket/releases/tag/v1.8.15,Target go.mod: 1.23
+server,github.com/davidbyttow/govips/v2,v2.16.0,v2.20.0,deferred,2026-10-16T15:51:28Z GitHub published release,https://github.com/davidbyttow/govips/releases/tag/v2.20.0,Target go.mod: 1.25.0
+server,github.com/dyatlov/go-opengraph/opengraph,v0.0.0-20220524092352-606d7b1e5f8a,,untagged,no stable tag,https://proxy.golang.org/github.com/dyatlov/go-opengraph/opengraph/@latest,
+server,github.com/gocql/gocql,v1.7.0,v1.7.0,current,2024-09-30T15:39:07Z GitHub published release,https://github.com/gocql/gocql/releases/tag/v1.7.0,Target go.mod: 1.13
+server,github.com/golang-jwt/jwt/v5,v5.3.1,v5.3.1,current,2026-01-28T19:59:47Z GitHub published release,https://github.com/golang-jwt/jwt/releases/tag/v5.3.1,Target go.mod: 1.21
+server,github.com/jackc/pgx/v5,v5.9.2,v5.13.0,deferred,2026-11-11T18:26:36.486374Z Public Go index first-seen (not release time),https://index.golang.org/index?since=2026-11-11T18:25:18Z&limit=2000,Target go.mod: 1.25.0
+server,github.com/kelseyhightower/envconfig,v1.4.0,v1.4.0,current,2019-05-24T22:21:50Z GitHub published release,https://github.com/kelseyhightower/envconfig/releases/tag/v1.4.0,Target go.mod: (unspecified)
+server,github.com/livekit/protocol,v1.44.1-0.20260120134243-0914cc74653e,v1.55.0,deferred,2026-11-25T09:52:45.839943Z Public Go index first-seen (not release time),https://index.golang.org/index?since=2026-11-25T09:43:10Z&limit=2000,Target go.mod: 1.26.0
+server,github.com/livekit/server-sdk-go/v2,v2.13.3,v2.20.1,deferred,2026-11-25T02:37:59.201161Z Public Go index first-seen (not release time),https://index.golang.org/index?since=2026-11-25T02:21:16.537957Z&limit=2000,Target go.mod: 1.26.8
+server,github.com/minio/minio-go/v7,v7.0.98,v7.4.1,deferred,2026-10-12T23:47:58Z GitHub published release,https://github.com/minio/minio-go/releases/tag/v7.4.1,Target go.mod: 1.26.0
+server,github.com/nats-io/nats-server/v2,v2.12.6,v2.15.3,deferred,2026-11-11T12:27:18Z GitHub published release,https://github.com/nats-io/nats-server/releases/tag/v2.15.3,Target go.mod: 1.26.0
+server,github.com/nats-io/nats.go,v1.49.0,v1.56.0,deferred,2026-11-17T10:54:27Z GitHub published release,https://github.com/nats-io/nats.go/releases/tag/v1.56.0,Target go.mod: 1.26.0
+server,github.com/oklog/ulid/v2,v2.1.2,v2.1.2,current,2026-07-23T19:45:42Z GitHub published release,https://github.com/oklog/ulid/releases/tag/v2.1.2,Target go.mod: 1.15
+server,github.com/prometheus/client_golang,v1.23.2,v1.25.0,deferred,2026-10-08T13:01:56Z GitHub published release,https://github.com/prometheus/client_golang/releases/tag/v1.25.0,Target go.mod: 1.26.0
+server,github.com/redis/go-redis/v9,v9.17.3,v9.24.1,deferred,2026-11-27T13:53:16Z GitHub published release,https://github.com/redis/go-redis/releases/tag/v9.24.1,Target go.mod: 1.26.0
+server,github.com/wneessen/go-mail,v0.7.3,v0.8.2,deferred,2026-11-08T14:08:26Z GitHub published release,https://github.com/wneessen/go-mail/releases/tag/v0.8.2,Target go.mod: 1.26.10
+server,golang.org/x/crypto,v0.52.0,v0.59.0,deferred,2026-11-11T15:36:36.759077Z Public Go index first-seen (not release time),https://index.golang.org/index?since=2026-11-11T15:04:15.231444Z&limit=2000,Target go.mod: 1.26.0
+server,golang.org/x/sync,v0.20.0,v0.25.0,deferred,Known public by 2026-11-24: published google API source go.sum matches sum.golang.org. Exact publication time not asserted.,https://raw.githubusercontent.com/googleapis/google-api-go-client/v0.317.0/go.sum,Target go.mod: 1.26.0
+server,golang.org/x/text,v0.37.0,v0.44.0,deferred,2026-11-09T16:46:16.846438Z Public Go index first-seen (not release time),https://index.golang.org/index?since=2026-11-09T16:28:39Z&limit=2000,Target go.mod: 1.26.0
+server,golang.org/x/time,v0.15.0,v0.16.0,deferred,Known public by 2026-11-24: published google API source go.sum matches sum.golang.org. Exact publication time not asserted.,https://raw.githubusercontent.com/googleapis/google-api-go-client/v0.317.0/go.sum,Target go.mod: 1.26.0
+server,google.golang.org/api,v0.269.0,v0.317.0,deferred,2026-11-24T21:06:55Z GitHub published release,https://github.com/googleapis/google-api-go-client/releases/tag/v0.317.0,Target go.mod: 1.26.0
+server,google.golang.org/protobuf,v1.36.12,v1.36.12,current,2026-08-10T15:29:56Z GitHub published release,https://github.com/protocolbuffers/protobuf-go/releases/tag/v1.36.12,Target go.mod: 1.23
