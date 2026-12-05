@@ -6,10 +6,16 @@ The Meza client is a TypeScript monorepo that produces three build targets from
 shared source code:
 
 1. **Web** — Browser-only SPA served via Vite. No install required.
-2. **Desktop** — Minimal Electron stub. Full desktop features (native notifications, tray icon, auto-update) are planned.
+2. **Desktop** — Electron shell for the bundled web client, with native notifications, tray and update integration.
 3. **Core** — Headless library for third-party integrations (bots, CLI tools).
 
 ---
+
+## Desktop support on macOS
+
+Electron 45 builds require **macOS 13 Ventura or later**, on both Intel and Apple Silicon. If you use macOS 12 Monterey, keep your last compatible Meza installation. It is not removed by this change, but it cannot run the new build and will not receive updates that require Ventura. Upgrade macOS before updating Meza; do not manually replace the app with a newer DMG on Monterey.
+
+For release maintainers: both architectures read `latest-mac.yml`. The installed updater checks the feed **before** offering or downloading a ZIP. It compares Node's `os.release()` (Darwin 21 on Monterey, 22 on Ventura), not the bundle's `LSMinimumSystemVersion`. Use the desktop release workflow: it checks both ZIPs and adds `minimumSystemVersion: "22.0.0"` to the Mac feed only. Do not publish a raw builder manifest or replace the guarded feed with one. A plist setting or release note alone does not protect existing installs.
 
 ## UI Architecture: Pane-First Tiling
 
