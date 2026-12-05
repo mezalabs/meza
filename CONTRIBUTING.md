@@ -79,9 +79,9 @@ server/security/check-offline.sh
 > Use them against a local development stack, never one with data you need.
 > `task test:e2e:run -- <spec>` runs specific journeys without the wipe.
 
-If client tests fail with unrelated import or module-resolution errors, your
-`node_modules` is probably stale. Run `pnpm install --frozen-lockfile` in
-`client/` and try again.
+If a pnpm command stops with `ERR_PNPM_VERIFY_DEPS_BEFORE_RUN`, your
+`node_modules` no longer matches the lockfile. Run
+`pnpm install --frozen-lockfile` in that directory and try again.
 
 The seed tool has a focused PostgreSQL client smoke test. It requires a reachable
 PostgreSQL instance but does not require migrations or other Meza services:
@@ -156,9 +156,13 @@ dependency changes follow the same rules:
 
 - **Stable releases at least seven days old.** This covers every newly
   introduced version, transitive dependencies included. Check registry
-  publication dates, not commit dates.
+  publication dates, not commit dates. pnpm enforces this for npm packages
+  (`minimum-release-age` in `client/.npmrc` and `scripts/seed/.npmrc`); Go
+  modules need checking by hand.
 - **Security fixes are the exception.** They may use newer stable releases, and
   the transitive versions those require once their provenance has been checked.
+  Add a `minimum-release-age-exclude[]=<pkg>` line per package to the
+  relevant `.npmrc` and explain it in the PR.
 - **Pin narrowly.** No `go get -u` or unrelated bumps, and don't relax existing
   pnpm `overrides`.
 - **One coherent package family per PR**, with breaking major versions on their

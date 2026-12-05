@@ -47,9 +47,11 @@ Only one stack runs at a time. `task up` records the active project in
 worktree's containers before starting its own, because all stacks use the same
 host ports.
 
-If you start services by hand next to another stack, a process that fails to
-bind can leave tests talking to the *other* stack's ports. Before trusting an
-E2E result, check who owns the listener (`ss -lntp | grep 4080`). E2E tasks
+The web dev server uses `strictPort`, so it exits with "Port 4080 is already
+in use" instead of moving to another port. A service that fails to bind
+still leaves the other stack answering on that port, so if you start services
+by hand next to another stack, check who owns the listener before trusting an
+E2E result (`ss -lntp | grep 4080`). E2E tasks
 take `BASE_URL`, and `client/e2e/helpers/nuke.ts` reads `MEZA_DB_HOST`,
 `MEZA_DB_PORT`, `MEZA_DB_NAME`, `MEZA_DB_USER`, `MEZA_DB_PASSWORD` and
 `MEZA_REDIS_URL`. Point all of them at the same stack.

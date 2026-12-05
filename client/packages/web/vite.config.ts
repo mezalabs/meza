@@ -50,6 +50,10 @@ export default defineConfig(async () => {
     },
     server: {
       port: 4080,
+      // Fail at startup if the port is taken instead of silently moving to
+      // the next free one, which would leave 4080 (and E2E runs) pointed at
+      // another stack.
+      strictPort: true,
       host: true,
       https,
       allowedHosts: ['.share.zrok.io', '.ts.net'],
