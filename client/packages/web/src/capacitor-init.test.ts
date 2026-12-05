@@ -18,7 +18,7 @@ vi.mock('@meza/core', () => ({
   applyDeepLinkInvite: vi.fn(),
   bootstrapSession: () => bootstrapSession(),
   CapacitorBadgeAdapter: class {},
-  gatewayConnect: (token: string) => gatewayConnect(token),
+  gatewayConnect: (source: { owner: string }) => gatewayConnect(source),
   gatewayDisconnect: (opts?: { preserveReconnect?: boolean }) =>
     gatewayDisconnect(opts),
   isSessionReady: () => sessionReady,
@@ -26,8 +26,9 @@ vi.mock('@meza/core', () => ({
   startBadgeSync: vi.fn(),
   stopBadgeSync: vi.fn(),
   subscribeToPush: vi.fn(),
+  detachAuth: () => clearAuth(),
   useAuthStore: {
-    getState: () => ({ ...authState, clearAuth }),
+    getState: () => ({ ...authState, owner: 'unit', clearAuth }),
   },
 }));
 
@@ -114,7 +115,7 @@ describe('setupAppLifecycle — resume/background race', () => {
     await resume;
 
     expect(gatewayConnect).toHaveBeenCalledTimes(1);
-    expect(gatewayConnect).toHaveBeenCalledWith('tok');
+    expect(gatewayConnect).toHaveBeenCalledWith({ owner: 'unit' });
   });
 
   it('connects without bootstrapping when the session is already ready', async () => {
@@ -125,7 +126,7 @@ describe('setupAppLifecycle — resume/background race', () => {
     await fire(true);
 
     expect(bootstrapSession).not.toHaveBeenCalled();
-    expect(gatewayConnect).toHaveBeenCalledWith('tok');
+    expect(gatewayConnect).toHaveBeenCalledWith({ owner: 'unit' });
   });
 
   it('pauses with preserveReconnect on background', async () => {
@@ -196,6 +197,6 @@ describe('setupAppLifecycle — resume/background race', () => {
     bootstrapResolvers[1](true);
     await resume2;
     expect(gatewayConnect).toHaveBeenCalledTimes(1);
-    expect(gatewayConnect).toHaveBeenCalledWith('tok');
+    expect(gatewayConnect).toHaveBeenCalledWith({ owner: 'unit' });
   });
 });

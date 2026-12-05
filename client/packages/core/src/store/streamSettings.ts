@@ -33,7 +33,7 @@ export interface StreamSettingsActions {
   setContentHint: (hint: ContentHint) => void;
   setSimulcast: (enabled: boolean) => void;
   setDefaultQuality: (quality: ViewerQuality) => void;
-  reset: () => void;
+  reset: (localOnly?: boolean) => void;
 }
 
 // ---------------------------------------------------------------------------
@@ -141,9 +141,9 @@ export const useStreamSettingsStore = create<
       saveToStorage(get());
     },
 
-    reset: () => {
+    reset: (localOnly = false) => {
       try {
-        localStorage.removeItem(STREAM_SETTINGS_KEY);
+        if (!localOnly) localStorage.removeItem(STREAM_SETTINGS_KEY);
       } catch {
         // Ignore
       }

@@ -26,17 +26,24 @@
  * origin, which could also read sessionStorage directly.
  */
 
+import { prepareMaterial } from '../auth/login-material.ts';
+import {
+  assertAttached,
+  boundOwner,
+  currentAuth,
+  repository,
+} from '../store/auth.ts';
 import { isCapacitor, isElectron } from '../utils/platform.ts';
 import {
   clearChannelKeyCache,
-  flushChannelKeys,
   initChannelKeys,
   loadCachedChannelKeys,
 } from './channel-keys.ts';
 import { restoreIdentity } from './credentials.ts';
+import { aesGcmDecrypt, aesGcmEncrypt } from './keys.ts';
 import type { IdentityKeypair } from './primitives.ts';
 import { clearAesKeyCache } from './primitives.ts';
-import { clearCryptoStorage } from './storage.ts';
+import { loadChannelKeys } from './storage.ts';
 
 let sessionReady = false;
 let bootstrapPromise: Promise<boolean> | null = null;
@@ -48,7 +55,9 @@ const MK_STORAGE_KEY = 'meza-mk';
 /** sessionStorage key for the ephemeral session wrapping key. */
 const SK_SESSION_KEY = 'meza-sk';
 /** BroadcastChannel name for cross-tab session key sharing. */
-const SESSION_SYNC_CHANNEL = 'meza-session-sync';
+const sessionChannel = (owner: string) => `meza-session-sync:${owner}`;
+let cryptoOwner: string | null = null;
+let bootstrapEpoch = 0;
 /** How long a new tab waits for a session key response from another tab. */
 const SESSION_KEY_REQUEST_TIMEOUT_MS = 1_000;
 
@@ -92,11 +101,11 @@ let syncChannel: BroadcastChannel | null = null;
  * Request the session key from another open tab. Returns the base64-encoded
  * session key if a tab responds within the timeout, or null otherwise.
  */
-function requestSessionKeyFromPeer(): Promise<string | null> {
+function requestSessionKeyFromPeer(owner: string): Promise<string | null> {
   if (typeof BroadcastChannel === 'undefined') return Promise.resolve(null);
 
   try {
-    const ch = new BroadcastChannel(SESSION_SYNC_CHANNEL);
+    const ch = new BroadcastChannel(sessionChannel(owner));
     return new Promise((resolve) => {
       const timer = setTimeout(() => {
         ch.onmessage = null;
@@ -136,18 +145,19 @@ function requestSessionKeyFromPeer(): Promise<string | null> {
  * - `session-teardown`: another tab logged out. Tear down the local session
  *   and notify the `onSessionTeardown` callback so the app can clear auth.
  */
-function startSessionKeyResponder(): void {
-  if (typeof BroadcastChannel === 'undefined') return;
+function startSessionKeyResponder(owner: string): void {
+  if (typeof BroadcastChannel === 'undefined' || isElectron() || isCapacitor())
+    return;
   if (syncChannel) return;
 
   try {
-    syncChannel = new BroadcastChannel(SESSION_SYNC_CHANNEL);
+    syncChannel = new BroadcastChannel(sessionChannel(owner));
   } catch {
     return;
   }
 
   syncChannel.onmessage = (event: MessageEvent) => {
-    if (!isSessionSyncMessage(event.data)) return;
+    if (cryptoOwner !== owner || !isSessionSyncMessage(event.data)) return;
 
     switch (event.data.type) {
       case 'session-key-request': {
@@ -171,11 +181,8 @@ function startSessionKeyResponder(): void {
       }
 
       case 'session-teardown': {
-        // Another tab logged out — tear down our session too.
-        // Pass broadcast=false to avoid re-broadcasting back.
-        teardownSession(false).then(() => {
-          for (const cb of teardownListeners) cb();
-        });
+        // Notification only. The app reconciles the committed owner before detaching.
+        for (const cb of teardownListeners) cb();
         break;
       }
     }
@@ -194,10 +201,13 @@ function stopSessionKeyResponder(): void {
  * Broadcast a session-key-update to all other tabs so they update their
  * sessionStorage with the new wrapping key after master key re-encryption.
  */
-function broadcastSessionKeyUpdate(sessionKeyBase64: string): void {
+function broadcastSessionKeyUpdate(
+  sessionKeyBase64: string,
+  owner: string,
+): void {
   if (typeof BroadcastChannel === 'undefined') return;
   try {
-    const ch = new BroadcastChannel(SESSION_SYNC_CHANNEL);
+    const ch = new BroadcastChannel(sessionChannel(owner));
     ch.postMessage({
       type: 'session-key-update',
       key: sessionKeyBase64,
@@ -211,10 +221,10 @@ function broadcastSessionKeyUpdate(sessionKeyBase64: string): void {
 /**
  * Broadcast a session-teardown to all other tabs so they log out too.
  */
-function broadcastSessionTeardown(): void {
+function broadcastSessionTeardown(owner: string): void {
   if (typeof BroadcastChannel === 'undefined') return;
   try {
-    const ch = new BroadcastChannel(SESSION_SYNC_CHANNEL);
+    const ch = new BroadcastChannel(sessionChannel(owner));
     ch.postMessage({ type: 'session-teardown' } satisfies SessionSyncMessage);
     ch.close();
   } catch {
@@ -291,7 +301,7 @@ function fromBase64(encoded: string): Uint8Array {
  *
  * Format in localStorage: base64( iv(12) || ciphertext(32 + 16 GCM tag) )
  */
-async function storeMasterKey(key: Uint8Array): Promise<void> {
+async function storeMasterKey(key: Uint8Array, owner: string): Promise<void> {
   const ls = persistentStorage();
   const ss = ephemeralStorage();
   if (!ls || !ss) return;
@@ -322,11 +332,12 @@ async function storeMasterKey(key: Uint8Array): Promise<void> {
   blob.set(ciphertext, 12);
 
   const sessionKeyBase64 = toBase64(sessionKey);
-  ss.setItem(SK_SESSION_KEY, sessionKeyBase64);
-  ls.setItem(MK_STORAGE_KEY, toBase64(blob));
+  assertAttached(owner);
+  await repository().storeWrapping(owner, toBase64(blob), sessionKeyBase64);
+  assertAttached(owner);
 
   // Notify other tabs so they update their sessionStorage with the new key
-  broadcastSessionKeyUpdate(sessionKeyBase64);
+  broadcastSessionKeyUpdate(sessionKeyBase64, owner);
 }
 
 /**
@@ -336,7 +347,7 @@ async function storeMasterKey(key: Uint8Array): Promise<void> {
  * Returns `null` if no session key is available, which forces
  * re-authentication.
  */
-async function loadMasterKey(): Promise<Uint8Array | null> {
+async function loadMasterKey(owner: string): Promise<Uint8Array | null> {
   const ls = persistentStorage();
   const ss = ephemeralStorage();
   if (!ls || !ss) return null;
@@ -348,7 +359,7 @@ async function loadMasterKey(): Promise<Uint8Array | null> {
 
   // New tab: sessionStorage is empty. Ask another open tab for the session key.
   if (!storedSk) {
-    const peerKey = await requestSessionKeyFromPeer();
+    const peerKey = await requestSessionKeyFromPeer(owner);
     if (!peerKey) return null;
     storedSk = peerKey;
   }
@@ -379,7 +390,8 @@ async function loadMasterKey(): Promise<Uint8Array | null> {
 
     // Only persist the session key after successful decryption — prevents
     // a poisoned BroadcastChannel response from causing persistent failures.
-    ss.setItem(SK_SESSION_KEY, storedSk);
+    assertAttached(owner);
+    if (!isCapacitor() && !isElectron()) ss.setItem(SK_SESSION_KEY, storedSk);
 
     return new Uint8Array(plaintext);
   } catch {
@@ -388,11 +400,59 @@ async function loadMasterKey(): Promise<Uint8Array | null> {
   }
 }
 
-function clearMasterKey(): void {
-  const ls = persistentStorage();
-  if (ls) ls.removeItem(MK_STORAGE_KEY);
-  const ss = ephemeralStorage();
-  if (ss) ss.removeItem(SK_SESSION_KEY);
+// Password change retains this login's tab wrapping key. A running peer sees
+// a new encrypted master blob on its next cache operation, even if suspended
+// during the change; an already encrypted write cannot cross the rekey CAS.
+async function readMaterial(owner: string) {
+  assertAttached(owner);
+  const wrapped = persistentStorage()?.getItem(MK_STORAGE_KEY);
+  const key = await loadMasterKey(owner);
+  assertAttached(owner);
+  if (
+    !key ||
+    !wrapped ||
+    persistentStorage()?.getItem(MK_STORAGE_KEY) !== wrapped
+  )
+    throw new Error('Local key material changed');
+  return { key, wrapped };
+}
+export async function replaceIdentityMaterial(
+  owner: string,
+  newMaster: Uint8Array,
+  iv: Uint8Array,
+  encrypted: Uint8Array,
+) {
+  const old = await readMaterial(owner);
+  const wrapping = ephemeralStorage()?.getItem(SK_SESSION_KEY);
+  if (!wrapping) throw new Error('Missing tab key');
+  const material = await prepareMaterial(
+    newMaster,
+    iv,
+    encrypted,
+    fromBase64(wrapping),
+  );
+  const repo = repository();
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const revision = await repo.cacheRevision(owner, old.wrapped);
+    const cached = await loadChannelKeys();
+    let replacement = null;
+    if (cached) {
+      const plain = await aesGcmDecrypt(
+        old.key,
+        cached.encryptedKeys,
+        cached.iv,
+      );
+      try {
+        const blob = await aesGcmEncrypt(newMaster, plain);
+        replacement = { iv: blob.iv, encryptedKeys: blob.ciphertext };
+      } finally {
+        plain.fill(0);
+      }
+    }
+    if (await repo.rekey(owner, old.wrapped, revision, material, replacement))
+      return;
+  }
+  throw new Error('Local cache changed during password update');
 }
 
 /**
@@ -407,31 +467,54 @@ function clearMasterKey(): void {
 export async function bootstrapSession(
   masterKey?: Uint8Array,
 ): Promise<boolean> {
+  const owner = boundOwner();
+  assertAttached(owner);
+  if (cryptoOwner !== owner) {
+    if (cryptoOwner) {
+      await teardownSession(false);
+      assertAttached(owner);
+    }
+    cryptoOwner = owner;
+  }
   if (sessionReady) return true;
   if (bootstrapPromise) return bootstrapPromise;
-
-  bootstrapPromise = doBootstrap(masterKey).finally(() => {
-    bootstrapPromise = null;
+  const epoch = bootstrapEpoch;
+  bootstrapPromise = doBootstrap(owner, epoch, masterKey).finally(() => {
+    if (epoch === bootstrapEpoch) bootstrapPromise = null;
   });
   return bootstrapPromise;
 }
-
-async function doBootstrap(masterKey?: Uint8Array): Promise<boolean> {
-  if (sessionReady) return true;
-
-  const key = masterKey ?? (await loadMasterKey());
-  if (!key) return false;
-
+async function doBootstrap(
+  owner: string,
+  epoch: number,
+  masterKey?: Uint8Array,
+): Promise<boolean> {
+  let wrapped = persistentStorage()?.getItem(MK_STORAGE_KEY);
+  const key = masterKey ?? (await loadMasterKey(owner));
+  if (!key || epoch !== bootstrapEpoch) return false;
   const restored = await restoreIdentity(key);
-  if (!restored) return false;
-
-  // Cache master key (encrypted) in localStorage for page reloads
-  if (masterKey) await storeMasterKey(masterKey);
-
+  if (!restored || epoch !== bootstrapEpoch) return false;
+  assertAttached(owner);
+  if (masterKey) {
+    await storeMasterKey(masterKey, owner);
+    wrapped = persistentStorage()?.getItem(MK_STORAGE_KEY);
+  }
+  if (!wrapped || persistentStorage()?.getItem(MK_STORAGE_KEY) !== wrapped)
+    return false;
+  if (epoch !== bootstrapEpoch) return false;
   identity = restored;
 
   // Initialize channel keys module with identity + master key
-  initChannelKeys(restored, key);
+  let cached = { key, wrapped };
+  initChannelKeys(restored, owner, async () => {
+    if (cached.wrapped !== persistentStorage()?.getItem(MK_STORAGE_KEY)) {
+      const next = await readMaterial(owner);
+      if (!(await restoreIdentity(next.key)))
+        throw new Error('Invalid local key material');
+      cached = next;
+    }
+    return cached;
+  });
 
   // Load cached channel keys from IndexedDB
   try {
@@ -440,10 +523,15 @@ async function doBootstrap(masterKey?: Uint8Array): Promise<boolean> {
     console.error('[E2EE] loadCachedChannelKeys failed:', err);
   }
 
+  if (epoch !== bootstrapEpoch) return false;
+  assertAttached(owner);
+  await currentAuth(owner);
+  if (epoch !== bootstrapEpoch) return false;
+  assertAttached(owner);
   sessionReady = true;
 
   // Start responding to session key requests from new tabs
-  startSessionKeyResponder();
+  startSessionKeyResponder(owner);
 
   // Notify any hooks waiting for the session to become ready
   for (const cb of readyListeners) cb();
@@ -459,34 +547,21 @@ async function doBootstrap(masterKey?: Uint8Array): Promise<boolean> {
  *   Set to false when responding to a cross-tab teardown to avoid loops.
  */
 export async function teardownSession(broadcast = true): Promise<void> {
-  // Only broadcast if we have an active session — prevents re-broadcasting
-  // when the auth store subscription triggers a second teardown after
-  // a cross-tab teardown callback calls clearAuth().
-  if (broadcast && sessionReady) broadcastSessionTeardown();
-
-  // Flush any pending channel key persistence
+  // Local detach must never flush or erase resources owned by another page.
+  if (broadcast && sessionReady && cryptoOwner)
+    broadcastSessionTeardown(cryptoOwner);
+  bootstrapEpoch++;
+  bootstrapPromise = null;
+  cryptoOwner = null;
   try {
-    await flushChannelKeys();
+    if (!isElectron() && !isCapacitor())
+      ephemeralStorage()?.removeItem(SK_SESSION_KEY);
   } catch {
-    // Best-effort
-  }
-  // Clear search indexes and terminate worker
-  try {
-    const { resetSearchState } = await import('../search/indexer.ts');
-    await resetSearchState();
-  } catch {
-    // Best-effort — search module may not be loaded
+    // Denied storage must not prevent dropping identity and keys in memory.
   }
   clearChannelKeyCache();
   clearAesKeyCache();
-  clearMasterKey();
   stopSessionKeyResponder();
-  // Wipe IndexedDB crypto state (encrypted bundles + channel key cache)
-  try {
-    await clearCryptoStorage();
-  } catch {
-    // Best-effort — IndexedDB may not be available
-  }
   identity = null;
   sessionReady = false;
   readyListeners.length = 0;

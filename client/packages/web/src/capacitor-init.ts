@@ -14,6 +14,7 @@ import {
   applyDeepLinkInvite,
   bootstrapSession,
   CapacitorBadgeAdapter,
+  detachAuth,
   gatewayConnect,
   gatewayDisconnect,
   isSessionReady,
@@ -87,8 +88,8 @@ export function setupAppLifecycle(
 ): void {
   App.addListener('appStateChange', async ({ isActive }) => {
     const myGen = ++lifecycleGen;
-    const { isAuthenticated, accessToken } = useAuthStore.getState();
-    if (!isAuthenticated || !accessToken) return;
+    const { isAuthenticated, accessToken, owner } = useAuthStore.getState();
+    if (!isAuthenticated || !accessToken || !owner) return;
 
     if (!isActive) {
       // Pause, don't fully reset: keep reconnect state so resuming treats the
@@ -110,11 +111,11 @@ export function setupAppLifecycle(
       // event; the newer invocation already handled the current state.
       if (myGen !== lifecycleGen) return;
       if (!ok) {
-        useAuthStore.getState().clearAuth();
+        detachAuth(owner);
         return;
       }
     }
-    gatewayConnect(accessToken);
+    await gatewayConnect({ owner });
   });
 }
 

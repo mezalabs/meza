@@ -42,7 +42,12 @@ import {
 } from '../search/search-service.ts';
 import type { SoundType } from '../sound/SoundManager.ts';
 import { soundManager } from '../sound/SoundManager.ts';
-import { useAuthStore } from '../store/auth.ts';
+import {
+  assertAttached,
+  boundOwner,
+  currentAuth,
+  useAuthStore,
+} from '../store/auth.ts';
 import { useBlockStore } from '../store/blocks.ts';
 import { useChannelGroupStore } from '../store/channel-groups.ts';
 import { useChannelStore } from '../store/channels.ts';
@@ -113,6 +118,15 @@ let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 let reconnectDelay = 1000;
 let reconnectAttempts = 0;
 let generation = 0;
+// Retry the login that owned the socket, never whichever login is current
+// when a timer, connectivity event, or delayed open eventually runs.
+let socketOwner: string | null = null;
+let identified = false;
+
+function attached(owner: string) {
+  const auth = useAuthStore.getState();
+  return auth.owner === owner && auth.isAuthenticated && !!auth.accessToken;
+}
 let lastHeartbeatAck = 0;
 let hasConnectedBefore = false;
 let lastRedistributeTime = 0;
@@ -197,16 +211,18 @@ async function getOrFetchPublicKey(userId: string): Promise<Uint8Array | null> {
     return cached.key;
   }
   try {
+    const owner = boundOwner();
     const keys = await getPublicKeys([userId]);
+    assertAttached(owner);
     const pk = keys[userId];
     if (pk) {
       signingKeyCache.set(userId, { key: pk, fetchedAt: Date.now() });
 
       // Key change detection: compare against persistent cache
-      const result = await cachePublicKey(userId, pk);
+      const result = await cachePublicKey(userId, pk, owner);
       if (result === 'changed') {
         console.warn(`[E2EE] identity key changed for user ${userId}`);
-        await clearVerification(userId);
+        await clearVerification(userId, owner);
       }
 
       return pk;
@@ -369,23 +385,32 @@ function sendEnvelope(
   op: GatewayOpCode,
   payload: Uint8Array = new Uint8Array(),
 ) {
-  if (!ws || ws.readyState !== WebSocket.OPEN) return;
+  if (!identified || !ws || ws.readyState !== WebSocket.OPEN) return;
   const env = create(GatewayEnvelopeSchema, { op, payload, sequence: 0n });
   ws.send(toBinary(GatewayEnvelopeSchema, env));
 }
 
-export function connect(token: string) {
+export async function connect({ owner }: { owner: string }) {
+  if (!attached(owner)) return;
   // Tear down any prior socket but preserve reconnect state: a connect() that
   // follows an earlier successful session (network blip, app resume) is a
   // reconnect, so the next READY should bump reconnectCount and refetch. Only
   // an explicit external disconnect (logout) resets that flag.
   disconnect({ preserveReconnect: true });
-  const gen = ++generation;
+  const gen = generation;
+  socketOwner = owner;
 
   const gw = useGatewayStore.getState();
   gw.setStatus('connecting');
   gw.setLastError(null);
 
+  try {
+    await currentAuth(owner);
+  } catch {
+    if (generation === gen) disconnect();
+    return;
+  }
+  if (generation !== gen || !attached(owner)) return;
   const base = getBaseUrl();
   let wsUrl: string;
   if (base) {
@@ -396,12 +421,36 @@ export function connect(token: string) {
     const wsProto = location.protocol === 'https:' ? 'wss:' : 'ws:';
     wsUrl = `${wsProto}//${location.host}/ws`;
   }
-  const socket = new WebSocket(wsUrl);
+  let socket: WebSocket;
+  try {
+    socket = new WebSocket(wsUrl);
+  } catch {
+    gw.setLastError('Could not open gateway socket');
+    gw.setStatus('disconnected');
+    return;
+  }
   socket.binaryType = 'arraybuffer';
   ws = socket;
 
-  socket.onopen = () => {
-    if (gen !== generation) return;
+  socket.onopen = async () => {
+    if (gen !== generation || ws !== socket) return;
+    // Opening is asynchronous: the original bearer may have rotated, or a
+    // peer may have replaced the login without notifying this document.
+    let token: string;
+    try {
+      token = (await currentAuth(owner)).tuple.accessToken;
+    } catch {
+      if (gen === generation && ws === socket) disconnect();
+      return;
+    }
+    if (
+      gen !== generation ||
+      ws !== socket ||
+      !attached(owner) ||
+      socket.readyState !== WebSocket.OPEN
+    )
+      return;
+    identified = true;
     // V1 simplification: IDENTIFY uses JSON-in-protobuf instead of a dedicated
     // proto message type. The outer envelope is protobuf (GatewayEnvelope), but
     // the auth payload is JSON text encoded as bytes. The server-side
@@ -432,14 +481,16 @@ export function connect(token: string) {
   };
 
   socket.onmessage = (e: MessageEvent) => {
-    if (gen !== generation) return;
+    if (!identified || gen !== generation || ws !== socket) return;
     const data = new Uint8Array(e.data as ArrayBuffer);
     const env = fromBinary(GatewayEnvelopeSchema, data);
     dispatch(env.op, env.payload);
   };
 
   socket.onclose = (e?: CloseEvent) => {
-    if (gen !== generation) return;
+    if (gen !== generation || ws !== socket) return;
+    ws = null;
+    identified = false;
     stopHeartbeat();
     useGatewayStore
       .getState()
@@ -1188,6 +1239,9 @@ function stopHeartbeat() {
 }
 
 function scheduleReconnect() {
+  const owner = socketOwner;
+  const gen = generation;
+  if (!owner) return;
   // Skip reconnect attempts when offline — the 'online' listener will trigger reconnect
   if (!isOnline) {
     useGatewayStore.getState().setStatus('reconnecting');
@@ -1200,8 +1254,7 @@ function scheduleReconnect() {
   gw.setReconnectAttempt(reconnectAttempts);
   if (reconnectTimer) clearTimeout(reconnectTimer);
   reconnectTimer = setTimeout(() => {
-    const freshToken = useAuthStore.getState().accessToken;
-    if (freshToken) connect(freshToken);
+    if (gen === generation) void connect({ owner });
   }, reconnectDelay);
   reconnectDelay = Math.min(reconnectDelay * 2, 30_000);
 }
@@ -1218,9 +1271,12 @@ function scheduleReconnect() {
  *   with no spurious refetch.
  */
 export function disconnect(opts?: { preserveReconnect?: boolean }) {
-  updatePresence(PresenceStatus.OFFLINE);
+  if (socketOwner && attached(socketOwner))
+    updatePresence(PresenceStatus.OFFLINE);
   usePresenceStore.getState().setMyStatus(PresenceStatus.OFFLINE);
   generation++;
+  socketOwner = null;
+  identified = false;
   stopHeartbeat();
   if (overrideExpiryTimer) {
     clearTimeout(overrideExpiryTimer);
@@ -1239,6 +1295,8 @@ export function disconnect(opts?: { preserveReconnect?: boolean }) {
   signingKeyCache.clear();
   lastHeartbeatAck = 0;
   if (!opts?.preserveReconnect) {
+    reconnectDelay = 1000;
+    reconnectAttempts = 0;
     hasConnectedBefore = false;
     lastReconnectRefetch = 0;
   }
@@ -1254,8 +1312,7 @@ if (typeof window !== 'undefined') {
       // Network returned — reset backoff and attempt immediately
       reconnectDelay = 1000;
       if (reconnectTimer) clearTimeout(reconnectTimer);
-      const freshToken = useAuthStore.getState().accessToken;
-      if (freshToken) connect(freshToken);
+      if (socketOwner) void connect({ owner: socketOwner });
     }
   });
 
@@ -1275,8 +1332,7 @@ if (typeof window !== 'undefined') {
       // Tab became visible while reconnecting — reset backoff for fast retry
       reconnectDelay = 1000;
       if (reconnectTimer) clearTimeout(reconnectTimer);
-      const freshToken = useAuthStore.getState().accessToken;
-      if (freshToken) connect(freshToken);
+      if (socketOwner) void connect({ owner: socketOwner });
     } else if (status === 'connected' && ws) {
       // If connected but heartbeat ACK is stale, force reconnect
       if (lastHeartbeatAck > 0 && Date.now() - lastHeartbeatAck > 45_000) {

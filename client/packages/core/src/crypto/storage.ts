@@ -11,7 +11,7 @@
 
 const DB_NAME = 'meza-crypto';
 const DB_VERSION = 5;
-const STORE_KEY_BUNDLE = 'key-bundle';
+export const STORE_KEY_BUNDLE = 'key-bundle';
 const STORE_CHANNEL_KEYS = 'channel-keys';
 const STORE_CACHED_KEYS = 'cached-keys';
 const STORE_VERIFICATION = 'verification';
@@ -45,18 +45,31 @@ export interface VerificationRecord {
 let dbInstance: IDBDatabase | null = null;
 let dbPromise: Promise<IDBDatabase> | null = null;
 
-function getDB(): Promise<IDBDatabase> {
+export { getDB as getCryptoDB };
+
+async function getDB(): Promise<IDBDatabase> {
   if (typeof indexedDB === 'undefined') {
-    return Promise.reject(
-      new Error('indexedDB is not available in this environment'),
-    );
+    throw new Error('indexedDB is not available in this environment');
   }
-  if (dbInstance) return Promise.resolve(dbInstance);
+  if (dbInstance) return dbInstance;
   if (dbPromise) return dbPromise;
 
+  const request = indexedDB.open(DB_NAME, DB_VERSION);
   dbPromise = new Promise<IDBDatabase>((resolve, reject) => {
-    const request = indexedDB.open(DB_NAME, DB_VERSION);
+    let abandoned = false;
+    const fail = (message: string) => {
+      if (abandoned) return;
+      abandoned = true;
+      clearTimeout(timer);
+      dbPromise = null;
+      reject(new Error(message));
+    };
+    const timer = setTimeout(() => fail('IndexedDB open timed out'), 5000);
     request.onupgradeneeded = (event) => {
+      if (abandoned) {
+        request.transaction?.abort();
+        return;
+      }
       const db = request.result;
       const oldVersion = event.oldVersion;
 
@@ -89,37 +102,25 @@ function getDB(): Promise<IDBDatabase> {
         }
       }
     };
-    request.onblocked = () => {
-      // Another tab holds an older version of the DB open.  Close our
-      // singleton (if any) so the upgrade can proceed once the other
-      // tab is closed, and reject so callers don't hang forever.
-      dbPromise = null;
-      reject(
-        new Error(
-          'IndexedDB upgrade blocked — close other Meza tabs and retry',
-        ),
-      );
-    };
+    request.onblocked = () =>
+      fail('IndexedDB upgrade blocked — close other Meza tabs and retry');
+    request.onerror = () => fail('IndexedDB open failed');
     request.onsuccess = () => {
-      dbInstance = request.result;
-      // Reset singleton if the connection is unexpectedly closed.
-      dbInstance.onclose = () => {
-        dbInstance = null;
-        dbPromise = null;
+      const db = request.result;
+      if (abandoned) {
+        db.close();
+        return;
+      }
+      clearTimeout(timer);
+      dbInstance = db;
+      db.onclose = db.onversionchange = () => {
+        db.close();
+        if (dbInstance === db) {
+          dbInstance = null;
+          dbPromise = null;
+        }
       };
-      // Close this connection when another context (tab, HMR reload)
-      // requests a higher DB version.  Without this the upgrade request
-      // in the other context gets blocked indefinitely.
-      dbInstance.onversionchange = () => {
-        dbInstance?.close();
-        dbInstance = null;
-        dbPromise = null;
-      };
-      resolve(dbInstance);
-    };
-    request.onerror = () => {
-      dbPromise = null;
-      reject(request.error);
+      resolve(db);
     };
   });
 
@@ -353,7 +354,9 @@ export async function clearCryptoStorage(): Promise<void> {
     ];
     const tx = db.transaction(stores, 'readwrite');
     for (const name of stores) {
-      tx.objectStore(name).clear();
+      // The v5 bundle store also contains the non-secret login fence.
+      if (name === STORE_KEY_BUNDLE) tx.objectStore(name).delete('current');
+      else tx.objectStore(name).clear();
     }
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);

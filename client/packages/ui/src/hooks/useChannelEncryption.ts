@@ -95,15 +95,17 @@ export function useChannelEncryption(channelId: string): ChannelEncryption {
     // If it returns false (no master key), the session will never be ready
     // for this page load — mark ready so the composer isn't blocked.
     let cancelled = false;
-    bootstrapSession().then((ok) => {
-      if (cancelled) return;
-      if (!ok) {
-        // Session can't bootstrap (no master key in sessionStorage).
-        // Mark ready so the composer isn't blocked, but record why.
-        setUnavailableReason('no-session');
-        setReady(true);
-      }
-    });
+    bootstrapSession()
+      .catch(() => false)
+      .then((ok) => {
+        if (cancelled) return;
+        if (!ok) {
+          // Session can't bootstrap (no master key in sessionStorage).
+          // Mark ready so the composer isn't blocked, but record why.
+          setUnavailableReason('no-session');
+          setReady(true);
+        }
+      });
 
     return () => {
       cancelled = true;

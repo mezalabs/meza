@@ -20,6 +20,20 @@ import { useTypingStore } from '../store/typing.ts';
 import { useVoiceStore } from '../store/voice.ts';
 
 // ---------------------------------------------------------------------------
+// Isolate the frame dispatch/backoff suite from IndexedDB and its clock.
+// The independent-document tests exercise currentAuth and the real repository.
+vi.mock('../store/auth.ts', async (importOriginal) => {
+  const auth = await importOriginal<typeof import('../store/auth.ts')>();
+  return {
+    ...auth,
+    currentAuth: async (owner: string) => {
+      auth.assertAttached(owner);
+      return {
+        tuple: { accessToken: auth.useAuthStore.getState().accessToken },
+      };
+    },
+  };
+});
 // Mock the presence API so it never makes real network calls
 // ---------------------------------------------------------------------------
 vi.mock('../api/presence.ts', () => ({
@@ -91,7 +105,7 @@ function createMockWebSocketClass() {
 // ---------------------------------------------------------------------------
 function openSocket(sock: MockWebSocket) {
   sock.readyState = 1; // OPEN
-  sock.onopen?.({});
+  return sock.onopen?.({});
 }
 
 // ---------------------------------------------------------------------------
@@ -163,10 +177,11 @@ beforeEach(() => {
     error: {},
   });
   useAuthStore.setState({
-    accessToken: null,
+    owner: 'unit',
+    accessToken: 'tok',
     refreshToken: null,
     user: null,
-    isAuthenticated: false,
+    isAuthenticated: true,
     isLoading: false,
     error: null,
   });
@@ -223,9 +238,9 @@ afterEach(async () => {
 describe('gateway', () => {
   async function connectAndOpen(): Promise<MockWebSocket> {
     const { connect } = await import('./gateway.ts');
-    connect('tok');
+    await connect({ owner: 'unit' });
     const sock = latestSocket();
-    openSocket(sock);
+    await openSocket(sock);
     return sock;
   }
 
@@ -235,7 +250,7 @@ describe('gateway', () => {
   describe('connection lifecycle', () => {
     it('creates a WebSocket with the correct wss URL and arraybuffer type', async () => {
       const { connect } = await import('./gateway.ts');
-      connect('tok-123');
+      await connect({ owner: 'unit' });
 
       const sock = latestSocket();
       expect(sock.url).toBe('wss://example.com/ws');
@@ -245,17 +260,17 @@ describe('gateway', () => {
     it('uses ws: protocol when page is served over http:', async () => {
       vi.stubGlobal('location', { protocol: 'http:', host: 'localhost:3000' });
       const { connect } = await import('./gateway.ts');
-      connect('tok');
+      await connect({ owner: 'unit' });
 
       expect(latestSocket().url).toBe('ws://localhost:3000/ws');
     });
 
     it('closes the previous socket when connect is called again', async () => {
       const { connect } = await import('./gateway.ts');
-      connect('tok-1');
+      await connect({ owner: 'unit' });
       const first = latestSocket();
 
-      connect('tok-2');
+      await connect({ owner: 'unit' });
       expect(first.close).toHaveBeenCalled();
     });
   });
@@ -266,19 +281,48 @@ describe('gateway', () => {
   describe('IDENTIFY on open', () => {
     it('sends an IDENTIFY envelope containing the token when the socket opens', async () => {
       const { connect } = await import('./gateway.ts');
-      connect('my-secret-token');
+      await connect({ owner: 'unit' });
 
       const sock = latestSocket();
-      openSocket(sock);
+      await openSocket(sock);
 
       const env = lastSentEnvelope(sock);
       expect(env).not.toBeNull();
       expect(env?.op).toBe(GatewayOpCode.GATEWAY_OP_IDENTIFY);
 
       const identifyJson = JSON.parse(new TextDecoder().decode(env?.payload));
-      expect(identifyJson).toEqual({ token: 'my-secret-token' });
+      expect(identifyJson.token === useAuthStore.getState().accessToken).toBe(
+        true,
+      );
     });
 
+    it('does not send if another same-owner connect supersedes an open during validation', async () => {
+      const { connect } = await import('./gateway.ts');
+      await connect({ owner: 'unit' });
+      const first = latestSocket();
+      const pending = openSocket(first);
+      await connect({ owner: 'unit' });
+      await pending;
+      expect(first.send).not.toHaveBeenCalled();
+      const second = latestSocket();
+      await openSocket(second);
+      expect(second.send).toHaveBeenCalledTimes(1);
+    });
+
+    it('ignores a manual reconnect from a superseded login without disturbing the current socket', async () => {
+      const { connect } = await import('./gateway.ts');
+      const staleIntent = { owner: 'unit' };
+      await connect(staleIntent);
+      useAuthStore.setState({ owner: 'replacement' });
+      await connect({ owner: 'replacement' });
+      const winner = latestSocket();
+      const before = sockets.length;
+      await connect(staleIntent);
+      expect(sockets.length).toBe(before);
+      expect(winner.close).not.toHaveBeenCalled();
+      await openSocket(winner);
+      expect(winner.send).toHaveBeenCalledTimes(1);
+    });
     it('resets reconnect delay on successful open', async () => {
       const sock = await connectAndOpen();
 
@@ -290,7 +334,7 @@ describe('gateway', () => {
       useAuthStore.setState({ accessToken: 'tok' });
 
       const countBefore = sockets.length;
-      vi.advanceTimersByTime(1000);
+      await vi.advanceTimersByTimeAsync(1000);
 
       // A new socket should have been created (reconnect fired)
       expect(sockets.length).toBeGreaterThan(countBefore);
@@ -308,7 +352,7 @@ describe('gateway', () => {
       sock.send.mockClear();
 
       // Advance 30s -> first heartbeat
-      vi.advanceTimersByTime(30_000);
+      await vi.advanceTimersByTimeAsync(30_000);
       expect(sock.send).toHaveBeenCalledTimes(1);
       let env = lastSentEnvelope(sock);
       expect(env?.op).toBe(GatewayOpCode.GATEWAY_OP_HEARTBEAT);
@@ -317,7 +361,7 @@ describe('gateway', () => {
       deliverEnvelope(sock, GatewayOpCode.GATEWAY_OP_HEARTBEAT_ACK);
 
       // Advance another 30s -> second heartbeat
-      vi.advanceTimersByTime(30_000);
+      await vi.advanceTimersByTimeAsync(30_000);
       expect(sock.send).toHaveBeenCalledTimes(2);
       env = lastSentEnvelope(sock);
       expect(env?.op).toBe(GatewayOpCode.GATEWAY_OP_HEARTBEAT);
@@ -331,7 +375,7 @@ describe('gateway', () => {
       sock.onclose?.();
 
       // Advance well past a heartbeat interval -- nothing should be sent
-      vi.advanceTimersByTime(60_000);
+      await vi.advanceTimersByTimeAsync(60_000);
       expect(sock.send).not.toHaveBeenCalled();
     });
   });
@@ -1133,10 +1177,10 @@ describe('gateway', () => {
       sock.onclose?.();
       const countAfterClose1 = sockets.length;
 
-      vi.advanceTimersByTime(999);
+      await vi.advanceTimersByTimeAsync(999);
       expect(sockets.length).toBe(countAfterClose1); // not yet
 
-      vi.advanceTimersByTime(1);
+      await vi.advanceTimersByTimeAsync(1);
       expect(sockets.length).toBeGreaterThan(countAfterClose1); // reconnected
 
       // The reconnected socket was created by connect(), which first
@@ -1146,10 +1190,10 @@ describe('gateway', () => {
       sock2.onclose?.();
       const countAfterClose2 = sockets.length;
 
-      vi.advanceTimersByTime(1999);
+      await vi.advanceTimersByTimeAsync(1999);
       expect(sockets.length).toBe(countAfterClose2); // not yet
 
-      vi.advanceTimersByTime(1);
+      await vi.advanceTimersByTimeAsync(1);
       expect(sockets.length).toBeGreaterThan(countAfterClose2); // reconnected at 2s
     });
 
@@ -1165,7 +1209,7 @@ describe('gateway', () => {
       // keeps incrementing.
       for (let i = 0; i < 10; i++) {
         sock.onclose?.();
-        vi.advanceTimersByTime(60_000); // large enough to exceed any backoff
+        await vi.advanceTimersByTimeAsync(60_000); // large enough to exceed any backoff
         sock = latestSocket();
         // Do NOT open: simulates the reconnected socket failing to connect.
         // The reconnect callback calls connect() which resets ws, so the
@@ -1176,19 +1220,17 @@ describe('gateway', () => {
       const countBeforeFinal = sockets.length;
       // The 11th close should NOT trigger a reconnect (attempts >= 10)
       sock.onclose?.();
-      vi.advanceTimersByTime(60_000);
+      await vi.advanceTimersByTimeAsync(60_000);
       expect(sockets.length).toBe(countBeforeFinal);
     });
 
     it('does not reconnect if no token is available', async () => {
-      // No token in store
-      useAuthStore.setState({ accessToken: null });
-
       const sock = await connectAndOpen();
+      useAuthStore.setState({ accessToken: null });
 
       sock.onclose?.();
       const countAfterClose = sockets.length;
-      vi.advanceTimersByTime(5000);
+      await vi.advanceTimersByTimeAsync(5000);
       // No new socket should be created since there is no fresh token
       expect(sockets.length).toBe(countAfterClose);
     });
@@ -1203,7 +1245,7 @@ describe('gateway', () => {
       // Backoff sequence: 1s, 2s, 4s, 8s, 16s -> next would be 32s capped to 30s
       for (let i = 0; i < 5; i++) {
         sock.onclose?.();
-        vi.advanceTimersByTime(60_000);
+        await vi.advanceTimersByTimeAsync(60_000);
         sock = latestSocket();
         // Do NOT open -- keeps reconnectDelay accumulating
       }
@@ -1213,11 +1255,11 @@ describe('gateway', () => {
       const countBefore = sockets.length;
 
       // At 29.999s it should NOT have reconnected yet
-      vi.advanceTimersByTime(29_999);
+      await vi.advanceTimersByTimeAsync(29_999);
       expect(sockets.length).toBe(countBefore);
 
       // At 30s it should reconnect
-      vi.advanceTimersByTime(1);
+      await vi.advanceTimersByTimeAsync(1);
       expect(sockets.length).toBeGreaterThan(countBefore);
     });
   });
@@ -1242,7 +1284,7 @@ describe('gateway', () => {
       disconnect();
 
       // Even after 60s no heartbeat should be sent
-      vi.advanceTimersByTime(60_000);
+      await vi.advanceTimersByTimeAsync(60_000);
       expect(sock.send).not.toHaveBeenCalled();
     });
 
@@ -1258,7 +1300,7 @@ describe('gateway', () => {
 
       // Disconnect before the reconnect fires
       disconnect();
-      vi.advanceTimersByTime(60_000);
+      await vi.advanceTimersByTimeAsync(60_000);
 
       // No reconnect should have happened
       expect(sockets.length).toBe(countAfterClose);
@@ -1266,7 +1308,7 @@ describe('gateway', () => {
 
     it('ignores stale socket events after disconnect (generation guard)', async () => {
       const { connect, disconnect } = await import('./gateway.ts');
-      connect('tok');
+      await connect({ owner: 'unit' });
       const stale = latestSocket();
 
       disconnect();
@@ -1314,9 +1356,9 @@ describe('gateway', () => {
 
       // Socket drops and the scheduled reconnect fires (connect() runs again).
       sock.onclose?.();
-      vi.advanceTimersByTime(1000);
+      await vi.advanceTimersByTimeAsync(1000);
       sock = latestSocket();
-      openSocket(sock);
+      await openSocket(sock);
       deliverReady(sock);
 
       expect(useGatewayStore.getState().reconnectCount).toBe(before + 1);
@@ -1325,9 +1367,9 @@ describe('gateway', () => {
     it('bumps reconnectCount on resume after a preserveReconnect (background) disconnect', async () => {
       const { connect, disconnect } = await import('./gateway.ts');
 
-      connect('tok');
+      await connect({ owner: 'unit' });
       let sock = latestSocket();
-      openSocket(sock);
+      await openSocket(sock);
       deliverReady(sock); // cold connect
       const before = useGatewayStore.getState().reconnectCount;
 
@@ -1335,9 +1377,9 @@ describe('gateway', () => {
       disconnect({ preserveReconnect: true });
 
       // App resumed: the next READY is treated as a reconnect → refetch.
-      connect('tok');
+      await connect({ owner: 'unit' });
       sock = latestSocket();
-      openSocket(sock);
+      await openSocket(sock);
       deliverReady(sock);
 
       expect(useGatewayStore.getState().reconnectCount).toBe(before + 1);
@@ -1346,18 +1388,18 @@ describe('gateway', () => {
     it('does not bump reconnectCount after a full (logout) disconnect', async () => {
       const { connect, disconnect } = await import('./gateway.ts');
 
-      connect('tok');
+      await connect({ owner: 'unit' });
       let sock = latestSocket();
-      openSocket(sock);
+      await openSocket(sock);
       deliverReady(sock); // cold connect
 
       disconnect(); // logout — full reset clears reconnect state
       const before = useGatewayStore.getState().reconnectCount;
 
       // Next login is a cold start, so no spurious refetch bump.
-      connect('tok');
+      await connect({ owner: 'unit' });
       sock = latestSocket();
-      openSocket(sock);
+      await openSocket(sock);
       deliverReady(sock);
 
       expect(useGatewayStore.getState().reconnectCount).toBe(before);
@@ -1372,26 +1414,26 @@ describe('gateway', () => {
 
       // First reconnect (1s after connect) bumps.
       sock.onclose?.();
-      vi.advanceTimersByTime(1000);
+      await vi.advanceTimersByTimeAsync(1000);
       sock = latestSocket();
-      openSocket(sock);
+      await openSocket(sock);
       deliverReady(sock);
       expect(useGatewayStore.getState().reconnectCount).toBe(before + 1);
 
       // A second reconnect inside the cooldown window does NOT bump again —
       // a flapping socket collapses into one refetch.
       sock.onclose?.();
-      vi.advanceTimersByTime(1000); // < RECONNECT_REFETCH_COOLDOWN_MS since the bump
+      await vi.advanceTimersByTimeAsync(1000); // < RECONNECT_REFETCH_COOLDOWN_MS since the bump
       sock = latestSocket();
-      openSocket(sock);
+      await openSocket(sock);
       deliverReady(sock);
       expect(useGatewayStore.getState().reconnectCount).toBe(before + 1);
 
       // Once the cooldown elapses, a later reconnect bumps again.
       sock.onclose?.();
-      vi.advanceTimersByTime(3000); // now past the cooldown since the last bump
+      await vi.advanceTimersByTimeAsync(3000); // now past the cooldown since the last bump
       sock = latestSocket();
-      openSocket(sock);
+      await openSocket(sock);
       deliverReady(sock);
       expect(useGatewayStore.getState().reconnectCount).toBe(before + 2);
     });
@@ -1436,7 +1478,7 @@ describe('gateway', () => {
       sendTyping(ch); // should be throttled
       expect(sock.send).toHaveBeenCalledTimes(1);
 
-      vi.advanceTimersByTime(3000);
+      await vi.advanceTimersByTimeAsync(3000);
       sendTyping(ch); // should go through now
       expect(sock.send).toHaveBeenCalledTimes(2);
     });

@@ -1,4 +1,4 @@
-import { gatewayDisconnect, logout } from '@meza/core';
+import { logout } from '@meza/core';
 import { ArrowLeftIcon, SignOutIcon } from '@phosphor-icons/react';
 import { useState } from 'react';
 import { useAppVersion } from '../../hooks/useAppVersion.ts';
@@ -110,8 +110,8 @@ export function SettingsView({ section }: SettingsViewProps) {
             type="button"
             className="flex items-center gap-2 rounded-md px-3 py-2.5 text-left text-sm text-text-muted hover:bg-bg-surface hover:text-danger transition-colors"
             onClick={() => {
-              gatewayDisconnect();
-              logout();
+              // clearAuth surfaces a failed durable close in the signed-out UI.
+              void logout().catch(() => {});
             }}
             aria-label="Log out"
           >
@@ -161,8 +161,8 @@ export function SettingsView({ section }: SettingsViewProps) {
             type="button"
             className="flex items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm text-text-muted hover:bg-bg-surface hover:text-danger transition-colors"
             onClick={() => {
-              gatewayDisconnect();
-              logout();
+              // clearAuth surfaces a failed durable close in the signed-out UI.
+              void logout().catch(() => {});
             }}
             aria-label="Log out"
           >

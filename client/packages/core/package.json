@@ -4,6 +4,7 @@
   "license": "AGPL-3.0-or-later",
   "type": "module",
   "exports": {
+    "./auth-bootstrap": "./src/store/auth.ts",
     ".": {
       "types": "./src/index.ts",
       "import": "./src/index.ts"

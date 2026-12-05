@@ -15,6 +15,7 @@ import {
   rotateChannelKeyRpc,
   storeKeyEnvelopes,
 } from '../api/keys.ts';
+import { repository } from '../store/auth.ts';
 import { buildKeyWrapAAD } from './aad.ts';
 import { aesGcmDecrypt, aesGcmEncrypt } from './keys.ts';
 import type { IdentityKeypair } from './primitives.ts';
@@ -23,16 +24,14 @@ import {
   unwrapChannelKey,
   wrapChannelKey,
 } from './primitives.ts';
-import {
-  clearChannelKeysStorage,
-  loadChannelKeys,
-  storeChannelKeys,
-} from './storage.ts';
+import { loadChannelKeys } from './storage.ts';
 
 // --- Module state ---
 
 let identityKeypair: IdentityKeypair | null = null;
-let masterKey: Uint8Array | null = null;
+let cacheOwner: string | null = null;
+type CacheMaterial = { key: Uint8Array; wrapped: string };
+let cacheMaterial: (() => Promise<CacheMaterial>) | null = null;
 
 /** channelId → (version → channelKey) */
 const channelKeyCache = new Map<string, Map<number, Uint8Array>>();
@@ -54,10 +53,12 @@ const lazyInitInFlight = new Map<string, Promise<boolean>>();
  */
 export function initChannelKeys(
   identity: IdentityKeypair,
-  mk: Uint8Array,
+  owner: string,
+  material: () => Promise<CacheMaterial>,
 ): void {
   identityKeypair = identity;
-  masterKey = mk;
+  cacheOwner = owner;
+  cacheMaterial = material;
 }
 
 /**
@@ -72,7 +73,8 @@ export function clearChannelKeyCache(): void {
   fetchInFlight.clear();
   lazyInitInFlight.clear();
   identityKeypair = null;
-  masterKey = null;
+  cacheOwner = null;
+  cacheMaterial = null;
 }
 
 // --- Persistence (IndexedDB, blob-encrypted) ---
@@ -114,10 +116,22 @@ function deserializeCache(data: Uint8Array): void {
 }
 
 async function persistToStorage(): Promise<void> {
-  if (!masterKey) return;
+  const owner = cacheOwner,
+    material = cacheMaterial;
+  if (!owner || !material) return;
+  const { key, wrapped } = await material();
+  if (material !== cacheMaterial) return;
   const plaintext = serializeCache();
-  const { ciphertext, iv } = await aesGcmEncrypt(masterKey, plaintext);
-  await storeChannelKeys(ciphertext, iv);
+  try {
+    const { ciphertext, iv } = await aesGcmEncrypt(key, plaintext);
+    await repository().storeChannelCache(
+      owner,
+      { encryptedKeys: ciphertext, iv },
+      wrapped,
+    );
+  } finally {
+    plaintext.fill(0);
+  }
 }
 
 function schedulePersist(): void {
@@ -139,7 +153,7 @@ export async function flushChannelKeys(): Promise<void> {
     clearTimeout(persistTimeout);
     persistTimeout = null;
   }
-  if (masterKey && channelKeyCache.size > 0) {
+  if (cacheMaterial && channelKeyCache.size > 0) {
     await persistToStorage();
   }
 }
@@ -149,20 +163,22 @@ export async function flushChannelKeys(): Promise<void> {
  * Called during session bootstrap.
  */
 export async function loadCachedChannelKeys(): Promise<void> {
-  if (!masterKey) return;
+  const owner = cacheOwner,
+    material = cacheMaterial;
+  if (!material || !owner) return;
+  const { key, wrapped } = await material();
   const stored = await loadChannelKeys();
   if (!stored) return;
   try {
-    const plaintext = await aesGcmDecrypt(
-      masterKey,
-      stored.encryptedKeys,
-      stored.iv,
-    );
-    deserializeCache(plaintext);
+    const plaintext = await aesGcmDecrypt(key, stored.encryptedKeys, stored.iv);
+    if (cacheOwner === owner && material === cacheMaterial)
+      deserializeCache(plaintext);
   } catch (err) {
     console.error('[E2EE] Failed to decrypt cached channel keys:', err);
     // Clear the stale/corrupt cache so we don't retry on every startup.
-    await clearChannelKeysStorage().catch(() => {});
+    await repository()
+      .storeChannelCache(owner, null, wrapped)
+      .catch(() => {});
   }
 }
 
@@ -286,18 +302,28 @@ export function fetchAndCacheChannelKeys(channelId: string): Promise<void> {
   if (existing) return existing;
 
   const promise = doFetchAndCache(channelId).finally(() => {
-    fetchInFlight.delete(channelId);
+    if (fetchInFlight.get(channelId) === promise)
+      fetchInFlight.delete(channelId);
   });
   fetchInFlight.set(channelId, promise);
   return promise;
 }
 
+function guardCache() {
+  const owner = cacheOwner;
+  return () => {
+    if (!owner || cacheOwner !== owner)
+      throw new Error('Channel key session superseded');
+  };
+}
 async function doFetchAndCache(channelId: string): Promise<void> {
   if (!identityKeypair) {
     throw new Error('Channel keys not initialized');
   }
 
+  const check = guardCache();
   const envelopes = await getKeyEnvelopes(channelId);
+  check();
   if (envelopes.length === 0) return;
 
   for (const { keyVersion, envelope } of envelopes) {
@@ -307,6 +333,7 @@ async function doFetchAndCache(channelId: string): Promise<void> {
       identityKeypair.secretKey,
       aad,
     );
+    check();
     setCachedKey(channelId, keyVersion, key);
   }
   schedulePersist();
@@ -321,11 +348,13 @@ export async function distributeKeyToMember(
   userId: string,
   memberEdPub: Uint8Array,
 ): Promise<void> {
+  const check = guardCache();
   let version = getLatestKeyVersion(channelId);
 
   // Cache miss — attempt server fetch before giving up
   if (version === null) {
     try {
+      check();
       await fetchAndCacheChannelKeys(channelId);
     } catch (err) {
       console.warn(
@@ -334,6 +363,7 @@ export async function distributeKeyToMember(
       );
       return;
     }
+    check();
     version = getLatestKeyVersion(channelId);
     if (version === null) return;
   }
@@ -342,6 +372,7 @@ export async function distributeKeyToMember(
   if (!key) return;
   const aad = buildKeyWrapAAD(channelId, memberEdPub);
   const envelope = await wrapChannelKey(key, memberEdPub, aad);
+  check();
   await storeKeyEnvelopes(channelId, version, [{ userId, envelope }]);
 }
 
@@ -363,18 +394,22 @@ export function lazyInitChannelKey(
   if (existing) return existing;
 
   const promise = doLazyInit(channelId, userId).finally(() => {
-    lazyInitInFlight.delete(channelId);
+    if (lazyInitInFlight.get(channelId) === promise)
+      lazyInitInFlight.delete(channelId);
   });
   lazyInitInFlight.set(channelId, promise);
   return promise;
 }
 
 async function doLazyInit(channelId: string, userId: string): Promise<boolean> {
+  const check = guardCache();
   if (!identityKeypair) return false;
 
   // Fetch-first: try to get existing keys from the server
   try {
+    check();
     await fetchAndCacheChannelKeys(channelId);
+    check();
     if (hasChannelKey(channelId)) return true;
   } catch (err) {
     console.warn(
@@ -384,6 +419,7 @@ async function doLazyInit(channelId: string, userId: string): Promise<boolean> {
   }
 
   // No keys exist — create version 1 atomically
+  check();
   const newKey = generateChannelKey();
   const selfAad = buildKeyWrapAAD(channelId, identityKeypair.publicKey);
   const selfEnvelope = await wrapChannelKey(
@@ -393,9 +429,11 @@ async function doLazyInit(channelId: string, userId: string): Promise<boolean> {
   );
 
   try {
+    check();
     const newVersion = await rotateChannelKeyRpc(channelId, 0, [
       { userId, envelope: selfEnvelope },
     ]);
+    check();
     setCachedKey(channelId, newVersion, newKey);
     schedulePersist();
 
@@ -414,6 +452,7 @@ async function doLazyInit(channelId: string, userId: string): Promise<boolean> {
       err,
     );
     try {
+      check();
       await fetchAndCacheChannelKeys(channelId);
       return hasChannelKey(channelId);
     } catch (fetchErr) {
@@ -436,8 +475,10 @@ async function distributeKeyToAllMembers(
   key: Uint8Array,
   version: number,
 ): Promise<void> {
+  const check = guardCache();
   let cursor = '';
   do {
+    check();
     const page = await listMembersWithViewChannel(channelId, cursor);
     const memberPubKeys = new Map<string, Uint8Array>();
     for (const m of page.members) {
@@ -447,6 +488,7 @@ async function distributeKeyToAllMembers(
     }
     if (memberPubKeys.size > 0) {
       const envelopes = await wrapKeyForMembers(channelId, key, memberPubKeys);
+      check();
       await storeKeyEnvelopes(channelId, version, envelopes);
     }
     cursor = page.nextCursor;
@@ -465,7 +507,9 @@ async function distributeKeyToAllMembers(
 export async function redistributeChannelKeys(
   channelIds: string[],
 ): Promise<void> {
+  const check = guardCache();
   for (const channelId of channelIds) {
+    check();
     const version = getLatestKeyVersion(channelId);
     if (version === null) continue;
     const key = channelKeyCache.get(channelId)?.get(version);
@@ -509,7 +553,9 @@ export async function rotateChannelKey(
   remainingMembers: Map<string, Uint8Array>,
   currentVersion: number,
 ): Promise<number> {
+  const check = guardCache();
   for (let attempt = 0; attempt < 2; attempt++) {
+    check();
     const newKey = generateChannelKey();
     const envelopes = await wrapKeyForMembers(
       channelId,
@@ -518,18 +564,21 @@ export async function rotateChannelKey(
     );
 
     try {
+      check();
       const newVersion = await rotateChannelKeyRpc(
         channelId,
         currentVersion,
         envelopes,
       );
 
+      check();
       setCachedKey(channelId, newVersion, newKey);
       schedulePersist();
       return newVersion;
     } catch (err) {
       if (attempt === 0) {
         // Version conflict — re-fetch keys and retry with updated version
+        check();
         await fetchAndCacheChannelKeys(channelId);
         const latestVersion = getLatestKeyVersion(channelId);
         if (latestVersion && latestVersion > currentVersion) {

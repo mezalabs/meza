@@ -154,6 +154,7 @@ export {
   federationJoin,
   federationLeave,
   mapFederationError,
+  recoverLegacySpoke,
   resolveRemoteInvite,
   resolveSpokeInvitePreview,
   validateFederationUrl,
@@ -215,6 +216,8 @@ export {
   leaveVoiceChannel,
   mapVoiceError,
 } from './api/voice.ts';
+export type { LoginMaterial } from './auth/boundary-storage.ts';
+export { prepareLoginMaterial } from './auth/login-material.ts';
 export { CapacitorBadgeAdapter } from './badge/capacitor-adapter.ts';
 export { ElectronBadgeAdapter } from './badge/electron-adapter.ts';
 // Badge
@@ -318,6 +321,7 @@ export {
   wrapFileKey,
   wrapKeyForMembers,
 } from './crypto/index.ts';
+export { replaceIdentityMaterial } from './crypto/session.ts';
 // Gateway
 export {
   connect as gatewayConnect,
@@ -396,7 +400,15 @@ export type {
   StoredUser,
   StoredUserConnection,
 } from './store/auth.ts';
-export { PLATFORM_LABELS, useAuthStore } from './store/auth.ts';
+export {
+  boundOwner,
+  currentAuth,
+  detachAuth,
+  hydrateAuth,
+  isClosedBoundary,
+  PLATFORM_LABELS,
+  useAuthStore,
+} from './store/auth.ts';
 export type { BlockActions, BlockState } from './store/blocks.ts';
 export { useBlockStore } from './store/blocks.ts';
 export type {

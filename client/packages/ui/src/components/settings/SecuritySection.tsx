@@ -1,24 +1,32 @@
 import {
   aesGcmEncrypt,
+  boundOwner,
   changePassword,
+  currentAuth,
   deriveKeys,
   deriveRecoveryKey,
   deriveRecoveryVerifier,
   encryptRecoveryBundle,
   generateRecoveryPhrase,
   getIdentity,
-  persistIdentity,
+  replaceIdentityMaterial,
   serializeIdentity,
   useAuthStore,
 } from '@meza/core';
 import { EyeIcon, EyeSlashIcon } from '@phosphor-icons/react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { RecoveryPhraseDisplay } from '../shared/RecoveryPhraseDisplay.tsx';
 
 type View = 'default' | 'change-password' | 'recovery-phrase';
 
 export function SecuritySection() {
+  const owner = useAuthStore((s) => (s.isAuthenticated ? s.owner : null));
+  return owner ? <SessionSecurity key={owner} /> : null;
+}
+// A replacement (even the same account) never inherits the displayed words.
+function SessionSecurity() {
   const user = useAuthStore((s) => s.user);
+  const [localWarning, setLocalWarning] = useState(false);
   const [view, setView] = useState<View>('default');
   const [recoveryPhrase, setRecoveryPhrase] = useState<string | null>(null);
 
@@ -28,9 +36,17 @@ export function SecuritySection() {
   if (recoveryPhrase) {
     return (
       <div className="max-w-md">
+        {localWarning && (
+          <output>
+            Your new password is active, but this device could not update its
+            encryption data. Save the new phrase below, then sign in again with
+            your new password.
+          </output>
+        )}
         <RecoveryPhraseDisplay
           phrase={recoveryPhrase}
           onDone={() => {
+            setLocalWarning(false);
             setRecoveryPhrase(null);
             setView('default');
           }}
@@ -44,7 +60,10 @@ export function SecuritySection() {
     return (
       <ChangePasswordForm
         onBack={() => setView('default')}
-        onRecoveryPhrase={setRecoveryPhrase}
+        onRecoveryPhrase={(phrase, localFailed) => {
+          setLocalWarning(localFailed);
+          setRecoveryPhrase(phrase);
+        }}
       />
     );
   }
@@ -109,7 +128,7 @@ function ChangePasswordForm({
   onRecoveryPhrase,
 }: {
   onBack: () => void;
-  onRecoveryPhrase: (phrase: string) => void;
+  onRecoveryPhrase: (phrase: string, localFailed: boolean) => void;
 }) {
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -121,6 +140,13 @@ function ChangePasswordForm({
 
   const user = useAuthStore((s) => s.user);
 
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (submitting || !user) return;
@@ -147,6 +173,7 @@ function ChangePasswordForm({
 
     try {
       // Get current identity keypair from session
+      const owner = boundOwner();
       const identity = getIdentity();
       if (!identity) {
         setError('Session expired. Please log out and back in.');
@@ -178,6 +205,12 @@ function ChangePasswordForm({
       const recovery = await encryptRecoveryBundle(recoveryKey, identityBytes);
       recoveryVerifier = await deriveRecoveryVerifier(recoveryKey);
 
+      await currentAuth(owner);
+      if (
+        useAuthStore.getState().owner !== owner ||
+        !useAuthStore.getState().isAuthenticated
+      )
+        throw new Error('Session changed. Sign in again.');
       await changePassword({
         oldAuthKey,
         newAuthKey,
@@ -189,11 +222,31 @@ function ChangePasswordForm({
         newRecoveryVerifier: recoveryVerifier,
       });
 
-      // Update local persistence with new master key
-      await persistIdentity(identity, newMasterKey);
-
-      // Show the new recovery phrase
-      onRecoveryPhrase(phrase);
+      // The remote password AND recovery verifier have now changed. A local
+      // failure cannot roll them back and is not a reason to retry the RPC.
+      let localFailed = false;
+      try {
+        await replaceIdentityMaterial(owner, newMasterKey, iv, ciphertext);
+      } catch {
+        localFailed = true;
+      }
+      try {
+        await currentAuth(owner);
+        if (
+          !mounted.current ||
+          !useAuthStore.getState().isAuthenticated ||
+          useAuthStore.getState().owner !== owner
+        )
+          throw new Error('Session changed');
+      } catch {
+        // The submitting form may no longer exist. Give this tab a non-secret
+        // receipt without storing any phrase or changing the next login.
+        window.alert(
+          'The password change succeeded. To get a recovery phrase, sign in to the original account with the new password, then choose Security → Regenerate Recovery Phrase. The old phrase no longer works.',
+        );
+        return;
+      }
+      onRecoveryPhrase(phrase, localFailed);
     } catch (err) {
       setError(
         err instanceof Error ? err.message : 'Failed to change password.',

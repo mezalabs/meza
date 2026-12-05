@@ -10,14 +10,17 @@ import { isCapacitor } from '@meza/core';
  * Safe to call even when no platform-specific cleanup is available; each
  * branch is best-effort and silent on failure.
  */
-export async function clearAllDeliveredNotifications(): Promise<void> {
+export async function clearAllDeliveredNotifications(
+  stillOwned: () => Promise<boolean>,
+): Promise<void> {
   // Capacitor (iOS + Android): clear via the PushNotifications plugin.
   if (isCapacitor()) {
     try {
       const { PushNotifications } = await import(
         '@capacitor/push-notifications'
       );
-      await PushNotifications.removeAllDeliveredNotifications();
+      if (await stillOwned())
+        await PushNotifications.removeAllDeliveredNotifications();
     } catch {
       // Plugin missing or call failed — non-fatal.
     }
@@ -29,7 +32,7 @@ export async function clearAllDeliveredNotifications(): Promise<void> {
     try {
       const reg = await navigator.serviceWorker.ready;
       const list = await reg.getNotifications();
-      for (const n of list) n.close();
+      if (await stillOwned()) for (const n of list) n.close();
     } catch {
       // No active SW or browser disallows enumeration — non-fatal.
     }

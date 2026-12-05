@@ -32,7 +32,10 @@ beforeEach(() => {
   clearChannelKeyCache();
   const masterKey = new Uint8Array(32);
   crypto.getRandomValues(masterKey);
-  initChannelKeys(alice, masterKey);
+  initChannelKeys(alice, 'unit', async () => ({
+    key: masterKey,
+    wrapped: 'fixture',
+  }));
   useMessageStore.getState().reset();
 });
 

@@ -1,6 +1,7 @@
 import { Code, ConnectError } from '@connectrpc/connect';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { useAuthStore } from '../store/auth.ts';
+import { initTestAuth } from '../auth/test-store.ts';
+import { boundOwner, useAuthStore } from '../store/auth.ts';
 import { useChannelStore } from '../store/channels.ts';
 import { useMessageStore } from '../store/messages.ts';
 import { usePresenceStore } from '../store/presence.ts';
@@ -15,7 +16,6 @@ const mockAuthClient: Record<string, ReturnType<typeof vi.fn>> = {
   register: vi.fn(),
   login: vi.fn(),
   getSalt: vi.fn(),
-  refreshToken: vi.fn(),
   updateProfile: vi.fn(),
 };
 
@@ -37,7 +37,7 @@ vi.mock('../gateway/gateway.ts', () => ({
 
 const mockStorage = new Map<string, string>();
 
-beforeEach(() => {
+beforeEach(async () => {
   vi.clearAllMocks();
   mockStorage.clear();
   vi.stubGlobal('localStorage', {
@@ -45,6 +45,7 @@ beforeEach(() => {
     setItem: (key: string, value: string) => mockStorage.set(key, value),
     removeItem: (key: string) => mockStorage.delete(key),
   });
+  await initTestAuth();
   useAuthStore.setState({
     accessToken: null,
     refreshToken: null,
@@ -212,40 +213,15 @@ describe('getSalt', () => {
 });
 
 // ---------------------------------------------------------------------------
-// refreshAccessToken
-// ---------------------------------------------------------------------------
-describe('refreshAccessToken', () => {
-  it('updates tokens in store', async () => {
-    const { refreshAccessToken } = await import('./auth.ts');
-    mockAuthClient.refreshToken.mockResolvedValue({
-      accessToken: 'new-at',
-      refreshToken: 'new-rt',
-    });
-
-    await refreshAccessToken('old-rt');
-    const state = useAuthStore.getState();
-    expect(state.accessToken).toBe('new-at');
-    expect(state.refreshToken).toBe('new-rt');
-  });
-
-  it('propagates errors from the refresh call', async () => {
-    const { refreshAccessToken } = await import('./auth.ts');
-    mockAuthClient.refreshToken.mockRejectedValue(
-      new ConnectError('expired', Code.Unauthenticated),
-    );
-
-    await expect(refreshAccessToken('bad-rt')).rejects.toThrow();
-  });
-});
-
-// ---------------------------------------------------------------------------
 // updateProfile
 // ---------------------------------------------------------------------------
 describe('updateProfile', () => {
   it('updates user in store', async () => {
     const { updateProfile } = await import('./auth.ts');
-    useAuthStore.setState({
-      user: {
+    await useAuthStore.getState().setAuth(
+      'a',
+      'r',
+      {
         id: 'u1',
         username: 'me',
         displayName: 'Old',
@@ -263,7 +239,8 @@ describe('updateProfile', () => {
         connections: [],
         createdAt: '',
       },
-    });
+      boundOwner(),
+    );
     mockAuthClient.updateProfile.mockResolvedValue({
       user: {
         id: 'u1',
@@ -310,9 +287,10 @@ describe('logout', () => {
       name: 'gen',
       position: 0,
     } as never);
-    useAuthStore.setState({
-      accessToken: 'tok',
-      user: {
+    await useAuthStore.getState().setAuth(
+      'tok',
+      'r',
+      {
         id: 'u1',
         username: 'me',
         displayName: 'Me',
@@ -330,7 +308,8 @@ describe('logout', () => {
         connections: [],
         createdAt: '',
       },
-    });
+      boundOwner(),
+    );
 
     await logout();
 

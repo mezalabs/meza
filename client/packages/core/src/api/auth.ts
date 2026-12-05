@@ -1,15 +1,21 @@
 import { Code, ConnectError, createClient } from '@connectrpc/connect';
 import { AuthService } from '@meza/gen/meza/v1/auth_pb.ts';
 import type { AudioPreferences, User } from '@meza/gen/meza/v1/models_pb.ts';
+import type { LoginMaterial } from '../auth/boundary-storage.ts';
 import { registerPublicKey } from '../crypto/credentials.ts';
-import { clearCryptoStorage, isSessionReady } from '../crypto/index.ts';
+import { bootstrapSession, getIdentity } from '../crypto/session.ts';
 import { disconnect } from '../gateway/gateway.ts';
 import { disconnectAllSpokes } from '../gateway/spoke-gateway.ts';
-import { clearFrequentEmojis } from '../lib/frequentEmojis.ts';
-import { resetSearchState } from '../search/index.ts';
+import { detachSearchState, useSearchStore } from '../search/index.ts';
 import { useAudioSettingsStore } from '../store/audioSettings.ts';
 import {
+  assertAttached,
+  boundOwner,
   type ConnectionPlatform,
+  currentAuth,
+  detachAuth,
+  publishAuth,
+  repository,
   type StoredUser,
   useAuthStore,
 } from '../store/auth.ts';
@@ -40,6 +46,8 @@ import { useVoiceStore } from '../store/voice.ts';
 import { useVoiceParticipantsStore } from '../store/voiceParticipants.ts';
 import { getBaseUrl } from '../utils/platform.ts';
 import { transport } from './client.ts';
+
+export { refreshAccessToken } from './client.ts';
 
 const authClient = createClient(AuthService, transport);
 
@@ -133,23 +141,31 @@ export async function register(
     recoveryKeyBundleIv?: Uint8Array;
     recoveryVerifier?: Uint8Array;
   },
-  opts?: { deferAuth?: boolean },
+  opts?: { deferAuth?: boolean; expectedOwner?: string },
 ) {
   const store = useAuthStore.getState();
-  store.setLoading(true);
+  const expected = opts?.expectedOwner ?? boundOwner();
   store.setError(null);
+  store.setLoading(true);
   try {
     const res = await authClient.register(params);
     if (res.user && !opts?.deferAuth) {
-      store.setAuth(res.accessToken, res.refreshToken, toStoredUser(res.user));
+      const owner = await store.setAuth(
+        res.accessToken,
+        res.refreshToken,
+        toStoredUser(res.user),
+        expected,
+      );
+      assertAttached(owner);
       hydrateAudioPreferences(res.user.audioPreferences);
     }
     return res;
   } catch (err) {
-    store.setError(mapAuthError(err));
+    if (useAuthStore.getState().owner === expected)
+      store.setError(mapAuthError(err));
     throw err;
   } finally {
-    store.setLoading(false);
+    if (useAuthStore.getState().owner === expected) store.setLoading(false);
   }
 }
 
@@ -157,51 +173,63 @@ export async function register(
  * Finalize a deferred registration by setting auth state.
  * Call this after the user has confirmed their recovery phrase.
  */
-export function finalizeRegistration(
+export async function finalizeRegistration(
   accessToken: string,
   refreshToken: string,
   user: StoredUser,
+  expectedOwner: string,
+  material: LoginMaterial,
+  prefs?: AudioPreferences,
 ) {
-  useAuthStore.getState().setAuth(accessToken, refreshToken, user);
-  // Register signing public key now that we have a valid auth token
-  if (isSessionReady()) {
-    import('../crypto/session.ts')
-      .then(({ getIdentity }) => {
-        const id = getIdentity();
-        if (id) registerPublicKey(id.publicKey).catch(() => {});
-      })
-      .catch(() => {});
+  const owner = await useAuthStore
+    .getState()
+    .setAuth(accessToken, refreshToken, user, expectedOwner, material);
+  assertAttached(owner);
+  hydrateAudioPreferences(prefs);
+  if (!(await bootstrapSession())) {
+    detachAuth(owner, 'Session setup failed. Sign in again.');
+    throw new Error('Session setup failed');
   }
+  await currentAuth(owner);
+  assertAttached(owner);
+  const identity = getIdentity();
+  if (identity) await registerPublicKey(identity.publicKey).catch(() => {});
 }
 
-export async function login(identifier: string, authKey: Uint8Array) {
+export async function login(
+  identifier: string,
+  authKey: Uint8Array,
+  opts?: { deferAuth?: boolean; expectedOwner?: string },
+) {
   const store = useAuthStore.getState();
-  store.setLoading(true);
+  const expected = opts?.expectedOwner ?? boundOwner();
   store.setError(null);
+  store.setLoading(true);
   try {
     const res = await authClient.login({ identifier, authKey });
-    if (res.user) {
-      store.setAuth(res.accessToken, res.refreshToken, toStoredUser(res.user));
+    if (res.user && !opts?.deferAuth) {
+      const owner = await store.setAuth(
+        res.accessToken,
+        res.refreshToken,
+        toStoredUser(res.user),
+        expected,
+      );
+      assertAttached(owner);
       hydrateAudioPreferences(res.user.audioPreferences);
     }
     return res;
   } catch (err) {
-    store.setError(mapAuthError(err));
+    if (useAuthStore.getState().owner === expected)
+      store.setError(mapAuthError(err));
     throw err;
   } finally {
-    store.setLoading(false);
+    if (useAuthStore.getState().owner === expected) store.setLoading(false);
   }
 }
 
 export async function getSalt(identifier: string) {
   const res = await authClient.getSalt({ identifier });
   return res.salt;
-}
-
-export async function refreshAccessToken(refreshToken: string) {
-  const res = await authClient.refreshToken({ refreshToken });
-  useAuthStore.getState().setTokens(res.accessToken, res.refreshToken);
-  return res;
 }
 
 export async function updateProfile(params: {
@@ -226,11 +254,24 @@ export async function updateProfile(params: {
   connections?: { platform: ConnectionPlatform; url: string; label: string }[];
   clearConnections?: boolean;
 }) {
-  const store = useAuthStore.getState();
+  const owner = boundOwner();
+  const userId = useAuthStore.getState().user?.id;
   try {
     const res = await authClient.updateProfile(params);
     if (res.user) {
-      store.updateUser(toStoredUser(res.user));
+      if (!userId || res.user.id !== userId)
+        throw new Error('Profile superseded');
+      const allowed = toStoredUser(res.user);
+      const updates = Object.fromEntries(
+        Object.keys(params)
+          .filter((k) => k in allowed)
+          .map((k) => [k, Reflect.get(allowed, k)]),
+      );
+      if (params.clearConnections) updates.connections = [];
+      assertAttached(owner);
+      const updated = await repository().patchProfile(owner, userId, updates);
+      assertAttached(owner);
+      publishAuth(owner, updated);
     }
     return res;
   } catch (err) {
@@ -239,12 +280,14 @@ export async function updateProfile(params: {
 }
 
 export async function getProfile(userId: string): Promise<StoredUser> {
+  const owner = boundOwner();
   try {
     const res = await authClient.getProfile({ userId });
     if (!res.user) {
       throw new Error('User not found');
     }
     const profile = toStoredUser(res.user);
+    assertAttached(owner);
     useUsersStore.getState().setProfile(userId, profile);
     return profile;
   } catch (err) {
@@ -336,22 +379,29 @@ export async function recoverAccount(
     recoveryVerifier?: Uint8Array;
     newRecoveryVerifier?: Uint8Array;
   },
-  opts?: { deferAuth?: boolean },
+  opts?: { deferAuth?: boolean; expectedOwner?: string },
 ) {
   const store = useAuthStore.getState();
-  store.setLoading(true);
+  const expected = opts?.expectedOwner ?? boundOwner();
   store.setError(null);
+  store.setLoading(true);
   try {
     const res = await authClient.recoverAccount(params);
     if (res.user && !opts?.deferAuth) {
-      store.setAuth(res.accessToken, res.refreshToken, toStoredUser(res.user));
+      await store.setAuth(
+        res.accessToken,
+        res.refreshToken,
+        toStoredUser(res.user),
+        expected,
+      );
     }
     return res;
   } catch (err) {
-    store.setError(mapAuthError(err));
+    if (useAuthStore.getState().owner === expected)
+      store.setError(mapAuthError(err));
     throw err;
   } finally {
-    store.setLoading(false);
+    if (useAuthStore.getState().owner === expected) store.setLoading(false);
   }
 }
 
@@ -359,30 +409,39 @@ export async function logout() {
   // Notify the server to invalidate the session (revoke refresh tokens and
   // block the device's access tokens). This is best-effort -- we still clear
   // local state even if the server call fails.
-  try {
-    const { accessToken } = useAuthStore.getState();
-    if (accessToken) {
-      const baseUrl = getBaseUrl();
-      await fetch(`${baseUrl}/meza.v1.AuthService/Logout`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Connect-Protocol-Version': '1',
-          Authorization: `Bearer ${accessToken}`,
-        },
-        body: '{}',
-      });
-    }
-  } catch {
-    // Best-effort: server-side logout failed, proceed with local cleanup.
-  }
+  const { owner, accessToken, clearAuth } = useAuthStore.getState();
+  if (!owner || !accessToken) return;
+  const notification = fetch(`${getBaseUrl()}/meza.v1.AuthService/Logout`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Connect-Protocol-Version': '1',
+      Authorization: `Bearer ${accessToken}`,
+    },
+    body: '{}',
+  }).catch(() => {});
+  const close = clearAuth(owner);
+  await Promise.all([close, notification]);
+}
 
+// Every local loss of authority (including a foreign replacement) gets the
+// same synchronous disconnect. Shared erasure belongs to the committed CAS.
+useAuthStore.subscribe((state, previous) => {
+  if (!previous.isAuthenticated || state.isAuthenticated) return;
+  useFederationStore.getState().reset();
+  useAudioSettingsStore.getState().reset(true);
+  useNotificationSettingsStore.getState().reset(true);
+  useStreamSettingsStore.getState().reset(true);
+  useKeybindOverridesStore.getState().resetAll(true);
+  detachSearchState();
+  useSearchStore.getState().reset();
   disconnect();
   disconnectAllSpokes();
-  useFederationStore.getState().reset();
+
   useVoiceStore.getState().disconnect();
   useVoiceParticipantsStore.getState().clearAll();
   useServerStore.getState().reset();
+  useUsersStore.setState({ profiles: {}, profileFetchedAt: {} });
   useChannelStore.getState().reset();
   useChannelGroupStore.getState().reset();
   useMessageStore.getState().reset();
@@ -397,15 +456,7 @@ export async function logout() {
   useReadStateStore.getState().reset();
   useDMStore.getState().reset();
   useGatewayStore.getState().reset();
-  useAudioSettingsStore.getState().reset();
-  useStreamSettingsStore.getState().reset();
-  useNotificationSettingsStore.getState().reset();
-  useKeybindOverridesStore.getState().resetAll();
   useSoundStore.getState().reset();
   useBlockStore.getState().reset();
   useFriendStore.getState().reset();
-  resetSearchState();
-  clearFrequentEmojis();
-  await clearCryptoStorage();
-  useAuthStore.getState().clearAuth();
-}
+});

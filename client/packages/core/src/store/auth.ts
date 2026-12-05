@@ -1,9 +1,13 @@
 import { create } from 'zustand';
 import { immer } from 'zustand/middleware/immer';
-
-const ACCESS_TOKEN_KEY = 'meza:access_token';
-const REFRESH_TOKEN_KEY = 'meza:refresh_token';
-const USER_KEY = 'meza:user';
+import type { LoginMaterial } from '../auth/boundary-storage.ts';
+import {
+  type Active,
+  OriginOwnership,
+  type Snapshot,
+} from '../auth/ownership.ts';
+import { getApiOrigin } from '../utils/platform.ts';
+import { useFederationStore } from './federation.ts';
 
 /** Known social platform identifiers, matching the proto comment on UserConnection.platform. */
 export type ConnectionPlatform =
@@ -62,6 +66,13 @@ export interface StoredUser {
 }
 
 export interface AuthState {
+  owner: string | null;
+  revision: number;
+  pairRevision: number;
+  hydrated: boolean;
+  closing: boolean;
+  /** In-memory login boundary; ordinary token rotation stays in the same session. */
+  sessionGeneration: number;
   accessToken: string | null;
   refreshToken: string | null;
   user: StoredUser | null;
@@ -75,103 +86,162 @@ export interface AuthActions {
     accessToken: string,
     refreshToken: string,
     user: StoredUser,
-  ) => void;
-  setTokens: (accessToken: string, refreshToken: string) => void;
-  updateUser: (
-    updates: Partial<
-      Pick<
-        StoredUser,
-        | 'displayName'
-        | 'avatarUrl'
-        | 'emojiScale'
-        | 'bio'
-        | 'pronouns'
-        | 'bannerUrl'
-        | 'themeColorPrimary'
-        | 'themeColorSecondary'
-        | 'simpleMode'
-        | 'dmPrivacy'
-        | 'connections'
-      >
-    >,
-  ) => void;
-  clearAuth: () => void;
+    expectedOwner: string,
+    material?: LoginMaterial,
+  ) => Promise<string>;
+  clearAuth: (owner: string) => Promise<void>;
   setLoading: (loading: boolean) => void;
   setError: (error: string | null) => void;
 }
 
-function loadFromStorage(): Partial<AuthState> {
+export function repository() {
+  return new OriginOwnership(getApiOrigin());
+}
+export function boundOwner() {
+  const { owner } = useAuthStore.getState();
+  if (!owner) throw new Error('Session unavailable. Reload to sign in.');
+  return owner;
+}
+// The IDB auth transaction cannot include a FlexSearch database. New indexes
+// use an owner-specific name; erase only the retired owner's (and never reused
+// pre-upgrade) namespace. Lack of enumeration is not authority for a wildcard.
+async function eraseClosedIndexes(owner: string) {
   try {
-    const accessToken = localStorage.getItem(ACCESS_TOKEN_KEY);
-    const refreshToken = localStorage.getItem(REFRESH_TOKEN_KEY);
-    const userJson = localStorage.getItem(USER_KEY);
-    const user: StoredUser | null = userJson ? JSON.parse(userJson) : null;
-    return {
-      accessToken,
-      refreshToken,
-      user,
-      isAuthenticated: !!accessToken,
-    };
+    for (const db of await indexedDB.databases()) {
+      if (
+        db.name &&
+        (db.name.startsWith(`flexsearch:meza-index-${owner}-`) ||
+          db.name.startsWith('flexsearch:meza-search-'))
+      )
+        indexedDB.deleteDatabase(db.name);
+    }
   } catch {
-    // SSR, test environments, or corrupt storage
-    return {};
+    /* enumeration unavailable on older webviews */
   }
 }
-
+export function publishAuth(expected: string | null, snapshot: Snapshot) {
+  const state = useAuthStore.getState();
+  if (state.owner !== expected) throw new Error('Session superseded');
+  if (state.owner === snapshot.owner && state.revision >= snapshot.revision)
+    return;
+  if (expected !== null && expected !== snapshot.owner)
+    void eraseClosedIndexes(expected);
+  if (expected !== snapshot.owner && snapshot.status === 'active')
+    useFederationStore.getState().restore(snapshot.directory ?? {});
+  const active = snapshot.status === 'active' ? snapshot.tuple : null;
+  useAuthStore.setState({
+    owner: snapshot.owner,
+    revision: snapshot.revision,
+    pairRevision: snapshot.pairRevision,
+    sessionGeneration:
+      state.sessionGeneration + Number(expected !== snapshot.owner),
+    hydrated: true,
+    closing: false,
+    isLoading: expected === snapshot.owner ? state.isLoading : false,
+    accessToken: active?.accessToken ?? null,
+    refreshToken: active?.refreshToken ?? null,
+    user: active ? JSON.parse(active.userJson) : null,
+    isAuthenticated: !!active,
+    error:
+      snapshot.status === 'recovery'
+        ? 'Session could not be restored. Sign in again.'
+        : null,
+  });
+}
+/** Memory only. Never erase shared storage on evidence from an old request. */
+export function detachAuth(
+  owner: string,
+  message = 'Session changed. Reload to sign in.',
+) {
+  const s = useAuthStore.getState();
+  if (s.owner !== owner || !s.isAuthenticated) return;
+  useAuthStore.setState({
+    sessionGeneration: s.sessionGeneration + 1,
+    accessToken: null,
+    refreshToken: null,
+    user: null,
+    isAuthenticated: false,
+    error: message,
+  });
+}
+export async function hydrateAuth() {
+  if (useAuthStore.getState().hydrated) return;
+  const snapshot = await repository().restore();
+  if (!useAuthStore.getState().hydrated) publishAuth(null, snapshot);
+}
+/** Non-mutating check for best-effort device cleanup after an explicit logout. */
+export async function isClosedBoundary(owner: string) {
+  const state = await repository().restore();
+  return (
+    state.owner === owner &&
+    state.status === 'signed-out' &&
+    useAuthStore.getState().owner === owner
+  );
+}
+export function assertAttached(owner: string) {
+  const s = useAuthStore.getState();
+  if (s.owner !== owner || !s.isAuthenticated)
+    throw new Error('Session superseded');
+}
+export async function currentAuth(owner: string): Promise<Active> {
+  assertAttached(owner);
+  try {
+    const active = await repository().current(owner);
+    assertAttached(owner);
+    publishAuth(owner, active);
+    assertAttached(owner);
+    return active;
+  } catch (e) {
+    detachAuth(owner);
+    throw e;
+  }
+}
 export const useAuthStore = create<AuthState & AuthActions>()(
   immer((set) => ({
+    owner: null,
+    revision: 0,
+    pairRevision: 0,
+    hydrated: false,
+    closing: false,
+    sessionGeneration: 0,
     accessToken: null,
     refreshToken: null,
     user: null,
     isAuthenticated: false,
     isLoading: false,
     error: null,
-    ...loadFromStorage(),
-
-    setAuth: (accessToken, refreshToken, user) => {
-      localStorage.setItem(ACCESS_TOKEN_KEY, accessToken);
-      localStorage.setItem(REFRESH_TOKEN_KEY, refreshToken);
-      localStorage.setItem(USER_KEY, JSON.stringify(user));
-      set((state) => {
-        state.accessToken = accessToken;
-        state.refreshToken = refreshToken;
-        state.user = user;
-        state.isAuthenticated = true;
-        state.error = null;
-      });
+    setAuth: async (
+      accessToken,
+      refreshToken,
+      user,
+      expectedOwner,
+      material,
+    ) => {
+      if (boundOwner() !== expectedOwner) throw new Error('Session superseded');
+      detachAuth(expectedOwner, 'Switching session…');
+      const active = await repository().replace(
+        expectedOwner,
+        { accessToken, refreshToken, userJson: JSON.stringify(user) },
+        material,
+      );
+      publishAuth(expectedOwner, active);
+      return active.owner;
     },
-
-    updateUser: (updates) => {
-      set((state) => {
-        if (state.user) {
-          Object.assign(state.user, updates);
-          localStorage.setItem(USER_KEY, JSON.stringify(state.user));
-        }
-      });
+    clearAuth: async (owner) => {
+      assertAttached(owner);
+      set({ closing: true });
+      detachAuth(owner, 'Signing out…');
+      try {
+        publishAuth(owner, await repository().closeOwned(owner));
+      } catch (e) {
+        if (useAuthStore.getState().owner === owner)
+          set({
+            closing: false,
+            error: 'Session could not be closed. Reload to check sign-out.',
+          });
+        throw e;
+      }
     },
-
-    setTokens: (accessToken, refreshToken) => {
-      localStorage.setItem(ACCESS_TOKEN_KEY, accessToken);
-      localStorage.setItem(REFRESH_TOKEN_KEY, refreshToken);
-      set((state) => {
-        state.accessToken = accessToken;
-        state.refreshToken = refreshToken;
-      });
-    },
-
-    clearAuth: () => {
-      localStorage.removeItem(ACCESS_TOKEN_KEY);
-      localStorage.removeItem(REFRESH_TOKEN_KEY);
-      localStorage.removeItem(USER_KEY);
-      set((state) => {
-        state.accessToken = null;
-        state.refreshToken = null;
-        state.user = null;
-        state.isAuthenticated = false;
-        state.error = null;
-      });
-    },
-
     setLoading: (loading) => {
       set((state) => {
         state.isLoading = loading;

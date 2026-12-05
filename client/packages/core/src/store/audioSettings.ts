@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { immer } from 'zustand/middleware/immer';
 import { canRunGiga, supportsAudioWorklet } from '../utils/hardware.ts';
+import { repository, useAuthStore } from './auth.ts';
 
 const AUDIO_SETTINGS_KEY = 'meza:audio_settings';
 
@@ -45,7 +46,7 @@ export interface AudioSettingsActions {
     echoCancellation: boolean;
     autoGainControl: boolean;
   }) => void;
-  reset: () => void;
+  reset: (localOnly?: boolean) => void;
 }
 
 /** Smart default: GIGA if hardware supports it, else Standard. */
@@ -135,18 +136,17 @@ function loadFromStorage(): Partial<AudioSettingsState> {
   }
 }
 
-function saveToStorage(state: AudioSettingsState) {
-  try {
-    localStorage.setItem(AUDIO_SETTINGS_KEY, JSON.stringify(state));
-  } catch {
-    // Storage full or unavailable — silently ignore.
-  }
-}
-
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
 function debouncedSave(get: () => AudioSettingsState & AudioSettingsActions) {
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => saveToStorage(get()), 300);
+  const { owner, isAuthenticated } = useAuthStore.getState();
+  if (!isAuthenticated || !owner) return;
+  saveTimer = setTimeout(() => {
+    if (useAuthStore.getState().owner === owner)
+      void repository()
+        .storePreference(owner, AUDIO_SETTINGS_KEY, JSON.stringify(get()))
+        .catch(() => {});
+  }, 300);
 }
 
 export const useAudioSettingsStore = create<
@@ -253,10 +253,10 @@ export const useAudioSettingsStore = create<
       debouncedSave(get);
     },
 
-    reset: () => {
+    reset: (localOnly = false) => {
       clearTimeout(saveTimer);
       try {
-        localStorage.removeItem(AUDIO_SETTINGS_KEY);
+        if (!localOnly) localStorage.removeItem(AUDIO_SETTINGS_KEY);
       } catch {
         // Ignore
       }
