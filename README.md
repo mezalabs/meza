@@ -56,10 +56,13 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the full system design.
 git clone https://github.com/mezalabs/meza.git
 cd meza
 cp .env.example .env
+task hooks:install    # optional: run CI checks before each push
 task start
 ```
 
 This starts all infrastructure (Postgres, ScyllaDB, Redis, NATS, MinIO, LiveKit), runs migrations, and launches all services + the Vite dev server. The app is available at `http://localhost:4080`.
+
+The media service also needs a C compiler and libvips headers, and E2E tests need a Playwright browser. See [CONTRIBUTING.md](CONTRIBUTING.md#prerequisites) for the full list.
 
 On first run, initialize the database:
 
@@ -89,7 +92,7 @@ task test:server         # Go backend
 task test:client         # TypeScript frontend
 task test:quick          # Fast unit tests only
 task test:e2e:smoke      # E2E smoke test (requires running services)
-task test:e2e            # Full E2E suite (5 journey tests)
+task test:e2e            # Full E2E suite (7 journeys; wipes E2E test data first)
 ```
 
 Run a single Go test:
@@ -132,7 +135,7 @@ meza/
 
 ### Git Worktrees
 
-The Taskfile is worktree-aware. Each worktree gets isolated Docker infrastructure, so you can work on multiple branches simultaneously without conflicts.
+The Taskfile is worktree-aware. Each worktree gets its own Docker Compose project, volumes and PID directory, so switching branches doesn't mix their data. Only one stack runs at a time: the ports are fixed, and `task up` stops the previously active worktree's containers. See [docs/INFRASTRUCTURE.md](docs/INFRASTRUCTURE.md#running-more-than-one-stack).
 
 ## Contributing
 

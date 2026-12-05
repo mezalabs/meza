@@ -1,0 +1,195 @@
+# AGENTS.md
+
+Instructions for AI coding agents (and humans) working in this repository.
+Human-oriented setup lives in [CONTRIBUTING.md](CONTRIBUTING.md); deeper
+references are in [docs/](docs/).
+
+## Project Overview
+
+Meza is an end-to-end encrypted, real-time chat platform. Go backend (8
+microservices over NATS), TypeScript/React frontend (web, desktop via Electron,
+mobile via Capacitor). Infrastructure: PostgreSQL, ScyllaDB, Redis, NATS,
+MinIO, LiveKit.
+
+Read the actual implementation before reasoning about crypto: Meza uses a
+static per-channel key model with ECIES key wrapping (see
+[docs/ENCRYPTION.md](docs/ENCRYPTION.md)), not MLS or the Signal protocol. Don't
+infer protocols from field names.
+
+## Setup
+
+See [CONTRIBUTING.md § Prerequisites](CONTRIBUTING.md#prerequisites). Things
+that commonly bite on a fresh machine:
+
+- `task hooks:install` once per clone. Without it the pre-push hook never runs.
+- `cd client/e2e && pnpm exec playwright install chromium`. Playwright browsers
+  are not installed by `pnpm install`.
+- `go install golang.org/x/vuln/cmd/govulncheck@v1.10.0` to match CI. v1.4.0
+  panics under Go 1.27.
+- The media service needs CGO, a C compiler and libvips development headers.
+- Every `task` needs to run inside a real git checkout. The Taskfile derives
+  its Docker project name from `git rev-parse --show-toplevel`.
+- Unrelated import or resolution errors in client tests usually mean stale
+  `node_modules`. Run `pnpm install --frozen-lockfile` in `client/` before
+  treating them as real.
+
+## Checks
+
+| Command | What it runs |
+|---------|--------------|
+| `task test:quick` | Fast unit tests only |
+| `task test:server` / `task test:client` | Go tests / client Vitest |
+| `cd client && pnpm check && pnpm lint` | TypeScript and Biome |
+| `server/security/check-offline.sh` | Portable security assertions; no Docker or services (see [server/security/README.md](server/security/README.md)) |
+| `.githooks/pre-push` | Mirrors CI in parallel: `go vet`, `go test -race`, `go build`, `govulncheck` (only if installed), client `pnpm test`, `check`, `lint` |
+
+- Client Vitest runs in **node only**. There is no jsdom and no Testing
+  Library, so test pure functions rather than components or hooks. Adding a DOM
+  environment is a deliberate scope decision, not a default.
+- Report every check as **pass**, **fail** or **not run / no verdict**. A
+  skipped scanner, a crashed tool (for example a govulncheck panic) or an empty
+  test selection is never a pass. `govulncheck` exiting with code 3 means it
+  found something; that is a real result, not a crash.
+- Some checks already fail on `main` (see
+  [docs/CLIENT.md § Known baseline diagnostics](docs/CLIENT.md#known-baseline-diagnostics)).
+  Compare against a run on `main` instead of chasing them.
+- Never bypass hooks with `--no-verify`. If the hook fails for a reason
+  unrelated to the change, report that rather than working around it.
+- Never weaken assertions, fixtures or tests to get to green.
+
+## E2E Tests
+
+> **Warning:** `task test:e2e`, `task test:e2e:smoke` and `task test:e2e:reset`
+> run `client/e2e/helpers/nuke.ts` first, which **deletes E2E users and their
+> data from PostgreSQL and Redis**. Only run them against a local or disposable
+> stack whose data you don't need.
+
+After larger changes, with the stack running (`task start`):
+
+```sh
+task test:e2e:smoke          # setup journey (01-setup.spec.ts) only
+task test:e2e                # all 7 journeys, plus the seed DB check
+task test:e2e:run -- journeys/03-moderation-privacy.spec.ts   # one journey, no wipe
+```
+
+`BASE_URL` defaults to `http://localhost:4080`. `nuke.ts` connects to the data
+stores directly, so a non-default stack also needs `MEZA_DB_HOST`,
+`MEZA_DB_PORT` and `MEZA_REDIS_URL`.
+
+Smoke only exercises the setup journey. Changes to crypto storage, session
+restore or IndexedDB need the full suite. See
+[docs/CLIENT.md § E2E tests](docs/CLIENT.md#e2e-tests) for harness pitfalls.
+
+## Code Generation
+
+Edit `.proto` files in `proto/meza/v1/`, then:
+
+```sh
+cd proto && buf generate        # Go + TypeScript (buf.gen.yaml)
+cd client && pnpm codegen       # TypeScript only (buf.gen.ts.yaml)
+```
+
+The TypeScript plugins are unpinned remote plugins, so a regenerate can rewrite
+**every** file in `client/gen/` with a newer plugin version header. Keep only
+the files your proto change actually affects and revert the rest. Never
+hand-edit `server/gen/` or `client/gen/`.
+
+## Dependency Policy
+
+- **Stable releases only, at least 7 days old.** This applies to every newly
+  introduced version, transitive dependencies included. Check registry
+  publication dates (npm publish time, Go proxy `.info`), not commit dates.
+  If an age can't be verified, stop rather than guess. Dependabot enforces
+  the same rule with `cooldown.default-days: 7`.
+- **Security fixes are the exception.** They may use a newer stable release,
+  and the transitive versions it requires once their provenance is checked.
+  Direct dependencies are never prereleases.
+- **Pin narrowly.** No `go get -u`, no broad `go mod tidy` churn, no unrelated
+  bumps. Don't relax or remove existing pnpm `overrides`.
+- **One coherent family per PR**, with breaking majors in their own PR. Run the
+  same checks before (on the base commit) and after, and report both.
+- **One writer per lockfile at a time.** PRs touching `client/pnpm-lock.yaml`
+  land in sequence, each rebased and re-verified on what actually merged.
+  `server/go.mod` and `scripts/seed/pnpm-lock.yaml` are independent of it, with
+  one exception: protobuf and Connect versions must move in client and seed
+  together (see [docs/CLIENT.md](docs/CLIENT.md#toolchain-map)).
+- After re-resolving the client lock, check that each importer still binds to
+  the Vite it declares. Root, web, desktop and Vitest are on Vite 6; only
+  landing is on Vite 8.
+- **Platform floors are deliberate.** Capacitor stays on 7.x for iOS 14 and
+  Android API 23. Electron 45 requires macOS 13, and the updater feed guard
+  keeps older macOS off it. Don't raise a floor as a side effect of an upgrade.
+- CI doesn't build Android/iOS packages or run `scripts/seed`, so a green
+  Dependabot PR proves nothing for those paths.
+
+## Pull Requests
+
+- Keep PRs focused. Land incidental fixes found along the way in their own PR,
+  not in a large one, and don't mix production fixes into test or harness PRs.
+- Don't commit reports, inventories, plans or scratch output (`.pi/`, `tmp/`,
+  scorecards). They belong in the PR description or nowhere.
+- Don't merge one-off test harnesses. Merge test infrastructure only when it
+  will be maintained and run.
+- Open PRs ready for review, not as drafts, unless asked.
+- Before pushing, `git fetch origin main && git rebase origin/main`. Worktrees
+  often fall behind `main`, and the pre-push hook will fail on stale code.
+- `main` uses a GitHub merge queue (squash). `gh pr merge` and the REST merge
+  endpoint are rejected. A PR is only on `main` once the queue finishes, so
+  verify against `origin/main`.
+- Untracked files don't show in `git diff origin/main`, so include them when
+  reviewing a change.
+- Never print `.env` files or other generated credentials.
+
+## Releasing
+
+Desktop and mobile have independent version tracks. Server and Docker images
+use a separate `v*` tag scheme.
+
+### Automated release (preferred)
+
+Use the **Release Bump** workflow (`.github/workflows/release-bump.yml`):
+
+1. Actions → Release Bump → Run workflow
+2. Enter `desktop_version` and/or `mobile_version` (at least one; semver, e.g. `0.0.16`)
+3. The workflow bumps version files and opens a PR on a `release/` branch
+4. Review and merge the PR
+5. On merge, `release-tag.yml` tags the merge commit and dispatches the release builds
+
+### Manual release (fallback)
+
+```sh
+task release:desktop -- <version>   # bumps files, commits, creates local tag
+task release:mobile -- <version>    # bumps files, commits, creates local tag
+git push && git push --tags
+```
+
+### Version files
+
+**Desktop** (`desktop-v{version}` → `desktop-release.yml`):
+1. `client/packages/desktop/package.json` `"version"` (source of truth)
+2. `packaging/aur/PKGBUILD` `pkgver=` and `packaging/aur/.SRCINFO`, auto-updated after the GitHub release is published
+
+**Mobile** (`mobile-v{version}` → `mobile-release.yml`):
+1. `client/packages/mobile/package.json` `"version"` (source of truth)
+2. `client/packages/mobile/android/app/build.gradle` `versionName` (must match; `versionCode` is patched by CI)
+3. `client/packages/mobile/ios/App/App.xcodeproj/project.pbxproj` `MARKETING_VERSION` (must match; `CURRENT_PROJECT_VERSION` is patched by CI)
+
+**Server / Docker** (`v{version}` → `build-images.yml`): all 8 services plus
+media and client images to `ghcr.io/mezalabs/meza`.
+
+`client/packages/{web,core,ui}/package.json` and `client/gen/package.json`
+carry placeholder versions and are not used for releases.
+
+## Key Commands
+
+| Command | Purpose |
+|---------|---------|
+| `task start` | Start all infrastructure + services + Vite dev server |
+| `task up` | Start Docker infrastructure only |
+| `task migrate` | Run database migrations |
+| `task status` / `task teardown` | Show / stop everything |
+| `task dev:desktop` | Electron dev mode |
+| `task dev:mobile` | HTTPS dev server + Capacitor live reload |
+| `task build:desktop` | Electron packaging |
+| `task build:mobile` | Web + Capacitor sync |
+| `task build:prod` | All Docker services + client image |

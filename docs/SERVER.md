@@ -188,6 +188,13 @@ Permission enforcement follows a 9-step resolution algorithm:
 
 **Server-only permissions** (NOT overridable): Administrator, ManageServer, ManageRoles, ManageChannels, KickMembers, BanMembers, TimeoutMembers, ManageNicknames, ViewAuditLog, ChangeNickname, CreateInvite.
 
+Bits are defined in `server/internal/permissions/permissions.go` and mirrored
+by hand in `client/packages/core/src/store/permissions.ts`. Nothing checks that
+the two match, and the client map currently lacks `ManageReports` (bit 30).
+A new bit needs the Go mask, the TS map, the role and override editors, and
+validation. `permissions.Has(combined, perm)` is true if **any** bit of `perm`
+is set, so check multi-permission requirements one permission at a time.
+
 ---
 
 ## Search Security
@@ -226,10 +233,36 @@ All services have per-IP rate limiting using in-memory token buckets:
 - **Unit tests**: Table-driven tests in `_test.go` files per package
 - **Integration tests**: `testcontainers-go` for PostgreSQL, ScyllaDB, Redis, NATS in Docker. Tag with `//go:build integration`
 - **Load tests**: `k6` scripts in `scripts/loadtest/`
+- **Security assertions**: `server/security/check-offline.sh` (from the repo
+  root) needs no Docker or services. It runs the transport and denial
+  classifier tests, the rate-limiter burst test and the completion verifier,
+  and compile-checks the integration-tagged live suite without running it. A
+  pass is not live acceptance. The live suite needs the full stack, and its
+  strict runner is still outstanding work. See
+  [server/security/README.md](../server/security/README.md). An inherited
+  `GOFLAGS` or `-run` filter can select zero tests and still exit 0, so check
+  what actually ran.
+- **Vulnerability scan**: CI runs `govulncheck@v1.10.0`; install the same
+  version locally (older versions panic under Go 1.27). Exit code 3 means
+  findings. A panic is no verdict, not a clean scan. govulncheck reports
+  reachable vulnerabilities, while Dependabot and `pnpm audit` count the whole
+  dependency graph, so the numbers differ.
+
+When a test is meant to touch a real database, confirm it actually ran
+(`go test -count=1 -v`). Cached or skipped results look like passes.
+
+Live security tests run into the real rate limiter. A 429, 5xx, transport
+error or Connect `Unavailable` must never count as an authorization denial:
+require the expected Connect code *and* the matching HTTP status.
 
 ---
 
 ## Build and Run
+
+The Go version (1.27.4) must stay the same in `server/go.mod`, both server
+Dockerfiles and the docs; CI reads it from `go.mod`. The media service links
+libvips through CGO, so building it needs a C compiler and libvips development
+headers. The other services build with `CGO_ENABLED=0`.
 
 ```bash
 # Build all services

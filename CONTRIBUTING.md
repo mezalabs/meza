@@ -10,6 +10,17 @@ Thank you for your interest in contributing to Meza. This guide covers how to se
 - [Docker](https://www.docker.com/) and Docker Compose
 - [Task](https://taskfile.dev/) (task runner)
 - [buf](https://buf.build/) CLI (for protobuf code generation)
+- A C compiler and libvips development headers (`libvips-dev` on Debian/Ubuntu,
+  `libvips` on Arch, `vips` on Homebrew). The media service is built with CGO.
+- Python 3 (used by `server/security/check-offline.sh`)
+
+Optional, depending on what you work on:
+
+- [govulncheck](https://pkg.go.dev/golang.org/x/vuln/cmd/govulncheck) at the
+  version CI pins: `go install golang.org/x/vuln/cmd/govulncheck@v1.10.0`
+- Android: Android Studio and **JDK 21** (the Capacitor project compiles with
+  Java 21; JDK 17 fails). See [docs/ANDROID_TESTING.md](docs/ANDROID_TESTING.md).
+- iOS: Xcode and CocoaPods on macOS
 
 ## Getting Started
 
@@ -17,10 +28,26 @@ Thank you for your interest in contributing to Meza. This guide covers how to se
 git clone https://github.com/mezalabs/meza.git
 cd meza
 cp .env.example .env
+task hooks:install                                         # enable the pre-push hook
+(cd client && pnpm install) && (cd client/e2e && pnpm exec playwright install chromium)
 task start
 ```
 
 This starts all infrastructure (Postgres, ScyllaDB, Redis, NATS, MinIO, LiveKit), runs migrations, and launches all Go services + the Vite dev server. The app will be available at `http://localhost:4080`.
+
+Every `task` must run inside a git checkout (the Taskfile derives its Docker
+Compose project name from the repository root). See
+[docs/INFRASTRUCTURE.md](docs/INFRASTRUCTURE.md#development-environment-docker-compose)
+for ports and for working in several git worktrees.
+
+### Pre-push hook
+
+`task hooks:install` points git at `.githooks/`. Before every push the hook
+runs the same checks as CI, in parallel: `go vet`, `go test -race`, `go build`
+and `govulncheck` (skipped with a warning if it isn't installed) in `server/`,
+and `pnpm test`, `pnpm check` and `pnpm lint` in `client/`. Expect it to take a
+few minutes. With govulncheck installed, existing server advisories block every
+push, including client-only changes. Don't bypass the hook with `--no-verify`.
 
 ## Running Tests
 
@@ -42,7 +69,19 @@ task test:e2e:smoke
 
 # Full E2E suite
 task test:e2e
+
+# Portable server security assertions (no Docker or services needed)
+server/security/check-offline.sh
 ```
+
+> **Warning:** `task test:e2e`, `task test:e2e:smoke` and `task test:e2e:reset`
+> delete E2E test users and their data from PostgreSQL and Redis before running.
+> Use them against a local development stack, never one with data you need.
+> `task test:e2e:run -- <spec>` runs specific journeys without the wipe.
+
+If client tests fail with unrelated import or module-resolution errors, your
+`node_modules` is probably stale. Run `pnpm install --frozen-lockfile` in
+`client/` and try again.
 
 The seed tool has a focused PostgreSQL client smoke test. It requires a reachable
 PostgreSQL instance but does not require migrations or other Meza services:
@@ -100,10 +139,40 @@ cd proto && buf lint           # Protobuf linting
 If you modify `.proto` files in `proto/meza/v1/`:
 
 ```bash
-cd proto && buf generate
+cd proto && buf generate     # Go + TypeScript
+cd client && pnpm codegen    # TypeScript only (proto/buf.gen.ts.yaml)
 ```
 
 This regenerates `server/gen/` and `client/gen/`. Never edit generated code directly.
+
+The TypeScript plugins are unpinned remote buf plugins, so regenerating may
+rewrite every file in `client/gen/` with a newer plugin version header. Commit
+only the generated files your proto change affects, and revert the rest.
+
+## Dependency Updates
+
+Dependabot opens grouped weekly PRs with a seven-day cooldown. Manual
+dependency changes follow the same rules:
+
+- **Stable releases at least seven days old.** This covers every newly
+  introduced version, transitive dependencies included. Check registry
+  publication dates, not commit dates.
+- **Security fixes are the exception.** They may use newer stable releases, and
+  the transitive versions those require once their provenance has been checked.
+- **Pin narrowly.** No `go get -u` or unrelated bumps, and don't relax existing
+  pnpm `overrides`.
+- **One coherent package family per PR**, with breaking major versions on their
+  own. Run the same checks on the base commit and on the change, and include
+  both results in the PR.
+- **One open change per lockfile.** `client/pnpm-lock.yaml`,
+  `scripts/seed/pnpm-lock.yaml` and `server/go.mod` are independent, but
+  protobuf and Connect versions must move in client and seed together (see
+  [docs/CLIENT.md](docs/CLIENT.md#toolchain-map)).
+- **Platform floors are deliberate.** Capacitor 7 (iOS 14, Android API 23) and
+  macOS 13 for Electron. Raise them only as an explicit decision.
+
+CI doesn't build Android/iOS packages or exercise `scripts/seed`, so check
+those paths by hand when a dependency touches them.
 
 ## Architecture
 

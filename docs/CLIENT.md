@@ -76,9 +76,15 @@ client/
 │   │       ├── hooks/              # useChannelEncryption, useVoiceConnection, etc.
 │   │       └── stores/             # UI-specific stores (tiling, navigation, image viewer)
 │   ├── web/                        # Browser build target (Vite)
-│   └── desktop/                    # Electron shell
+│   ├── desktop/                    # Electron shell
+│   ├── mobile/                     # Capacitor (Android/iOS), consumes ../web/dist
+│   └── landing/                    # Marketing site (Astro), separate toolchain
+├── e2e/                            # Playwright journeys (workspace package)
 └── gen/                            # Auto-generated ConnectRPC TypeScript (do not edit)
 ```
+
+`scripts/seed/` sits outside the client workspace with its own lockfile, but
+it imports `@meza/core` and `client/gen` at runtime.
 
 ---
 
@@ -97,6 +103,112 @@ client/
 **Note:** The project uses Tailwind CSS v4 with OKLCH color tokens defined in `@theme` blocks.
 
 Key scripts: `pnpm dev` (web dev server), `pnpm dev:desktop` (Electron), `pnpm build`, `pnpm test`, `pnpm lint`, `pnpm codegen`.
+
+### Toolchain map
+
+The workspace deliberately runs more than one TypeScript and Vite version.
+These splits are intentional:
+
+| Where | TypeScript | Vite | Why |
+|-------|------------|------|-----|
+| Root, `core`, `ui`, `web`, `desktop`, Vitest | 7.0.2 | 6.4.6 | Main toolchain |
+| `packages/mobile` | 5.9.3 | n/a | Capacitor's config loader (`cap sync`) needs the TS 5 compiler API (`ModuleKind`, `transpileModule`), which the native TS 7 package doesn't export |
+| `packages/landing` | 5.x | 8.4.1 | `@astrojs/check` rejects TS 7; Astro 7 needs Vite 8 and Node ≥ 22.23.4 |
+| `scripts/seed` (separate lockfile) | 5.x | n/a | Standalone package |
+
+- A full re-resolve of `client/pnpm-lock.yaml` can quietly bind desktop's
+  `electron-vite` or Vitest to landing's Vite 8, which is outside their
+  declared ranges. After any lock change, check which Vite each importer got.
+- `@bufbuild/protobuf` must be the same version in `client/` (used by
+  `client/gen`) and `scripts/seed`. Upgrading one side alone adds TypeScript
+  errors in `scripts/seed/src/lib/rpc.ts`. Change both lockfiles in one PR.
+- Under TS 7, side-effect imports of CSS and fonts need matching module
+  declarations (TS2882).
+
+### What `pnpm check` covers
+
+Root `pnpm check` is `tsc --noEmit` over `packages/*/src` and `gen/meza`. It
+does **not** cover desktop main/preload, `.astro` files, `e2e/` or
+`scripts/seed`. Check those separately:
+
+```bash
+pnpm exec tsc -p e2e --noEmit                      # from client/
+pnpm --filter @meza/landing check                  # astro check
+(cd ../scripts/seed && pnpm exec tsc --noEmit)
+```
+
+### Known baseline diagnostics
+
+These already fail on `main` (counts as of December 2026). Compare your
+change against a run on `main` rather than expecting zero:
+
+| Check | Baseline |
+|-------|----------|
+| `pnpm lint` | 7 warnings, 1 info (exits 0) |
+| `tsc -p e2e --noEmit` | 10 errors |
+| `astro check` (landing) | 15 errors, 1 hint |
+| `scripts/seed` `tsc --noEmit` | 66 errors |
+
+### Production builds
+
+CI runs only `pnpm test`, `pnpm check` and `pnpm lint`; it builds nothing. The
+real build paths are:
+
+- **Web**: `pnpm --filter @meza/web... build` (what `Dockerfile.client` runs)
+- **Desktop**: `DESKTOP_BUILD=1 pnpm --filter @meza/web... build`, then
+  `electron-vite build`. The packaging scripts copy `web/dist` over the
+  electron-vite renderer (see `task build:desktop`).
+- **Mobile**: build web, then `cap sync` (`webDir: '../web/dist'`).
+  `task build:mobile` does both.
+
+Root `pnpm build` (`pnpm -r build`) is not a substitute for these.
+
+Mobile and native builds need more than sync:
+
+- `cap sync` exits 0 without Xcode or CocoaPods. On iOS it just skips
+  `pod install`, so a clean sync doesn't show the app builds.
+- Android compiles with **JDK 21**; JDK 17 fails at `assembleDebug`.
+- Platform floors are deliberate. Capacitor stays on 7.x to keep iOS 14 and
+  Android API 23, so don't assume iOS 15+ Web APIs (for example Web Locks).
+  Electron 45 requires macOS 13 (see above).
+
+### Unit tests
+
+Vitest runs in **node only**: no jsdom, happy-dom or Testing Library. Tests
+target pure functions (for example `utils/*.test.ts`, `crypto/*.test.ts`).
+The one component-like test renders with `renderToStaticMarkup`. To cover
+component logic, extract it into a pure helper. Adding a DOM environment is a
+deliberate scope decision, not a default.
+
+### E2E tests
+
+Playwright journeys live in `client/e2e/journeys/` (`01-setup` through
+`07-offline-key-distribution`). Install the browser once:
+`cd client/e2e && pnpm exec playwright install chromium`.
+
+- `task test:e2e`, `test:e2e:smoke` and `test:e2e:reset` run
+  `helpers/nuke.ts` first, which deletes E2E users and their data from
+  PostgreSQL and Redis. `task test:e2e:run -- <spec>` skips the wipe.
+- Smoke runs only the setup journey. Journeys 2–7 restore saved sessions
+  (`.auth/*.json`: localStorage, sessionStorage and the `meza-crypto`
+  IndexedDB). Changes to auth, crypto storage or session restore need the full
+  suite.
+- `client/e2e/journeys/helpers.ts` opens `meza-crypto` at a hard-coded
+  version, which must match `DB_VERSION` in
+  `client/packages/core/src/crypto/storage.ts` (currently 5). When you bump
+  `DB_VERSION`, update the helper so it restores at the new version and
+  creates **all** stores. A snapshot at the right version but missing a store
+  is accepted silently, because the app then skips its upgrade path. A
+  mismatch sends every journey back to the login screen while smoke stays
+  green.
+- Emojis render as Twemoji `<img alt="😀">`, not text. Match them with
+  `img[alt=...]`, not `hasText`.
+- A green run isn't necessarily real. Check for unexpected `[E2EE]` console
+  errors, and don't count a voice tile or a "connecting" state as proof that
+  media works.
+- Playwright reports and traces record values passed to `fill()`, including
+  recovery phrases. Keep `test-results/`, `playwright-report/` and `.auth/`
+  private and out of git.
 
 ---
 

@@ -3,6 +3,10 @@
 ## Prerequisites
 
 1. **Android Studio** — install from [developer.android.com](https://developer.android.com/studio)
+   - The project compiles with **Java 21** (`capacitor.build.gradle`). Gradle
+     must run on JDK 21 or newer; with JDK 17 `assembleDebug` fails. Check
+     Android Studio's Gradle JDK setting. Set `JAVA_HOME` if you build from the
+     command line.
 2. **Android phone** with USB cable
 3. **Developer Options** enabled on your phone (see below)
 

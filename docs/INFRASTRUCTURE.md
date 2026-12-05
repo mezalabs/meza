@@ -23,6 +23,40 @@ Infrastructure services managed via `deploy/docker/docker-compose.yml`:
 
 All services have health checks configured. The `notification` service (port 8086) requires `MEZA_VAPID_PUBLIC_KEY` and `MEZA_VAPID_PRIVATE_KEY` for Web Push.
 
+Host ports for the Go services are fixed: gateway 8080, auth 8081, chat 8082,
+presence 8083, media 8084, voice 8085, notification 8086, keys 8088, and Vite
+on 4080.
+
+The MinIO and LiveKit images are unpinned and float on `latest`, so a fresh
+pull can change their behavior.
+
+The NATS broker is the `nats:2.10-alpine` image above. The
+`github.com/nats-io/nats-server/v2` module in `server/go.mod` is only an
+embedded test broker (`server/internal/testutil`). Upgrading the Go module
+does not change the broker that services connect to, and vice versa.
+
+### Running more than one stack
+
+The Taskfile names its Compose project after the git worktree
+(`meza-<worktree-dir>`, or `meza-main` for the main checkout). Each worktree
+therefore gets its own volumes and PID directory. Every task needs a real git
+checkout to derive this name.
+
+Only one stack runs at a time. `task up` records the active project in
+`$XDG_RUNTIME_DIR/active-compose-project.txt` and stops the previous
+worktree's containers before starting its own, because all stacks use the same
+host ports.
+
+If you start services by hand next to another stack, a process that fails to
+bind can leave tests talking to the *other* stack's ports. Before trusting an
+E2E result, check who owns the listener (`ss -lntp | grep 4080`). E2E tasks
+take `BASE_URL`, and `client/e2e/helpers/nuke.ts` reads `MEZA_DB_HOST`,
+`MEZA_DB_PORT`, `MEZA_DB_NAME`, `MEZA_DB_USER`, `MEZA_DB_PASSWORD` and
+`MEZA_REDIS_URL`. Point all of them at the same stack.
+
+Host-side tools (snapshot or export scripts) must use the host-published
+ports above, not the container-internal addresses.
+
 ---
 
 ## Dockerfile
@@ -106,7 +140,7 @@ JSON structured logs shipped to Loki via Promtail.
 
 Configured at `.github/workflows/ci.yml`:
 
-- **server-test** — `go vet` + `go test -race` (installs libvips-dev)
+- **server-test** — `go vet` + `go test -race` (installs libvips-dev), then `govulncheck@v1.10.0`. A scan that exits with findings fails the job; a panic gives no verdict, not a clean result.
 - **server-build** — `go build ./...`
 - **client-test** — `pnpm test`, `pnpm check` (TypeScript), `pnpm lint` (Biome)
 
