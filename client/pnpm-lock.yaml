@@ -220,6 +220,9 @@ importers:
       '@capacitor/ios':
         specifier: 7.6.11
         version: 7.6.11(@capacitor/core@7.6.11)
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
 
   packages/ui:
     dependencies:
