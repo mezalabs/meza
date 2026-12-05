@@ -5,8 +5,8 @@ Thank you for your interest in contributing to Meza. This guide covers how to se
 ## Prerequisites
 
 - [Go](https://go.dev/) 1.27.4
-- [Node.js](https://nodejs.org/) 22+ (see `.nvmrc`)
-- [pnpm](https://pnpm.io/) 9+
+- [Node.js](https://nodejs.org/) 22.23.4 or newer (required by the Astro landing build)
+- [pnpm](https://pnpm.io/) 10.29.3 (pinned in `client/package.json`)
 - [Docker](https://www.docker.com/) and Docker Compose
 - [Task](https://taskfile.dev/) (task runner)
 - [buf](https://buf.build/) CLI (for protobuf code generation)
