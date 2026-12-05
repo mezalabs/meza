@@ -1,22 +1,14 @@
 //go:build integration
 
 // Package security contains security tests that run against live Meza services.
-// These tests validate security vulnerabilities identified during pre-launch audit.
-//
-// Prerequisites:
-//   - Running local stack: task start
-//   - All service ports accessible: 8080-8087, 9000 (MinIO)
-//
-// Run:
-//
-//	cd server && go test -tags integration -v -count=1 ./security/...
+// See README.md for the offline check and the outstanding owned-stack live gate.
 package security
 
 import (
 	"context"
 	"crypto/rand"
+	"errors"
 	"fmt"
-	"net/http"
 	"os"
 	"testing"
 	"time"
@@ -81,19 +73,10 @@ func registerUser(t *testing.T, suffix string) testUser {
 		KeyBundleIv:        keyBundleIV,
 	})
 
-	var resp *connect.Response[v1.RegisterResponse]
-	var err error
-	for attempt := 0; attempt < 5; attempt++ {
-		resp, err = client.Register(context.Background(), req)
-		if err == nil {
-			break
-		}
-		if connect.CodeOf(err) == connect.CodeResourceExhausted {
-			time.Sleep(time.Duration(attempt+1) * 500 * time.Millisecond)
-			continue
-		}
-		break // non-rate-limit error
-	}
+	// Space fixture registrations within the auth IP budget (5/s). Never
+	// retry registration or put a pacer in front of the actions under test.
+	time.Sleep(210 * time.Millisecond)
+	resp, err := client.Register(context.Background(), req)
 	if err != nil {
 		t.Fatalf("registerUser(%s): %v", suffix, err)
 	}
@@ -135,26 +118,43 @@ func uniqueSuffix(t *testing.T) string {
 	return fmt.Sprintf("%x", b)
 }
 
+func requireRPCCode(t *testing.T, op string, err error, want ...connect.Code) {
+	t.Helper()
+	if hasRPCCode(err, want...) {
+		return
+	}
+	t.Fatalf("%s: want RPC error %v, got %v", op, want, err)
+}
+
+func requireRPCMessage(t *testing.T, op string, err error, code connect.Code, message string) {
+	t.Helper()
+	requireRPCCode(t, op, err, code)
+	var e *connect.Error
+	if !errors.As(err, &e) || e.Message() != message {
+		t.Fatalf("%s: want %q, got %v", op, message, err)
+	}
+}
+
 // --- Service client constructors ---
 
 func newAuthClient() mezav1connect.AuthServiceClient {
-	return mezav1connect.NewAuthServiceClient(http.DefaultClient, authURL)
+	return mezav1connect.NewAuthServiceClient(rpcHTTPClient{}, authURL)
 }
 
 func newChatClient() mezav1connect.ChatServiceClient {
-	return mezav1connect.NewChatServiceClient(http.DefaultClient, chatURL)
+	return mezav1connect.NewChatServiceClient(rpcHTTPClient{}, chatURL)
 }
 
 func newPresenceClient() mezav1connect.PresenceServiceClient {
-	return mezav1connect.NewPresenceServiceClient(http.DefaultClient, presenceURL)
+	return mezav1connect.NewPresenceServiceClient(rpcHTTPClient{}, presenceURL)
 }
 
 func newMediaClient() mezav1connect.MediaServiceClient {
-	return mezav1connect.NewMediaServiceClient(http.DefaultClient, mediaURL)
+	return mezav1connect.NewMediaServiceClient(rpcHTTPClient{}, mediaURL)
 }
 
 func newVoiceClient() mezav1connect.VoiceServiceClient {
-	return mezav1connect.NewVoiceServiceClient(http.DefaultClient, voiceURL)
+	return mezav1connect.NewVoiceServiceClient(rpcHTTPClient{}, voiceURL)
 }
 
 // --- Higher-level helpers ---
