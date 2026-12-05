@@ -32,7 +32,7 @@
     "prosemirror-history": "^1.4.1",
     "prosemirror-inputrules": "^1.4.0",
     "prosemirror-keymap": "^1.2.2",
-    "prosemirror-model": "^1.24.1",
+    "prosemirror-model": "^1.25.13",
     "prosemirror-state": "^1.4.3",
     "prosemirror-view": "^1.41.5",
     "react-easy-crop": "^5.5.6",
