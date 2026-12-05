@@ -16,8 +16,6 @@ Thank you for your interest in contributing to Meza. This guide covers how to se
 
 Optional, depending on what you work on:
 
-- [govulncheck](https://pkg.go.dev/golang.org/x/vuln/cmd/govulncheck) at the
-  version CI pins: `go install golang.org/x/vuln/cmd/govulncheck@v1.10.0`
 - Android: Android Studio and **JDK 21** (the Capacitor project compiles with
   Java 21; JDK 17 fails). See [docs/ANDROID_TESTING.md](docs/ANDROID_TESTING.md).
 - iOS: Xcode and CocoaPods on macOS
@@ -28,7 +26,6 @@ Optional, depending on what you work on:
 git clone https://github.com/mezalabs/meza.git
 cd meza
 cp .env.example .env
-task hooks:install                                         # enable the pre-push hook
 (cd client && pnpm install) && (cd client/e2e && pnpm exec playwright install chromium)
 task start
 ```
@@ -42,12 +39,22 @@ for ports and for working in several git worktrees.
 
 ### Pre-push hook
 
-`task hooks:install` points git at `.githooks/`. Before every push the hook
-runs the same checks as CI, in parallel: `go vet`, `go test -race`, `go build`
-and `govulncheck` (skipped with a warning if it isn't installed) in `server/`,
-and `pnpm test`, `pnpm check` and `pnpm lint` in `client/`. Expect it to take a
-few minutes. With govulncheck installed, existing server advisories block every
-push, including client-only changes. Don't bypass the hook with `--no-verify`.
+`task start` points git at `.githooks/` the first time it runs, unless
+`core.hooksPath` is already set; `task hooks:install` does it explicitly.
+Before every push the hook runs the CI checks, in parallel, for the parts of
+the tree the push changes (measured from where the branch forked off the
+remote's default branch):
+
+- `server/`, `proto/` or `tools/`: `go vet`, `go test -race`, `go build` and
+  `govulncheck` in `server/`. govulncheck is the version CI pins in
+  `tools/go.mod`, run with `go tool`, so there is nothing to install.
+- `client/` or `proto/`: `pnpm test`, `pnpm check` and `pnpm lint` in
+  `client/`.
+
+A push that touches neither, such as a docs change, runs no checks. A change to
+the hook itself, or `MEZA_PREPUSH_ALL=1 git push`, runs all of them. CI always
+runs everything. Expect a full run to take a few minutes. Don't bypass the hook
+with `--no-verify`.
 
 ## Running Tests
 

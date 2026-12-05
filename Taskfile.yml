@@ -165,6 +165,7 @@ tasks:
   start:
     desc: Start infrastructure and run all services (Ctrl+C to stop)
     cmds:
+      - task: hooks:ensure
       - task: cleanup
       - task: migrate
       # Must use bash (not go-task's built-in mvdan/sh) for background jobs,
@@ -773,6 +774,20 @@ tasks:
     cmds:
       - git config core.hooksPath .githooks
       - echo "Git hooks installed — pre-push will now run CI checks before each push."
+
+  hooks:ensure:
+    desc: Enable the pre-push hook unless core.hooksPath is already set
+    internal: true
+    silent: true
+    cmds:
+      - |
+        current=$(git config --get core.hooksPath || true)
+        if [ -z "$current" ]; then
+          git config core.hooksPath .githooks
+          echo "Enabled the pre-push hook (git config core.hooksPath .githooks)."
+        elif [ "$current" != ".githooks" ]; then
+          echo "Note: core.hooksPath is '$current', so .githooks/pre-push won't run. Run 'task hooks:install' to use it."
+        fi
 
   admin:
     desc: "Run spoke admin CLI (usage: task admin -- create-server --name 'My Server')"

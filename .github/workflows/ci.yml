@@ -31,7 +31,9 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: server/go.mod
-          cache-dependency-path: server/go.sum
+          cache-dependency-path: |
+            server/go.sum
+            tools/go.sum
 
       - name: Go vet
         run: go vet ./...
@@ -40,12 +42,13 @@ jobs:
         run: go test -race -count=1 -timeout=5m ./...
 
       - name: Dependency vulnerability scan
-        # Build the pinned analyzer with the same Go it uses to load packages.
+        # govulncheck is pinned in tools/go.mod (a separate module, so it
+        # stays out of the graph it scans) and is the same build the
+        # pre-push hook runs. Build it with the same Go it uses to load
+        # packages.
         env:
           GOTOOLCHAIN: local
-        run: |
-          go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
-          govulncheck ./...
+        run: go -C ../tools tool govulncheck -C "$PWD" ./...
 
   server-build:
     name: Server Build
