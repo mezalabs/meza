@@ -71,6 +71,10 @@ linux:
       arch:
         - x64
 
+# builder otherwise adds --no-sandbox to the AppImage menu entry.
+appImage:
+  executableArgs: [--enable-sandbox]
+
 deb:
   depends:
     - libgtk-3-0

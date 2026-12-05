@@ -165,6 +165,26 @@ jobs:
         if: always() && matrix.platform == 'mac'
         run: rm -rf ~/private_keys
 
+      - name: Protect Monterey installs in the macOS update feed
+        if: matrix.platform == 'mac'
+        working-directory: client/packages/desktop
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(node -p "require('./package.json').version")
+          cd "release/$version"
+          for arch in x64 arm64; do
+            minimum=$(unzip -p "Meza-$version-mac-$arch.zip" Meza.app/Contents/Info.plist | plutil -extract LSMinimumSystemVersion raw -o - -)
+            [[ "$minimum" == 13.0 || "$minimum" == 13.0.0 ]] || { echo "Review $arch macOS floor: $minimum"; exit 1; }
+          done
+          # builder 26.8.1 does not copy the bundle minimum to the update feed.
+          # updater 6.8.3 compares os.release() (Darwin), not the product version.
+          test -s latest-mac.yml
+          if grep -q '^minimumSystemVersion:' latest-mac.yml; then
+            echo 'Review the existing macOS update floor before publishing'; exit 1
+          fi
+          printf '\nminimumSystemVersion: "22.0.0"\n' >> latest-mac.yml
+
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
