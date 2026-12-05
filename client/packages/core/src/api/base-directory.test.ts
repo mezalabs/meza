@@ -68,6 +68,17 @@ beforeEach(async () => {
   expect(rpc).not.toHaveBeenCalled();
 });
 afterEach(() => vi.unstubAllGlobals());
+const supported = () =>
+  Response.json(
+    { code: 'unauthenticated', message: 'invalid token' },
+    {
+      status: 401,
+      headers: {
+        'access-control-allow-origin': window.location.origin,
+        'meza-recovery-read': '/meza.v1.ChatService/GetServer',
+      },
+    },
+  );
 const assertion = () => Response.json({ assertionToken: 'home-assertion' });
 const rotated = () =>
   Response.json({ accessToken: 'fresh-access', refreshToken: 'fresh-refresh' });
@@ -91,16 +102,17 @@ it('retains both inactive locations across same-account reauth and another join,
   ).toBe(false);
   rpc
     .mockReset()
+    .mockResolvedValueOnce(supported())
     .mockResolvedValueOnce(assertion())
     .mockResolvedValueOnce(rotated())
     .mockResolvedValueOnce(Response.json({ server: { id: first.serverId } }));
   await recoverLegacySpoke(owner, a);
-  expect(rpc).toHaveBeenCalledTimes(3);
+  expect(rpc).toHaveBeenCalledTimes(4);
   expect(
-    new Headers(rpc.mock.calls[2][1]?.headers).get('authorization') ===
+    new Headers(rpc.mock.calls[3][1]?.headers).get('authorization') ===
       'Bearer fresh-access',
   ).toBe(true);
-  const [url, init] = rpc.mock.calls[1];
+  const [url, init] = rpc.mock.calls[2];
   expect(String(url)).toBe(`${a}/meza.v1.FederationService/FederationRefresh`);
   expect(
     init?.credentials === 'omit' &&
@@ -129,13 +141,14 @@ it('a different home user sees no locations; host rejection cannot activate or d
   expect(Object.keys(active())).toEqual([]);
   expect(rpc).not.toHaveBeenCalled();
   rpc
+    .mockResolvedValueOnce(supported())
     .mockResolvedValueOnce(assertion())
     .mockResolvedValueOnce(
       Response.json({ code: 'unauthenticated' }, { status: 401 }),
     );
   await expect(recoverLegacySpoke(owner, b)).rejects.toThrow();
   expect(
-    new Headers(rpc.mock.calls[0][1]?.headers).get('authorization') ===
+    new Headers(rpc.mock.calls[1][1]?.headers).get('authorization') ===
       'Bearer bob-a',
   ).toBe(true);
   expect(legacy() === base && Object.keys(active()).length === 0).toBe(true);
@@ -144,13 +157,16 @@ it('a different home user sees no locations; host rejection cannot activate or d
 });
 it('an accepted recovery response after replacement cannot commit or prune a candidate', async () => {
   let deliver!: () => void;
-  rpc.mockResolvedValueOnce(assertion()).mockReturnValueOnce(
-    new Promise((r) => {
-      deliver = () => r(rotated());
-    }),
-  );
+  rpc
+    .mockResolvedValueOnce(supported())
+    .mockResolvedValueOnce(assertion())
+    .mockReturnValueOnce(
+      new Promise((r) => {
+        deliver = () => r(rotated());
+      }),
+    );
   const held = recoverLegacySpoke(boundOwner(), a);
-  await vi.waitFor(() => expect(rpc).toHaveBeenCalledTimes(2));
+  await vi.waitFor(() => expect(rpc).toHaveBeenCalledTimes(3));
   await reauth('bob');
   deliver();
   await expect(held).rejects.toThrow();
@@ -167,6 +183,7 @@ it('declines mismatched token destination and URL-with-path without sending an a
 
 it('a valid shadow account without this server membership stays inactive', async () => {
   rpc
+    .mockResolvedValueOnce(supported())
     .mockResolvedValueOnce(assertion())
     .mockResolvedValueOnce(rotated())
     .mockResolvedValueOnce(
@@ -174,4 +191,60 @@ it('a valid shadow account without this server membership stays inactive', async
     );
   await expect(recoverLegacySpoke(boundOwner(), a)).rejects.toThrow();
   expect(legacy() === base && Object.keys(active()).length === 0).toBe(true);
+});
+
+it.each([
+  () => new Response('', { status: 401 }),
+  () =>
+    new Response('proxy denial', {
+      status: 401,
+      headers: { 'access-control-allow-origin': window.location.origin },
+    }),
+  () =>
+    Response.json(
+      { error: 'unauthenticated' },
+      {
+        status: 401,
+        headers: { 'access-control-allow-origin': window.location.origin },
+      },
+    ),
+  () =>
+    Response.json(
+      { code: 'unauthenticated' },
+      {
+        status: 401,
+        headers: { 'access-control-allow-origin': window.location.origin },
+      },
+    ), // Legacy host behind a generic CORS proxy.
+  () => Response.json({ server: { id: 'probe' } }),
+  () =>
+    Response.json(
+      { code: 'unauthenticated' },
+      {
+        status: 401,
+        headers: { 'access-control-allow-origin': 'https://other.invalid' },
+      },
+    ),
+])('does not spend on an inconclusive chat probe', async (reply) => {
+  rpc.mockResolvedValueOnce(reply());
+  await expect(recoverLegacySpoke(boundOwner(), a)).rejects.toThrow();
+  expect(rpc).toHaveBeenCalledTimes(1);
+  expect(String(rpc.mock.calls[0][0]).endsWith('/GetServer')).toBe(true);
+  expect(legacy() === base).toBe(true);
+});
+
+it('a retired probe never requests a home assertion or spends the legacy token', async () => {
+  let release!: () => void;
+  rpc.mockReturnValueOnce(
+    new Promise((r) => {
+      release = () => r(supported());
+    }),
+  );
+  const pending = recoverLegacySpoke(boundOwner(), a);
+  await vi.waitFor(() => expect(rpc).toHaveBeenCalledTimes(1));
+  await reauth('alice');
+  release();
+  await expect(pending).rejects.toThrow();
+  expect(rpc).toHaveBeenCalledTimes(1);
+  expect(legacy() === base).toBe(true);
 });

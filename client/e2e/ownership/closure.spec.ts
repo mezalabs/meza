@@ -1,7 +1,12 @@
+import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { promisify } from 'node:util';
 import { expect, test } from '@playwright/test';
 import {
   ignoreStorageEvents,
-  matchesIdentify,
   register,
   serveSpa,
   settings,
@@ -128,107 +133,102 @@ for (const mode of ['current', 'replacement', 'unverifiable'] as const)
     expect(changes).toBe(1);
   });
 
-test('base locations stay private until a user explicitly verifies a known host', async ({
-  context,
-  page,
-}) => {
-  const host = 'https://known.invalid',
-    other = 'https://undisclosed.invalid';
-  let assertions = 0,
-    exchanges = 0,
-    unexpected = 0;
-  const identified: boolean[] = [];
-  await page.addInitScript(
-    ({ host, other }) => {
-      if (localStorage.getItem('meza:federation') !== null) return;
-      const entries = [host, other].map((instanceUrl, i) => {
-        const shadowUserId = `shadow-${i}`;
-        const jwt = (refresh: boolean) =>
-          `e30.${btoa(
-            JSON.stringify({
-              iss: instanceUrl,
-              sub: shadowUserId,
-              device_id: 'federation_example',
-              is_federated: true,
-              typ: refresh ? 'refresh' : undefined,
-              exp: Math.floor(Date.now() / 1000) + 3600,
-            }),
-          )
-            .replace(/=/g, '')
-            .replace(/\+/g, '-')
-            .replace(/\//g, '_')}.eA`;
-        return [
-          instanceUrl,
-          {
-            instanceUrl,
-            serverId: `server-${i}`,
-            shadowUserId,
-            accessToken: jwt(false),
-            refreshToken: jwt(true),
-          },
-        ];
+test.describe('base recovery across actual host origins', () => {
+  test.use({ ignoreHTTPSErrors: true }); // ephemeral httptest TLS certificates
+  test('verifies two memberships through reload; incompatible host never spends', async ({
+    page,
+    context,
+  }) => {
+    test.setTimeout(150_000);
+    const dir = await mkdtemp(join(tmpdir(), 'meza-federation-test-'));
+    const root = resolve(import.meta.dirname, '../../..');
+    const hostTest = promisify(execFile)(
+      'go',
+      ['test', '-count=1', '-run', '^TestRecoveryBrowserHosts$', './cmd/chat'],
+      {
+        cwd: join(root, 'server'),
+        env: {
+          ...process.env,
+          MEZA_TEST_RECOVERY_DIR: dir,
+          MEZA_TEST_WEB_DIST: join(root, 'client/packages/web/dist'),
+        },
+        timeout: 140_000,
+      },
+    ).then(
+      () => null,
+      (e) => e as Error,
+    );
+    try {
+      await expect
+        .poll(
+          async () =>
+            readFile(join(dir, 'ready'), 'utf8').then(
+              () => true,
+              () => false,
+            ),
+          { timeout: 60_000 },
+        )
+        .toBe(true);
+      const { home, hosts, frames } = JSON.parse(
+        await readFile(join(dir, 'ready'), 'utf8'),
+      ) as { home: string; hosts: string[]; frames: string[] };
+      const identifies = [0, 0, 0];
+      let unknown = 0;
+      // HTTP is NOT routed or fulfilled in Playwright. Only count the expected
+      // IDENTIFY frames; never put raw frames/authorization in test output.
+      await context.routeWebSocket('**/*', (ws) => {
+        const origin = new URL(ws.url()).origin.replace('wss:', 'https:');
+        const idx = hosts.indexOf(origin);
+        if (idx < 0) return;
+        ws.onMessage((f) => {
+          if (!Buffer.isBuffer(f) || f[0] !== 8 || f[1] !== 4) return; // Not an IDENTIFY (e.g. heartbeat).
+          if (createHash('sha256').update(f).digest('hex') === frames[idx])
+            identifies[idx]++;
+          else unknown++;
+        });
       });
-      localStorage.setItem(
-        'meza:federation',
-        JSON.stringify({
-          state: { spokes: Object.fromEntries(entries) },
-          version: 1,
-        }),
-      );
-    },
-    { host, other },
-  );
-  await serveSpa(context, origin, (route, path) => {
-    if (path.endsWith('/CreateFederationAssertion')) assertions++;
-    return route.fulfill({
-      json: path.endsWith('/Register')
-        ? {
-            user: { id: 'person', username: 'person' },
-            accessToken: 'home-a',
-            refreshToken: 'home-r',
-          }
-        : path.endsWith('/CreateFederationAssertion')
-          ? { assertionToken: 'fixture' }
-          : {},
-    });
-  });
-  await context.route(`${other}/**`, (r) => {
-    unexpected++;
-    return r.abort();
-  });
-  await context.route(`${host}/**`, (r) => {
-    if (
-      r.request().url().endsWith('/GetServer') &&
-      r.request().headers().authorization === 'Bearer verified'
-    )
-      return r.fulfill({ json: { server: { id: 'server-0' } } });
-    if (!r.request().url().endsWith('/FederationRefresh')) {
-      unexpected++;
-      return r.abort();
+      await page.goto(home);
+      await register(page, 'person');
+      for (const i of [2, 0, 1]) {
+        await page
+          .getByRole('button', { name: 'Join server', exact: true })
+          .click();
+        await page
+          .getByText('Recover a pre-upgrade membership', { exact: true })
+          .click();
+        for (const host of hosts)
+          expect(await page.getByText(host, { exact: true }).count()).toBe(0);
+        await page.getByLabel('Known server origin').fill(hosts[i]);
+        await page.getByRole('button', { name: 'Verify membership' }).click();
+        if (i === 2) {
+          await page.getByText(/Could not verify this membership/).waitFor();
+          await page
+            .getByRole('button', { name: 'Cancel', exact: true })
+            .click();
+          expect(identifies).toEqual([0, 0, 0]);
+        } else await expect.poll(() => identifies[i]).toBe(1);
+      }
+      await page.reload();
+      await settings(page).waitFor();
+      await expect.poll(() => [...identifies]).toEqual([2, 2, 0]);
+      expect(unknown).toBe(0);
+      expect(
+        await page.evaluate((old) => {
+          const raw = JSON.parse(
+            localStorage.getItem('meza:federation') ?? '{}',
+          );
+          return (
+            Object.keys(raw.state.spokes).length === 1 &&
+            !!raw.state.spokes[old]?.refreshToken
+          );
+        }, hosts[2]),
+      ).toBe(true);
+    } finally {
+      await writeFile(join(dir, 'done'), '');
+      await hostTest;
+      await rm(dir, { recursive: true, force: true });
     }
-    exchanges++;
-    return r.fulfill({
-      json: { accessToken: 'verified', refreshToken: 'rotated' },
-    });
+    const err = await hostTest;
+    if (err) throw err;
   });
-  await context.routeWebSocket('**/*', (socket) => {
-    const h = new URL(socket.url()).hostname;
-    if (h === 'undisclosed.invalid') unexpected++;
-    if (h === 'known.invalid')
-      socket.onMessage((f) => identified.push(matchesIdentify(f, 'verified')));
-  });
-  await page.goto(origin);
-  await register(page, 'person');
-  await page.getByRole('button', { name: 'Join server', exact: true }).click();
-  await page
-    .getByText('Recover a pre-upgrade membership', { exact: true })
-    .click();
-  expect(
-    await page.getByText(/undisclosed\.invalid|known\.invalid/).count(),
-  ).toBe(0);
-  expect(assertions + exchanges + unexpected + identified.length).toBe(0);
-  await page.getByLabel('Known server origin').fill(host);
-  await page.getByRole('button', { name: 'Verify membership' }).click();
-  await expect.poll(() => identified.slice()).toEqual([true]);
-  expect([assertions, exchanges, unexpected]).toEqual([1, 1, 0]);
 });

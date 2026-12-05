@@ -148,6 +148,32 @@ export async function federationJoin(
   return { serverId: server.id };
 }
 
+// Probe with the same POST path and preflight headers as the real read, but
+// no private server ID, assertion or saved credential. Check the wire error:
+// Connect maps even an unrelated HTML/proxy 401 to Code.Unauthenticated.
+async function checkRecoveryRead(origin: string, send: typeof fetch) {
+  const procedure = `/${ChatService.typeName}/${ChatService.method.getServer.name}`;
+  const response = await send(`${origin}${procedure}`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Connect-Protocol-Version': '1',
+      Authorization: 'Bearer recovery-probe',
+    },
+    body: '{}',
+  });
+  if (
+    response.status !== 401 ||
+    response.headers.get('Meza-Recovery-Read') !== procedure ||
+    response.headers.get('Access-Control-Allow-Origin') !==
+      window.location.origin ||
+    response.headers.get('Content-Type')?.split(';')[0] !==
+      'application/json' ||
+    (await response.json().catch(() => null))?.code !== 'unauthenticated'
+  )
+    throw new Error('Host cannot verify membership');
+}
+
 /** Explicit recovery only. The typed host validates the refresh token AND
  * the assertion's home issuer/subject before consuming the single-use token.
  * Never follow a credential-bearing redirect or fall back to stored access. */
@@ -159,14 +185,15 @@ export async function recoverLegacySpoke(owner: string, input: string) {
   assertAttached(owner);
   if (!old || useFederationStore.getState().spokes[origin])
     throw new Error('Recovery unavailable');
+  const send: typeof fetch = (url, init) =>
+    fetch(url, { ...init, redirect: 'error', credentials: 'omit' });
+  const host = createConnectTransport({ baseUrl: origin, fetch: send });
+  await checkRecoveryRead(origin, send);
+  await currentAuth(owner);
+  assertAttached(owner);
   const assertionToken = await createFederationAssertion(origin);
   await currentAuth(owner);
   assertAttached(owner);
-  const host = createConnectTransport({
-    baseUrl: origin,
-    fetch: (url, init) =>
-      fetch(url, { ...init, redirect: 'error', credentials: 'omit' }),
-  });
   const pair = await createClient(FederationService, host).federationRefresh({
     refreshToken: old.refreshToken,
     assertionToken,
