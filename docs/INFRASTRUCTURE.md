@@ -27,9 +27,11 @@ All services have health checks configured. The `notification` service (port 808
 
 ## Dockerfile
 
-Multi-stage Go build at `deploy/docker/Dockerfile`:
-- Builder: `golang:1.24-alpine`, builds a single service binary via `SERVICE` build arg
-- Runtime: `alpine:3.20`, non-root user (`meza:1000`), `CGO_ENABLED=0`, stripped binary
+Both server Dockerfiles pin the official `golang:1.27.4-alpine` builder by image
+index digest and copy a stripped binary into a non-root `alpine:3.21` runtime.
+`deploy/docker/Dockerfile` builds the `SERVICE` argument with `CGO_ENABLED=0`.
+`deploy/docker/Dockerfile.media` builds media with CGO and libvips development
+headers; its runtime includes libvips and GLib.
 
 ---
 

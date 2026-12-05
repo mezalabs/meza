@@ -4,7 +4,7 @@ Thank you for your interest in contributing to Meza. This guide covers how to se
 
 ## Prerequisites
 
-- [Go](https://go.dev/) 1.25+
+- [Go](https://go.dev/) 1.27.4
 - [Node.js](https://nodejs.org/) 22+ (see `.nvmrc`)
 - [pnpm](https://pnpm.io/) 9+
 - [Docker](https://www.docker.com/) and Docker Compose
