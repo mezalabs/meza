@@ -196,18 +196,22 @@ Playwright journeys live in `client/e2e/journeys/` (`01-setup` through
   the expected `MEZA_STACK_ID`, then health-checks the services on the
   stack's ports. A run started outside `task` has no `MEZA_STACK_ID` and skips
   the identity check.
-- Smoke runs only the setup journey. Journeys 2–7 restore saved sessions
-  (`.auth/*.json`: localStorage, sessionStorage and the `meza-crypto`
-  IndexedDB). Changes to auth, crypto storage or session restore need the full
-  suite.
-- `client/e2e/journeys/helpers.ts` restores `meza-crypto` with `DB_NAME`,
-  `DB_VERSION` and `CRYPTO_STORES` imported from
-  `client/packages/core/src/crypto/storage.ts`, and the app's upgrade creates
-  its stores from the same list. Add new stores to `CRYPTO_STORES`, not as
-  separate `createObjectStore` calls, or the harness drifts again. The
-  restore throws if the database lacks any listed store. Without that check,
-  the app would skip its upgrade and every journey would fall back to the
-  login screen while smoke stays green.
+- Smoke runs only the setup journey. Journeys 2–7 restore the sessions it
+  saves: `.auth/<user>.json` is a Playwright `storageState` with
+  `indexedDB: true` (localStorage and the whole `meza-crypto` database), and
+  `.auth/<user>-session.json` holds the `meza-sk` wrapping key, which
+  `storageState` doesn't cover. Changes to auth, crypto storage or session
+  restore need the full suite.
+- Restore the database whole, never chosen rows. Since #258 the signed-in
+  state is the `origin-auth/v1` row in `key-bundle`, hash-bound to the tokens
+  in localStorage. Tokens restored without it boot signed out, on the sign-up
+  screen, so journeys 2–7 fail while smoke stays green. `saveAuth()` in
+  `client/e2e/journeys/helpers.ts` throws if that row, the `current` key
+  bundle or `meza-sk` is missing when it saves.
+- `createContext()` seeds the saved `meza-sk` once per tab, not on every
+  load. Re-seeding would put the old key back over the one a later login in
+  that tab installs, and the next reload would end on "Sign in to restore
+  this tab."
 - Emojis render as Twemoji `<img alt="😀">`, not text. Use `emoji()` and
   `emojiButton()` from `pages/ChannelPage.ts` (also methods on `ChannelPage`).
   They build `img[alt=...]` locators. Don't use `hasText`.
