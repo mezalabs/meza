@@ -14,6 +14,8 @@ export default defineConfig({
   use: {
     // scripts/ports.sh sets BASE_URL to this worktree's stack (task test:e2e*).
     baseURL: process.env.BASE_URL ?? 'http://localhost:4080',
+    // Needs @playwright/test >= 1.65.1 on Node 26: older trace merging hangs
+    // after the test body (see docs/CLIENT.md § E2E tests).
     trace: 'on',
     screenshot: 'on',
     video: 'retain-on-failure',
