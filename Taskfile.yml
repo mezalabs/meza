@@ -427,11 +427,16 @@ tasks:
       - pnpm --filter @meza/landing build
 
   dev:desktop:
-    desc: Start Electron desktop app in development mode
+    desc: Start Electron desktop app in development mode (loads this worktree's Vite dev server)
     dir: client
     cmds:
       - pnpm install --frozen-lockfile --silent
-      - pnpm --filter @meza/desktop dev
+      # MEZA_WEB_ORIGIN from ports.sh tells the main process which Vite dev
+      # server to load (each worktree has its own port; see scripts/ports.sh).
+      - |
+        {{.PORTS}}
+        echo "Desktop dev: loading $MEZA_WEB_ORIGIN (start it with 'task start')"
+        pnpm --filter @meza/desktop dev
 
   dev:desktop:prod:
     desc: Build and run Electron desktop app the way prod does (meza:// protocol, bundled renderer)
@@ -457,7 +462,10 @@ tasks:
           echo "ERROR: Tailscale is not running. Start Tailscale and try again."
           exit 1
         fi
-        URL="https://$FQDN:4081"
+        # This worktree's ports (scripts/ports.sh): the mobile dev server's own
+        # port, and the backend ports the Vite proxy forwards to.
+        {{.PORTS}}
+        URL="https://$FQDN:$MEZA_MOBILE_WEB_PORT"
         echo "Dev server: $URL"
 
         # Write S3 endpoint config so presigned URLs route through the Vite
@@ -475,7 +483,7 @@ tasks:
         echo "Run your app from Android Studio / Xcode, then leave this running."
         echo "Ctrl+C to stop."
         cd ../..
-        MOBILE_DEV=true pnpm --filter @meza/web dev -- --host --port 4081
+        MOBILE_DEV=true pnpm --filter @meza/web dev -- --host --port "$MEZA_MOBILE_WEB_PORT"
 
   build:mobile:
     desc: "Build web assets and sync to Capacitor"

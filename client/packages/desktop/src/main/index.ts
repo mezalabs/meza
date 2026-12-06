@@ -11,7 +11,7 @@ import {
   session,
   shell,
 } from 'electron';
-import { DEFAULT_SERVER_URL } from './constants.js';
+import { DEFAULT_SERVER_URL, devWebOrigin } from './constants.js';
 import {
   extractDeepLinkFromArgs,
   handleDeepLink,
@@ -93,14 +93,15 @@ function createWindow(): BrowserWindow {
     win.maximize();
   }
 
-  // Dev: load from Vite dev server (always localhost unless MEZA_SERVER_URL).
+  // Dev: load from this worktree's Vite dev server (MEZA_WEB_ORIGIN, see
+  // devWebOrigin) unless MEZA_SERVER_URL is set.
   // Prod (or DESKTOP_PROD=1): load bundled web files via meza:// custom protocol.
   const prodMode = app.isPackaged || process.env.DESKTOP_PROD === '1';
   const serverUrl =
     process.env.MEZA_SERVER_URL ||
     (prodMode ? store.get('settings').serverUrl : '');
   if (!prodMode) {
-    win.loadURL(serverUrl || 'http://localhost:4080');
+    win.loadURL(serverUrl || devWebOrigin());
   } else if (serverUrl) {
     win.loadURL(serverUrl);
   } else {
@@ -219,7 +220,7 @@ app.whenReady().then(() => {
       // localhost) differs from the server origin, so we rewrite the
       // response headers to satisfy the browser's CORS checks.
       const prodMode = app.isPackaged || process.env.DESKTOP_PROD === '1';
-      const pageOrigin = prodMode ? 'meza://app' : 'http://localhost:4080';
+      const pageOrigin = prodMode ? 'meza://app' : devWebOrigin();
       const headers = details.responseHeaders ?? {};
 
       // Delete any existing ACAO headers (keys are case-sensitive in
