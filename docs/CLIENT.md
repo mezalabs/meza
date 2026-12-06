@@ -216,6 +216,10 @@ Playwright journeys live in `client/e2e/journeys/` (`01-setup` through
   browser context the test opens. It fails the test on any `[E2EE]` console
   error unless the test declares it with `e2eeConsole.allow(/.../)`. Only
   allow errors the scenario causes on purpose.
+- Keep `@playwright/test` at 1.65.1 or later. Older releases bundle a yauzl
+  whose read streams never end on Node 26. The trace merge after each test
+  then hangs, and a test whose body passed fails at the 120 s timeout with a
+  truncated `trace.zip`. With `--trace off` the same test passes.
 - A green run still isn't proof of everything: don't count a voice tile or a
   "connecting" state as proof that media works.
 - Playwright reports and traces record values passed to `fill()`, including
