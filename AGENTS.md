@@ -29,9 +29,9 @@ that commonly bite on a fresh machine:
 - The media service needs CGO, a C compiler and libvips development headers.
 - Every `task` needs to run inside a real git checkout. The Taskfile derives
   its Docker project name from `git rev-parse --show-toplevel`.
-- Unrelated import or resolution errors in client tests usually mean stale
-  `node_modules`. Run `pnpm install --frozen-lockfile` in `client/` before
-  treating them as real.
+- `pnpm run`, `exec` and `test` refuse to start when `node_modules` doesn't
+  match the lockfile (`ERR_PNPM_VERIFY_DEPS_BEFORE_RUN`). Run
+  `pnpm install --frozen-lockfile` in that package's directory.
 
 ## Checks
 
@@ -100,9 +100,13 @@ hand-edit `server/gen/` or `client/gen/`.
   introduced version, transitive dependencies included. Check registry
   publication dates (npm publish time, Go proxy `.info`), not commit dates.
   If an age can't be verified, stop rather than guess. Dependabot enforces
-  the same rule with `cooldown.default-days: 7`.
+  the same rule with `cooldown.default-days: 7`, and pnpm refuses to resolve
+  younger npm versions (`minimum-release-age` in `client/.npmrc` and
+  `scripts/seed/.npmrc`). Go modules have no such guard; check them by hand.
 - **Security fixes are the exception.** They may use a newer stable release,
   and the transitive versions it requires once their provenance is checked.
+  Let one through pnpm with a `minimum-release-age-exclude[]=<pkg>` line per
+  package in that `.npmrc`, and say why in the PR. Never lower the age.
   Direct dependencies are never prereleases.
 - **Pin narrowly.** No `go get -u`, no broad `go mod tidy` churn, no unrelated
   bumps. Don't relax or remove existing pnpm `overrides`.
