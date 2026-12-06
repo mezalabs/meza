@@ -102,7 +102,7 @@ it imports `@meza/core` and `client/gen` at runtime.
 
 **Note:** The project uses Tailwind CSS v4 with OKLCH color tokens defined in `@theme` blocks.
 
-Key scripts: `pnpm dev` (web dev server), `pnpm dev:desktop` (Electron), `pnpm build`, `pnpm test`, `pnpm lint`. Regenerate `gen/` with `task gen` from the repo root.
+Key scripts: `pnpm dev` (web dev server), `task dev:desktop` (Electron, from the repo root), `pnpm build`, `pnpm test`, `pnpm lint`. Regenerate `gen/` with `task gen` from the repo root.
 
 ### Toolchain map
 
@@ -364,8 +364,8 @@ pnpm install
 # Start web dev server (hot reload)
 pnpm dev
 
-# Start desktop dev (Electron + Vite)
-pnpm dev:desktop
+# Start desktop dev (Electron, loads this worktree's Vite; run from the repo root)
+task dev:desktop
 
 # Run all tests
 pnpm test

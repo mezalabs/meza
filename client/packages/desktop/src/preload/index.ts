@@ -27,7 +27,7 @@ type UpdateStatus =
 
 // Inject the API base URL so Connect-RPC requests target the server.
 // In dev mode (empty serverUrl), leave it empty so the web app uses same-origin
-// (http://localhost:4080). In prod, the packaged app sets it via the store or
+// (the Vite dev server). In prod, the packaged app sets it via the store or
 // MEZA_SERVER_URL env var; if still empty, the main process loads meza://app
 // which needs an explicit base URL to reach the server.
 const serverUrl: string = ipcRenderer.sendSync('settings:getServerUrlSync');

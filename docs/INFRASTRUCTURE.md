@@ -76,12 +76,18 @@ block, each service has a fixed offset:
 | +6 | notification | +28 | LiveKit ICE/TCP |
 | +8 | keys | +29 | LiveKit ICE/UDP |
 | +10 | Vite | | |
+| +11 | Vite, `task dev:mobile` (HTTPS) | | |
 
 `task status` prints the current worktree's ports. To get them in a shell,
 run `eval "$(bash scripts/ports.sh)"`. Set `MEZA_PORT_BASE` (and optionally
 `MEZA_E2E_PORT_BASE`) in your shell to choose a block yourself, for example
 when two names hash to the same slot. Don't put it in `.env`: new worktrees
 copy `.env`, so they would all share the block.
+
+`task dev:desktop` points Electron at this worktree's Vite (`MEZA_WEB_ORIGIN`),
+and `task dev:mobile` serves on its own port (main: 4081), so start the
+stack with `task start` in the same worktree. Running `pnpm --filter
+@meza/desktop dev` directly skips `ports.sh` and loads main's 4080.
 
 LiveKit advertises its ICE ports to clients, so those are mapped to the same
 port inside the container (set through `LIVEKIT_CONFIG`). Only the HTTP port
