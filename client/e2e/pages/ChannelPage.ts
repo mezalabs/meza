@@ -5,6 +5,7 @@ export class ChannelPage {
   readonly page: Page;
   readonly messageList: Locator;
   readonly composer: Locator;
+  readonly sendButton: Locator;
   constructor(page: Page) {
     this.page = page;
     this.messageList = page.locator('[data-testid="message-list"]');

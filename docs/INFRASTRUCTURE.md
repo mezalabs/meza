@@ -145,7 +145,11 @@ Configured at `.github/workflows/ci.yml`:
 - **server-test** — `go vet` + `go test -race` (installs libvips-dev), then `govulncheck` at the version pinned in `tools/go.mod`. A scan that exits with findings fails the job; a panic gives no verdict, not a clean result.
 - **server-build** — `go build ./...`
 - **codegen** — runs `scripts/gen.sh` (`task gen`) and fails if `server/gen` or `client/gen` differ from what is committed
-- **client-test** — `pnpm test`, `pnpm check` (TypeScript), `pnpm lint` (Biome)
+- **client-test** — `pnpm test`, `pnpm check:all` (TypeScript across root, e2e, desktop main/preload, landing and `scripts/seed`), `pnpm lint` (Biome, warnings fail)
+- **web-build** — `pnpm --filter @meza/web... build`, as `Dockerfile.client` runs it
+- **desktop-build** — `electron-vite build` (no packaging)
+- **android-build** — web build, `cap sync`, then `./gradlew assembleDebug` on JDK 21. iOS isn't built in CI.
+- **seed-db-test** — `scripts/seed` `pnpm test:db` against a `postgres:16-alpine` service container
 
 Triggers: push to `main` and pull requests to `main`.
 

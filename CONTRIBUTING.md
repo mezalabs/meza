@@ -47,8 +47,9 @@ remote's default branch):
 - `server/`, `proto/` or `tools/`: `go vet`, `go test -race`, `go build` and
   `govulncheck` in `server/`. govulncheck is the version CI pins in
   `tools/go.mod`, run with `go tool`, so there is nothing to install.
-- `client/` or `proto/`: `pnpm test`, `pnpm check` and `pnpm lint` in
-  `client/`.
+- `client/`, `scripts/seed/` or `proto/`: `pnpm test`, `pnpm check:all` and
+  `pnpm lint` in `client/`. `check:all` type-checks `scripts/seed` too, so
+  install its dependencies once (`pnpm install --frozen-lockfile` there).
 
 A push that touches neither, such as a docs change, runs no checks. A change to
 the hook itself, or `MEZA_PREPUSH_ALL=1 git push`, runs all of them. CI always
@@ -120,7 +121,7 @@ Run linting before submitting:
 
 ```bash
 cd client && pnpm lint        # Biome check
-cd client && pnpm check       # TypeScript type checking
+cd client && pnpm check:all   # TypeScript: root, e2e, desktop, landing, seed
 cd proto && ../client/node_modules/.bin/buf lint   # Protobuf linting
 ```
 
