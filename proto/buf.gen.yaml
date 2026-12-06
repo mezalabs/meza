@@ -1,21 +1,27 @@
 version: v2
+# The single codegen config. Run `task gen` from the repo root (it runs
+# scripts/gen.sh); CI runs the same script and fails if the output differs.
+#
+# Every plugin is a pinned local build, never a remote or PATH lookup:
+#   - Go plugins are `tool` directives in server/go.mod, so they move in lockstep
+#     with the google.golang.org/protobuf and connectrpc.com/connect runtimes.
+#   - protoc-gen-es is a client devDependency pinned to the same version as
+#     @bufbuild/protobuf.
+# Paths are relative to proto/, where buf runs.
 plugins:
   # Go server code
-  - local: protoc-gen-go
+  - local: [go, -C, ../server, tool, protoc-gen-go]
     out: ../server/gen
     opt:
       - paths=source_relative
-  - local: protoc-gen-connect-go
+  - local: [go, -C, ../server, tool, protoc-gen-connect-go]
     out: ../server/gen
     opt:
       - paths=source_relative
 
-  # TypeScript client code
-  - remote: buf.build/bufbuild/es
-    out: ../client/gen
-    opt:
-      - target=ts
-  - remote: buf.build/connectrpc/es
+  # TypeScript client code. Services are emitted into *_pb.ts and used with
+  # Connect v2; there is no separate *_connect.ts plugin.
+  - local: ../client/node_modules/.bin/protoc-gen-es
     out: ../client/gen
     opt:
       - target=ts

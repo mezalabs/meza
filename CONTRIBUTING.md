@@ -9,7 +9,6 @@ Thank you for your interest in contributing to Meza. This guide covers how to se
 - [pnpm](https://pnpm.io/) 10.29.3 (pinned in `client/package.json`)
 - [Docker](https://www.docker.com/) and Docker Compose
 - [Task](https://taskfile.dev/) (task runner)
-- [buf](https://buf.build/) CLI (for protobuf code generation)
 - A C compiler and libvips development headers (`libvips-dev` on Debian/Ubuntu,
   `libvips` on Arch, `vips` on Homebrew). The media service is built with CGO.
 - Python 3 (used by `server/security/check-offline.sh`)
@@ -108,14 +107,14 @@ cd server && go test -v -run TestFunctionName ./cmd/auth/...
 
 - **Go**: `gofmt` (standard formatting), structured `slog` logging, ConnectRPC error codes
 - **TypeScript**: [Biome](https://biomejs.dev/) — 2-space indent, single quotes, trailing commas
-- **Protobuf**: `buf lint`
+- **Protobuf**: `buf lint` (buf is a pinned `client/` devDependency)
 
 Run linting before submitting:
 
 ```bash
 cd client && pnpm lint        # Biome check
 cd client && pnpm check       # TypeScript type checking
-cd proto && buf lint           # Protobuf linting
+cd proto && ../client/node_modules/.bin/buf lint   # Protobuf linting
 ```
 
 ## Making Changes
@@ -139,15 +138,13 @@ cd proto && buf lint           # Protobuf linting
 If you modify `.proto` files in `proto/meza/v1/`:
 
 ```bash
-cd proto && buf generate     # Go + TypeScript
-cd client && pnpm codegen    # TypeScript only (proto/buf.gen.ts.yaml)
+task gen    # needs `pnpm install` in client/ first
 ```
 
-This regenerates `server/gen/` and `client/gen/`. Never edit generated code directly.
-
-The TypeScript plugins are unpinned remote buf plugins, so regenerating may
-rewrite every file in `client/gen/` with a newer plugin version header. Commit
-only the generated files your proto change affects, and revert the rest.
+This regenerates `server/gen/` and `client/gen/` from `proto/buf.gen.yaml`
+with a pinned buf and pinned plugins, so commit everything it changes. CI runs
+it too and fails if the result differs from what is committed. Never edit
+generated code directly.
 
 ## Dependency Updates
 

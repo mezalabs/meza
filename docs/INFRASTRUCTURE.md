@@ -144,6 +144,7 @@ Configured at `.github/workflows/ci.yml`:
 
 - **server-test** — `go vet` + `go test -race` (installs libvips-dev), then `govulncheck@v1.10.0`. A scan that exits with findings fails the job; a panic gives no verdict, not a clean result.
 - **server-build** — `go build ./...`
+- **codegen** — runs `scripts/gen.sh` (`task gen`) and fails if `server/gen` or `client/gen` differ from what is committed
 - **client-test** — `pnpm test`, `pnpm check` (TypeScript), `pnpm lint` (Biome)
 
 Triggers: push to `main` and pull requests to `main`.
