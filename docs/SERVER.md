@@ -242,8 +242,10 @@ All services have per-IP rate limiting using in-memory token buckets:
   [server/security/README.md](../server/security/README.md). An inherited
   `GOFLAGS` or `-run` filter can select zero tests and still exit 0, so check
   what actually ran.
-- **Vulnerability scan**: CI runs `govulncheck@v1.10.0`; install the same
-  version locally (older versions panic under Go 1.27). Exit code 3 means
+- **Vulnerability scan**: `govulncheck` is pinned in `tools/go.mod`, a
+  separate module so it stays out of the graph it scans. CI and the pre-push
+  hook both run it with `go -C tools tool govulncheck -C "$PWD/server" ./...`
+  (from the repo root); there is nothing to install. Exit code 3 means
   findings. A panic is no verdict, not a clean scan. govulncheck reports
   reachable vulnerabilities, while Dependabot and `pnpm audit` count the whole
   dependency graph, so the numbers differ.

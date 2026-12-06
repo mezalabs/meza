@@ -21,11 +21,10 @@ infer protocols from field names.
 See [CONTRIBUTING.md § Prerequisites](CONTRIBUTING.md#prerequisites). Things
 that commonly bite on a fresh machine:
 
-- `task hooks:install` once per clone. Without it the pre-push hook never runs.
+- `task start` enables the pre-push hook when `core.hooksPath` is unset. If
+  you never run it, or another hooks path is set, run `task hooks:install`.
 - `cd client/e2e && pnpm exec playwright install chromium`. Playwright browsers
   are not installed by `pnpm install`.
-- `go install golang.org/x/vuln/cmd/govulncheck@v1.10.0` to match CI. v1.4.0
-  panics under Go 1.27.
 - The media service needs CGO, a C compiler and libvips development headers.
 - Every `task` needs to run inside a real git checkout. The Taskfile derives
   its Docker project name from `git rev-parse --show-toplevel`.
@@ -41,7 +40,8 @@ that commonly bite on a fresh machine:
 | `task test:server` / `task test:client` | Go tests / client Vitest |
 | `cd client && pnpm check && pnpm lint` | TypeScript and Biome |
 | `server/security/check-offline.sh` | Portable security assertions; no Docker or services (see [server/security/README.md](server/security/README.md)) |
-| `.githooks/pre-push` | Mirrors CI in parallel: `go vet`, `go test -race`, `go build`, `govulncheck` (only if installed), client `pnpm test`, `check`, `lint` |
+| `.githooks/pre-push` | Mirrors CI in parallel, scoped to what the push changed: `go vet`, `go test -race`, `go build` and `govulncheck` when `server/`, `proto/` or `tools/` changed; `pnpm test`, `check` and `lint` when `client/` or `proto/` changed. `MEZA_PREPUSH_ALL=1` runs everything |
+| `go -C tools tool govulncheck -C "$PWD/server" ./...` | The govulncheck version CI pins, from `tools/go.mod` |
 
 - Client Vitest runs in **node only**. There is no jsdom and no Testing
   Library, so test pure functions rather than components or hooks. Adding a DOM

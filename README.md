@@ -55,8 +55,7 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the full system design.
 git clone https://github.com/mezalabs/meza.git
 cd meza
 cp .env.example .env
-task hooks:install    # optional: run CI checks before each push
-task start
+task start           # also enables the pre-push hook if core.hooksPath is unset
 ```
 
 This starts all infrastructure (Postgres, ScyllaDB, Redis, NATS, MinIO, LiveKit), runs migrations, and launches all services + the Vite dev server. The app is available at `http://localhost:4080`.

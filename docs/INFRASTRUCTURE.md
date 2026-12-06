@@ -142,7 +142,7 @@ JSON structured logs shipped to Loki via Promtail.
 
 Configured at `.github/workflows/ci.yml`:
 
-- **server-test** — `go vet` + `go test -race` (installs libvips-dev), then `govulncheck@v1.10.0`. A scan that exits with findings fails the job; a panic gives no verdict, not a clean result.
+- **server-test** — `go vet` + `go test -race` (installs libvips-dev), then `govulncheck` at the version pinned in `tools/go.mod`. A scan that exits with findings fails the job; a panic gives no verdict, not a clean result.
 - **server-build** — `go build ./...`
 - **codegen** — runs `scripts/gen.sh` (`task gen`) and fails if `server/gen` or `client/gen` differ from what is committed
 - **client-test** — `pnpm test`, `pnpm check` (TypeScript), `pnpm lint` (Biome)

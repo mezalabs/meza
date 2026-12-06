@@ -1,19 +1,102 @@
 #!/usr/bin/env bash
 # Pre-push hook — mirrors CI checks from .github/workflows/ci.yml
-# Install: git config core.hooksPath .githooks
+# Install: task hooks:install (task start also enables it if core.hooksPath is unset)
+#
+# Only the checks for the parts of the tree a push changes run: server checks
+# when server/, proto/ or tools/ changed, client checks when client/ or
+# proto/ changed. Changes are measured from where the pushed branch forked
+# off the remote's default branch. CI still runs everything.
+#
+# MEZA_PREPUSH_ALL=1 git push   runs every check regardless of what changed.
 set -euo pipefail
 
 ROOT="$(git rev-parse --show-toplevel)"
+REMOTE="${1:-origin}"
+ZERO=0000000000000000000000000000000000000000
 
 # Colors (disabled if not a terminal)
 if [ -t 1 ]; then
-  RED='\033[0;31m' GREEN='\033[0;32m' YELLOW='\033[1;33m' BOLD='\033[1m' RESET='\033[0m'
+  RED='\033[0;31m' GREEN='\033[0;32m' DIM='\033[2m' BOLD='\033[1m' RESET='\033[0m'
 else
-  RED='' GREEN='' YELLOW='' BOLD='' RESET=''
+  RED='' GREEN='' DIM='' BOLD='' RESET=''
 fi
 
 pass() { printf "  ${GREEN}✓${RESET} %s\n" "$1"; }
 fail() { printf "  ${RED}✗${RESET} %s\n" "$1"; }
+skip() { printf "  ${DIM}– %s${RESET}\n" "$1"; }
+
+# ─── Decide which checks this push needs ────────────────────────────────────
+RUN_SERVER=0
+RUN_CLIENT=0
+SCOPE_REASON=""
+
+run_all() {
+  RUN_SERVER=1
+  RUN_CLIENT=1
+  SCOPE_REASON="$1"
+}
+
+# The remote's default branch, as last fetched (e.g. refs/remotes/origin/main).
+default_ref() {
+  git symbolic-ref -q "refs/remotes/$REMOTE/HEAD" 2>/dev/null && return
+  git rev-parse -q --verify "refs/remotes/$REMOTE/main" >/dev/null && echo "refs/remotes/$REMOTE/main"
+}
+
+classify() {
+  local path
+  while IFS= read -r path; do
+    case "$path" in
+      .githooks/*)              run_all "the hook itself changed"; return ;;
+      server/*|tools/*)         RUN_SERVER=1 ;;
+      client/*)                 RUN_CLIENT=1 ;;
+      proto/*)                  RUN_SERVER=1; RUN_CLIENT=1 ;;
+    esac
+  done
+}
+
+if [ "${MEZA_PREPUSH_ALL:-0}" = "1" ]; then
+  run_all "MEZA_PREPUSH_ALL=1"
+elif [ -t 0 ]; then
+  # Run by hand rather than by git: no ref list on stdin.
+  run_all "no ref list on stdin"
+else
+  READ_ANY=0
+  BASE_REF=$(default_ref || true)
+  while read -r _local_ref local_sha _remote_ref remote_sha; do
+    if [ -z "${local_sha:-}" ]; then
+      continue
+    fi
+    READ_ANY=1
+    if [ "$local_sha" = "$ZERO" ]; then
+      continue   # branch deletion: nothing to check
+    fi
+
+    base=""
+    if [ -n "$BASE_REF" ]; then
+      base=$(git merge-base "$local_sha" "$BASE_REF" 2>/dev/null || true)
+    fi
+    if [ -z "$base" ] && [ "$remote_sha" != "$ZERO" ] && git cat-file -e "$remote_sha^{commit}" 2>/dev/null; then
+      base="$remote_sha"
+    fi
+    if [ -z "$base" ]; then
+      run_all "no base to diff against (fetch $REMOTE and retry to narrow it)"
+      break
+    fi
+
+    classify < <(git diff --name-only "$base" "$local_sha")
+    if [ "$RUN_SERVER" = "1" ] && [ "$RUN_CLIENT" = "1" ]; then
+      break
+    fi
+  done
+  if [ "$READ_ANY" = "0" ]; then
+    run_all "no ref list on stdin"
+  fi
+fi
+
+if [ "$RUN_SERVER" = "0" ] && [ "$RUN_CLIENT" = "0" ]; then
+  printf "${BOLD}Pre-push:${RESET} no changes under server/, client/, proto/ or tools/; skipping checks.\n"
+  exit 0
+fi
 
 LOG_DIR=$(mktemp -d)
 trap 'rm -rf "$LOG_DIR"' EXIT
@@ -30,25 +113,27 @@ run_check() {
     || echo 1 > "$LOG_DIR/$name.exit"
 }
 
-# ─── Launch all checks in parallel ──────────────────────────────────────────
-printf "${BOLD}Running pre-push checks (mirroring CI)...${RESET}\n\n"
+# ─── Launch the selected checks in parallel ─────────────────────────────────
+printf "${BOLD}Running pre-push checks (mirroring CI)...${RESET}\n"
+if [ -n "$SCOPE_REASON" ]; then
+  printf "${DIM}Running every check: %s${RESET}\n" "$SCOPE_REASON"
+fi
+echo ""
 
-# Server checks
-run_check "server-vet"   "$ROOT/server" go vet ./... &
-run_check "server-test"  "$ROOT/server" go test -race -count=1 -timeout=5m ./... &
-run_check "server-build" "$ROOT/server" go build ./... &
-
-if command -v govulncheck >/dev/null 2>&1; then
-  run_check "server-vuln" "$ROOT/server" govulncheck ./... &
-  HAS_GOVULNCHECK=1
-else
-  HAS_GOVULNCHECK=0
+if [ "$RUN_SERVER" = "1" ]; then
+  run_check "server-vet"   "$ROOT/server" go vet ./... &
+  run_check "server-test"  "$ROOT/server" go test -race -count=1 -timeout=5m ./... &
+  run_check "server-build" "$ROOT/server" go build ./... &
+  # govulncheck at the version pinned in tools/go.mod (the same one CI runs),
+  # kept out of the server module graph it scans.
+  run_check "server-vuln"  "$ROOT/tools"  go tool govulncheck -C "$ROOT/server" ./... &
 fi
 
-# Client checks
-run_check "client-test"  "$ROOT/client" pnpm test &
-run_check "client-check" "$ROOT/client" pnpm check &
-run_check "client-lint"  "$ROOT/client" pnpm lint &
+if [ "$RUN_CLIENT" = "1" ]; then
+  run_check "client-test"  "$ROOT/client" pnpm test &
+  run_check "client-check" "$ROOT/client" pnpm check &
+  run_check "client-lint"  "$ROOT/client" pnpm lint &
+fi
 
 wait
 
@@ -68,25 +153,28 @@ report() {
 }
 
 printf "${BOLD}Server${RESET}\n"
-report "server-vet"   "go vet ./..."
-report "server-test"  "go test -race -count=1 -timeout=5m ./..."
-report "server-build" "go build ./..."
-if [ "$HAS_GOVULNCHECK" = "1" ]; then
-  report "server-vuln" "govulncheck ./..."
+if [ "$RUN_SERVER" = "1" ]; then
+  report "server-vet"   "go vet ./..."
+  report "server-test"  "go test -race -count=1 -timeout=5m ./..."
+  report "server-build" "go build ./..."
+  report "server-vuln"  "govulncheck ./... (tools/go.mod)"
 else
-  printf "  ${YELLOW}⚠${RESET} govulncheck not installed (go install golang.org/x/vuln/cmd/govulncheck@latest)\n"
+  skip "skipped: no changes under server/, proto/ or tools/"
 fi
 
 printf "\n${BOLD}Client${RESET}\n"
-report "client-test"  "pnpm test"
-report "client-check" "pnpm check (tsc --noEmit)"
-report "client-lint"  "pnpm lint (biome check)"
+if [ "$RUN_CLIENT" = "1" ]; then
+  report "client-test"  "pnpm test"
+  report "client-check" "pnpm check (tsc --noEmit)"
+  report "client-lint"  "pnpm lint (biome check)"
+else
+  skip "skipped: no changes under client/ or proto/"
+fi
 
 # ─── Summary ────────────────────────────────────────────────────────────────
 echo ""
 if [ $FAILED -ne 0 ]; then
   printf "${RED}${BOLD}Pre-push checks failed.${RESET} Fix the issues above before pushing.\n"
-  printf "To skip (not recommended): git push --no-verify\n"
   exit 1
 else
   printf "${GREEN}${BOLD}All pre-push checks passed.${RESET}\n"
