@@ -82,17 +82,18 @@ restore or IndexedDB need the full suite. See
 
 ## Code Generation
 
-Edit `.proto` files in `proto/meza/v1/`, then:
+Edit `.proto` files in `proto/meza/v1/`, then run `task gen` and commit
+everything it changes in `server/gen/` and `client/gen/`. It runs
+`scripts/gen.sh` with the one config, `proto/buf.gen.yaml`, and needs
+`pnpm install` in `client/` first.
 
-```sh
-cd proto && buf generate        # Go + TypeScript (buf.gen.yaml)
-cd client && pnpm codegen       # TypeScript only (buf.gen.ts.yaml)
-```
-
-The TypeScript plugins are unpinned remote plugins, so a regenerate can rewrite
-**every** file in `client/gen/` with a newer plugin version header. Keep only
-the files your proto change actually affects and revert the rest. Never
-hand-edit `server/gen/` or `client/gen/`.
+buf and every plugin are pinned: buf and `protoc-gen-es` are `client/`
+devDependencies (`protoc-gen-es` at the same version as `@bufbuild/protobuf`),
+and `protoc-gen-go` and `protoc-gen-connect-go` are `tool` directives in
+`server/go.mod`, at the versions of their runtimes. The output is therefore
+reproducible, and the CI `codegen` job fails if a fresh `task gen` differs from
+what is committed. Bumping one of those runtimes changes generated headers, so
+run `task gen` in the same PR. Never hand-edit `server/gen/` or `client/gen/`.
 
 ## Dependency Policy
 

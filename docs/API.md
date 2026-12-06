@@ -37,26 +37,27 @@ The canonical API definitions live in `proto/meza/v1/`:
 ## Code Generation
 
 ```bash
-# Generate Go + TypeScript from proto definitions
-cd proto && buf generate
+# Generate Go + TypeScript from proto definitions (from the repo root)
+task gen
 
-# Generate TypeScript only
-cd client && pnpm codegen
-
-# Lint protobuf files
-cd proto && buf lint
-
-# Check for breaking changes
-cd proto && buf breaking --against '.git#subdir=proto'
+# buf itself is a pinned client devDependency
+cd proto
+../client/node_modules/.bin/buf lint                                   # lint
+../client/node_modules/.bin/buf breaking --against '.git#subdir=proto' # breaking changes
 ```
 
 Generated output:
-- `server/gen/meza/v1/*.go` — Go server stubs and handlers
-- `client/gen/meza/v1/*.ts` — TypeScript client code
+- `server/gen/meza/v1/*.go` — Go messages and Connect handlers/clients
+- `client/gen/meza/v1/*_pb.ts` — TypeScript messages and service descriptors,
+  used with Connect v2 (`@connectrpc/connect`)
 
-Never edit generated files directly.
+Never edit generated files directly. CI regenerates both trees and fails if
+they differ from what is committed.
 
-Buf configuration lives in `proto/buf.yaml` and `proto/buf.gen.yaml`.
+Buf configuration lives in `proto/buf.yaml` and `proto/buf.gen.yaml` (the only
+generation config). The plugins are pinned: `protoc-gen-go` and
+`protoc-gen-connect-go` as `tool` directives in `server/go.mod`,
+`protoc-gen-es` as a `client/` devDependency.
 
 ---
 

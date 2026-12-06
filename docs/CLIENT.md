@@ -80,7 +80,7 @@ client/
 │   ├── mobile/                     # Capacitor (Android/iOS), consumes ../web/dist
 │   └── landing/                    # Marketing site (Astro), separate toolchain
 ├── e2e/                            # Playwright journeys (workspace package)
-└── gen/                            # Auto-generated ConnectRPC TypeScript (do not edit)
+└── gen/                            # Generated protobuf TypeScript, `task gen` (do not edit)
 ```
 
 `scripts/seed/` sits outside the client workspace with its own lockfile, but
@@ -102,7 +102,7 @@ it imports `@meza/core` and `client/gen` at runtime.
 
 **Note:** The project uses Tailwind CSS v4 with OKLCH color tokens defined in `@theme` blocks.
 
-Key scripts: `pnpm dev` (web dev server), `pnpm dev:desktop` (Electron), `pnpm build`, `pnpm test`, `pnpm lint`, `pnpm codegen`.
+Key scripts: `pnpm dev` (web dev server), `pnpm dev:desktop` (Electron), `pnpm build`, `pnpm test`, `pnpm lint`. Regenerate `gen/` with `task gen` from the repo root.
 
 ### Toolchain map
 
@@ -119,6 +119,8 @@ These splits are intentional:
 - A full re-resolve of `client/pnpm-lock.yaml` can quietly bind desktop's
   `electron-vite` or Vitest to landing's Vite 8, which is outside their
   declared ranges. After any lock change, check which Vite each importer got.
+- `@bufbuild/protoc-gen-es` (root devDependency) must be the same version as
+  `@bufbuild/protobuf`; bump them together and run `task gen`.
 - `@bufbuild/protobuf` must be the same version in `client/` (used by
   `client/gen`) and `scripts/seed`. Upgrading one side alone adds TypeScript
   errors in `scripts/seed/src/lib/rpc.ts`. Change both lockfiles in one PR.

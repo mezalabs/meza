@@ -272,6 +272,11 @@ tasks:
           echo "  Run 'task teardown-all' to clean up."
         fi
 
+  gen:
+    desc: Regenerate server/gen and client/gen from proto/ with the pinned buf and plugins
+    cmds:
+      - bash scripts/gen.sh
+
   test:
     desc: Run all tests (server + client)
     cmds:

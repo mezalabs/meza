@@ -48,7 +48,6 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the full system design.
 - [pnpm](https://pnpm.io/) 10.29.3 (pinned in `client/package.json`)
 - [Docker](https://www.docker.com/) and Docker Compose
 - [Task](https://taskfile.dev/) (task runner)
-- [buf](https://buf.build/) CLI (for protobuf code generation)
 
 ### Setup
 
@@ -106,7 +105,7 @@ cd server && go test -v -run TestFunctionName ./cmd/auth/...
 After editing `.proto` files:
 
 ```bash
-cd proto && buf generate
+task gen
 ```
 
 This regenerates `server/gen/` and `client/gen/`. Never edit generated code directly.
