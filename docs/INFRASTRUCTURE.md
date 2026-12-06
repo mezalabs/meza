@@ -23,9 +23,11 @@ Infrastructure services managed via `deploy/docker/docker-compose.yml`:
 
 All services have health checks configured. The `notification` service (port 8086) requires `MEZA_VAPID_PUBLIC_KEY` and `MEZA_VAPID_PRIVATE_KEY` for Web Push.
 
-Host ports for the Go services are fixed: gateway 8080, auth 8081, chat 8082,
-presence 8083, media 8084, voice 8085, notification 8086, keys 8088, and Vite
-on 4080.
+In the main checkout, the Go services listen on gateway 8080, auth 8081, chat
+8082, presence 8083, media 8084, voice 8085, notification 8086 and keys 8088,
+and Vite on 4080. These and the infrastructure ports above are defaults: a
+worktree gets its own block (see
+[Running more than one stack](#running-more-than-one-stack)).
 
 The MinIO and LiveKit images are unpinned and float on `latest`, so a fresh
 pull can change their behavior.
@@ -42,19 +44,81 @@ The Taskfile names its Compose project after the git worktree
 therefore gets its own volumes and PID directory. Every task needs a real git
 checkout to derive this name.
 
-Only one stack runs at a time. `task up` records the active project in
-`$XDG_RUNTIME_DIR/active-compose-project.txt` and stops the previous
-worktree's containers before starting its own, because all stacks use the same
-host ports.
+Each stack also gets its own host ports, so stacks run side by side.
+`scripts/ports.sh` is the only place they are computed. It prints `export`
+lines for every port and for the settings derived from them
+(`MEZA_POSTGRES_URL`, `MEZA_REDIS_URL`, `MEZA_SCYLLA_HOSTS`, `MEZA_NATS_URL`,
+`MEZA_S3_ENDPOINT`, `MEZA_LIVEKIT_HOST`, `MEZA_ALLOWED_ORIGINS`,
+`BASE_URL`, `MEZA_DB_PORT`, and so on). The Taskfile, `scripts/start.sh`,
+`docker-compose.yml`, the Vite config, the E2E harness and `scripts/seed` all
+read them. These values override `.env`, which in a worktree is usually a
+copy of main's.
 
-The web dev server uses `strictPort`, so it exits with "Port 4080 is already
-in use" instead of moving to another port. A service that fails to bind
-still leaves the other stack answering on that port, so if you start services
-by hand next to another stack, check who owns the listener before trusting an
-E2E result (`ss -lntp | grep 4080`). E2E tasks
-take `BASE_URL`, and `client/e2e/helpers/nuke.ts` reads `MEZA_DB_HOST`,
-`MEZA_DB_PORT`, `MEZA_DB_NAME`, `MEZA_DB_USER`, `MEZA_DB_PASSWORD` and
-`MEZA_REDIS_URL`. Point all of them at the same stack.
+| Stack | Ports |
+|-------|-------|
+| Main checkout | The defaults: 8080–8088, Vite 4080, Postgres 5432, ... |
+| Worktree, slot N | Block `10000 + 100 × N` |
+| E2E stack of a stack | Block + 50 (main: 10050) |
+
+The slot is the worktree name's trailing number (`T-81` is slot 81, block
+18100), or a checksum of the name if it has none. Slots run 1–199, so every
+block stays below 30000, clear of the Linux ephemeral port range. Inside a
+block, each service has a fixed offset:
+
+| Offset | Service | Offset | Service |
+|--------|---------|--------|---------|
+| +0 | gateway | +20 | PostgreSQL |
+| +1 | auth | +21 | ScyllaDB |
+| +2 | chat | +22 | Redis |
+| +3 | presence | +23 | NATS (+24 monitoring) |
+| +4 | media | +25 | MinIO (+26 console) |
+| +5 | voice | +27 | LiveKit HTTP |
+| +6 | notification | +28 | LiveKit ICE/TCP |
+| +8 | keys | +29 | LiveKit ICE/UDP |
+| +10 | Vite | | |
+
+`task status` prints the current worktree's ports. To get them in a shell,
+run `eval "$(bash scripts/ports.sh)"`. Set `MEZA_PORT_BASE` (and optionally
+`MEZA_E2E_PORT_BASE`) in your shell to choose a block yourself, for example
+when two names hash to the same slot. Don't put it in `.env`: new worktrees
+copy `.env`, so they would all share the block.
+
+LiveKit advertises its ICE ports to clients, so those are mapped to the same
+port inside the container (set through `LIVEKIT_CONFIG`). Only the HTTP port
+is remapped.
+
+Before binding, `task up` and `task start` check that the stack's ports are
+free. If any is taken, they name it and stop. Vite runs with `strictPort`, so
+it fails instead of moving to the next port, and it answers
+`/__meza/stack.json` with its stack name. The E2E setup project checks that
+answer against `MEZA_STACK_ID`. A run whose own stack is down therefore fails
+instead of passing against another worktree's listener.
+
+`task cleanup` (run by `task start`) only stops processes of the current
+stack: binaries from its PID directory, or dev processes running from this
+worktree. A Meza process of another worktree on the same port gets a warning,
+not a kill.
+
+#### E2E stack
+
+`task test:e2e` and `task test:e2e:smoke` run `scripts/e2e-stack.sh`. It
+starts a separate Compose project, `meza-e2e-<worktree>`, on the E2E block,
+with the data directories on tmpfs (`deploy/docker/docker-compose.e2e.yml`).
+It then migrates it, starts the services and Vite on that block (no seed),
+runs `nuke.ts` and Playwright, and removes the stack with its volumes. The
+services log to `$XDG_RUNTIME_DIR/meza-e2e-<worktree>.log` (outside
+`test-results/`, which Playwright empties). Set
+`MEZA_E2E_KEEP=1` to leave the stack running for debugging. `task
+test:e2e:down` removes it, and also a stack left behind by an interrupted run.
+
+`task test:e2e:run`, `:headed`, `:ui`, `:debug` and `:reset` still target the
+current worktree's dev stack (`task start`). Pass `BASE_URL=...` to point them
+elsewhere.
+
+For a stack started some other way, point every E2E input at it: `BASE_URL`,
+and the `MEZA_DB_HOST`, `MEZA_DB_PORT`, `MEZA_DB_NAME`, `MEZA_DB_USER`,
+`MEZA_DB_PASSWORD` and `MEZA_REDIS_URL` that `client/e2e/helpers/nuke.ts`
+reads.
 
 Host-side tools (snapshot or export scripts) must use the host-published
 ports above, not the container-internal addresses.

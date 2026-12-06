@@ -58,7 +58,7 @@ cp .env.example .env
 task start           # also enables the pre-push hook if core.hooksPath is unset
 ```
 
-This starts all infrastructure (Postgres, ScyllaDB, Redis, NATS, MinIO, LiveKit), runs migrations, and launches all services + the Vite dev server. The app is available at `http://localhost:4080`.
+This starts all infrastructure (Postgres, ScyllaDB, Redis, NATS, MinIO, LiveKit), runs migrations, and launches all services + the Vite dev server. The app is available at `http://localhost:4080` (in a worktree, see [Git Worktrees](#git-worktrees) for its port).
 
 The media service also needs a C compiler and libvips headers, and E2E tests need a Playwright browser. See [CONTRIBUTING.md](CONTRIBUTING.md#prerequisites) for the full list.
 
@@ -133,7 +133,7 @@ meza/
 
 ### Git Worktrees
 
-The Taskfile is worktree-aware. Each worktree gets its own Docker Compose project, volumes and PID directory, so switching branches doesn't mix their data. Only one stack runs at a time: the ports are fixed, and `task up` stops the previously active worktree's containers. See [docs/INFRASTRUCTURE.md](docs/INFRASTRUCTURE.md#running-more-than-one-stack).
+The Taskfile is worktree-aware. Each worktree gets its own Docker Compose project, volumes, PID directory and block of host ports, so stacks run side by side without mixing data. The main checkout keeps the usual ports (Vite on 4080); a worktree such as `T-81` uses 18100–18149 (Vite on 18110). `task status` shows the current worktree's ports. `task test:e2e` runs on a throwaway stack of its own and never wipes a dev stack. See [docs/INFRASTRUCTURE.md](docs/INFRASTRUCTURE.md#running-more-than-one-stack).
 
 ## Contributing
 

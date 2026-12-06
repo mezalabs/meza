@@ -8,7 +8,7 @@
  */
 
 import * as fs from 'node:fs';
-import { expect, test } from '@playwright/test';
+import { expect, test } from '../fixtures';
 import { AuthPage } from '../pages/AuthPage';
 import { ChannelPage } from '../pages/ChannelPage';
 import { chapter, createContext, reportFailures, saveAuth } from './helpers';

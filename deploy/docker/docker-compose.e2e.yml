@@ -1,0 +1,23 @@
+# Overlay for the ephemeral E2E stack (scripts/e2e-stack.sh).
+#
+# Used with docker-compose.yml under its own project (meza-e2e-<worktree>) and
+# its own port block, so `task test:e2e` never touches a dev stack. Data lives
+# in tmpfs and disappears with the containers.
+
+services:
+  postgres:
+    volumes: !override
+      - type: tmpfs
+        target: /var/lib/postgresql/data
+  redis:
+    volumes: !override
+      - type: tmpfs
+        target: /data
+  minio:
+    volumes: !override
+      - type: tmpfs
+        target: /data
+  scylla:
+    volumes: !override
+      - type: tmpfs
+        target: /var/lib/scylla

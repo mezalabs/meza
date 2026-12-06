@@ -1,6 +1,25 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect } from '@playwright/test';
 
+/** Quote a value for a CSS attribute selector (`[alt="…"]`). */
+function cssString(value: string): string {
+  return `"${value.replace(/["\\]/g, '\\$&')}"`;
+}
+
+/**
+ * Locator for a rendered emoji inside `scope`. Emojis render as images, never
+ * as text: Unicode emojis as Twemoji `<img alt="😀">`, custom ones as
+ * `<img alt=":name:">`. So `getByText` cannot find them; match the alt.
+ */
+export function emoji(scope: Page | Locator, alt: string): Locator {
+  return scope.locator(`img[alt=${cssString(alt)}]`);
+}
+
+/** A button (reaction pill, picker cell) that shows the emoji. */
+export function emojiButton(scope: Page | Locator, alt: string): Locator {
+  return scope.locator(`button:has(img[alt=${cssString(alt)}])`);
+}
+
 export class ChannelPage {
   readonly page: Page;
   readonly messageList: Locator;
@@ -156,6 +175,16 @@ export class ChannelPage {
     await expect(this.messageList.getByText(text)).not.toBeVisible({
       timeout: 10_000,
     });
+  }
+
+  /** An emoji rendered in the message list (or in `scope`); see emoji(). */
+  emoji(alt: string, scope: Page | Locator = this.messageList): Locator {
+    return emoji(scope, alt);
+  }
+
+  /** A reaction pill or picker cell showing the emoji; see emojiButton(). */
+  emojiButton(alt: string, scope: Page | Locator = this.messageList): Locator {
+    return emojiButton(scope, alt);
   }
 
   /** Return a locator for a message containing the given text (scoped to message list). */

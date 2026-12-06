@@ -1,13 +1,25 @@
 #!/usr/bin/env bash
 # start.sh — Start all Meza services with PID tracking.
 # Called by: task start (Taskfile.yml)
+#            scripts/e2e-stack.sh (MEZA_STACK_MODE=e2e, MEZA_SKIP_SEED=1)
 # Requires: PID_DIR, WORKTREE_ID, COMPOSE_PROJECT environment variables
+# Ports come from scripts/ports.sh: this stack's block, never another's.
 set -euo pipefail
 set -m  # Enable job control for process groups
 
 : "${PID_DIR:?PID_DIR must be set}"
 : "${WORKTREE_ID:?WORKTREE_ID must be set}"
 : "${COMPOSE_PROJECT:?COMPOSE_PROJECT must be set}"
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=stack-lib.sh
+source "$SCRIPT_DIR/stack-lib.sh"
+eval "$(bash "$SCRIPT_DIR/ports.sh" "${MEZA_STACK_MODE:-dev}")"
+
+# Refuse to start on top of someone else's listener: Vite or a client would
+# otherwise end up talking to another worktree's services.
+# shellcheck disable=SC2046
+require_ports_free "$COMPOSE_PROJECT services" $(service_ports)
 
 # Create PID directory securely (check symlink after mkdir to avoid TOCTOU)
 mkdir -p "$PID_DIR"
@@ -36,6 +48,9 @@ cleanup() {
   rm -rf "$PID_DIR"/bin "$PID_DIR"/*.pid "$PID_DIR/worktree.txt"
 }
 trap cleanup EXIT
+# Turn signals into a normal exit so the EXIT trap always runs.
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 # Auto-generate Ed25519 dev keys if they don't exist.
 # Services need MEZA_JWT_PRIVATE_KEY_FILE (auth, gateway) and
@@ -67,64 +82,43 @@ mkdir -p "$BIN_DIR"
 
 echo "Starting Meza services (worktree: $WORKTREE_ID)..."
 
-MEZA_LISTEN_ADDR=:8080 "$BIN_DIR/gateway" &
-echo $! > "$PID_DIR/gateway.pid"
+start_service() {
+  local name=$1 port=$2
+  MEZA_LISTEN_ADDR=":$port" "$BIN_DIR/$name" &
+  echo $! > "$PID_DIR/$name.pid"
+}
 
-MEZA_LISTEN_ADDR=:8081 "$BIN_DIR/auth" &
-echo $! > "$PID_DIR/auth.pid"
-
-MEZA_LISTEN_ADDR=:8082 "$BIN_DIR/chat" &
-echo $! > "$PID_DIR/chat.pid"
-
-MEZA_LISTEN_ADDR=:8083 "$BIN_DIR/presence" &
-echo $! > "$PID_DIR/presence.pid"
-
-MEZA_LISTEN_ADDR=:8084 "$BIN_DIR/media" &
-echo $! > "$PID_DIR/media.pid"
-
-MEZA_LISTEN_ADDR=:8085 "$BIN_DIR/voice" &
-echo $! > "$PID_DIR/voice.pid"
-
-MEZA_LISTEN_ADDR=:8086 "$BIN_DIR/notification" &
-echo $! > "$PID_DIR/notification.pid"
-
-MEZA_LISTEN_ADDR=:8088 "$BIN_DIR/keys" &
-echo $! > "$PID_DIR/keys.pid"
+start_service gateway "$MEZA_GATEWAY_PORT"
+start_service auth "$MEZA_AUTH_PORT"
+start_service chat "$MEZA_CHAT_PORT"
+start_service presence "$MEZA_PRESENCE_PORT"
+start_service media "$MEZA_MEDIA_PORT"
+start_service voice "$MEZA_VOICE_PORT"
+start_service notification "$MEZA_NOTIFICATION_PORT"
+start_service keys "$MEZA_KEY_PORT"
 
 echo ""
-echo "  gateway       :8080"
-echo "  auth          :8081"
-echo "  chat          :8082"
-echo "  presence      :8083"
-echo "  media         :8084"
-echo "  voice         :8085"
-echo "  notification  :8086"
-echo "  keys          :8088"
-echo "  web           :4080 (vite)"
+echo "  gateway       :$MEZA_GATEWAY_PORT"
+echo "  auth          :$MEZA_AUTH_PORT"
+echo "  chat          :$MEZA_CHAT_PORT"
+echo "  presence      :$MEZA_PRESENCE_PORT"
+echo "  media         :$MEZA_MEDIA_PORT"
+echo "  voice         :$MEZA_VOICE_PORT"
+echo "  notification  :$MEZA_NOTIFICATION_PORT"
+echo "  keys          :$MEZA_KEY_PORT"
+echo "  web           $MEZA_WEB_ORIGIN (vite)"
 echo ""
 
 # Wait for core services to accept connections before starting Vite,
 # so the browser doesn't hit proxy errors on first load.
-wait_for_port() {
-  local port=$1 name=$2
-  for _ in $(seq 1 60); do
-    if command -v ss >/dev/null 2>&1; then
-      ss -tlnH "sport = :$port" 2>/dev/null | grep -q "$port" && return 0
-    else
-      bash -c "echo >/dev/tcp/127.0.0.1/$port" 2>/dev/null && return 0
-    fi
-    sleep 0.5
-  done
-  echo "WARNING: $name (:$port) did not start in time" >&2
-  return 1
-}
-
 echo "Waiting for services..."
-wait_for_port 8081 auth
-wait_for_port 8082 chat
+wait_for_port "$MEZA_AUTH_PORT" auth
+wait_for_port "$MEZA_CHAT_PORT" chat
 echo "Services ready, starting Vite..."
 
-(cd client && pnpm install --frozen-lockfile && pnpm dev --port 4080) &
+# vite.config.ts sets strictPort, so a taken port fails instead of drifting
+# into another stack's block.
+(cd client && pnpm install --frozen-lockfile && pnpm dev --port "$MEZA_WEB_PORT") &
 echo $! > "$PID_DIR/vite.pid"
 
 # Seed dev data in background (waits for Auth service readiness internally)

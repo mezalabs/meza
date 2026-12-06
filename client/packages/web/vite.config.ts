@@ -4,11 +4,51 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const mobileDev = !!process.env.MOBILE_DEV;
 const desktopBuild = !!process.env.DESKTOP_BUILD;
+
+// Host ports of the stack this dev server fronts. scripts/ports.sh sets them
+// per worktree (task start); the fallbacks are the main checkout's ports.
+function port(name: string, fallback: number): number {
+  const value = process.env[`MEZA_${name}_PORT`];
+  return value ? Number(value) : fallback;
+}
+const ports = {
+  web: port('WEB', 4080),
+  gateway: port('GATEWAY', 8080),
+  auth: port('AUTH', 8081),
+  chat: port('CHAT', 8082),
+  presence: port('PRESENCE', 8083),
+  media: port('MEDIA', 8084),
+  voice: port('VOICE', 8085),
+  notification: port('NOTIFICATION', 8086),
+  keys: port('KEY', 8088),
+  minio: port('MINIO', 9000),
+  livekit: port('LIVEKIT', 7880),
+};
+const http = (p: number) => `http://localhost:${p}`;
+
+// Answers GET /__meza/stack.json with the stack this server belongs to, so the
+// E2E harness can refuse to test some other worktree's listener.
+function stackIdentity(): Plugin {
+  const body = JSON.stringify({
+    stack: process.env.MEZA_STACK_ID ?? null,
+    worktree: process.env.WORKTREE_ID ?? null,
+  });
+  return {
+    name: 'meza-stack-identity',
+    configureServer(server) {
+      server.middlewares.use('/__meza/stack.json', (_req, res) => {
+        res.setHeader('Content-Type', 'application/json');
+        res.setHeader('Cache-Control', 'no-store');
+        res.end(body);
+      });
+    },
+  };
+}
 
 export default defineConfig(async () => {
   // Use Tailscale HTTPS cert for mobile dev so the WebView gets a secure
@@ -38,7 +78,7 @@ export default defineConfig(async () => {
         new Date().toISOString().split('T')[0],
       ),
     },
-    plugins: [tailwindcss(), react()],
+    plugins: [tailwindcss(), react(), stackIdentity()],
     resolve: {
       dedupe: ['@phosphor-icons/react', 'react', 'react-dom'],
     },
@@ -49,10 +89,10 @@ export default defineConfig(async () => {
       exclude: ['@jitsi/rnnoise-wasm'],
     },
     server: {
-      port: 4080,
+      port: ports.web,
       // Fail at startup if the port is taken instead of silently moving to
-      // the next free one, which would leave 4080 (and E2E runs) pointed at
-      // another stack.
+      // the next free one, which may belong to another worktree's stack (and
+      // would leave E2E runs pointed at it).
       strictPort: true,
       host: true,
       https,
@@ -61,58 +101,58 @@ export default defineConfig(async () => {
         ignored: ['**/public/twemoji/**'],
       },
       proxy: {
-        // Auth service → server/cmd/auth (port 8081)
+        // Auth service → server/cmd/auth
         '/meza.v1.AuthService': {
-          target: 'http://localhost:8081',
+          target: http(ports.auth),
           changeOrigin: true,
         },
-        // Federation service → server/cmd/auth (port 8081)
+        // Federation service → server/cmd/auth
         '/meza.v1.FederationService': {
-          target: 'http://localhost:8081',
+          target: http(ports.auth),
           changeOrigin: true,
         },
-        // Chat service → server/cmd/chat (port 8082)
+        // Chat service → server/cmd/chat
         '/meza.v1.ChatService': {
-          target: 'http://localhost:8082',
+          target: http(ports.chat),
           changeOrigin: true,
         },
-        // Presence service → server/cmd/presence (port 8083)
+        // Presence service → server/cmd/presence
         '/meza.v1.PresenceService': {
-          target: 'http://localhost:8083',
+          target: http(ports.presence),
           changeOrigin: true,
         },
-        // Media service → server/cmd/media (port 8084)
+        // Media service → server/cmd/media
         '/meza.v1.MediaService': {
-          target: 'http://localhost:8084',
+          target: http(ports.media),
           changeOrigin: true,
         },
         '/media': {
-          target: 'http://localhost:8084',
+          target: http(ports.media),
           changeOrigin: true,
         },
-        // Voice service → server/cmd/voice (port 8085)
+        // Voice service → server/cmd/voice
         '/meza.v1.VoiceService': {
-          target: 'http://localhost:8085',
+          target: http(ports.voice),
           changeOrigin: true,
         },
-        // Notification service → server/cmd/notification (port 8086)
+        // Notification service → server/cmd/notification
         '/meza.v1.NotificationService': {
-          target: 'http://localhost:8086',
+          target: http(ports.notification),
           changeOrigin: true,
         },
-        // Key distribution service → server/cmd/keys (port 8088)
+        // Key distribution service → server/cmd/keys
         '/meza.v1.KeyService': {
-          target: 'http://localhost:8088',
+          target: http(ports.keys),
           changeOrigin: true,
         },
-        // Webhook execute endpoint → server/cmd/chat (port 8082)
+        // Webhook execute endpoint → server/cmd/chat
         '/webhooks': {
-          target: 'http://localhost:8082',
+          target: http(ports.chat),
           changeOrigin: true,
         },
-        // Gateway WebSocket → server/cmd/gateway (port 8080)
+        // Gateway WebSocket → server/cmd/gateway
         '/ws': {
-          target: 'ws://localhost:8080',
+          target: `ws://localhost:${ports.gateway}`,
           ws: true,
         },
         // Mobile dev: proxy plain-HTTP services through Vite's HTTPS to
@@ -125,11 +165,11 @@ export default defineConfig(async () => {
               // server's URL (e.g. https://<tailscale-fqdn>:4081) so that
               // presigned URLs route back through this proxy.
               '/meza-media': {
-                target: 'http://localhost:9000',
+                target: http(ports.minio),
               },
               // LiveKit — HTTP validation + WebSocket signaling.
               '/rtc': {
-                target: 'http://localhost:7880',
+                target: http(ports.livekit),
                 ws: true,
               },
             }

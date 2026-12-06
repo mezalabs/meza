@@ -1,6 +1,13 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type { Browser, BrowserContext, Page, TestInfo } from '@playwright/test';
+import {
+  CRYPTO_STORES,
+  DB_NAME,
+  DB_VERSION,
+  STORE_KEY_BUNDLE,
+} from '../../packages/core/src/crypto/storage';
+import { labelContext } from '../fixtures';
 
 // ---------------------------------------------------------------------------
 // Failure tracking
@@ -118,6 +125,7 @@ export async function createContext(
   const context = await browser.newContext(
     hasAuth ? { storageState: authFile } : undefined,
   );
+  labelContext(context, name);
   const page = await context.newPage();
 
   // Restore E2EE crypto state (master key → localStorage, key bundle → IndexedDB).
@@ -140,37 +148,62 @@ export async function createContext(
     // accessible) without triggering the React SPA.
     if (crypto.kb) {
       await page.goto('/favicon.ico', { waitUntil: 'commit' });
-      await page.evaluate(async (kb: number[]) => {
-        await new Promise<void>((resolve, reject) => {
-          // Mirror the app's schema (packages/core/src/crypto/storage.ts):
-          // open at DB_VERSION 5 and create every store so the app attaches to
-          // a consistent schema and skips its own upgrade. Keep in sync with
-          // storage.ts when the crypto DB version changes.
-          const req = indexedDB.open('meza-crypto', 5);
-          req.onupgradeneeded = () => {
-            const db = req.result;
-            if (!db.objectStoreNames.contains('key-bundle'))
-              db.createObjectStore('key-bundle', { keyPath: 'id' });
-            if (!db.objectStoreNames.contains('channel-keys'))
-              db.createObjectStore('channel-keys', { keyPath: 'id' });
-            if (!db.objectStoreNames.contains('cached-keys'))
-              db.createObjectStore('cached-keys', { keyPath: 'userId' });
-            if (!db.objectStoreNames.contains('verification'))
-              db.createObjectStore('verification', { keyPath: 'userId' });
-          };
-          req.onsuccess = () => {
-            const db = req.result;
-            const tx = db.transaction('key-bundle', 'readwrite');
-            tx.objectStore('key-bundle').put({
-              id: 'current',
-              keyBundle: new Uint8Array(kb),
-            });
-            tx.oncomplete = () => resolve();
-            tx.onerror = () => reject(tx.error);
-          };
-          req.onerror = () => reject(req.error);
-        });
-      }, crypto.kb);
+      await page.evaluate(
+        async ({ kb, dbName, dbVersion, stores, bundleStore }) => {
+          await new Promise<void>((resolve, reject) => {
+            // Mirror the app's schema (DB_VERSION and CRYPTO_STORES, imported
+            // from packages/core/src/crypto/storage.ts) so the app attaches to
+            // a consistent database and skips its own upgrade.
+            const req = indexedDB.open(dbName, dbVersion);
+            req.onupgradeneeded = () => {
+              const db = req.result;
+              for (const { name, keyPath } of stores) {
+                if (!db.objectStoreNames.contains(name))
+                  db.createObjectStore(name, { keyPath });
+              }
+            };
+            req.onsuccess = () => {
+              const db = req.result;
+              // An existing database at this version but without the full
+              // schema would make the app fail later and far from the cause.
+              const missing = stores
+                .map((store) => store.name)
+                .filter((name) => !db.objectStoreNames.contains(name));
+              if (missing.length > 0) {
+                db.close();
+                reject(
+                  new Error(
+                    `${dbName} v${db.version} is missing object store(s): ${missing.join(', ')}`,
+                  ),
+                );
+                return;
+              }
+              const tx = db.transaction(bundleStore, 'readwrite');
+              tx.objectStore(bundleStore).put({
+                id: 'current',
+                keyBundle: new Uint8Array(kb),
+              });
+              tx.oncomplete = () => {
+                db.close();
+                resolve();
+              };
+              tx.onerror = () => reject(tx.error);
+            };
+            req.onerror = () =>
+              reject(
+                req.error ??
+                  new Error(`Could not open ${dbName} at v${dbVersion}`),
+              );
+          });
+        },
+        {
+          kb: crypto.kb as number[],
+          dbName: DB_NAME,
+          dbVersion: DB_VERSION,
+          stores: CRYPTO_STORES.map(({ name, keyPath }) => ({ name, keyPath })),
+          bundleStore: STORE_KEY_BUNDLE,
+        },
+      );
     }
   }
 
@@ -193,38 +226,43 @@ export async function saveAuth(
   const pages = context.pages();
   if (pages.length > 0) {
     const crypto = await pages[0]
-      .evaluate(async () => {
-        const mk = localStorage.getItem('meza-mk');
-        const sk = sessionStorage.getItem('meza-sk');
-        if (!mk) return null;
+      .evaluate(
+        async ({ dbName, bundleStore }) => {
+          const mk = localStorage.getItem('meza-mk');
+          const sk = sessionStorage.getItem('meza-sk');
+          if (!mk) return null;
 
-        // Read key bundle from IndexedDB. Open WITHOUT a version so we attach
-        // to whatever version the app created (currently v5) rather than
-        // forcing a downgrade, which throws VersionError and silently loses
-        // the bundle (leaving replayed users unauthenticated).
-        const kb = await new Promise<number[] | null>((resolve) => {
-          const req = indexedDB.open('meza-crypto');
-          req.onerror = () => resolve(null);
-          req.onsuccess = () => {
-            const db = req.result;
-            if (!db.objectStoreNames.contains('key-bundle')) {
-              resolve(null);
-              return;
-            }
-            const tx = db.transaction('key-bundle', 'readonly');
-            const get = tx.objectStore('key-bundle').get('current');
-            tx.oncomplete = () => {
-              const record = get.result as
-                | { keyBundle: Uint8Array }
-                | undefined;
-              resolve(record ? Array.from(record.keyBundle) : null);
+          // Read key bundle from IndexedDB. Open WITHOUT a version so we attach
+          // to whatever version the app created rather than forcing a
+          // downgrade, which throws VersionError and silently loses the bundle
+          // (leaving replayed users unauthenticated).
+          const kb = await new Promise<number[] | null>((resolve) => {
+            const req = indexedDB.open(dbName);
+            req.onerror = () => resolve(null);
+            req.onsuccess = () => {
+              const db = req.result;
+              if (!db.objectStoreNames.contains(bundleStore)) {
+                db.close();
+                resolve(null);
+                return;
+              }
+              const tx = db.transaction(bundleStore, 'readonly');
+              const get = tx.objectStore(bundleStore).get('current');
+              tx.oncomplete = () => {
+                const record = get.result as
+                  | { keyBundle: Uint8Array }
+                  | undefined;
+                db.close();
+                resolve(record ? Array.from(record.keyBundle) : null);
+              };
+              tx.onerror = () => resolve(null);
             };
-            tx.onerror = () => resolve(null);
-          };
-        });
+          });
 
-        return { mk, sk, kb };
-      })
+          return { mk, sk, kb };
+        },
+        { dbName: DB_NAME, bundleStore: STORE_KEY_BUNDLE },
+      )
       .catch(() => null);
 
     if (crypto) {

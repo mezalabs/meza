@@ -14,81 +14,23 @@ vars:
   COMPOSE_PROJECT: "meza-{{.WORKTREE_ID}}"
   PID_DIR:
     sh: echo "${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}/meza-$(id -u)}/meza-{{.WORKTREE_ID}}"
+  # Prefix for commands that talk to this worktree's stack: exports its ports
+  # and connection settings (MEZA_*_PORT, MEZA_POSTGRES_URL, BASE_URL...),
+  # overriding .env, which in a worktree is usually a copy of main's.
+  PORTS: eval "$(WORKTREE_ID={{.WORKTREE_ID}} bash "{{.ROOT_DIR}}/scripts/ports.sh")"
 
 tasks:
   up:
-    desc: Start infrastructure services (Postgres, ScyllaDB, Redis, NATS, MinIO, LiveKit)
+    desc: Start this worktree's infrastructure (Postgres, ScyllaDB, Redis, NATS, MinIO, LiveKit) on its own ports
     cmds:
-      - |
-        current_project="{{.COMPOSE_PROJECT}}"
-        compose="docker compose -p $current_project -f {{.COMPOSE_FILE}}"
-
-        # Fast-path: skip if containers already running for this worktree
-        if $compose ps --status running -q 2>/dev/null | grep -q .; then
-          echo "Docker infrastructure already running for $current_project"
-          exit 0
-        fi
-
-        # Stop previous worktree's containers if needed
-        RUNTIME_DIR="${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}/meza-$(id -u)}"
-        active_compose="$RUNTIME_DIR/active-compose-project.txt"
-        if [ -f "$active_compose" ]; then
-          prev_project=$(cat "$active_compose")
-          if [ "$prev_project" != "$current_project" ]; then
-            echo "Stopping previous worktree's Docker ($prev_project)..."
-            docker compose -p "$prev_project" -f "{{.COMPOSE_FILE}}" down
-          fi
-        fi
-
-        $compose up -d {{.INFRA_SERVICES}}
-
-        # Record active compose project (shared across worktrees for cross-worktree Docker cleanup)
-        mkdir -p "$RUNTIME_DIR" 2>/dev/null || true
-        echo "$current_project" > "$active_compose"
-
-        # Wait for Postgres
-        echo "Waiting for Postgres..."
-        for i in $(seq 1 30); do
-          $compose exec -T postgres pg_isready -U meza -q 2>/dev/null && break
-          sleep 1
-        done
-        $compose exec -T postgres pg_isready -U meza -q || { echo "Postgres failed to start"; exit 1; }
-
-        # Wait for Redis
-        echo "Waiting for Redis..."
-        for i in $(seq 1 15); do
-          $compose exec -T redis redis-cli ping >/dev/null 2>&1 && break
-          sleep 1
-        done
-        $compose exec -T redis redis-cli ping >/dev/null 2>&1 || { echo "Redis failed to start"; exit 1; }
-
-        # Wait for ScyllaDB
-        # ScyllaDB listens on the container IP (not localhost), so we must
-        # resolve the address the same way the entrypoint and healthcheck do.
-        echo "Waiting for ScyllaDB..."
-        scylla_cqlsh='cqlsh $(grep -m1 $(hostname) /etc/hosts | awk '"'"'{print $1}'"'"')'
-        for i in $(seq 1 60); do
-          $compose exec -T scylla bash -c "$scylla_cqlsh -e 'DESCRIBE KEYSPACES'" >/dev/null 2>&1 && break
-          sleep 2
-        done
-        $compose exec -T scylla bash -c "$scylla_cqlsh -e 'DESCRIBE KEYSPACES'" >/dev/null 2>&1 || { echo "ScyllaDB failed to start"; exit 1; }
-        echo "ScyllaDB is ready"
-      - |
-        echo ""
-        echo "Infrastructure ready ({{.COMPOSE_PROJECT}}):"
-        echo "  PostgreSQL    localhost:5432"
-        echo "  ScyllaDB      localhost:9042"
-        echo "  Redis         localhost:6379"
-        echo "  NATS          localhost:4222 (monitoring: localhost:8222)"
-        echo "  MinIO         localhost:9000 (console: localhost:9001)"
-        echo "  LiveKit       localhost:7880"
+      - WORKTREE_ID={{.WORKTREE_ID}} bash scripts/infra-up.sh
 
   migrate:
     desc: Run all database migrations (PostgreSQL + ScyllaDB)
     deps: [up]
     dir: server
     cmds:
-      - go run ./cmd/migrate
+      - '{{.PORTS}}; go run ./cmd/migrate'
 
   migrate:create:
     desc: Create a new timestamped migration file pair
@@ -141,7 +83,7 @@ tasks:
     deps: [up]
     dir: server
     cmds:
-      - go run ./cmd/migrate -status
+      - '{{.PORTS}}; go run ./cmd/migrate -status'
 
   cleanup:
     desc: Stop any running Meza services from previous runs
@@ -151,16 +93,17 @@ tasks:
       - bash scripts/cleanup.sh
     env:
       PID_DIR: "{{.PID_DIR}}"
+      WORKTREE_ID: "{{.WORKTREE_ID}}"
 
   seed:
     desc: "Seed dev database with test data (default: full preset)"
     cmds:
-      - cd scripts/seed && pnpm install --frozen-lockfile --silent && npx tsx src/index.ts {{.CLI_ARGS | default "full"}}
+      - '{{.PORTS}}; cd scripts/seed && pnpm install --frozen-lockfile --silent && npx tsx src/index.ts {{.CLI_ARGS | default "full"}}'
 
   seed:reset:
     desc: "Wipe seed data and reseed from scratch"
     cmds:
-      - cd scripts/seed && pnpm install --frozen-lockfile --silent && npx tsx src/index.ts --reset {{.CLI_ARGS | default "full"}}
+      - '{{.PORTS}}; cd scripts/seed && pnpm install --frozen-lockfile --silent && npx tsx src/index.ts --reset {{.CLI_ARGS | default "full"}}'
 
   start:
     desc: Start infrastructure and run all services (Ctrl+C to stop)
@@ -182,7 +125,6 @@ tasks:
     cmds:
       - echo "Stopping Meza services (worktree{{":"}} {{.WORKTREE_ID}})..."
       - task: cleanup
-      - rm -f "${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}/meza-$(id -u)}/active-compose-project.txt"
       - docker compose -p "{{.COMPOSE_PROJECT}}" -f "{{.COMPOSE_FILE}}" down
       - echo "All services stopped."
 
@@ -229,11 +171,12 @@ tasks:
         echo ""
 
         # Port usage
-        echo "Port Usage:"
-        for entry in gateway:8080 auth:8081 chat:8082 presence:8083 media:8084 voice:8085 notification:8086 keys:8088 vite:4080; do
+        {{.PORTS}}
+        echo "Port Usage (block $MEZA_ACTIVE_PORT_BASE, 0 = historical ports):"
+        for entry in gateway:$MEZA_GATEWAY_PORT auth:$MEZA_AUTH_PORT chat:$MEZA_CHAT_PORT presence:$MEZA_PRESENCE_PORT media:$MEZA_MEDIA_PORT voice:$MEZA_VOICE_PORT notification:$MEZA_NOTIFICATION_PORT keys:$MEZA_KEY_PORT vite:$MEZA_WEB_PORT postgres:$MEZA_POSTGRES_PORT redis:$MEZA_REDIS_PORT; do
           name="${entry%%:*}"
           port="${entry##*:}"
-          pid=$(lsof -ti ":$port" 2>/dev/null)
+          pid=$(lsof -ti "tcp:$port" -sTCP:LISTEN 2>/dev/null | head -1 || true)
           if [ -n "$pid" ]; then
             echo "  :$port ($name): in use (PID $pid)"
           else
@@ -297,61 +240,56 @@ tasks:
       - pnpm test
 
   test:e2e:
-    desc: Run all E2E workflow journeys (nukes test data first)
-    dir: client/e2e
-    env:
-      BASE_URL: '{{.BASE_URL | default "http://localhost:4080"}}'
+    desc: Run all E2E journeys on a throwaway stack of their own (dev stacks untouched)
     cmds:
-      - cd ../../scripts/seed && pnpm install --frozen-lockfile --silent && pnpm test:db
-      - pnpm exec tsx helpers/nuke.ts
-      - pnpm exec playwright test --project=setup --project=chromium --project=teardown
-
-  test:e2e:reset:
-    desc: Wipe all E2E test data from all data stores
-    dir: client/e2e
-    cmds:
-      - pnpm exec tsx helpers/nuke.ts
-
-  test:e2e:run:
-    desc: "Run E2E with custom args (e.g. task test:e2e:run -- journeys/01-setup.spec.ts)"
-    dir: client/e2e
-    env:
-      BASE_URL: '{{.BASE_URL | default "http://localhost:4080"}}'
-    cmds:
-      - pnpm exec playwright test --project=setup --project=chromium --project=teardown {{.CLI_ARGS}}
+      - WORKTREE_ID={{.WORKTREE_ID}} bash scripts/e2e-stack.sh {{.CLI_ARGS}}
 
   test:e2e:smoke:
-    desc: Run setup journey as a quick smoke test
-    dir: client/e2e
-    env:
-      BASE_URL: '{{.BASE_URL | default "http://localhost:4080"}}'
+    desc: Run the setup journey on a throwaway stack as a quick smoke test
     cmds:
-      - pnpm exec tsx helpers/nuke.ts
-      - pnpm exec playwright test --project=setup --project=chromium --project=teardown journeys/01-setup.spec.ts
+      - WORKTREE_ID={{.WORKTREE_ID}} bash scripts/e2e-stack.sh journeys/01-setup.spec.ts
+
+  test:e2e:down:
+    desc: Stop a throwaway E2E stack left running (MEZA_E2E_KEEP=1 or an interrupted run)
+    cmds:
+      - |
+        eval "$(WORKTREE_ID={{.WORKTREE_ID}} bash scripts/ports.sh e2e)"
+        PID_DIR="${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}/meza-$(id -u)}/$MEZA_STACK_ID" MEZA_STACK_MODE=e2e bash scripts/cleanup.sh
+        docker compose -p "$MEZA_STACK_ID" -f {{.COMPOSE_FILE}} -f deploy/docker/docker-compose.e2e.yml down -v --remove-orphans
+
+  # The tasks below target this worktree's dev stack (task start), not a
+  # throwaway one. BASE_URL=... overrides the address, e.g. for a stack you
+  # started some other way.
+
+  test:e2e:reset:
+    desc: Wipe all E2E test data from this worktree's dev stack (local hosts only)
+    dir: client/e2e
+    cmds:
+      - '{{.PORTS}}; pnpm exec tsx helpers/nuke.ts'
+
+  test:e2e:run:
+    desc: "Run E2E against this worktree's dev stack, no wipe (e.g. task test:e2e:run -- journeys/01-setup.spec.ts)"
+    dir: client/e2e
+    cmds:
+      - '{{.PORTS}}; {{if .BASE_URL}}export BASE_URL={{.BASE_URL}}; {{end}}pnpm exec playwright test --project=setup --project=chromium --project=teardown {{.CLI_ARGS}}'
 
   test:e2e:headed:
-    desc: Run E2E tests with browser visible
+    desc: Run E2E tests with browser visible (this worktree's dev stack)
     dir: client/e2e
-    env:
-      BASE_URL: '{{.BASE_URL | default "http://localhost:4080"}}'
     cmds:
-      - pnpm exec playwright test --project=setup --project=chromium --project=teardown --headed {{.CLI_ARGS}}
+      - '{{.PORTS}}; {{if .BASE_URL}}export BASE_URL={{.BASE_URL}}; {{end}}pnpm exec playwright test --project=setup --project=chromium --project=teardown --headed {{.CLI_ARGS}}'
 
   test:e2e:ui:
-    desc: Run E2E tests with Playwright UI mode
+    desc: Run E2E tests with Playwright UI mode (this worktree's dev stack)
     dir: client/e2e
-    env:
-      BASE_URL: '{{.BASE_URL | default "http://localhost:4080"}}'
     cmds:
-      - pnpm exec playwright test --ui
+      - '{{.PORTS}}; {{if .BASE_URL}}export BASE_URL={{.BASE_URL}}; {{end}}pnpm exec playwright test --ui'
 
   test:e2e:debug:
-    desc: Run E2E tests with Playwright inspector
+    desc: Run E2E tests with Playwright inspector (this worktree's dev stack)
     dir: client/e2e
-    env:
-      BASE_URL: '{{.BASE_URL | default "http://localhost:4080"}}'
     cmds:
-      - pnpm exec playwright test --project=setup --project=chromium --project=teardown --debug {{.CLI_ARGS}}
+      - '{{.PORTS}}; {{if .BASE_URL}}export BASE_URL={{.BASE_URL}}; {{end}}pnpm exec playwright test --project=setup --project=chromium --project=teardown --debug {{.CLI_ARGS}}'
 
   test:quick:
     desc: Run only fast unit tests (internal packages, no service tests)
@@ -470,7 +408,6 @@ tasks:
           [ -d "$pid_dir" ] || continue
           rm -rf "$pid_dir"
         done
-        rm -f "$RUNTIME_DIR/active-compose-project.txt"
 
         echo ""
         echo "All Meza Docker resources removed."
@@ -798,4 +735,4 @@ tasks:
     desc: "Run spoke admin CLI (usage: task admin -- create-server --name 'My Server')"
     dir: server
     cmds:
-      - go run ./cmd/admin {{.CLI_ARGS}}
+      - '{{.PORTS}}; go run ./cmd/admin {{.CLI_ARGS}}'

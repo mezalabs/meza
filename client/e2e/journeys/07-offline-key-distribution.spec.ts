@@ -15,7 +15,7 @@
  * Depends on Journey 1 (alice and bob registered with saved auth).
  */
 
-import { expect, test } from '@playwright/test';
+import { expect, test } from '../fixtures';
 import { ChannelPage } from '../pages/ChannelPage';
 import { chapter, createContext, reportFailures } from './helpers';
 
@@ -24,17 +24,11 @@ const ts = () => `${Date.now()}`;
 test('Journey 7: Offline Key Distribution', async ({ browser }, testInfo) => {
   test.setTimeout(120_000);
 
-  const consoleErrors: string[] = [];
-
   // ---- Chapter 1: Alice creates a fresh server ----
   const { context: aliceCtx, page: alicePage } = await createContext(
     browser,
     'alice',
   );
-  alicePage.on('console', (msg) => {
-    if (msg.type() === 'error' && msg.text().includes('[E2EE]'))
-      consoleErrors.push(`[alice] ${msg.text()}`);
-  });
 
   let inviteCode = '';
   const serverName = `Offline Test ${ts()}`;
@@ -101,10 +95,6 @@ test('Journey 7: Offline Key Distribution', async ({ browser }, testInfo) => {
     browser,
     'bob',
   );
-  bobPage.on('console', (msg) => {
-    if (msg.type() === 'error' && msg.text().includes('[E2EE]'))
-      consoleErrors.push(`[bob] ${msg.text()}`);
-  });
 
   await chapter(
     bobPage,
@@ -183,13 +173,6 @@ test('Journey 7: Offline Key Distribution', async ({ browser }, testInfo) => {
   await aliceCtx.close();
   await bobCtx.close();
 
-  // Report errors
-  if (consoleErrors.length > 0) {
-    await testInfo.attach('E2EE console errors', {
-      contentType: 'text/plain',
-      body: consoleErrors.join('\n'),
-    });
-  }
-
+  // [E2EE] console errors fail the test through the e2eeConsole fixture.
   reportFailures();
 });

@@ -1,10 +1,14 @@
+# Host ports come from scripts/ports.sh (MEZA_*_PORT); the defaults are the
+# main checkout's historical ports. Run it through `task up`, which sets them
+# and the per-worktree Compose project.
+
 services:
   # ── Infrastructure ──────────────────────────────────────────────
 
   postgres:
     image: postgres:16-alpine
     ports:
-      - "5432:5432"
+      - "${MEZA_POSTGRES_PORT:-5432}:5432"
     environment:
       POSTGRES_DB: meza
       POSTGRES_USER: meza
@@ -20,7 +24,7 @@ services:
   scylla:
     image: scylladb/scylla:6.2
     ports:
-      - "9042:9042"
+      - "${MEZA_SCYLLA_PORT:-9042}:9042"
     volumes:
       - scylla_data:/var/lib/scylla
     entrypoint: ["/bin/bash", "-c"]
@@ -46,7 +50,7 @@ services:
   redis:
     image: redis:7-alpine
     ports:
-      - "6379:6379"
+      - "${MEZA_REDIS_PORT:-6379}:6379"
     volumes:
       - redis_data:/data
     healthcheck:
@@ -58,8 +62,8 @@ services:
   nats:
     image: nats:2.10-alpine
     ports:
-      - "4222:4222"
-      - "8222:8222"
+      - "${MEZA_NATS_PORT:-4222}:4222"
+      - "${MEZA_NATS_MONITOR_PORT:-8222}:8222"
     command: ["--http_port", "8222"]
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:8222/healthz || exit 1"]
@@ -70,12 +74,12 @@ services:
   minio:
     image: minio/minio
     ports:
-      - "9000:9000"
-      - "9001:9001"
+      - "${MEZA_MINIO_PORT:-9000}:9000"
+      - "${MEZA_MINIO_CONSOLE_PORT:-9001}:9001"
     environment:
       MINIO_ROOT_USER: minioadmin
       MINIO_ROOT_PASSWORD: minioadmin
-      MINIO_API_CORS_ALLOW_ORIGIN: "http://localhost:4080"
+      MINIO_API_CORS_ALLOW_ORIGIN: "${MEZA_WEB_ORIGIN:-http://localhost:4080}"
     volumes:
       - minio_data:/data
     command: server /data --console-address ":9001"
@@ -87,12 +91,18 @@ services:
 
   livekit:
     image: livekit/livekit-server
+    # ICE ports are advertised to clients, so they must be the same inside and
+    # outside the container; only the HTTP port is remapped.
     ports:
-      - "7880:7880"
-      - "7881:7881"
-      - "7882:7882/udp"
+      - "${MEZA_LIVEKIT_PORT:-7880}:7880"
+      - "${MEZA_LIVEKIT_TCP_PORT:-7881}:${MEZA_LIVEKIT_TCP_PORT:-7881}"
+      - "${MEZA_LIVEKIT_UDP_PORT:-7882}:${MEZA_LIVEKIT_UDP_PORT:-7882}/udp"
     environment:
       LIVEKIT_KEYS: "devkey: devsecret"
+      LIVEKIT_CONFIG: |
+        rtc:
+          tcp_port: ${MEZA_LIVEKIT_TCP_PORT:-7881}
+          udp_port: ${MEZA_LIVEKIT_UDP_PORT:-7882}
     command: --dev --bind 0.0.0.0
 
   # ── Meza Services ────────────────────────────────────────────
@@ -104,14 +114,14 @@ services:
       args:
         SERVICE: gateway
     ports:
-      - "8080:8080"
+      - "${MEZA_GATEWAY_PORT:-8080}:8080"
     environment:
       MEZA_LISTEN_ADDR: ":8080"
       MEZA_POSTGRES_URL: "postgres://meza:meza@postgres:5432/meza?sslmode=disable"
       MEZA_SCYLLA_HOSTS: "scylla:9042"
       MEZA_REDIS_URL: "redis://redis:6379"
       MEZA_NATS_URL: "nats://nats:4222"
-      MEZA_ALLOWED_ORIGINS: "http://localhost:4080"
+      MEZA_ALLOWED_ORIGINS: "${MEZA_WEB_ORIGIN:-http://localhost:4080}"
     depends_on:
       postgres:
         condition: service_healthy
@@ -129,7 +139,7 @@ services:
       args:
         SERVICE: auth
     ports:
-      - "8081:8081"
+      - "${MEZA_AUTH_PORT:-8081}:8081"
     environment:
       MEZA_LISTEN_ADDR: ":8081"
       MEZA_POSTGRES_URL: "postgres://meza:meza@postgres:5432/meza?sslmode=disable"
@@ -151,7 +161,7 @@ services:
       args:
         SERVICE: chat
     ports:
-      - "8082:8082"
+      - "${MEZA_CHAT_PORT:-8082}:8082"
     environment:
       MEZA_LISTEN_ADDR: ":8082"
       MEZA_POSTGRES_URL: "postgres://meza:meza@postgres:5432/meza?sslmode=disable"
@@ -175,7 +185,7 @@ services:
       args:
         SERVICE: presence
     ports:
-      - "8083:8083"
+      - "${MEZA_PRESENCE_PORT:-8083}:8083"
     environment:
       MEZA_LISTEN_ADDR: ":8083"
       MEZA_POSTGRES_URL: "postgres://meza:meza@postgres:5432/meza?sslmode=disable"
@@ -195,7 +205,7 @@ services:
       context: ../../server
       dockerfile: ../deploy/docker/Dockerfile.media
     ports:
-      - "8084:8084"
+      - "${MEZA_MEDIA_PORT:-8084}:8084"
     environment:
       MEZA_LISTEN_ADDR: ":8084"
       MEZA_POSTGRES_URL: "postgres://meza:meza@postgres:5432/meza?sslmode=disable"
@@ -221,7 +231,7 @@ services:
       args:
         SERVICE: voice
     ports:
-      - "8085:8085"
+      - "${MEZA_VOICE_PORT:-8085}:8085"
     environment:
       MEZA_LISTEN_ADDR: ":8085"
       MEZA_POSTGRES_URL: "postgres://meza:meza@postgres:5432/meza?sslmode=disable"
@@ -245,7 +255,7 @@ services:
       args:
         SERVICE: mls
     ports:
-      - "8087:8087"
+      - "${MEZA_MLS_PORT:-8087}:8087"
     environment:
       MEZA_LISTEN_ADDR: ":8087"
       MEZA_POSTGRES_URL: "postgres://meza:meza@postgres:5432/meza?sslmode=disable"

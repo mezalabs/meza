@@ -27,7 +27,14 @@ that commonly bite on a fresh machine:
   are not installed by `pnpm install`.
 - The media service needs CGO, a C compiler and libvips development headers.
 - Every `task` needs to run inside a real git checkout. The Taskfile derives
-  its Docker project name from `git rev-parse --show-toplevel`.
+  its Docker project name, and with it the stack's host ports, from
+  `git rev-parse --show-toplevel`.
+- Each worktree runs its own stack on its own ports, side by side with the
+  others. The main checkout keeps 4080/8080/5432...; worktree `T-N` uses the
+  block starting at `10000 + 100 × N` (Vite at `+10`). `task status` prints
+  them. Never hard-code a port in scripts or tests: read the `MEZA_*_PORT` and
+  `BASE_URL` variables that `scripts/ports.sh` exports. See
+  [docs/INFRASTRUCTURE.md § Running more than one stack](docs/INFRASTRUCTURE.md#running-more-than-one-stack).
 - `pnpm run`, `exec` and `test` refuse to start when `node_modules` doesn't
   match the lockfile (`ERR_PNPM_VERIFY_DEPS_BEFORE_RUN`). Run
   `pnpm install --frozen-lockfile` in that package's directory.
@@ -59,12 +66,7 @@ that commonly bite on a fresh machine:
 
 ## E2E Tests
 
-> **Warning:** `task test:e2e`, `task test:e2e:smoke` and `task test:e2e:reset`
-> run `client/e2e/helpers/nuke.ts` first, which **deletes E2E users and their
-> data from PostgreSQL and Redis**. Only run them against a local or disposable
-> stack whose data you don't need.
-
-After larger changes, with the stack running (`task start`):
+After larger changes:
 
 ```sh
 task test:e2e:smoke          # setup journey (01-setup.spec.ts) only
@@ -72,9 +74,17 @@ task test:e2e                # all 7 journeys, plus the seed DB check
 task test:e2e:run -- journeys/03-moderation-privacy.spec.ts   # one journey, no wipe
 ```
 
-`BASE_URL` defaults to `http://localhost:4080`. `nuke.ts` connects to the data
-stores directly, so a non-default stack also needs `MEZA_DB_HOST`,
-`MEZA_DB_PORT` and `MEZA_REDIS_URL`.
+`task test:e2e` and `test:e2e:smoke` start their own throwaway stack
+(`meza-e2e-<worktree>`: tmpfs data, separate ports), run against it and remove
+it. They don't need `task start`, and they can't wipe a dev stack. The
+services log to `$XDG_RUNTIME_DIR/meza-e2e-<worktree>.log`.
+
+> **Warning:** `task test:e2e:reset` runs `client/e2e/helpers/nuke.ts`
+> against the current worktree's **dev** stack. It **deletes E2E users and
+> their data from PostgreSQL and Redis**. `nuke.ts` refuses non-local hosts.
+
+`test:e2e:run`, `:headed`, `:ui` and `:debug` target this worktree's dev stack
+(`task start`); `BASE_URL=...` overrides it.
 
 Smoke only exercises the setup journey. Changes to crypto storage, session
 restore or IndexedDB need the full suite. See
