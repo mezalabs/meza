@@ -3,9 +3,10 @@
 # Install: task hooks:install (task start also enables it if core.hooksPath is unset)
 #
 # Only the checks for the parts of the tree a push changes run: server checks
-# when server/, proto/ or tools/ changed, client checks when client/ or
-# proto/ changed. Changes are measured from where the pushed branch forked
-# off the remote's default branch. CI still runs everything.
+# when server/, proto/ or tools/ changed, client checks when client/,
+# scripts/seed/ (type-checked by check:all) or proto/ changed. Changes are
+# measured from where the pushed branch forked off the remote's default
+# branch. CI still runs everything.
 #
 # MEZA_PREPUSH_ALL=1 git push   runs every check regardless of what changed.
 set -euo pipefail
@@ -48,7 +49,7 @@ classify() {
     case "$path" in
       .githooks/*)              run_all "the hook itself changed"; return ;;
       server/*|tools/*)         RUN_SERVER=1 ;;
-      client/*)                 RUN_CLIENT=1 ;;
+      client/*|scripts/seed/*)  RUN_CLIENT=1 ;;
       proto/*)                  RUN_SERVER=1; RUN_CLIENT=1 ;;
     esac
   done
@@ -94,7 +95,7 @@ else
 fi
 
 if [ "$RUN_SERVER" = "0" ] && [ "$RUN_CLIENT" = "0" ]; then
-  printf "${BOLD}Pre-push:${RESET} no changes under server/, client/, proto/ or tools/; skipping checks.\n"
+  printf "${BOLD}Pre-push:${RESET} no changes under server/, client/, scripts/seed/, proto/ or tools/; skipping checks.\n"
   exit 0
 fi
 
@@ -131,7 +132,7 @@ fi
 
 if [ "$RUN_CLIENT" = "1" ]; then
   run_check "client-test"  "$ROOT/client" pnpm test &
-  run_check "client-check" "$ROOT/client" pnpm check &
+  run_check "client-check" "$ROOT/client" pnpm check:all &
   run_check "client-lint"  "$ROOT/client" pnpm lint &
 fi
 
@@ -165,10 +166,10 @@ fi
 printf "\n${BOLD}Client${RESET}\n"
 if [ "$RUN_CLIENT" = "1" ]; then
   report "client-test"  "pnpm test"
-  report "client-check" "pnpm check (tsc --noEmit)"
+  report "client-check" "pnpm check:all (tsc, e2e, desktop, astro, seed)"
   report "client-lint"  "pnpm lint (biome check)"
 else
-  skip "skipped: no changes under client/ or proto/"
+  skip "skipped: no changes under client/, scripts/seed/ or proto/"
 fi
 
 # ─── Summary ────────────────────────────────────────────────────────────────

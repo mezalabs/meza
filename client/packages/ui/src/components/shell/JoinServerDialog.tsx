@@ -25,7 +25,6 @@ import { useTilingStore } from '../../stores/tiling.ts';
 
 /** Strip Unicode control characters (bidi overrides, zero-width joiners) from display names. */
 function sanitizeDisplayName(name: string): string {
-  // biome-ignore lint/suspicious/noControlCharactersInRegex: intentionally stripping control chars
   return name
     .replace(/[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g, '')
     .slice(0, 64);

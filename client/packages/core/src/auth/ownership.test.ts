@@ -373,7 +373,7 @@ it.each([
     });
   }
   if (mode === 'mismatch')
-    dbStorage.set('meza:federation', dbStorage.get('meza:federation') + ' ');
+    dbStorage.set('meza:federation', `${dbStorage.get('meza:federation')} `);
   const next =
     mode === 'other API' ? new OriginOwnership('https://other.invalid') : repo;
   const b = await next.replace(

@@ -18,7 +18,6 @@ const BOB_SECRET = new Uint8Array(32).fill(0x02);
 const BOB_PUBLIC = ed25519.getPublicKey(BOB_SECRET);
 
 const USER_A = '01HZXK5M8E3J6Q9P2RVTYWN4AB';
-const USER_B = '01HZXK5M8E3J6Q9P2RVTYWN4CD';
 
 beforeEach(async () => {
   const slots = new Map<string, string>();

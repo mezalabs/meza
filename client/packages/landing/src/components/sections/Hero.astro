@@ -221,7 +221,7 @@ try {
     let rafId = 0;
     let active = false;
 
-    function cacheLayout() {
+    const cacheLayout = () => {
       // Reset all transforms so we can measure the natural grid position
       image.style.transform = 'none';
       imageWrap.style.perspective = 'none';
@@ -233,9 +233,9 @@ try {
       initialRect = image.getBoundingClientRect();
       // Restore perspective
       imageWrap.style.perspective = '1200px';
-    }
+    };
 
-    function update() {
+    const update = () => {
       if (!active || !initialRect) return;
 
       const scrollerTop = scroller.getBoundingClientRect().top;
@@ -274,7 +274,7 @@ try {
       const rotateY = START_ROTATE_Y * (1 - e);
 
       image.style.transform = `translate(${tx}px, ${ty}px) scale(${scale}) rotateY(${rotateY}deg)`;
-    }
+    };
 
     function onScroll() {
       cancelAnimationFrame(rafId);
@@ -289,7 +289,7 @@ try {
       update();
     }
 
-    function deactivate() {
+    const deactivate = () => {
       if (!active) return;
       active = false;
       cancelAnimationFrame(rafId);
@@ -298,7 +298,7 @@ try {
       text.style.transform = '';
       text.style.opacity = '';
       if (caption) caption.style.opacity = '0';
-    }
+    };
 
     let resizeTimer = 0;
     window.addEventListener('resize', () => {

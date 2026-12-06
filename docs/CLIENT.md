@@ -127,34 +127,27 @@ These splits are intentional:
 - Under TS 7, side-effect imports of CSS and fonts need matching module
   declarations (TS2882).
 
-### What `pnpm check` covers
+### Type checking
 
-Root `pnpm check` is `tsc --noEmit` over `packages/*/src` and `gen/meza`. It
-does **not** cover desktop main/preload, `.astro` files, `e2e/` or
-`scripts/seed`. Check those separately:
+`pnpm check:all` (from `client/`) is what CI and the pre-push hook run. It
+chains:
 
-```bash
-pnpm exec tsc -p e2e --noEmit                      # from client/
-pnpm --filter @meza/landing check                  # astro check
-(cd ../scripts/seed && pnpm exec tsc --noEmit)
-```
+| Script | Covers |
+|--------|--------|
+| `pnpm check` | `tsc --noEmit` over `packages/*/src` and `gen/meza` |
+| `pnpm check:e2e` | `e2e/` |
+| `pnpm check:desktop` | desktop main and preload (their own tsconfigs) |
+| `pnpm check:landing` | `astro check`, failing on hints as well as errors |
+| `pnpm check:seed` | `scripts/seed` (needs its own `pnpm install`) |
 
-### Known baseline diagnostics
-
-These already fail on `main` (counts as of December 2026). Compare your
-change against a run on `main` rather than expecting zero:
-
-| Check | Baseline |
-|-------|----------|
-| `pnpm lint` | 7 warnings, 1 info (exits 0) |
-| `tsc -p e2e --noEmit` | 10 errors |
-| `astro check` (landing) | 15 errors, 1 hint |
-| `scripts/seed` `tsc --noEmit` | 66 errors |
+`pnpm lint` runs Biome with `--error-on-warnings`. All of these are at zero
+diagnostics on `main`; keep them there.
 
 ### Production builds
 
-CI runs only `pnpm test`, `pnpm check` and `pnpm lint`; it builds nothing. The
-real build paths are:
+CI builds web, desktop (`electron-vite build`, no packaging) and Android
+(`cap sync` + `assembleDebug` on JDK 21). It doesn't build iOS or package
+desktop installers; the release workflows do that. The real build paths are:
 
 - **Web**: `pnpm --filter @meza/web... build` (what `Dockerfile.client` runs)
 - **Desktop**: `DESKTOP_BUILD=1 pnpm --filter @meza/web... build`, then

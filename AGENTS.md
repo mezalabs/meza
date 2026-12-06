@@ -31,6 +31,9 @@ that commonly bite on a fresh machine:
 - `pnpm run`, `exec` and `test` refuse to start when `node_modules` doesn't
   match the lockfile (`ERR_PNPM_VERIFY_DEPS_BEFORE_RUN`). Run
   `pnpm install --frozen-lockfile` in that package's directory.
+- `scripts/seed` has its own lockfile. Run `pnpm install --frozen-lockfile`
+  there too, or `pnpm check:all` (and so the pre-push hook) fails at the seed
+  type check.
 
 ## Checks
 
@@ -38,9 +41,9 @@ that commonly bite on a fresh machine:
 |---------|--------------|
 | `task test:quick` | Fast unit tests only |
 | `task test:server` / `task test:client` | Go tests / client Vitest |
-| `cd client && pnpm check && pnpm lint` | TypeScript and Biome |
+| `cd client && pnpm check:all && pnpm lint` | TypeScript (root, `e2e`, desktop main/preload, landing `astro check`, `scripts/seed`) and Biome; both fail on any diagnostic, warnings included |
 | `server/security/check-offline.sh` | Portable security assertions; no Docker or services (see [server/security/README.md](server/security/README.md)) |
-| `.githooks/pre-push` | Mirrors CI in parallel, scoped to what the push changed: `go vet`, `go test -race`, `go build` and `govulncheck` when `server/`, `proto/` or `tools/` changed; `pnpm test`, `check` and `lint` when `client/` or `proto/` changed. `MEZA_PREPUSH_ALL=1` runs everything |
+| `.githooks/pre-push` | Mirrors CI in parallel, scoped to what the push changed: `go vet`, `go test -race`, `go build` and `govulncheck` when `server/`, `proto/` or `tools/` changed; `pnpm test`, `check:all` and `lint` when `client/`, `scripts/seed/` or `proto/` changed. `MEZA_PREPUSH_ALL=1` runs everything |
 | `go -C tools tool govulncheck -C "$PWD/server" ./...` | The govulncheck version CI pins, from `tools/go.mod` |
 
 - Client Vitest runs in **node only**. There is no jsdom and no Testing
@@ -50,9 +53,6 @@ that commonly bite on a fresh machine:
   skipped scanner, a crashed tool (for example a govulncheck panic) or an empty
   test selection is never a pass. `govulncheck` exiting with code 3 means it
   found something; that is a real result, not a crash.
-- Some checks already fail on `main` (see
-  [docs/CLIENT.md § Known baseline diagnostics](docs/CLIENT.md#known-baseline-diagnostics)).
-  Compare against a run on `main` instead of chasing them.
 - Never bypass hooks with `--no-verify`. If the hook fails for a reason
   unrelated to the change, report that rather than working around it.
 - Never weaken assertions, fixtures or tests to get to green.

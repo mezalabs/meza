@@ -27,7 +27,6 @@ import {
   MonitorIcon,
   PhoneSlashIcon,
   SpeakerHighIcon,
-  SpeakerSlashIcon,
   VideoCameraIcon,
 } from '@phosphor-icons/react';
 import type { Participant } from 'livekit-client';

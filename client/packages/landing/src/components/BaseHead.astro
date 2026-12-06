@@ -38,7 +38,7 @@ const imageURL = new URL(image, Astro.site);
 <link rel="sitemap" href="/sitemap-index.xml" />
 
 <!-- Structured Data -->
-<script type="application/ld+json" set:html={JSON.stringify({
+<script is:inline type="application/ld+json" set:html={JSON.stringify({
   "@context": "https://schema.org",
   "@type": "SoftwareApplication",
   "name": "Meza",
