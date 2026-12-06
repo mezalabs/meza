@@ -181,26 +181,43 @@ Playwright journeys live in `client/e2e/journeys/` (`01-setup` through
 `07-offline-key-distribution`). Install the browser once:
 `cd client/e2e && pnpm exec playwright install chromium`.
 
-- `task test:e2e`, `test:e2e:smoke` and `test:e2e:reset` run
-  `helpers/nuke.ts` first, which deletes E2E users and their data from
-  PostgreSQL and Redis. `task test:e2e:run -- <spec>` skips the wipe.
+- `task test:e2e` and `test:e2e:smoke` bring up a throwaway stack
+  (`meza-e2e-<worktree>`, tmpfs data, its own ports), run the journeys
+  against it and remove it. See
+  [INFRASTRUCTURE.md § E2E stack](INFRASTRUCTURE.md#e2e-stack). They no
+  longer need `task start`, and they never wipe a dev stack.
+- `task test:e2e:run -- <spec>`, `:headed`, `:ui` and `:debug` run against
+  the current worktree's dev stack without wiping it. `task test:e2e:reset`
+  runs `helpers/nuke.ts` there, deleting E2E users and their data from
+  PostgreSQL and Redis.
+- `nuke.ts` refuses to run unless its Postgres host, Redis host and
+  `BASE_URL` (if set) are all loopback (`localhost`, `127.0.0.1`, `::1`).
+- The setup project checks that `BASE_URL` answers `/__meza/stack.json` with
+  the expected `MEZA_STACK_ID`, then health-checks the services on the
+  stack's ports. A run started outside `task` has no `MEZA_STACK_ID` and skips
+  the identity check.
 - Smoke runs only the setup journey. Journeys 2–7 restore saved sessions
   (`.auth/*.json`: localStorage, sessionStorage and the `meza-crypto`
   IndexedDB). Changes to auth, crypto storage or session restore need the full
   suite.
-- `client/e2e/journeys/helpers.ts` opens `meza-crypto` at a hard-coded
-  version, which must match `DB_VERSION` in
-  `client/packages/core/src/crypto/storage.ts` (currently 5). When you bump
-  `DB_VERSION`, update the helper so it restores at the new version and
-  creates **all** stores. A snapshot at the right version but missing a store
-  is accepted silently, because the app then skips its upgrade path. A
-  mismatch sends every journey back to the login screen while smoke stays
-  green.
-- Emojis render as Twemoji `<img alt="😀">`, not text. Match them with
-  `img[alt=...]`, not `hasText`.
-- A green run isn't necessarily real. Check for unexpected `[E2EE]` console
-  errors, and don't count a voice tile or a "connecting" state as proof that
-  media works.
+- `client/e2e/journeys/helpers.ts` restores `meza-crypto` with `DB_NAME`,
+  `DB_VERSION` and `CRYPTO_STORES` imported from
+  `client/packages/core/src/crypto/storage.ts`, and the app's upgrade creates
+  its stores from the same list. Add new stores to `CRYPTO_STORES`, not as
+  separate `createObjectStore` calls, or the harness drifts again. The
+  restore throws if the database lacks any listed store. Without that check,
+  the app would skip its upgrade and every journey would fall back to the
+  login screen while smoke stays green.
+- Emojis render as Twemoji `<img alt="😀">`, not text. Use `emoji()` and
+  `emojiButton()` from `pages/ChannelPage.ts` (also methods on `ChannelPage`).
+  They build `img[alt=...]` locators. Don't use `hasText`.
+- Journeys import `test` and `expect` from `client/e2e/fixtures`, not
+  `@playwright/test`. Its automatic `e2eeConsole` fixture watches every
+  browser context the test opens. It fails the test on any `[E2EE]` console
+  error unless the test declares it with `e2eeConsole.allow(/.../)`. Only
+  allow errors the scenario causes on purpose.
+- A green run still isn't proof of everything: don't count a voice tile or a
+  "connecting" state as proof that media works.
 - Playwright reports and traces record values passed to `fill()`, including
   recovery phrases. Keep `test-results/`, `playwright-report/` and `.auth/`
   private and out of git.

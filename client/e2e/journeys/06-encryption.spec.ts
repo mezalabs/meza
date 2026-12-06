@@ -8,7 +8,7 @@
  * Depends on Journey 1 (alice and bob registered, server + channels exist).
  */
 
-import { expect, test } from '@playwright/test';
+import { expect, test } from '../fixtures';
 import { ChannelPage } from '../pages/ChannelPage';
 import { chapter, createContext, reportFailures } from './helpers';
 
@@ -19,9 +19,6 @@ const ts = () => `${Date.now()}`;
 test('Journey 6: Encryption', async ({ browser }, testInfo) => {
   test.setTimeout(300_000);
 
-  const aliceConsoleErrors: string[] = [];
-  const bobConsoleErrors: string[] = [];
-
   const { context: aliceCtx, page: alicePage } = await createContext(
     browser,
     'alice',
@@ -30,16 +27,6 @@ test('Journey 6: Encryption', async ({ browser }, testInfo) => {
     browser,
     'bob',
   );
-
-  // Capture [E2EE] console errors
-  alicePage.on('console', (msg) => {
-    if (msg.type() === 'error' && msg.text().includes('[E2EE]'))
-      aliceConsoleErrors.push(msg.text());
-  });
-  bobPage.on('console', (msg) => {
-    if (msg.type() === 'error' && msg.text().includes('[E2EE]'))
-      bobConsoleErrors.push(msg.text());
-  });
 
   const alice = new ChannelPage(alicePage);
   const bob = new ChannelPage(bobPage);
@@ -157,21 +144,9 @@ test('Journey 6: Encryption', async ({ browser }, testInfo) => {
     },
   );
 
-  // ---- Check for E2EE console errors ----
+  // [E2EE] console errors fail the test through the e2eeConsole fixture.
   await aliceCtx.close();
   await bobCtx.close();
-
-  // Assert no [E2EE] errors were logged during the test
-  if (aliceConsoleErrors.length > 0 || bobConsoleErrors.length > 0) {
-    const allErrors = [
-      ...aliceConsoleErrors.map((e) => `  [alice] ${e}`),
-      ...bobConsoleErrors.map((e) => `  [bob] ${e}`),
-    ].join('\n');
-    await testInfo.attach('E2EE console errors', {
-      contentType: 'text/plain',
-      body: allErrors,
-    });
-  }
 
   reportFailures();
 });

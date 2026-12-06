@@ -10,7 +10,7 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { expect, test } from '@playwright/test';
+import { expect, test } from '../fixtures';
 import { ChannelPage } from '../pages/ChannelPage';
 import { chapter, createContext, reportFailures } from './helpers';
 
@@ -95,6 +95,7 @@ test('Journey 2: Communication', async ({ browser }, testInfo) => {
     const firstEmoji = picker.locator('button[role="gridcell"]').first();
     await expect(firstEmoji).toBeVisible({ timeout: 5_000 });
     const reactionEmoji = await firstEmoji.locator('img').getAttribute('alt');
+    expect(reactionEmoji, 'picker emoji has no alt text').toBeTruthy();
     await firstEmoji.click();
 
     // Bob sees the same reaction on the reply (pill renders the emoji as <img>)
@@ -103,7 +104,7 @@ test('Journey 2: Communication', async ({ browser }, testInfo) => {
       .filter({ hasText: replyMsg })
       .first();
     await expect(
-      replyContainer.locator(`button:has(img[alt="${reactionEmoji}"])`),
+      bob.emojiButton(reactionEmoji as string, replyContainer),
     ).toBeVisible({ timeout: 10_000 });
   });
 
@@ -167,9 +168,9 @@ test('Journey 2: Communication', async ({ browser }, testInfo) => {
     // now render as <img> (Twemoji), so match the custom one by its alt
     // (":testemoji:") — a bare :has(img) matches every emoji and would react
     // with whichever sorts first.
-    const customEmojiBtn = picker.locator(
-      'button[role="gridcell"]:has(img[alt=":testemoji:"])',
-    );
+    const customEmojiBtn = alice
+      .emojiButton(':testemoji:', picker)
+      .and(picker.locator('[role="gridcell"]'));
     await expect(customEmojiBtn.first()).toBeVisible({ timeout: 10_000 });
     await customEmojiBtn.first().click();
 
@@ -186,9 +187,9 @@ test('Journey 2: Communication', async ({ browser }, testInfo) => {
       .filter({ hasText: /1/ });
     await expect(aliceReactionPill.first()).toBeVisible({ timeout: 15_000 });
     // Assert the pill renders an image, not :name: text fallback
-    await expect(
-      aliceMsgContainer.locator('img[alt=":testemoji:"]'),
-    ).toBeVisible({ timeout: 10_000 });
+    await expect(alice.emoji(':testemoji:', aliceMsgContainer)).toBeVisible({
+      timeout: 10_000,
+    });
 
     // Step 6: Verify Bob sees the custom emoji reaction as an image (the core fix).
     // Bob may not have synced the newly-uploaded custom emoji definition in real
@@ -205,17 +206,18 @@ test('Journey 2: Communication', async ({ browser }, testInfo) => {
       .locator('button:has(span)')
       .filter({ hasText: /1/ });
     await expect(bobReactionPill.first()).toBeVisible({ timeout: 15_000 });
-    await expect(bobMsgContainer.locator('img[alt=":testemoji:"]')).toBeVisible(
-      { timeout: 10_000 },
-    );
+    await expect(bob.emoji(':testemoji:', bobMsgContainer)).toBeVisible({
+      timeout: 10_000,
+    });
 
     // Step 7: Bob clicks the reaction pill to pile-on
-    await bobMsgContainer.locator('button:has(img[alt=":testemoji:"])').click();
+    await bob.emojiButton(':testemoji:', bobMsgContainer).click();
 
     // Reaction count should update to 2
-    await expect(
-      bobMsgContainer.locator('button:has(img[alt=":testemoji:"])'),
-    ).toContainText('2', { timeout: 10_000 });
+    await expect(bob.emojiButton(':testemoji:', bobMsgContainer)).toContainText(
+      '2',
+      { timeout: 10_000 },
+    );
 
     // Clean up temp file
     fs.rmSync(tmpDir, { recursive: true, force: true });

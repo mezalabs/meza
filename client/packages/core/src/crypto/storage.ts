@@ -9,12 +9,24 @@
  * Uses a singleton connection to avoid open/close churn on every operation.
  */
 
-const DB_NAME = 'meza-crypto';
-const DB_VERSION = 5;
+export const DB_NAME = 'meza-crypto';
+export const DB_VERSION = 5;
 export const STORE_KEY_BUNDLE = 'key-bundle';
 const STORE_CHANNEL_KEYS = 'channel-keys';
 const STORE_CACHED_KEYS = 'cached-keys';
 const STORE_VERIFICATION = 'verification';
+
+/**
+ * Every object store at DB_VERSION. The upgrade below creates exactly these,
+ * and the E2E harness (client/e2e/journeys/helpers.ts) imports the list to
+ * pre-create the same schema, so the two cannot drift apart.
+ */
+export const CRYPTO_STORES: readonly { name: string; keyPath: string }[] = [
+  { name: STORE_KEY_BUNDLE, keyPath: 'id' }, // since v1
+  { name: STORE_CHANNEL_KEYS, keyPath: 'id' }, // v4
+  { name: STORE_CACHED_KEYS, keyPath: 'userId' }, // v5: key change detection
+  { name: STORE_VERIFICATION, keyPath: 'userId' }, // v5: safety number status
+];
 
 interface KeyBundleRecord {
   id: 'current';
@@ -73,24 +85,10 @@ async function getDB(): Promise<IDBDatabase> {
       const db = request.result;
       const oldVersion = event.oldVersion;
 
-      // Create key-bundle store if it doesn't exist (present since v1)
-      if (!db.objectStoreNames.contains(STORE_KEY_BUNDLE)) {
-        db.createObjectStore(STORE_KEY_BUNDLE, { keyPath: 'id' });
-      }
-
-      // Create channel-keys store (new in v4)
-      if (!db.objectStoreNames.contains(STORE_CHANNEL_KEYS)) {
-        db.createObjectStore(STORE_CHANNEL_KEYS, { keyPath: 'id' });
-      }
-
-      // Create cached-keys store for key change detection (new in v5)
-      if (!db.objectStoreNames.contains(STORE_CACHED_KEYS)) {
-        db.createObjectStore(STORE_CACHED_KEYS, { keyPath: 'userId' });
-      }
-
-      // Create verification store for safety number status (new in v5)
-      if (!db.objectStoreNames.contains(STORE_VERIFICATION)) {
-        db.createObjectStore(STORE_VERIFICATION, { keyPath: 'userId' });
+      for (const { name, keyPath } of CRYPTO_STORES) {
+        if (!db.objectStoreNames.contains(name)) {
+          db.createObjectStore(name, { keyPath });
+        }
       }
 
       // Remove MLS-era stores on upgrade from v3 or earlier
@@ -346,12 +344,7 @@ export async function clearCryptoStorage(): Promise<void> {
   if (typeof indexedDB === 'undefined') return;
   const db = await getDB();
   return new Promise((resolve, reject) => {
-    const stores = [
-      STORE_KEY_BUNDLE,
-      STORE_CHANNEL_KEYS,
-      STORE_CACHED_KEYS,
-      STORE_VERIFICATION,
-    ];
+    const stores = CRYPTO_STORES.map((store) => store.name);
     const tx = db.transaction(stores, 'readwrite');
     for (const name of stores) {
       // The v5 bundle store also contains the non-secret login fence.

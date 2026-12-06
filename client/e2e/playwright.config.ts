@@ -12,6 +12,7 @@ export default defineConfig({
   outputDir: './test-results',
 
   use: {
+    // scripts/ports.sh sets BASE_URL to this worktree's stack (task test:e2e*).
     baseURL: process.env.BASE_URL ?? 'http://localhost:4080',
     trace: 'on',
     screenshot: 'on',

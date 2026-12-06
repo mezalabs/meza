@@ -1,58 +1,66 @@
 #!/usr/bin/env bash
-# cleanup.sh — Stop any running Meza services from previous runs.
-# Called by: task cleanup (Taskfile.yml)
+# cleanup.sh — Stop this stack's Meza services left over from a previous run.
+# Called by: task cleanup (Taskfile.yml), scripts/e2e-stack.sh
 # Requires: PID_DIR environment variable
+#
+# Only this stack is touched: its own PID dir and its own port block (from
+# scripts/ports.sh). Other worktrees' stacks keep running.
 set -euo pipefail
 
 : "${PID_DIR:?PID_DIR must be set}"
 
-# Runtime dir is the parent of worktree-specific PID dirs
-RUNTIME_DIR=$(dirname "$PID_DIR")
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT="$(dirname "$SCRIPT_DIR")"
+# shellcheck source=stack-lib.sh
+source "$SCRIPT_DIR/stack-lib.sh"
+eval "$(bash "$SCRIPT_DIR/ports.sh" "${MEZA_STACK_MODE:-dev}")"
 
-validate_meza_process() {
-  local pid=$1
+SERVICES="gateway auth chat presence media voice notification keys"
+
+# cwd_in_worktree PID — the process runs from inside this worktree.
+cwd_in_worktree() {
+  local pid=$1 cwd
+  if [[ -d "/proc/$pid" ]]; then
+    cwd=$(readlink "/proc/$pid/cwd" 2>/dev/null) || return 1
+  else
+    cwd=$(lsof -a -p "$pid" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p') || return 1
+  fi
+  [[ "$cwd" == "$ROOT" || "$cwd" == "$ROOT"/* ]]
+}
+
+# is_own_process PID — a live process of this stack: a binary from this
+# stack's PID_DIR/bin, or a Meza dev process (go run, pnpm, Vite) running from
+# this worktree. Guards against PID reuse and against other stacks.
+is_own_process() {
+  local pid=$1 cmdline
   kill -0 "$pid" 2>/dev/null || return 1
-  local cmdline
   cmdline=$(ps -o command= -p "$pid" 2>/dev/null) || return 1
-  [[ "$cmdline" =~ go\ run.*cmd/(gateway|auth|chat|presence|media|voice|keys) ]] && return 0
-  [[ "$cmdline" =~ /exe/(gateway|auth|chat|presence|media|voice|keys) ]] && return 0
-  [[ "$cmdline" =~ /bin/(gateway|auth|chat|presence|media|voice|keys) ]] && return 0
-  [[ "$cmdline" =~ (pnpm|vite|node.*vite) ]] && return 0
-  return 1
+  [[ "$cmdline" == *"$PID_DIR/bin/"* ]] && return 0
+  [[ "$cmdline" =~ (go\ run.*cmd/|pnpm|vite|start\.sh) ]] || return 1
+  cwd_in_worktree "$pid"
 }
 
 is_pid_alive() {
   kill -0 "$1" 2>/dev/null
 }
 
-# PID-based cleanup: scan ALL worktree PID dirs (not just ours) to kill orphans
+# PID-based cleanup of this stack's previous run.
 killed_pids=""
-for pid_dir in "$RUNTIME_DIR"/meza-*/; do
-  [[ -d "$pid_dir" ]] || continue
-
-  prev_worktree=""
-  if [[ -f "$pid_dir/worktree.txt" ]]; then
-    prev_worktree=$(cat "$pid_dir/worktree.txt")
-  fi
-
-  for name in gateway auth chat presence media voice keys vite; do
-    pidfile="$pid_dir/${name}.pid"
+if [[ -d "$PID_DIR" ]]; then
+  for name in $SERVICES vite; do
+    pidfile="$PID_DIR/${name}.pid"
     [[ -f "$pidfile" && ! -L "$pidfile" ]] || continue
     pid=$(cat "$pidfile")
     [[ "$pid" =~ ^[0-9]+$ ]] || { rm -f "$pidfile"; continue; }
     (( pid > 1 )) || { rm -f "$pidfile"; continue; }
-    if validate_meza_process "$pid"; then
-      if [[ -n "$prev_worktree" ]]; then
-        echo "Stopping Meza services (worktree: $prev_worktree)..."
-        prev_worktree=""  # Only print once per worktree
-      fi
+    if is_own_process "$pid"; then
       kill -- -"$pid" 2>/dev/null || true
       echo "  Stopping $name (PID $pid)"
       killed_pids="$killed_pids $pid"
     fi
     rm -f "$pidfile"
   done
-done
+fi
 
 # Shared wait: 3 seconds max total, then SIGKILL survivors
 if [[ -n "$killed_pids" ]]; then
@@ -69,24 +77,23 @@ if [[ -n "$killed_pids" ]]; then
   done
 fi
 
-# Port scan fallback for orphans without PID files
-for port in 8080 8081 8082 8083 8084 8085 8088 4080; do
-  pids=$(lsof -ti ":$port" 2>/dev/null) || true
+# Port scan fallback for this stack's orphans without PID files. Anything else
+# on these ports is reported, never killed.
+# shellcheck disable=SC2046
+for port in $(service_ports); do
+  pids=$(lsof -ti "tcp:$port" -sTCP:LISTEN 2>/dev/null) || true
   [[ -z "$pids" ]] && continue
   echo "$pids" | while read -r pid; do
-    if validate_meza_process "$pid"; then
+    if is_own_process "$pid"; then
       kill "$pid" 2>/dev/null || true
       echo "  Stopped orphan on :$port (PID $pid)"
     else
-      echo "  WARNING: Port :$port in use by non-Meza process (PID $pid)"
+      echo "  WARNING: Port :$port in use by a process outside this stack (PID $pid)"
     fi
   done
 done
 
-# Clean stale worktree PID dirs (no remaining PID files = nothing running)
-for pid_dir in "$RUNTIME_DIR"/meza-*/; do
-  [[ -d "$pid_dir" ]] || continue
-  if ! ls "$pid_dir"/*.pid 1>/dev/null 2>&1; then
-    rm -rf "$pid_dir"
-  fi
-done
+# Drop this stack's PID dir if nothing is left running from it.
+if [[ -d "$PID_DIR" ]] && ! ls "$PID_DIR"/*.pid 1>/dev/null 2>&1; then
+  rm -rf "$PID_DIR"
+fi

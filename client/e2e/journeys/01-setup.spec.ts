@@ -8,7 +8,7 @@
  * - Charlie remains serverless (for message request testing)
  */
 
-import { expect, test } from '@playwright/test';
+import { expect, test } from '../fixtures';
 import { AuthPage } from '../pages/AuthPage';
 import {
   chapter,

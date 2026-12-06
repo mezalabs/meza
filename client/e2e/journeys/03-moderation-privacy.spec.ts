@@ -7,7 +7,7 @@
  * Depends on Journey 1 (alice, bob, charlie registered; server exists).
  */
 
-import { expect, test } from '@playwright/test';
+import { expect, test } from '../fixtures';
 import { ChannelPage } from '../pages/ChannelPage';
 import { chapter, createContext, reportFailures, softStep } from './helpers';
 

@@ -7,6 +7,7 @@ export async function connectScylla(config: SeedConfig): Promise<cassandra.Clien
   if (client) return client;
   client = new cassandra.Client({
     contactPoints: [config.scyllaHost],
+    protocolOptions: { port: config.scyllaPort },
     localDataCenter: 'datacenter1',
     keyspace: 'meza',
   });

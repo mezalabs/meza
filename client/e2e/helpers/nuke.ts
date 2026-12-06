@@ -6,6 +6,10 @@
  * Must be run before each test suite to guarantee a clean slate.
  *
  * Usage: pnpm exec tsx helpers/nuke.ts
+ *
+ * Refuses to run unless Postgres, Redis and BASE_URL (when set) are all on
+ * this machine: it deletes rows, and a mistyped host must not reach a shared
+ * or production database. `task test:e2e` points it at a throwaway stack.
  */
 
 import fs from 'node:fs';
@@ -19,6 +23,37 @@ const DB_CONFIG = {
   user: process.env.MEZA_DB_USER ?? 'meza',
   password: process.env.MEZA_DB_PASSWORD ?? 'meza',
 };
+const REDIS_URL = new URL(
+  process.env.MEZA_REDIS_URL ?? 'redis://localhost:6379',
+);
+
+const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
+
+/** Names the targets whose host is not a loopback address. */
+function nonLocalTargets(targets: Record<string, string>): string[] {
+  return Object.entries(targets)
+    .filter(([, host]) => !LOCAL_HOSTS.has(host.toLowerCase()))
+    .map(([what, host]) => `${what} (${host})`);
+}
+
+function assertLocalTargets() {
+  const targets: Record<string, string> = {
+    'Postgres MEZA_DB_HOST': DB_CONFIG.host,
+    'Redis MEZA_REDIS_URL': REDIS_URL.hostname,
+  };
+  if (process.env.BASE_URL) {
+    targets['app BASE_URL'] = new URL(process.env.BASE_URL).hostname;
+  }
+  const remote = nonLocalTargets(targets);
+  if (remote.length > 0) {
+    console.error(
+      `Refusing to nuke: not a local host: ${remote.join(', ')}.\n` +
+        'nuke.ts deletes E2E users and their data; it only runs against a ' +
+        'stack on this machine.',
+    );
+    process.exit(1);
+  }
+}
 
 async function nuke() {
   const client = new pg.Client(DB_CONFIG);
@@ -176,9 +211,8 @@ async function nuke() {
 
 /** Send raw Redis commands over TCP to clear rate-limit keys for test emails. */
 async function nukeRedis() {
-  const url = new URL(process.env.MEZA_REDIS_URL ?? 'redis://localhost:6379');
-  const host = url.hostname;
-  const port = Number(url.port || 6379);
+  const host = REDIS_URL.hostname;
+  const port = Number(REDIS_URL.port || 6379);
 
   const emails = [
     'e2e_alice@test.local',
@@ -215,6 +249,8 @@ async function nukeRedis() {
     });
   });
 }
+
+assertLocalTargets();
 
 // Clean stale Playwright auth/crypto state files from previous runs.
 // These contain localStorage snapshots (including auth tokens) that become

@@ -29,7 +29,7 @@ cp .env.example .env
 task start
 ```
 
-This starts all infrastructure (Postgres, ScyllaDB, Redis, NATS, MinIO, LiveKit), runs migrations, and launches all Go services + the Vite dev server. The app will be available at `http://localhost:4080`.
+This starts all infrastructure (Postgres, ScyllaDB, Redis, NATS, MinIO, LiveKit), runs migrations, and launches all Go services + the Vite dev server. The app will be available at `http://localhost:4080` (a git worktree gets its own ports; `task status` shows them).
 
 Every `task` must run inside a git checkout (the Taskfile derives its Docker
 Compose project name from the repository root). See
