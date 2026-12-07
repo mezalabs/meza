@@ -26,6 +26,7 @@ vi.mock('./session.ts', () => ({
 }));
 
 const {
+  buildSpaceShareContent,
   base64ToUint8,
   buildMessageContent,
   decryptMessage,
@@ -478,5 +479,46 @@ describe('encryptMessage pre-session-ready', () => {
     await expect(
       encryptMessage('01HZXK5M8E3J6Q9P2RVTYWN4AB', content),
     ).rejects.toThrow('E2EE session not initialized');
+  });
+});
+
+describe('space share content', () => {
+  const dec = (b: Uint8Array) => parseMessageContent(b);
+
+  it('carries entry references with fallback text for older clients', () => {
+    const parsed = dec(
+      buildSpaceShareContent([{ entryId: '01HSPACEENTRY', name: 'deck.pdf' }]),
+    );
+    expect(parsed.spaceRefs).toEqual([{ e: '01HSPACEENTRY', n: 'deck.pdf' }]);
+    expect(parsed.textIsFallback).toBe(true);
+    expect(parsed.text).toContain('deck.pdf');
+  });
+
+  it('keeps a typed caption as real text', () => {
+    const parsed = dec(
+      buildSpaceShareContent([{ entryId: 'e1', name: 'a' }], 'final version'),
+    );
+    expect(parsed.text).toBe('final version');
+    expect(parsed.textIsFallback).toBe(false);
+  });
+
+  it('ignores malformed references and plain messages have none', () => {
+    const bytes = new TextEncoder().encode(
+      JSON.stringify({ t: 'x', s: [{ e: 5 }, { e: '' }, null, 'e'] }),
+    );
+    const raw = new Uint8Array(bytes.length + 1);
+    raw[0] = 1;
+    raw.set(bytes, 1);
+    expect(dec(raw).spaceRefs).toBeUndefined();
+    expect(dec(buildMessageContent('hi')).spaceRefs).toBeUndefined();
+  });
+
+  it('rejects empty and oversized shares', () => {
+    expect(() => buildSpaceShareContent([])).toThrow();
+    expect(() =>
+      buildSpaceShareContent(
+        Array.from({ length: 11 }, (_, i) => ({ entryId: `e${i}`, name: 'n' })),
+      ),
+    ).toThrow();
   });
 });

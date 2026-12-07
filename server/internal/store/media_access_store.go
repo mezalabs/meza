@@ -68,6 +68,14 @@ func (s *MediaAccessStore) cachedHasViewChannel(ctx context.Context, userID, cha
 }
 
 func (s *MediaAccessStore) CheckAttachmentAccess(ctx context.Context, attachment *models.Attachment, userID string) error {
+	if attachment.Status == models.AttachmentStatusDeleting {
+		return ErrNotFound
+	}
+	// Space-tracked attachments are authorized only through a live
+	// reference, never through channel_id or the legacy fallback below.
+	if attachment.SpaceTracked {
+		return s.checkSpaceTrackedAccess(ctx, attachment, userID)
+	}
 	switch attachment.UploadPurpose {
 	case "chat_attachment":
 		return s.checkChatAttachmentAccess(ctx, attachment, userID)
@@ -116,6 +124,68 @@ func (s *MediaAccessStore) checkChatAttachmentAccess(ctx context.Context, attach
 		return ErrNotFound
 	}
 	return nil
+}
+
+// checkSpaceTrackedAccess authorizes a download of a Space-tracked
+// attachment. It is allowed when the attachment is live in a channel the
+// user can read history in right now:
+//
+//   - a live message reference (the chat message still carries it), or
+//   - a Space entry, while that channel's Space is enabled — a disabled
+//     Space cannot authorize new downloads.
+//
+// While a send is still being finalized only its author may fetch it, and
+// still only with read access to the channel. The permission check is uncached so revocation applies to the next request;
+// presigned URLs already issued stay valid until they expire.
+func (s *MediaAccessStore) checkSpaceTrackedAccess(ctx context.Context, attachment *models.Attachment, userID string) error {
+	ctx, cancel := context.WithTimeout(ctx, defaultQueryTimeout)
+	defer cancel()
+
+	rows, err := s.pool.Query(ctx,
+		`SELECT r.channel_id, r.state = 'pending' AND r.author_id = $2
+		   FROM space_message_refs r
+		  WHERE r.attachment_id = $1 AND (r.state = 'live' OR (r.state = 'pending' AND r.author_id = $2))
+		 UNION
+		 SELECT e.channel_id, false
+		   FROM space_entries e JOIN channel_spaces cs ON cs.channel_id = e.channel_id
+		  WHERE e.attachment_id = $1 AND cs.enabled`,
+		attachment.ID, userID)
+	if err != nil {
+		return fmt.Errorf("lookup space references: %w", err)
+	}
+	type ref struct {
+		channelID    string
+		pendingOwner bool
+	}
+	var refs []ref
+	for rows.Next() {
+		var r ref
+		if err := rows.Scan(&r.channelID, &r.pendingOwner); err != nil {
+			rows.Close()
+			return fmt.Errorf("scan space reference: %w", err)
+		}
+		refs = append(refs, r)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("iterate space references: %w", err)
+	}
+
+	checked := map[string]bool{}
+	for _, r := range refs {
+		if _, done := checked[r.channelID]; done {
+			continue
+		}
+		ok, err := s.permChk.CanReadChannelHistory(ctx, userID, r.channelID)
+		if err != nil {
+			return fmt.Errorf("check channel access: %w", err)
+		}
+		if ok {
+			return nil
+		}
+		checked[r.channelID] = false
+	}
+	return ErrNotFound
 }
 
 // checkEmojiAccess verifies the user can access a server emoji's attachment.

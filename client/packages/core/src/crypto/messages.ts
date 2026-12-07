@@ -43,11 +43,23 @@ export interface AttachmentMeta {
   ct: string;
 }
 
+/** A share of a kept Space file, by stable entry ID (same channel only). */
+export interface SpaceRef {
+  /** Space entry ID */
+  e: string;
+  /** Display name when shared; the live name is resolved on render */
+  n: string;
+}
+
 interface ContentJson {
   /** Message text */
   t: string;
   /** Attachment metadata keyed by attachment ID */
   a?: Record<string, AttachmentMeta>;
+  /** Space references. Older clients ignore this and show `t`. */
+  s?: SpaceRef[];
+  /** `t` is generated fallback text for `s`, not something the sender typed */
+  sf?: 1;
 }
 
 /**
@@ -85,6 +97,54 @@ export function buildMessageContent(
 export interface ParsedMessageContent {
   text: string;
   attachmentMeta?: Record<string, AttachmentMeta>;
+  spaceRefs?: SpaceRef[];
+  /** text was generated for clients that cannot render spaceRefs */
+  textIsFallback?: boolean;
+}
+
+/** Most Space references one message may carry. */
+export const MAX_SPACE_REFS = 10;
+
+/**
+ * Build content that shares kept Space files. Readers on clients without
+ * Spaces see the fallback line; Spaces-aware clients render each reference
+ * from its live entry and can hide that line.
+ */
+export function buildSpaceShareContent(
+  refs: { entryId: string; name: string }[],
+  caption = '',
+): Uint8Array {
+  if (refs.length === 0 || refs.length > MAX_SPACE_REFS) {
+    throw new Error(`a share carries 1–${MAX_SPACE_REFS} files`);
+  }
+  const s = refs.map((r) => ({ e: r.entryId, n: r.name }));
+  const fallback = `Shared from this channel's Space: ${refs.map((r) => r.name).join(', ')}`;
+  const json: ContentJson = caption
+    ? { t: caption, s }
+    : { t: fallback, s, sf: 1 };
+  const jsonBytes = new TextEncoder().encode(JSON.stringify(json));
+  const result = new Uint8Array(1 + jsonBytes.length);
+  result[0] = FORMAT_V1;
+  result.set(jsonBytes, 1);
+  return result;
+}
+
+function parseSpaceRefs(raw: unknown): SpaceRef[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const out: SpaceRef[] = [];
+  for (const r of raw.slice(0, MAX_SPACE_REFS)) {
+    if (
+      r &&
+      typeof r === 'object' &&
+      typeof (r as SpaceRef).e === 'string' &&
+      (r as SpaceRef).e.length > 0 &&
+      (r as SpaceRef).e.length <= 64
+    ) {
+      const n = (r as SpaceRef).n;
+      out.push({ e: (r as SpaceRef).e, n: typeof n === 'string' ? n : '' });
+    }
+  }
+  return out.length > 0 ? out : undefined;
 }
 
 /**
@@ -99,9 +159,11 @@ export function parseMessageContent(content: Uint8Array): ParsedMessageContent {
   if (content[0] === FORMAT_V1) {
     const jsonStr = new TextDecoder().decode(content.subarray(1));
     const json = JSON.parse(jsonStr) as ContentJson;
+    const spaceRefs = parseSpaceRefs(json.s);
     return {
       text: json.t,
       attachmentMeta: json.a,
+      ...(spaceRefs ? { spaceRefs, textIsFallback: json.sf === 1 } : {}),
     };
   }
 

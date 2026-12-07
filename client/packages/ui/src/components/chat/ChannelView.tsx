@@ -78,6 +78,8 @@ import { Avatar } from '../shared/Avatar.tsx';
 import { MarkdownRenderer } from '../shared/MarkdownRenderer.tsx';
 import { ReportModal } from '../shared/ReportModal.tsx';
 import { stripMarkdown } from '../shared/stripMarkdown.ts';
+import { parseRenderableContent } from '../spaces/renderableContent.ts';
+import { SpaceRefCards } from '../spaces/SpaceRefCard.tsx';
 import { AttachmentRenderer } from './AttachmentRenderer.tsx';
 import { ContentWarningInterstitial } from './ContentWarningInterstitial.tsx';
 import type { ComposerEditorHandle } from './composer/schema.ts';
@@ -1248,14 +1250,14 @@ const MessageItem = memo(function MessageItem({
   // Historical messages are decrypted in the fetch effect above.
   // keyVersion > 0 means still encrypted; 0 means plaintext.
   const isStillEncrypted = needsEncryption && msg.keyVersion > 0;
-  const text = useMemo(() => {
+  const { text, spaceRefs } = useMemo(() => {
     // Always parse through safeParseMessageText to handle V1 JSON format.
     // This prevents raw JSON like {"t":"hello","a":{}} from leaking to the UI
     // when decryptInBackground updates the store after the first render.
     if (msg.encryptedContent.length > 0 && !isStillEncrypted) {
-      return safeParseMessageText(msg.encryptedContent);
+      return parseRenderableContent(msg.encryptedContent);
     }
-    return '';
+    return { text: '', spaceRefs: undefined };
   }, [msg.encryptedContent, isStillEncrypted]);
   const hasReactions = useReactionStore(
     (s) => (s.byMessage[msg.id]?.length ?? 0) > 0,
@@ -1576,6 +1578,9 @@ const MessageItem = memo(function MessageItem({
                   channelId={channelId}
                 />
               )}
+              {spaceRefs && (
+                <SpaceRefCards channelId={channelId} refs={spaceRefs} />
+              )}
             </>
           )}
 
@@ -1703,6 +1708,7 @@ const MessageItem = memo(function MessageItem({
       <DeleteMessageDialog
         channelId={msg.channelId}
         messageId={msg.id}
+        hasAttachments={msg.attachments.length > 0}
         open={deleteDialogOpen}
         onOpenChange={setDeleteDialogOpen}
       />

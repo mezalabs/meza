@@ -341,6 +341,59 @@ export function openCategorySettingsPane(
 }
 
 /**
+ * Open a channel's Space: focus the pane already showing it, or open it
+ * beside the focused pane so the chat stays in view.
+ */
+export function openSpacePane(channelId: string, folderId?: string) {
+  const store = useTilingStore.getState();
+  for (const [paneId, content] of Object.entries(store.panes)) {
+    if (content.type === 'space' && content.channelId === channelId) {
+      store.focusPane(paneId);
+      if (folderId && content.folderId !== folderId) {
+        store.setPaneContent(paneId, { type: 'space', channelId, folderId });
+      }
+      return;
+    }
+  }
+  const content: PaneContent = { type: 'space', channelId, folderId };
+  if (Object.keys(store.panes).length >= MAX_PANES) {
+    store.setPaneContent(store.focusedPaneId, content);
+    return;
+  }
+  store.splitFocused('horizontal', content);
+}
+
+/**
+ * Show a channel in a pane, preferring one that already shows it, and
+ * return that pane's ID. Otherwise it opens beside `fallbackPaneId` (or
+ * the focused pane), replacing it only when no more panes fit.
+ */
+export function showChannelPane(
+  channelId: string,
+  fallbackPaneId?: string,
+): string {
+  const store = useTilingStore.getState();
+  for (const [paneId, content] of Object.entries(store.panes)) {
+    if (content.type === 'channel' && content.channelId === channelId) {
+      store.focusPane(paneId);
+      return paneId;
+    }
+  }
+  const content: PaneContent = { type: 'channel', channelId };
+  if (fallbackPaneId) store.focusPane(fallbackPaneId);
+  const before = Object.keys(store.panes).length;
+  if (before < MAX_PANES) {
+    // Open beside the pane asking (e.g. a Space) rather than replacing it.
+    store.splitFocused('horizontal', content, true);
+    const after = useTilingStore.getState();
+    if (Object.keys(after.panes).length > before) return after.focusedPaneId;
+  }
+  const target = useTilingStore.getState().focusedPaneId;
+  store.setPaneContent(target, content);
+  return target;
+}
+
+/**
  * Close all panes showing a specific channel (channel view, channel settings, voice).
  * Used when a channel is deleted to clean up stale panes.
  */
@@ -353,7 +406,8 @@ export function closeChannelPanes(channelId: string) {
         (content.type === 'channelSettings' &&
           content.channelId === channelId) ||
         (content.type === 'voice' && content.channelId === channelId) ||
-        (content.type === 'screenShare' && content.channelId === channelId),
+        (content.type === 'screenShare' && content.channelId === channelId) ||
+        (content.type === 'space' && content.channelId === channelId),
     );
 }
 

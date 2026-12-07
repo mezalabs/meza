@@ -104,9 +104,10 @@ func TestValidate(t *testing.T) {
 		{"valid manage_nicknames", ManageNicknames, true},
 		{"valid manage_webhooks", ManageWebhooks, true},
 		{"valid manage_reports", ManageReports, true},
-		{"invalid unknown bit", 1 << 31, false},
+		{"valid manage_space", ManageSpace, true},
+		{"invalid unknown bit", 1 << 33, false},
 		{"invalid high bit", 1 << 32, false},
-		{"mixed valid and invalid", KickMembers | (1 << 31), false},
+		{"mixed valid and invalid", KickMembers | (1 << 33), false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -1070,5 +1071,17 @@ func TestDefaultEveryonePermissions(t *testing.T) {
 	// Verify it's a subset of AllPermissions.
 	if !Validate(DefaultEveryonePermissions) {
 		t.Error("DefaultEveryonePermissions contains invalid bits")
+	}
+}
+
+func TestManageSpaceDefaults(t *testing.T) {
+	if DefaultEveryonePermissions&ManageSpace != 0 || SafeEveryonePermissions&ManageSpace != 0 {
+		t.Error("ManageSpace must not be granted to @everyone")
+	}
+	if !ValidateChannelScoped(ManageSpace) {
+		t.Error("ManageSpace must be overridable per channel")
+	}
+	if !Validate(ManageSpace) {
+		t.Error("ManageSpace must be a valid permission")
 	}
 }

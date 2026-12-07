@@ -20,6 +20,7 @@ import {
   BookOpenIcon,
   ChatCircleDotsIcon,
   EnvelopeOpenIcon,
+  FolderOpenIcon,
   GearIcon,
   HashIcon,
   MagnifyingGlassIcon,
@@ -53,6 +54,8 @@ import { CategorySettingsView } from '../settings/CategorySettingsView.tsx';
 import { ChannelSettingsView } from '../settings/ChannelSettingsView.tsx';
 import { ServerSettingsView } from '../settings/ServerSettingsView.tsx';
 import { SettingsView } from '../settings/SettingsView.tsx';
+import { OpenSpaceButton } from '../spaces/OpenSpaceButton.tsx';
+import { SpacePane } from '../spaces/SpacePane.tsx';
 import { ScreenSharePane } from '../voice/ScreenSharePane.tsx';
 import { VoicePanel } from '../voice/VoicePanel.tsx';
 import { AppUpdateBanner } from './AppUpdateBanner.tsx';
@@ -132,6 +135,20 @@ function paneMeta(
     }
     case 'search':
       return { label: content.query ?? 'Search' };
+    case 'space': {
+      for (const [serverId, channels] of Object.entries(channelsByServer)) {
+        const match = channels.find((c) => c.id === content.channelId);
+        if (match) {
+          return {
+            label: `${match.name} — Space`,
+            serverName: servers[serverId]?.name,
+            serverIconUrl: servers[serverId]?.iconUrl,
+            serverId,
+          };
+        }
+      }
+      return { label: 'Space' };
+    }
     case 'serverSettings':
       return {
         label: 'Server Settings',
@@ -252,6 +269,15 @@ function renderPaneContent(
       return <FriendsPane tab={content.tab} />;
     case 'dmsHome':
       return <DMsHomePane paneId={opts.paneId} />;
+    case 'space':
+      return (
+        <SpacePane
+          key={content.channelId}
+          channelId={content.channelId}
+          initialFolderId={content.folderId}
+          paneId={opts.paneId}
+        />
+      );
     case 'search':
       return (
         <SearchPane
@@ -296,6 +322,8 @@ function paneIcon(
       return <UserIcon {...sm} aria-hidden="true" />;
     case 'search':
       return <MagnifyingGlassIcon {...sm} aria-hidden="true" />;
+    case 'space':
+      return <FolderOpenIcon {...sm} aria-hidden="true" />;
     case 'serverOnboarding':
       return <BookOpenIcon {...sm} aria-hidden="true" />;
     case 'getStarted':
@@ -490,6 +518,8 @@ export function ContentArea({
             extraToolbar={
               dmOtherUserId ? (
                 <VerificationBadge userId={dmOtherUserId} />
+              ) : content.type === 'channel' ? (
+                <OpenSpaceButton channelId={content.channelId} />
               ) : undefined
             }
           >

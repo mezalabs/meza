@@ -312,6 +312,34 @@ const (
 	// ChatServiceResolveReportProcedure is the fully-qualified name of the ChatService's ResolveReport
 	// RPC.
 	ChatServiceResolveReportProcedure = "/meza.v1.ChatService/ResolveReport"
+	// ChatServiceEnableSpaceProcedure is the fully-qualified name of the ChatService's EnableSpace RPC.
+	ChatServiceEnableSpaceProcedure = "/meza.v1.ChatService/EnableSpace"
+	// ChatServiceDisableSpaceProcedure is the fully-qualified name of the ChatService's DisableSpace
+	// RPC.
+	ChatServiceDisableSpaceProcedure = "/meza.v1.ChatService/DisableSpace"
+	// ChatServiceGetSpaceProcedure is the fully-qualified name of the ChatService's GetSpace RPC.
+	ChatServiceGetSpaceProcedure = "/meza.v1.ChatService/GetSpace"
+	// ChatServiceListSpaceFolderProcedure is the fully-qualified name of the ChatService's
+	// ListSpaceFolder RPC.
+	ChatServiceListSpaceFolderProcedure = "/meza.v1.ChatService/ListSpaceFolder"
+	// ChatServiceResolveSpaceEntriesProcedure is the fully-qualified name of the ChatService's
+	// ResolveSpaceEntries RPC.
+	ChatServiceResolveSpaceEntriesProcedure = "/meza.v1.ChatService/ResolveSpaceEntries"
+	// ChatServiceCreateSpaceFolderProcedure is the fully-qualified name of the ChatService's
+	// CreateSpaceFolder RPC.
+	ChatServiceCreateSpaceFolderProcedure = "/meza.v1.ChatService/CreateSpaceFolder"
+	// ChatServiceAttachSpaceUploadProcedure is the fully-qualified name of the ChatService's
+	// AttachSpaceUpload RPC.
+	ChatServiceAttachSpaceUploadProcedure = "/meza.v1.ChatService/AttachSpaceUpload"
+	// ChatServiceMoveSpaceEntryProcedure is the fully-qualified name of the ChatService's
+	// MoveSpaceEntry RPC.
+	ChatServiceMoveSpaceEntryProcedure = "/meza.v1.ChatService/MoveSpaceEntry"
+	// ChatServiceRenameSpaceEntryProcedure is the fully-qualified name of the ChatService's
+	// RenameSpaceEntry RPC.
+	ChatServiceRenameSpaceEntryProcedure = "/meza.v1.ChatService/RenameSpaceEntry"
+	// ChatServiceRemoveSpaceEntryProcedure is the fully-qualified name of the ChatService's
+	// RemoveSpaceEntry RPC.
+	ChatServiceRemoveSpaceEntryProcedure = "/meza.v1.ChatService/RemoveSpaceEntry"
 )
 
 // ChatServiceClient is a client for the meza.v1.ChatService service.
@@ -423,6 +451,18 @@ type ChatServiceClient interface {
 	ReportUser(context.Context, *connect.Request[v1.ReportUserRequest]) (*connect.Response[v1.ReportUserResponse], error)
 	ListReports(context.Context, *connect.Request[v1.ListReportsRequest]) (*connect.Response[v1.ListReportsResponse], error)
 	ResolveReport(context.Context, *connect.Request[v1.ResolveReportRequest]) (*connect.Response[v1.ResolveReportResponse], error)
+	// Spaces — a channel-owned file index over existing encrypted attachments.
+	// Entries are addressed by opaque ID, never by path.
+	EnableSpace(context.Context, *connect.Request[v1.EnableSpaceRequest]) (*connect.Response[v1.EnableSpaceResponse], error)
+	DisableSpace(context.Context, *connect.Request[v1.DisableSpaceRequest]) (*connect.Response[v1.DisableSpaceResponse], error)
+	GetSpace(context.Context, *connect.Request[v1.GetSpaceRequest]) (*connect.Response[v1.GetSpaceResponse], error)
+	ListSpaceFolder(context.Context, *connect.Request[v1.ListSpaceFolderRequest]) (*connect.Response[v1.ListSpaceFolderResponse], error)
+	ResolveSpaceEntries(context.Context, *connect.Request[v1.ResolveSpaceEntriesRequest]) (*connect.Response[v1.ResolveSpaceEntriesResponse], error)
+	CreateSpaceFolder(context.Context, *connect.Request[v1.CreateSpaceFolderRequest]) (*connect.Response[v1.CreateSpaceFolderResponse], error)
+	AttachSpaceUpload(context.Context, *connect.Request[v1.AttachSpaceUploadRequest]) (*connect.Response[v1.AttachSpaceUploadResponse], error)
+	MoveSpaceEntry(context.Context, *connect.Request[v1.MoveSpaceEntryRequest]) (*connect.Response[v1.MoveSpaceEntryResponse], error)
+	RenameSpaceEntry(context.Context, *connect.Request[v1.RenameSpaceEntryRequest]) (*connect.Response[v1.RenameSpaceEntryResponse], error)
+	RemoveSpaceEntry(context.Context, *connect.Request[v1.RemoveSpaceEntryRequest]) (*connect.Response[v1.RemoveSpaceEntryResponse], error)
 }
 
 // NewChatServiceClient constructs a client for the meza.v1.ChatService service. By default, it uses
@@ -1066,6 +1106,66 @@ func NewChatServiceClient(httpClient connect.HTTPClient, baseURL string, opts ..
 			connect.WithSchema(chatServiceMethods.ByName("ResolveReport")),
 			connect.WithClientOptions(opts...),
 		),
+		enableSpace: connect.NewClient[v1.EnableSpaceRequest, v1.EnableSpaceResponse](
+			httpClient,
+			baseURL+ChatServiceEnableSpaceProcedure,
+			connect.WithSchema(chatServiceMethods.ByName("EnableSpace")),
+			connect.WithClientOptions(opts...),
+		),
+		disableSpace: connect.NewClient[v1.DisableSpaceRequest, v1.DisableSpaceResponse](
+			httpClient,
+			baseURL+ChatServiceDisableSpaceProcedure,
+			connect.WithSchema(chatServiceMethods.ByName("DisableSpace")),
+			connect.WithClientOptions(opts...),
+		),
+		getSpace: connect.NewClient[v1.GetSpaceRequest, v1.GetSpaceResponse](
+			httpClient,
+			baseURL+ChatServiceGetSpaceProcedure,
+			connect.WithSchema(chatServiceMethods.ByName("GetSpace")),
+			connect.WithClientOptions(opts...),
+		),
+		listSpaceFolder: connect.NewClient[v1.ListSpaceFolderRequest, v1.ListSpaceFolderResponse](
+			httpClient,
+			baseURL+ChatServiceListSpaceFolderProcedure,
+			connect.WithSchema(chatServiceMethods.ByName("ListSpaceFolder")),
+			connect.WithClientOptions(opts...),
+		),
+		resolveSpaceEntries: connect.NewClient[v1.ResolveSpaceEntriesRequest, v1.ResolveSpaceEntriesResponse](
+			httpClient,
+			baseURL+ChatServiceResolveSpaceEntriesProcedure,
+			connect.WithSchema(chatServiceMethods.ByName("ResolveSpaceEntries")),
+			connect.WithClientOptions(opts...),
+		),
+		createSpaceFolder: connect.NewClient[v1.CreateSpaceFolderRequest, v1.CreateSpaceFolderResponse](
+			httpClient,
+			baseURL+ChatServiceCreateSpaceFolderProcedure,
+			connect.WithSchema(chatServiceMethods.ByName("CreateSpaceFolder")),
+			connect.WithClientOptions(opts...),
+		),
+		attachSpaceUpload: connect.NewClient[v1.AttachSpaceUploadRequest, v1.AttachSpaceUploadResponse](
+			httpClient,
+			baseURL+ChatServiceAttachSpaceUploadProcedure,
+			connect.WithSchema(chatServiceMethods.ByName("AttachSpaceUpload")),
+			connect.WithClientOptions(opts...),
+		),
+		moveSpaceEntry: connect.NewClient[v1.MoveSpaceEntryRequest, v1.MoveSpaceEntryResponse](
+			httpClient,
+			baseURL+ChatServiceMoveSpaceEntryProcedure,
+			connect.WithSchema(chatServiceMethods.ByName("MoveSpaceEntry")),
+			connect.WithClientOptions(opts...),
+		),
+		renameSpaceEntry: connect.NewClient[v1.RenameSpaceEntryRequest, v1.RenameSpaceEntryResponse](
+			httpClient,
+			baseURL+ChatServiceRenameSpaceEntryProcedure,
+			connect.WithSchema(chatServiceMethods.ByName("RenameSpaceEntry")),
+			connect.WithClientOptions(opts...),
+		),
+		removeSpaceEntry: connect.NewClient[v1.RemoveSpaceEntryRequest, v1.RemoveSpaceEntryResponse](
+			httpClient,
+			baseURL+ChatServiceRemoveSpaceEntryProcedure,
+			connect.WithSchema(chatServiceMethods.ByName("RemoveSpaceEntry")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -1176,6 +1276,16 @@ type chatServiceClient struct {
 	reportUser                *connect.Client[v1.ReportUserRequest, v1.ReportUserResponse]
 	listReports               *connect.Client[v1.ListReportsRequest, v1.ListReportsResponse]
 	resolveReport             *connect.Client[v1.ResolveReportRequest, v1.ResolveReportResponse]
+	enableSpace               *connect.Client[v1.EnableSpaceRequest, v1.EnableSpaceResponse]
+	disableSpace              *connect.Client[v1.DisableSpaceRequest, v1.DisableSpaceResponse]
+	getSpace                  *connect.Client[v1.GetSpaceRequest, v1.GetSpaceResponse]
+	listSpaceFolder           *connect.Client[v1.ListSpaceFolderRequest, v1.ListSpaceFolderResponse]
+	resolveSpaceEntries       *connect.Client[v1.ResolveSpaceEntriesRequest, v1.ResolveSpaceEntriesResponse]
+	createSpaceFolder         *connect.Client[v1.CreateSpaceFolderRequest, v1.CreateSpaceFolderResponse]
+	attachSpaceUpload         *connect.Client[v1.AttachSpaceUploadRequest, v1.AttachSpaceUploadResponse]
+	moveSpaceEntry            *connect.Client[v1.MoveSpaceEntryRequest, v1.MoveSpaceEntryResponse]
+	renameSpaceEntry          *connect.Client[v1.RenameSpaceEntryRequest, v1.RenameSpaceEntryResponse]
+	removeSpaceEntry          *connect.Client[v1.RemoveSpaceEntryRequest, v1.RemoveSpaceEntryResponse]
 }
 
 // SendMessage calls meza.v1.ChatService.SendMessage.
@@ -1703,6 +1813,56 @@ func (c *chatServiceClient) ResolveReport(ctx context.Context, req *connect.Requ
 	return c.resolveReport.CallUnary(ctx, req)
 }
 
+// EnableSpace calls meza.v1.ChatService.EnableSpace.
+func (c *chatServiceClient) EnableSpace(ctx context.Context, req *connect.Request[v1.EnableSpaceRequest]) (*connect.Response[v1.EnableSpaceResponse], error) {
+	return c.enableSpace.CallUnary(ctx, req)
+}
+
+// DisableSpace calls meza.v1.ChatService.DisableSpace.
+func (c *chatServiceClient) DisableSpace(ctx context.Context, req *connect.Request[v1.DisableSpaceRequest]) (*connect.Response[v1.DisableSpaceResponse], error) {
+	return c.disableSpace.CallUnary(ctx, req)
+}
+
+// GetSpace calls meza.v1.ChatService.GetSpace.
+func (c *chatServiceClient) GetSpace(ctx context.Context, req *connect.Request[v1.GetSpaceRequest]) (*connect.Response[v1.GetSpaceResponse], error) {
+	return c.getSpace.CallUnary(ctx, req)
+}
+
+// ListSpaceFolder calls meza.v1.ChatService.ListSpaceFolder.
+func (c *chatServiceClient) ListSpaceFolder(ctx context.Context, req *connect.Request[v1.ListSpaceFolderRequest]) (*connect.Response[v1.ListSpaceFolderResponse], error) {
+	return c.listSpaceFolder.CallUnary(ctx, req)
+}
+
+// ResolveSpaceEntries calls meza.v1.ChatService.ResolveSpaceEntries.
+func (c *chatServiceClient) ResolveSpaceEntries(ctx context.Context, req *connect.Request[v1.ResolveSpaceEntriesRequest]) (*connect.Response[v1.ResolveSpaceEntriesResponse], error) {
+	return c.resolveSpaceEntries.CallUnary(ctx, req)
+}
+
+// CreateSpaceFolder calls meza.v1.ChatService.CreateSpaceFolder.
+func (c *chatServiceClient) CreateSpaceFolder(ctx context.Context, req *connect.Request[v1.CreateSpaceFolderRequest]) (*connect.Response[v1.CreateSpaceFolderResponse], error) {
+	return c.createSpaceFolder.CallUnary(ctx, req)
+}
+
+// AttachSpaceUpload calls meza.v1.ChatService.AttachSpaceUpload.
+func (c *chatServiceClient) AttachSpaceUpload(ctx context.Context, req *connect.Request[v1.AttachSpaceUploadRequest]) (*connect.Response[v1.AttachSpaceUploadResponse], error) {
+	return c.attachSpaceUpload.CallUnary(ctx, req)
+}
+
+// MoveSpaceEntry calls meza.v1.ChatService.MoveSpaceEntry.
+func (c *chatServiceClient) MoveSpaceEntry(ctx context.Context, req *connect.Request[v1.MoveSpaceEntryRequest]) (*connect.Response[v1.MoveSpaceEntryResponse], error) {
+	return c.moveSpaceEntry.CallUnary(ctx, req)
+}
+
+// RenameSpaceEntry calls meza.v1.ChatService.RenameSpaceEntry.
+func (c *chatServiceClient) RenameSpaceEntry(ctx context.Context, req *connect.Request[v1.RenameSpaceEntryRequest]) (*connect.Response[v1.RenameSpaceEntryResponse], error) {
+	return c.renameSpaceEntry.CallUnary(ctx, req)
+}
+
+// RemoveSpaceEntry calls meza.v1.ChatService.RemoveSpaceEntry.
+func (c *chatServiceClient) RemoveSpaceEntry(ctx context.Context, req *connect.Request[v1.RemoveSpaceEntryRequest]) (*connect.Response[v1.RemoveSpaceEntryResponse], error) {
+	return c.removeSpaceEntry.CallUnary(ctx, req)
+}
+
 // ChatServiceHandler is an implementation of the meza.v1.ChatService service.
 type ChatServiceHandler interface {
 	SendMessage(context.Context, *connect.Request[v1.SendMessageRequest]) (*connect.Response[v1.SendMessageResponse], error)
@@ -1812,6 +1972,18 @@ type ChatServiceHandler interface {
 	ReportUser(context.Context, *connect.Request[v1.ReportUserRequest]) (*connect.Response[v1.ReportUserResponse], error)
 	ListReports(context.Context, *connect.Request[v1.ListReportsRequest]) (*connect.Response[v1.ListReportsResponse], error)
 	ResolveReport(context.Context, *connect.Request[v1.ResolveReportRequest]) (*connect.Response[v1.ResolveReportResponse], error)
+	// Spaces — a channel-owned file index over existing encrypted attachments.
+	// Entries are addressed by opaque ID, never by path.
+	EnableSpace(context.Context, *connect.Request[v1.EnableSpaceRequest]) (*connect.Response[v1.EnableSpaceResponse], error)
+	DisableSpace(context.Context, *connect.Request[v1.DisableSpaceRequest]) (*connect.Response[v1.DisableSpaceResponse], error)
+	GetSpace(context.Context, *connect.Request[v1.GetSpaceRequest]) (*connect.Response[v1.GetSpaceResponse], error)
+	ListSpaceFolder(context.Context, *connect.Request[v1.ListSpaceFolderRequest]) (*connect.Response[v1.ListSpaceFolderResponse], error)
+	ResolveSpaceEntries(context.Context, *connect.Request[v1.ResolveSpaceEntriesRequest]) (*connect.Response[v1.ResolveSpaceEntriesResponse], error)
+	CreateSpaceFolder(context.Context, *connect.Request[v1.CreateSpaceFolderRequest]) (*connect.Response[v1.CreateSpaceFolderResponse], error)
+	AttachSpaceUpload(context.Context, *connect.Request[v1.AttachSpaceUploadRequest]) (*connect.Response[v1.AttachSpaceUploadResponse], error)
+	MoveSpaceEntry(context.Context, *connect.Request[v1.MoveSpaceEntryRequest]) (*connect.Response[v1.MoveSpaceEntryResponse], error)
+	RenameSpaceEntry(context.Context, *connect.Request[v1.RenameSpaceEntryRequest]) (*connect.Response[v1.RenameSpaceEntryResponse], error)
+	RemoveSpaceEntry(context.Context, *connect.Request[v1.RemoveSpaceEntryRequest]) (*connect.Response[v1.RemoveSpaceEntryResponse], error)
 }
 
 // NewChatServiceHandler builds an HTTP handler from the service implementation. It returns the path
@@ -2451,6 +2623,66 @@ func NewChatServiceHandler(svc ChatServiceHandler, opts ...connect.HandlerOption
 		connect.WithSchema(chatServiceMethods.ByName("ResolveReport")),
 		connect.WithHandlerOptions(opts...),
 	)
+	chatServiceEnableSpaceHandler := connect.NewUnaryHandler(
+		ChatServiceEnableSpaceProcedure,
+		svc.EnableSpace,
+		connect.WithSchema(chatServiceMethods.ByName("EnableSpace")),
+		connect.WithHandlerOptions(opts...),
+	)
+	chatServiceDisableSpaceHandler := connect.NewUnaryHandler(
+		ChatServiceDisableSpaceProcedure,
+		svc.DisableSpace,
+		connect.WithSchema(chatServiceMethods.ByName("DisableSpace")),
+		connect.WithHandlerOptions(opts...),
+	)
+	chatServiceGetSpaceHandler := connect.NewUnaryHandler(
+		ChatServiceGetSpaceProcedure,
+		svc.GetSpace,
+		connect.WithSchema(chatServiceMethods.ByName("GetSpace")),
+		connect.WithHandlerOptions(opts...),
+	)
+	chatServiceListSpaceFolderHandler := connect.NewUnaryHandler(
+		ChatServiceListSpaceFolderProcedure,
+		svc.ListSpaceFolder,
+		connect.WithSchema(chatServiceMethods.ByName("ListSpaceFolder")),
+		connect.WithHandlerOptions(opts...),
+	)
+	chatServiceResolveSpaceEntriesHandler := connect.NewUnaryHandler(
+		ChatServiceResolveSpaceEntriesProcedure,
+		svc.ResolveSpaceEntries,
+		connect.WithSchema(chatServiceMethods.ByName("ResolveSpaceEntries")),
+		connect.WithHandlerOptions(opts...),
+	)
+	chatServiceCreateSpaceFolderHandler := connect.NewUnaryHandler(
+		ChatServiceCreateSpaceFolderProcedure,
+		svc.CreateSpaceFolder,
+		connect.WithSchema(chatServiceMethods.ByName("CreateSpaceFolder")),
+		connect.WithHandlerOptions(opts...),
+	)
+	chatServiceAttachSpaceUploadHandler := connect.NewUnaryHandler(
+		ChatServiceAttachSpaceUploadProcedure,
+		svc.AttachSpaceUpload,
+		connect.WithSchema(chatServiceMethods.ByName("AttachSpaceUpload")),
+		connect.WithHandlerOptions(opts...),
+	)
+	chatServiceMoveSpaceEntryHandler := connect.NewUnaryHandler(
+		ChatServiceMoveSpaceEntryProcedure,
+		svc.MoveSpaceEntry,
+		connect.WithSchema(chatServiceMethods.ByName("MoveSpaceEntry")),
+		connect.WithHandlerOptions(opts...),
+	)
+	chatServiceRenameSpaceEntryHandler := connect.NewUnaryHandler(
+		ChatServiceRenameSpaceEntryProcedure,
+		svc.RenameSpaceEntry,
+		connect.WithSchema(chatServiceMethods.ByName("RenameSpaceEntry")),
+		connect.WithHandlerOptions(opts...),
+	)
+	chatServiceRemoveSpaceEntryHandler := connect.NewUnaryHandler(
+		ChatServiceRemoveSpaceEntryProcedure,
+		svc.RemoveSpaceEntry,
+		connect.WithSchema(chatServiceMethods.ByName("RemoveSpaceEntry")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/meza.v1.ChatService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case ChatServiceSendMessageProcedure:
@@ -2663,6 +2895,26 @@ func NewChatServiceHandler(svc ChatServiceHandler, opts ...connect.HandlerOption
 			chatServiceListReportsHandler.ServeHTTP(w, r)
 		case ChatServiceResolveReportProcedure:
 			chatServiceResolveReportHandler.ServeHTTP(w, r)
+		case ChatServiceEnableSpaceProcedure:
+			chatServiceEnableSpaceHandler.ServeHTTP(w, r)
+		case ChatServiceDisableSpaceProcedure:
+			chatServiceDisableSpaceHandler.ServeHTTP(w, r)
+		case ChatServiceGetSpaceProcedure:
+			chatServiceGetSpaceHandler.ServeHTTP(w, r)
+		case ChatServiceListSpaceFolderProcedure:
+			chatServiceListSpaceFolderHandler.ServeHTTP(w, r)
+		case ChatServiceResolveSpaceEntriesProcedure:
+			chatServiceResolveSpaceEntriesHandler.ServeHTTP(w, r)
+		case ChatServiceCreateSpaceFolderProcedure:
+			chatServiceCreateSpaceFolderHandler.ServeHTTP(w, r)
+		case ChatServiceAttachSpaceUploadProcedure:
+			chatServiceAttachSpaceUploadHandler.ServeHTTP(w, r)
+		case ChatServiceMoveSpaceEntryProcedure:
+			chatServiceMoveSpaceEntryHandler.ServeHTTP(w, r)
+		case ChatServiceRenameSpaceEntryProcedure:
+			chatServiceRenameSpaceEntryHandler.ServeHTTP(w, r)
+		case ChatServiceRemoveSpaceEntryProcedure:
+			chatServiceRemoveSpaceEntryHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -3090,4 +3342,44 @@ func (UnimplementedChatServiceHandler) ListReports(context.Context, *connect.Req
 
 func (UnimplementedChatServiceHandler) ResolveReport(context.Context, *connect.Request[v1.ResolveReportRequest]) (*connect.Response[v1.ResolveReportResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("meza.v1.ChatService.ResolveReport is not implemented"))
+}
+
+func (UnimplementedChatServiceHandler) EnableSpace(context.Context, *connect.Request[v1.EnableSpaceRequest]) (*connect.Response[v1.EnableSpaceResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("meza.v1.ChatService.EnableSpace is not implemented"))
+}
+
+func (UnimplementedChatServiceHandler) DisableSpace(context.Context, *connect.Request[v1.DisableSpaceRequest]) (*connect.Response[v1.DisableSpaceResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("meza.v1.ChatService.DisableSpace is not implemented"))
+}
+
+func (UnimplementedChatServiceHandler) GetSpace(context.Context, *connect.Request[v1.GetSpaceRequest]) (*connect.Response[v1.GetSpaceResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("meza.v1.ChatService.GetSpace is not implemented"))
+}
+
+func (UnimplementedChatServiceHandler) ListSpaceFolder(context.Context, *connect.Request[v1.ListSpaceFolderRequest]) (*connect.Response[v1.ListSpaceFolderResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("meza.v1.ChatService.ListSpaceFolder is not implemented"))
+}
+
+func (UnimplementedChatServiceHandler) ResolveSpaceEntries(context.Context, *connect.Request[v1.ResolveSpaceEntriesRequest]) (*connect.Response[v1.ResolveSpaceEntriesResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("meza.v1.ChatService.ResolveSpaceEntries is not implemented"))
+}
+
+func (UnimplementedChatServiceHandler) CreateSpaceFolder(context.Context, *connect.Request[v1.CreateSpaceFolderRequest]) (*connect.Response[v1.CreateSpaceFolderResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("meza.v1.ChatService.CreateSpaceFolder is not implemented"))
+}
+
+func (UnimplementedChatServiceHandler) AttachSpaceUpload(context.Context, *connect.Request[v1.AttachSpaceUploadRequest]) (*connect.Response[v1.AttachSpaceUploadResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("meza.v1.ChatService.AttachSpaceUpload is not implemented"))
+}
+
+func (UnimplementedChatServiceHandler) MoveSpaceEntry(context.Context, *connect.Request[v1.MoveSpaceEntryRequest]) (*connect.Response[v1.MoveSpaceEntryResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("meza.v1.ChatService.MoveSpaceEntry is not implemented"))
+}
+
+func (UnimplementedChatServiceHandler) RenameSpaceEntry(context.Context, *connect.Request[v1.RenameSpaceEntryRequest]) (*connect.Response[v1.RenameSpaceEntryResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("meza.v1.ChatService.RenameSpaceEntry is not implemented"))
+}
+
+func (UnimplementedChatServiceHandler) RemoveSpaceEntry(context.Context, *connect.Request[v1.RemoveSpaceEntryRequest]) (*connect.Response[v1.RemoveSpaceEntryResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("meza.v1.ChatService.RemoveSpaceEntry is not implemented"))
 }

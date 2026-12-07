@@ -146,10 +146,14 @@ async function decryptMessageInPlace(
     });
   }
 
-  const textBytes = new TextEncoder().encode(parsed.text);
+  // Space shares keep their V1 content (as the sender's optimistic copy
+  // does) so the renderer can read the references; render paths parse V1.
+  const contentBytes = parsed.spaceRefs
+    ? plaintext
+    : new TextEncoder().encode(parsed.text);
   return {
     ...stored,
-    encryptedContent: textBytes,
+    encryptedContent: contentBytes,
     keyVersion: 0,
     attachments: enrichedAttachments,
   };

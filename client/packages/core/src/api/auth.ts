@@ -39,6 +39,7 @@ import { useReadStateStore } from '../store/read-state.ts';
 import { useRoleStore } from '../store/roles.ts';
 import { useServerStore } from '../store/servers.ts';
 import { useSoundStore } from '../store/sounds.ts';
+import { useSpaceStore } from '../store/spaces.ts';
 import { useStreamSettingsStore } from '../store/streamSettings.ts';
 import { useTypingStore } from '../store/typing.ts';
 import { useUsersStore } from '../store/users.ts';
@@ -46,6 +47,7 @@ import { useVoiceStore } from '../store/voice.ts';
 import { useVoiceParticipantsStore } from '../store/voiceParticipants.ts';
 import { getBaseUrl } from '../utils/platform.ts';
 import { transport } from './client.ts';
+import { clearSpaceResolveCache } from './spaces.ts';
 
 export { refreshAccessToken } from './client.ts';
 
@@ -452,6 +454,10 @@ useAuthStore.subscribe((state, previous) => {
   useEmojiStore.getState().reset();
   usePermissionOverrideStore.getState().reset();
   usePinStore.getState().reset();
+  // Spaces: listings carry names; decrypted previews are released by the
+  // pane when the store empties.
+  useSpaceStore.getState().reset();
+  clearSpaceResolveCache();
   useReactionStore.getState().reset();
   useReadStateStore.getState().reset();
   useDMStore.getState().reset();

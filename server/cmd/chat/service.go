@@ -112,6 +112,7 @@ type chatService struct {
 	permissionOverrideStore store.PermissionOverrideStorer
 	webhookStore               store.WebhookStorer
 	reportStore                store.ReportStorer
+	spaceStore                 store.SpaceStorer
 	encryptionChecker          EncryptionChecker
 	nc                         *nats.Conn
 	rdb                        *redis.Client
@@ -141,6 +142,7 @@ type chatServiceConfig struct {
 	PermissionOverrideStore store.PermissionOverrideStorer
 	WebhookStore            store.WebhookStorer
 	ReportStore             store.ReportStorer
+	SpaceStore              store.SpaceStorer
 	EncryptionChecker       EncryptionChecker
 	NC                      *nats.Conn
 	RDB                     *redis.Client
@@ -170,6 +172,7 @@ func newChatService(cfg chatServiceConfig) *chatService {
 		permissionOverrideStore: cfg.PermissionOverrideStore,
 		webhookStore:            cfg.WebhookStore,
 		reportStore:             cfg.ReportStore,
+		spaceStore:              cfg.SpaceStore,
 		encryptionChecker:       cfg.EncryptionChecker,
 		nc:                      cfg.NC,
 		rdb:                     cfg.RDB,
@@ -1209,6 +1212,11 @@ func (s *chatService) SendMessage(ctx context.Context, req *connect.Request[v1.S
 			if a.UploaderID != userID {
 				return nil, connect.NewError(connect.CodePermissionDenied, errors.New("attachment not owned by sender"))
 			}
+			// A Space-tracked attachment belongs to its channel; relinking it
+			// elsewhere would move its access out from under the Space.
+			if a.SpaceTracked && a.ChannelID != nil && *a.ChannelID != req.Msg.ChannelId {
+				return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("attachment belongs to another channel"))
+			}
 		}
 		// Build proto attachments in request order.
 		protoAttachments = make([]*v1.Attachment, 0, len(req.Msg.AttachmentIds))
@@ -1316,8 +1324,31 @@ func (s *chatService) SendMessage(ctx context.Context, req *connect.Request[v1.S
 		KeyVersion:       req.Msg.GetKeyVersion(),
 	}
 
+	// Spaces: decide capture now, at send time, and record it durably
+	// before the cross-database write. Channels without an enabled Space
+	// write nothing here and send exactly as before.
+	spaceCaptured := false
+	if s.spaceStore != nil && ch.ServerID != "" && len(req.Msg.AttachmentIds) > 0 {
+		captured, capErr := s.spaceStore.ReserveCapture(ctx, req.Msg.ChannelId, msgID, userID, req.Msg.AttachmentIds)
+		if errors.Is(capErr, store.ErrSpaceUnavailableUpload) {
+			return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("one or more attachments are no longer available"))
+		}
+		if capErr != nil {
+			slog.Error("reserving space capture", "err", capErr, "channel", req.Msg.ChannelId)
+			return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
+		}
+		spaceCaptured = captured
+	}
+
 	if err := s.messageStore.InsertMessage(ctx, msg); err != nil {
 		slog.Error("inserting message", "err", err, "user", userID, "channel", req.Msg.ChannelId)
+		if spaceCaptured {
+			// No message, no inbox entry. If this fails too the
+			// reconciler abandons the reservation later.
+			if aErr := s.spaceStore.AbandonCapture(ctx, req.Msg.ChannelId, msgID); aErr != nil {
+				slog.Error("abandoning space capture", "err", aErr, "message", msgID)
+			}
+		}
 		// Compensating rollback: if ScyllaDB insert failed, the attachments
 		// are now in 'completed' state with no message referencing them.
 		// Reset their status so orphan cleanup can eventually collect them.
@@ -1346,6 +1377,10 @@ func (s *chatService) SendMessage(ctx context.Context, req *connect.Request[v1.S
 			}
 			break
 		}
+	}
+
+	if spaceCaptured {
+		s.finalizeSpaceCapture(ctx, req.Msg.ChannelId, msgID)
 	}
 
 	// Insert reply index entry (best-effort).
@@ -2012,9 +2047,32 @@ func (s *chatService) DeleteMessage(ctx context.Context, req *connect.Request[v1
 		}
 	}
 
+	// Spaces: record the deletion before Scylla clears the attachment IDs.
+	// Unfiled inbox entries go now; filed (kept) entries stay and lose
+	// "Show in chat". If the Scylla delete below fails, the reconciler
+	// finishes it.
+	spaceTracked := false
+	if s.spaceStore != nil && ch.ServerID != "" && len(msg.AttachmentIDs) > 0 {
+		tracked, m, spErr := s.spaceStore.BeginSourceDeletion(ctx, req.Msg.ChannelId, req.Msg.MessageId)
+		if spErr != nil {
+			slog.Error("beginning space source deletion", "err", spErr, "channel", req.Msg.ChannelId)
+			return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
+		}
+		spaceTracked = tracked
+		if m != nil {
+			s.publishSpaceUpdate(req.Msg.ChannelId, m, false, 0)
+		}
+	}
+
 	if err := s.messageStore.DeleteMessage(ctx, req.Msg.ChannelId, req.Msg.MessageId); err != nil {
 		slog.Error("deleting message", "err", err, "user", userID, "channel", req.Msg.ChannelId)
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
+	}
+
+	if spaceTracked {
+		if err := s.spaceStore.CompleteSourceDeletion(ctx, req.Msg.ChannelId, req.Msg.MessageId); err != nil {
+			slog.Error("completing space source deletion", "err", err, "channel", req.Msg.ChannelId)
+		}
 	}
 
 	event := &v1.Event{
@@ -2349,6 +2407,16 @@ func (s *chatService) DeleteChannel(ctx context.Context, req *connect.Request[v1
 	_, _, _, permErr := s.requirePermission(ctx, userID, ch.ServerID, permissions.ManageChannels)
 	if permErr != nil {
 		return nil, permErr
+	}
+
+	// Remove the channel's Space first: its tree and message references go
+	// at once, which ends media access through them; the bytes are then
+	// collected by media cleanup.
+	if s.spaceStore != nil {
+		if err := s.spaceStore.ReleaseChannel(ctx, req.Msg.ChannelId); err != nil {
+			slog.Error("releasing channel space", "err", err, "channel", req.Msg.ChannelId)
+			return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
+		}
 	}
 
 	// Detach attachments from this channel before deleting it, so media

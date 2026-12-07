@@ -9,7 +9,7 @@ export interface NavigationState {
   /** Mobile: the channel/DM currently shown in the slide-over (null = channel list visible) */
   mobileActiveChannel: PaneContent | null;
   /** Mobile: which overlay panel is open (null = none) */
-  mobileOverlay: 'members' | 'pins' | 'search' | 'settings' | null;
+  mobileOverlay: 'members' | 'pins' | 'search' | 'settings' | 'space' | null;
   /** Mobile: whether the full-screen voice view is open */
   mobileVoiceFullscreen: boolean;
 }

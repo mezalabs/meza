@@ -11,6 +11,7 @@ export {
   releaseBlobURL,
 } from './blob-urls.ts';
 export {
+  ChannelKeyUnavailableError,
   clearChannelKeyCache,
   createChannelKey,
   distributeKeyToMember,
@@ -77,11 +78,14 @@ export {
   type AttachmentMeta,
   base64ToUint8,
   buildMessageContent,
+  buildSpaceShareContent,
   decryptMessage,
   type EncryptedMessage,
   encryptMessage,
+  MAX_SPACE_REFS,
   type ParsedMessageContent,
   parseMessageContent,
+  type SpaceRef,
   safeParseMessageText,
 } from './messages.ts';
 export {

@@ -42,6 +42,7 @@ vi.mock('./storage.ts', () => ({
 
 // Must import AFTER mocks are set up
 const {
+  ChannelKeyUnavailableError,
   clearChannelKeyCache,
   createChannelKey,
   distributeKeyToMember,
@@ -345,6 +346,69 @@ describe('key version isolation', () => {
 
     // v2 key should not decrypt v1 message
     await expect(decryptPayload(keyV2, encrypted, aad)).rejects.toThrow();
+  });
+});
+
+describe('historical key versions', () => {
+  it('fetches a version older than the cache keeps (kept Space file after many rotations)', async () => {
+    const aad = buildKeyWrapAAD(TEST_CH, alice.publicKey);
+    const keys = Array.from({ length: 6 }, () => generateChannelKey());
+    const envelopes = await Promise.all(
+      keys.map(async (k, i) => ({
+        keyVersion: i + 1,
+        envelope: await wrapChannelKey(k, alice.publicKey, aad),
+      })),
+    );
+    vi.mocked(getKeyEnvelopes).mockResolvedValue(envelopes);
+
+    // The latest versions populate the main cache…
+    expect(await getChannelKey(TEST_CH, 6)).toEqual(keys[5]);
+    expect(getLatestKeyVersion(TEST_CH)).toBe(6);
+    // …and v1, evicted from it, is still served.
+    expect(await getChannelKey(TEST_CH, 1)).toEqual(keys[0]);
+    expect(await getChannelKey(TEST_CH, 2)).toEqual(keys[1]);
+    // Served from memory the second time.
+    expect(getKeyEnvelopes).toHaveBeenCalledTimes(1);
+  });
+
+  it('throws ChannelKeyUnavailableError when the device has no envelope for the version', async () => {
+    const aad = buildKeyWrapAAD(TEST_CH, alice.publicKey);
+    vi.mocked(getKeyEnvelopes).mockResolvedValue([
+      {
+        keyVersion: 4,
+        envelope: await wrapChannelKey(
+          generateChannelKey(),
+          alice.publicKey,
+          aad,
+        ),
+      },
+    ]);
+    await expect(getChannelKey(TEST_CH, 1)).rejects.toBeInstanceOf(
+      ChannelKeyUnavailableError,
+    );
+  });
+
+  it('forgets historical keys on logout', async () => {
+    const aad = buildKeyWrapAAD(TEST_CH, alice.publicKey);
+    const keys = Array.from({ length: 5 }, () => generateChannelKey());
+    vi.mocked(getKeyEnvelopes).mockResolvedValue(
+      await Promise.all(
+        keys.map(async (k, i) => ({
+          keyVersion: i + 1,
+          envelope: await wrapChannelKey(k, alice.publicKey, aad),
+        })),
+      ),
+    );
+    await getChannelKey(TEST_CH, 1);
+    clearChannelKeyCache();
+    initChannelKeys(alice, 'unit', async () => ({
+      key: new Uint8Array(32),
+      wrapped: 'fixture',
+    }));
+    vi.mocked(getKeyEnvelopes).mockResolvedValue([]);
+    await expect(getChannelKey(TEST_CH, 1)).rejects.toBeInstanceOf(
+      ChannelKeyUnavailableError,
+    );
   });
 });
 

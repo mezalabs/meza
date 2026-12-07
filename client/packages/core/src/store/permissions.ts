@@ -236,6 +236,12 @@ export const PERMISSION_INFO = {
     description: 'Allows viewing and resolving content reports in the server',
     category: 'moderation',
   },
+  MANAGE_SPACE: {
+    name: 'Manage Space',
+    description:
+      "Allows organizing a channel's Space: creating folders, filing uploads, and renaming, moving, or removing files",
+    category: 'text',
+  },
 } as const satisfies Record<keyof typeof Permissions, PermInfo>;
 
 /** Group permission keys by category for UI rendering. */
@@ -251,6 +257,7 @@ export const PERMISSIONS_BY_CATEGORY: Record<PermCategory, PermissionKey[]> = {
     'READ_MESSAGE_HISTORY',
     'USE_EXTERNAL_EMOJIS',
     'EXEMPT_SLOW_MODE',
+    'MANAGE_SPACE',
   ],
   voice: [
     'CONNECT',
