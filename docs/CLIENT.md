@@ -181,7 +181,7 @@ deliberate scope decision, not a default.
 ### E2E tests
 
 Playwright journeys live in `client/e2e/journeys/` (`01-setup` through
-`07-offline-key-distribution`). Install the browser once:
+`09-spaces`). Install the browser once:
 `cd client/e2e && pnpm exec playwright install chromium`.
 
 - `task test:e2e` and `test:e2e:smoke` bring up a throwaway stack
@@ -195,31 +195,93 @@ Playwright journeys live in `client/e2e/journeys/` (`01-setup` through
   PostgreSQL and Redis.
 - `nuke.ts` refuses to run unless its Postgres host, Redis host and
   `BASE_URL` (if set) are all loopback (`localhost`, `127.0.0.1`, `::1`).
-- The setup project checks that `BASE_URL` answers `/__meza/stack.json` with
-  the expected `MEZA_STACK_ID`, then health-checks the services on the
-  stack's ports. A run started outside `task` has no `MEZA_STACK_ID` and skips
-  the identity check.
-- Smoke runs only the setup journey. Journeys 2–7 restore the sessions it
-  saves: `.auth/<user>.json` is a Playwright `storageState` with
-  `indexedDB: true` (localStorage and the whole `meza-crypto` database), and
+
+#### Projects and shared state
+
+`playwright.config.ts` chains three projects: `setup` → `actors` →
+`chromium`. Playwright runs a selected project's dependencies first, even for
+a single spec, and a failed dependency skips everything after it. A broken
+stack or a failed registration therefore stops the run with that test's
+error, and the journeys report "did not run" rather than failing on a
+sign-up screen.
+
+- `setup` (`global-setup.ts`) checks that `BASE_URL` answers
+  `/__meza/stack.json` with the expected `MEZA_STACK_ID`, then health-checks
+  the services on the stack's ports. A run started outside `task` has no
+  `MEZA_STACK_ID` and skips the identity check.
+- `actors` (`setup/actors.setup.ts`) registers alice, bob and charlie, saves
+  each session, and has alice build Test Server (#general, #voice, #private,
+  Admin and Moderator roles) while bob joins it. Its tests run serially and
+  stop at the first failure.
+- `chromium` runs the journeys in file order with one worker. They share that
+  world: each opens its own contexts with `createContext(browser, name)`.
+  Journey 3's message requests need charlie never to have messaged anyone, so
+  run the whole suite on a fresh stack. A journey that changes a user's
+  session, password or keys registers a user of its own (`oneOffUser()`, as
+  in journeys 5 and 8) rather than changing a shared one.
+- `--no-deps` skips `setup` and `actors` and reuses the sessions an earlier
+  run saved. Use it to re-run one journey on a dev stack whose actors
+  already exist; without it, registration fails on the existing users.
+- `createContext()` throws when `.auth/<name>.json` is missing, naming the
+  actor, instead of opening a signed-out context. `createFreshContext()`
+  opens a signed-out one (a new device, or a user the test registers).
+
+#### Saved sessions
+
+- `.auth/<user>.json` is a Playwright `storageState` with `indexedDB: true`
+  (localStorage and the whole `meza-crypto` database), and
   `.auth/<user>-session.json` holds the `meza-sk` wrapping key, which
   `storageState` doesn't cover. Changes to auth, crypto storage or session
-  restore need the full suite.
+  restore need the full suite. `saveAuth()` writes both owner-only.
 - Restore the database whole, never chosen rows. Since #258 the signed-in
   state is the `origin-auth/v1` row in `key-bundle`, hash-bound to the tokens
   in localStorage. Tokens restored without it boot signed out, on the sign-up
-  screen, so journeys 2–7 fail while smoke stays green. `saveAuth()` in
+  screen, so the journeys fail while smoke stays green. `saveAuth()` in
   `client/e2e/journeys/helpers.ts` throws if that row, the `current` key
   bundle or `meza-sk` is missing when it saves.
 - `createContext()` seeds the saved `meza-sk` once per tab, not on every
   load. Re-seeding would put the old key back over the one a later login in
   that tab installs, and the next reload would end on "Sign in to restore
   this tab."
+- `AuthPage.registerAndConfirm()` returns only after the
+  `KeyService/RegisterPublicKey` response. The shell renders before the
+  client publishes the new account's public key, and closing the page in
+  that window loses the key, so later key lookups for that user fail.
+
+#### Waiting for the app
+
+- Load, reload and sign in through `openApp()`, `reloadApp()` and
+  `AuthPage.loginAndWait()` / `registerAndConfirm()`, not `page.goto('/')`
+  plus the Settings button. When the server list arrives, the shell points
+  the main pane at the first server's first channel, or at Get Started for a
+  user with no server, replacing whatever a test opened before then (the
+  create-server wizard, Settings). `settleStartup()` in `pages/Shell.ts`
+  waits for the `ListServers` response, its rendering, and that navigation.
+- `ChannelPage.selectChannel(name)` waits for that channel's own composer,
+  "Message #name", which the app shows only once the channel key is ready.
+  Any composer would pass while the previous channel is still shown.
+- Wait for conditions, never for time: web-first assertions, `expect.poll`
+  on app state (journey 2 polls the debounced emoji cache in localStorage),
+  or a specific response (`page.waitForResponse`). The config sets one
+  15 s expect timeout; pass a longer one only for slow work: key derivation,
+  key distribution, voice.
+- No optional steps: `if (await x.isVisible())`, `.catch(() => false)` and
+  retry loops around clicks let a step skip itself or hide a failed load.
+  Missing UI must fail. `softStep()` is for checks that should be reported
+  without stopping the chapter, not for UI that may or may not appear.
+- Prefer role and label locators. A badge becomes part of a button's
+  accessible name (an unread count on Direct Messages or on a channel), so
+  locate those by `title` or by the leading name, as the helpers in
+  `pages/Shell.ts` do. Shared locators and flows (create server, invite,
+  join, log out) live in `pages/`.
+
+#### Checks and artifacts
+
 - Emojis render as Twemoji `<img alt="😀">`, not text. Use `emoji()` and
   `emojiButton()` from `pages/ChannelPage.ts` (also methods on `ChannelPage`).
   They build `img[alt=...]` locators. Don't use `hasText`.
-- Journeys import `test` and `expect` from `client/e2e/fixtures`, not
-  `@playwright/test`. Its automatic `e2eeConsole` fixture watches every
+- Journeys and setup import `test` and `expect` from `client/e2e/fixtures`,
+  not `@playwright/test`. Its automatic `e2eeConsole` fixture watches every
   browser context the test opens. It fails the test on any `[E2EE]` console
   error unless the test declares it with `e2eeConsole.allow(/.../)`. Only
   allow errors the scenario causes on purpose.
@@ -229,9 +291,11 @@ Playwright journeys live in `client/e2e/journeys/` (`01-setup` through
   truncated `trace.zip`. With `--trace off` the same test passes.
 - A green run still isn't proof of everything: don't count a voice tile or a
   "connecting" state as proof that media works.
-- Playwright reports and traces record values passed to `fill()`, including
-  recovery phrases. Keep `test-results/`, `playwright-report/` and `.auth/`
-  private and out of git.
+- Traces, screenshots and videos are kept only for failed tests
+  (`retain-on-failure`). Registration and recovery show recovery phrases and
+  pass them to `fill()`, and a trace records both, so a failed setup or
+  journey 5 leaves phrases of throwaway accounts in `trace.zip`. Keep
+  `test-results/`, `playwright-report/` and `.auth/` private and out of git.
 
 ---
 

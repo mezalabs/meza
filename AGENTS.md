@@ -71,9 +71,9 @@ commonly bite on a fresh machine:
 After larger changes:
 
 ```sh
-task test:e2e:smoke          # setup journey (01-setup.spec.ts) only
-task test:e2e                # all 7 journeys, plus the seed DB check
-task test:e2e:run -- journeys/03-moderation-privacy.spec.ts   # one journey, no wipe
+task test:e2e:smoke          # stack check, actors setup and journey 1 only
+task test:e2e                # all 9 journeys, plus the seed DB check
+task test:e2e:run -- --no-deps journeys/03-moderation-privacy.spec.ts   # one journey, no wipe
 ```
 
 `task test:e2e` and `test:e2e:smoke` start their own throwaway stack
@@ -88,7 +88,13 @@ services log to `$XDG_RUNTIME_DIR/meza-e2e-<worktree>.log`.
 `test:e2e:run`, `:headed`, `:ui` and `:debug` target this worktree's dev stack
 (`task start`); `BASE_URL=...` overrides it.
 
-Smoke only exercises the setup journey. Changes to crypto storage, session
+The journeys depend on the `actors` setup project, which registers alice, bob
+and charlie and builds Test Server. Playwright runs it before any selected
+journey, and it fails on users that already exist. So on a dev stack, either
+`task test:e2e:reset` first, or pass `--no-deps` to reuse the sessions an
+earlier run saved in `client/e2e/.auth/`.
+
+Smoke only exercises setup and journey 1. Changes to crypto storage, session
 restore or IndexedDB need the full suite. See
 [docs/CLIENT.md § E2E tests](docs/CLIENT.md#e2e-tests) for harness pitfalls.
 

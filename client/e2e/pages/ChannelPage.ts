@@ -1,5 +1,6 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect } from '@playwright/test';
+import { channelItem, channelNav, openApp, serverButton } from './Shell';
 
 /** Quote a value for a CSS attribute selector (`[alt="…"]`). */
 function cssString(value: string): string {
@@ -42,99 +43,48 @@ export class ChannelPage {
 
   /** Navigate to a server by clicking its icon in the sidebar. */
   async selectServer(serverName: string) {
-    await this.ensureServersLoaded();
-    await this.page
-      .getByLabel('Servers')
-      .locator(`button[title="${serverName}"]`)
-      .first()
-      .click();
-    // Wait for channel list heading to appear
-    await expect(this.page.locator('nav[aria-label="Channels"]')).toBeVisible({
-      timeout: 10_000,
+    await serverButton(this.page, serverName).click();
+    // Its channels have loaded. A failed load shows Retry instead, and fails.
+    await expect(
+      channelNav(this.page).locator('[data-channel-type]').first(),
+    ).toBeVisible();
+  }
+
+  /**
+   * The composer of the text channel `name`, once it can encrypt: until the
+   * channel key is ready it reads "Setting up encryption…" instead.
+   */
+  channelComposer(name: string): Locator {
+    return this.page.getByRole('textbox', {
+      name: `Message #${name}`,
+      exact: true,
     });
-    // Ensure channels actually load (retry on API failure)
-    await this.ensureChannelsLoaded();
   }
 
-  /** Wait for servers to load, retrying if the API fails. */
-  async ensureServersLoaded() {
-    const nav = this.page.getByLabel('Servers');
-    for (let attempt = 0; attempt < 3; attempt++) {
-      const retryBtn = nav.getByRole('button', { name: 'Retry' });
-      if (await retryBtn.isVisible({ timeout: 2_000 }).catch(() => false)) {
-        await retryBtn.click();
-        await this.page.waitForTimeout(1_000);
-      } else {
-        break;
-      }
-    }
-  }
-
-  /** Wait for channels to load, retrying if the API fails. */
-  async ensureChannelsLoaded() {
-    const nav = this.page.locator('nav[aria-label="Channels"]');
-    const retryBtn = nav.getByRole('button', { name: 'Retry' });
-    const anyChannel = nav.locator('[data-channel-type]');
-
-    for (let attempt = 0; attempt < 5; attempt++) {
-      // Wait for either a channel to appear or an error Retry button
-      const found = await Promise.race([
-        anyChannel
-          .first()
-          .waitFor({ state: 'visible', timeout: 5_000 })
-          .then(() => 'channel' as const)
-          .catch(() => 'timeout' as const),
-        retryBtn
-          .waitFor({ state: 'visible', timeout: 5_000 })
-          .then(() => 'retry' as const)
-          .catch(() => 'timeout' as const),
-      ]);
-
-      if (found === 'channel') break;
-      if (found === 'retry') {
-        await retryBtn.click();
-        await this.page.waitForTimeout(1_000);
-      } else {
-        // Timeout — check once more and break if no retry button
-        if (!(await retryBtn.isVisible().catch(() => false))) break;
-        await retryBtn.click();
-        await this.page.waitForTimeout(1_000);
-      }
-    }
-  }
-
-  /** Navigate to a channel by clicking its entry in the sidebar. */
+  /**
+   * Open a channel from the sidebar and wait until it shows: for a text
+   * channel, its own composer with the key ready (not just any composer,
+   * which would pass while the previous channel is still shown); for a voice
+   * channel, which connects on click, the voice panel.
+   */
   async selectChannel(channelName: string) {
-    await this.ensureChannelsLoaded();
-    const nav = this.page.locator('nav[aria-label="Channels"]');
-    // Channel buttons use data-channel-type attribute and contain the channel name as text.
-    const channelBtn = nav
-      .locator('[data-channel-type]')
-      .filter({ hasText: channelName });
-    await channelBtn.click({ timeout: 10_000 });
-    // Wait for main content to load (composer for text, or voice UI).
-    // Use Promise.race because .or() hits strict-mode violations when
-    // both the composer and the "Connected" badge are visible at once
-    // (e.g. voice channels that also render a text composer).
-    await Promise.race([
-      expect(this.composer.first()).toBeVisible({ timeout: 10_000 }),
-      expect(
+    const item = channelItem(this.page, channelName);
+    await item.click();
+    if ((await item.getAttribute('data-channel-type')) === 'voice') {
+      await expect(
         this.page
           .locator('main')
           .getByText(/encrypted|connecting|join voice/i)
           .first(),
-      ).toBeVisible({ timeout: 10_000 }),
-    ]);
+      ).toBeVisible();
+    } else {
+      await expect(this.channelComposer(channelName)).toBeVisible();
+    }
   }
 
-  /** Navigate to a channel in a specific server and wait for it to load. */
+  /** Load the app, open a server's channel and wait until it can encrypt. */
   async goto(serverName: string, channelName: string) {
-    await this.page.goto('/');
-    await expect(
-      this.page.getByRole('button', { name: 'Settings', exact: true }),
-    ).toBeVisible({
-      timeout: 15_000,
-    });
+    await openApp(this.page);
     await this.selectServer(serverName);
     await this.selectChannel(channelName);
   }
@@ -143,20 +93,18 @@ export class ChannelPage {
   // Sending messages
   // ---------------------------------------------------------------------------
 
-  /** Send a text message via the composer (Enter to send). */
+  /**
+   * Send a text message via the composer (Enter to send) and wait for the
+   * composer to clear, which it does once the message is sent.
+   */
   async sendMessage(text: string) {
+    // Not while the key is pending: Enter would not send.
+    await this.waitForEncryption();
     await this.composer.fill(text);
-    for (let attempt = 0; attempt < 3; attempt++) {
-      await this.composer.press('Enter');
-      // ProseMirror's empty state still has placeholder decoration in textContent,
-      // so check that the user's typed text is gone rather than checking for empty.
-      const cleared = await expect(this.composer)
-        .not.toContainText(text, { timeout: 5_000 })
-        .then(() => true)
-        .catch(() => false);
-      if (cleared) return;
-    }
-    await expect(this.composer).not.toContainText(text, { timeout: 5_000 });
+    await this.composer.press('Enter');
+    // ProseMirror's empty state still has placeholder decoration in textContent,
+    // so check that the user's typed text is gone rather than checking for empty.
+    await expect(this.composer).not.toContainText(text);
   }
 
   // ---------------------------------------------------------------------------
@@ -165,16 +113,12 @@ export class ChannelPage {
 
   /** Assert a message with the given text is visible in the message list. */
   async expectMessage(text: string) {
-    await expect(this.messageList.getByText(text)).toBeVisible({
-      timeout: 10_000,
-    });
+    await expect(this.messageList.getByText(text)).toBeVisible();
   }
 
   /** Assert a message is NOT visible in the message list. */
   async expectNoMessage(text: string) {
-    await expect(this.messageList.getByText(text)).not.toBeVisible({
-      timeout: 10_000,
-    });
+    await expect(this.messageList.getByText(text)).not.toBeVisible();
   }
 
   /** An emoji rendered in the message list (or in `scope`); see emoji(). */
@@ -246,7 +190,7 @@ export class ChannelPage {
     const editArea = this.messageList.getByRole('textbox', {
       name: /edit message/i,
     });
-    await expect(editArea).toBeVisible({ timeout: 10_000 });
+    await expect(editArea).toBeVisible();
     await editArea.fill(newText);
     await editArea.press('Enter');
   }
@@ -280,7 +224,7 @@ export class ChannelPage {
     await replyComposer.fill(replyText);
     await replyComposer.press('Enter');
     // Wait for composer to clear
-    await expect(this.composer).toBeVisible({ timeout: 10_000 });
+    await expect(this.composer).toBeVisible();
   }
 
   // ---------------------------------------------------------------------------
@@ -288,9 +232,9 @@ export class ChannelPage {
   // ---------------------------------------------------------------------------
 
   /** Assert the typing indicator is visible. */
-  async expectTypingIndicator() {
+  async expectTypingIndicator(timeout?: number) {
     await expect(this.page.getByText(/is typing|are typing/i)).toBeVisible({
-      timeout: 10_000,
+      timeout,
     });
   }
 
@@ -321,16 +265,12 @@ export class ChannelPage {
 
   /** Assert a system message with the given text is visible (e.g. "joined the server"). */
   async expectSystemMessage(text: string | RegExp) {
-    await expect(this.messageList.getByText(text)).toBeVisible({
-      timeout: 10_000,
-    });
+    await expect(this.messageList.getByText(text)).toBeVisible();
   }
 
   /** Assert no raw JSON content like {"t":"..."} is visible in the message list. */
   async expectNoRawJson() {
-    await expect(this.messageList.locator('text=/\\{"t":/')).toHaveCount(0, {
-      timeout: 5_000,
-    });
+    await expect(this.messageList.locator('text=/\\{"t":/')).toHaveCount(0);
   }
 
   /** Wait for encryption to initialize (composer aria-label stops saying "Setting up encryption"). */
@@ -338,7 +278,6 @@ export class ChannelPage {
     await expect(this.composer).not.toHaveAttribute(
       'aria-label',
       /Setting up encryption/,
-      { timeout: 15_000 },
     );
   }
 }

@@ -19,12 +19,20 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { expect, type Locator, type Page, test } from '@playwright/test';
-import { loginViaUI, TEST_USERS } from '../helpers/auth';
+import type { Locator, Page } from '@playwright/test';
+import { expect, test } from '../fixtures';
+import { loginViaUI, TEST_SERVER, TEST_USERS } from '../helpers/auth';
 import { ChannelPage } from '../pages/ChannelPage';
-import { chapter, createContext, reportFailures, softStep } from './helpers';
+import { channelItem } from '../pages/Shell';
+import {
+  chapter,
+  createContext,
+  createFreshContext,
+  reportFailures,
+  softStep,
+} from './helpers';
 
-const SERVER = 'Test Server';
+const SERVER = TEST_SERVER;
 
 function writeTempFile(name: string, content: string): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'e2e-spaces-'));
@@ -61,31 +69,14 @@ async function openSpaceRoot(page: Page) {
     .click();
 }
 
-function channelItem(page: Page, name: string): Locator {
-  return page
-    .locator('nav[aria-label="Channels"]')
-    .locator('[data-channel-type]')
-    .filter({ hasText: name });
-}
-
-/**
- * Show a channel and wait for *its* composer: ChannelPage.selectChannel
- * accepts any composer, so it passes while the previous channel is shown.
- */
+/** Show a channel and wait for *its* composer (see selectChannel). */
 async function openChannel(page: Page, name: string) {
-  const composer = page.getByRole('textbox', { name: `Message #${name}` });
-  for (let attempt = 0; attempt < 3; attempt++) {
-    await channelItem(page, name).click();
-    if (await composer.isVisible({ timeout: 5_000 }).catch(() => false)) return;
-  }
-  await expect(composer).toBeVisible({ timeout: 10_000 });
+  await new ChannelPage(page).selectChannel(name);
 }
 
 async function postFile(alice: ChannelPage, filePath: string, text: string) {
   const page = alice.page;
-  await expect(page.getByTitle('Attach files')).toBeEnabled({
-    timeout: 15_000,
-  });
+  await expect(page.getByTitle('Attach files')).toBeEnabled();
   const chooser = page.waitForEvent('filechooser');
   await page.getByTitle('Attach files').click();
   await (await chooser).setFiles(filePath);
@@ -118,9 +109,7 @@ test('Journey 9: Spaces', async ({ browser }, testInfo) => {
     await expect(alicePage.getByRole('dialog')).toBeVisible();
     await alicePage.getByPlaceholder('new-channel').fill(channel);
     await alicePage.getByRole('button', { name: 'Create' }).click();
-    await expect(alicePage.getByRole('dialog')).not.toBeVisible({
-      timeout: 5_000,
-    });
+    await expect(alicePage.getByRole('dialog')).not.toBeVisible();
     await openChannel(alicePage, channel);
 
     const item = channelItem(alicePage, channel);
@@ -139,17 +128,15 @@ test('Journey 9: Spaces', async ({ browser }, testInfo) => {
       alicePage.getByText(/visible\s+to the server/i).first(),
     ).toBeVisible();
     await alicePage.getByRole('button', { name: 'Turn on Space' }).click();
-    await expect(alicePage.getByText('Space is on')).toBeVisible({
-      timeout: 10_000,
-    });
+    await expect(alicePage.getByText('Space is on')).toBeVisible();
 
     // Back to the channel; its toolbar now offers the Space.
     await openChannel(alicePage, channel);
     await alicePage.getByRole('button', { name: 'Open Space' }).first().click();
-    await expect(spacePane(alicePage)).toBeVisible({ timeout: 10_000 });
+    await expect(spacePane(alicePage)).toBeVisible();
     await expect(
       spacePane(alicePage).getByRole('button', { name: 'Open folder uploads' }),
-    ).toBeVisible({ timeout: 10_000 });
+    ).toBeVisible();
   });
 
   // ---- Chapter: Capture on send ----
@@ -162,9 +149,7 @@ test('Journey 9: Spaces', async ({ browser }, testInfo) => {
     );
 
     await openFolder(alicePage, 'uploads');
-    await expect(spaceEntry(alicePage, keptName)).toBeVisible({
-      timeout: 15_000,
-    });
+    await expect(spaceEntry(alicePage, keptName)).toBeVisible();
     await expect(spaceEntry(alicePage, droppedName)).toBeVisible();
   });
 
@@ -177,7 +162,7 @@ test('Journey 9: Spaces', async ({ browser }, testInfo) => {
     const nameDialog = alicePage.getByRole('dialog');
     await nameDialog.getByLabel('Name').fill('Docs');
     await nameDialog.getByRole('button', { name: 'Create' }).click();
-    await expect(nameDialog).not.toBeVisible({ timeout: 10_000 });
+    await expect(nameDialog).not.toBeVisible();
     await expect(
       spacePane(alicePage).getByRole('button', { name: 'Open folder Docs' }),
     ).toBeVisible();
@@ -193,12 +178,10 @@ test('Journey 9: Spaces', async ({ browser }, testInfo) => {
     await expect(picker).toBeVisible();
     await picker.getByRole('button', { name: 'Docs' }).click();
     await picker.getByRole('button', { name: 'File here' }).click();
-    await expect(picker).not.toBeVisible({ timeout: 10_000 });
+    await expect(picker).not.toBeVisible();
 
     // Filing moves the same entry out of the inbox.
-    await expect(spaceEntry(alicePage, keptName)).toHaveCount(0, {
-      timeout: 10_000,
-    });
+    await expect(spaceEntry(alicePage, keptName)).toHaveCount(0);
   });
 
   // ---- Chapter: Delete both source messages ----
@@ -216,23 +199,23 @@ test('Journey 9: Spaces', async ({ browser }, testInfo) => {
     // Inverse acceptance: the unfiled file leaves /uploads.
     await openSpaceRoot(alicePage);
     await openFolder(alicePage, 'uploads');
-    await expect(spaceEntry(alicePage, droppedName)).toHaveCount(0, {
-      timeout: 15_000,
-    });
+    await expect(spaceEntry(alicePage, droppedName)).toHaveCount(0);
 
     // The filed copy stays, without "Show in chat".
     await openSpaceRoot(alicePage);
     await openFolder(alicePage, 'Docs');
     const kept = spaceEntry(alicePage, keptName);
-    await expect(kept).toBeVisible({ timeout: 10_000 });
+    await expect(kept).toBeVisible();
     await expect(
       kept.getByRole('button', { name: `Show ${keptName} in chat` }),
     ).toHaveCount(0);
   });
 
   // ---- Chapter: Bob, fresh device, opens and decrypts ----
-  const bobCtx = await browser.newContext();
-  const bobPage = await bobCtx.newPage();
+  const { context: bobCtx, page: bobPage } = await createFreshContext(
+    browser,
+    'bob (fresh device)',
+  );
   const bob = new ChannelPage(bobPage);
 
   await chapter(
@@ -245,11 +228,11 @@ test('Journey 9: Spaces', async ({ browser }, testInfo) => {
       await openChannel(bobPage, channel);
 
       await bobPage.getByRole('button', { name: 'Open Space' }).first().click();
-      await expect(spacePane(bobPage)).toBeVisible({ timeout: 10_000 });
+      await expect(spacePane(bobPage)).toBeVisible();
       await openFolder(bobPage, 'Docs');
 
       const tile = spaceEntry(bobPage, keptName);
-      await expect(tile).toBeVisible({ timeout: 10_000 });
+      await expect(tile).toBeVisible();
       // A plain member can view and download but not curate.
       await expect(
         tile.getByRole('button', { name: `Remove ${keptName}` }),
@@ -276,7 +259,7 @@ test('Journey 9: Spaces', async ({ browser }, testInfo) => {
     const card = bob.messageList.locator(
       `[data-testid="space-ref-card"][data-entry-name="${keptName}"]`,
     );
-    await expect(card).toBeVisible({ timeout: 15_000 });
+    await expect(card).toBeVisible();
     // Generated fallback text is hidden on Spaces-aware clients.
     await expect(
       bob.messageList.getByText(/Shared from this channel's Space/),
@@ -296,16 +279,14 @@ test('Journey 9: Spaces', async ({ browser }, testInfo) => {
         .getByRole('dialog')
         .getByRole('button', { name: 'Remove' })
         .click();
-      await expect(spaceEntry(alicePage, keptName)).toHaveCount(0, {
-        timeout: 10_000,
-      });
+      await expect(spaceEntry(alicePage, keptName)).toHaveCount(0);
 
       // A fresh load resolves the reference again.
       await bob.goto(SERVER, 'general');
       await openChannel(bobPage, channel);
       await expect(
         bob.messageList.getByTestId('space-ref-unavailable').first(),
-      ).toBeVisible({ timeout: 15_000 });
+      ).toBeVisible();
     },
   );
 

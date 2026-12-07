@@ -4,15 +4,17 @@
  * Tests role management, private channels, moderation (delete others' messages),
  * DMs, message requests (via charlie), and user blocking.
  *
- * Depends on Journey 1 (alice, bob, charlie registered; server exists).
+ * Depends on the actors setup project (setup/actors.setup.ts: alice, bob, charlie registered; server exists).
  */
 
 import { expect, test } from '../fixtures';
+import { TEST_SERVER } from '../helpers/auth';
 import { ChannelPage } from '../pages/ChannelPage';
 import { DMPage } from '../pages/DMPage';
+import { openApp } from '../pages/Shell';
 import { chapter, createContext, reportFailures, softStep } from './helpers';
 
-const SERVER = 'Test Server';
+const SERVER = TEST_SERVER;
 const ts = () => `${Date.now()}`;
 
 test('Journey 3: Moderation & Privacy', async ({ browser }, testInfo) => {
@@ -32,12 +34,7 @@ test('Journey 3: Moderation & Privacy', async ({ browser }, testInfo) => {
 
   // ---- Chapter: Roles ----
   await chapter(alicePage, testInfo, 'Roles', async () => {
-    await alicePage.goto('/');
-    await expect(
-      alicePage.getByRole('button', { name: 'Settings', exact: true }),
-    ).toBeVisible({
-      timeout: 15_000,
-    });
+    await openApp(alicePage);
     await alice.selectServer(SERVER);
     await alicePage.getByLabel('Server settings').click();
     await alicePage.getByRole('button', { name: 'Roles' }).click();
@@ -54,12 +51,7 @@ test('Journey 3: Moderation & Privacy', async ({ browser }, testInfo) => {
 
   // ---- Chapter: Private Channels ----
   await chapter(bobPage, testInfo, 'Private Channels', async () => {
-    await bobPage.goto('/');
-    await expect(
-      bobPage.getByRole('button', { name: 'Settings', exact: true }),
-    ).toBeVisible({
-      timeout: 15_000,
-    });
+    await openApp(bobPage);
     await bob.selectServer(SERVER);
 
     // Bob should NOT see #private channel (not a member)
@@ -68,22 +60,17 @@ test('Journey 3: Moderation & Privacy', async ({ browser }, testInfo) => {
       channelNav
         .locator('[data-channel-type="private"]')
         .filter({ hasText: 'private' }),
-    ).not.toBeVisible({ timeout: 5_000 });
+    ).not.toBeVisible();
 
     // Alice should see #private channel (owner)
-    await alicePage.goto('/');
-    await expect(
-      alicePage.getByRole('button', { name: 'Settings', exact: true }),
-    ).toBeVisible({
-      timeout: 15_000,
-    });
+    await openApp(alicePage);
     await alice.selectServer(SERVER);
     const aliceNav = alicePage.locator('nav[aria-label="Channels"]');
     await expect(
       aliceNav
         .locator('[data-channel-type="private"]')
         .filter({ hasText: 'private' }),
-    ).toBeVisible({ timeout: 5_000 });
+    ).toBeVisible();
   });
 
   // ---- Chapter: Moderation Actions ----
@@ -121,7 +108,6 @@ test('Journey 3: Moderation & Privacy', async ({ browser }, testInfo) => {
     await expect(dmComposer.first()).toHaveAttribute(
       'aria-label',
       /Type a message|Setting up encryption|Encryption unavailable/,
-      { timeout: 15_000 },
     );
 
     // Wait for encryption to finish initializing (pending → ready)
@@ -137,38 +123,15 @@ test('Journey 3: Moderation & Privacy', async ({ browser }, testInfo) => {
     await dmComposer.first().press('Enter');
 
     // Verify alice sees her own message (confirms send succeeded)
-    await expect(alicePage.getByText(dmMsg)).toBeVisible({ timeout: 10_000 });
+    await expect(alicePage.getByText(dmMsg)).toBeVisible();
 
-    // Bob navigates to DMs and sees the message.
-    // Scope DM sidebar locator to the aside panel to avoid matching profile panes.
-    await bobPage.goto('/');
-    await expect(
-      bobPage.getByRole('button', { name: 'Settings', exact: true }),
-    ).toBeVisible({
-      timeout: 15_000,
-    });
-
-    // Click @ icon (DMs)
-    await bobPage.getByLabel('Servers').locator('button').first().click();
-
-    // Wait for alice's DM entry in the sidebar (scoped to avoid profile pane matches).
-    // The sidebar shows display name (e.g. "e2e_alice" or "Alice ..."), not username.
-    const sidebar = bobPage.locator('aside');
-    await expect(sidebar.getByText(/alice/i).first()).toBeVisible({
-      timeout: 15_000,
-    });
-    await sidebar.getByText(/alice/i).first().click();
-
-    // Wait for Bob's E2EE session to bootstrap and decrypt DM messages
-    const bobDmComposer = bobPage.locator('main').getByRole('textbox');
-    await expect(bobDmComposer.first()).toBeVisible({ timeout: 15_000 });
-    await expect(bobDmComposer.first()).not.toHaveAttribute(
-      'aria-label',
-      /Setting up encryption|Encryption unavailable/,
-      { timeout: 15_000 },
-    );
-
-    await expect(bobPage.getByText(dmMsg)).toBeVisible({ timeout: 15_000 });
+    // Bob loads the app, opens his DMs and reads it. The DM list shows the
+    // display name (e.g. "e2e_alice" or "Alice ..."), not the username.
+    await openApp(bobPage);
+    const bobInbox = new DMPage(bobPage);
+    await bobInbox.openHome();
+    await bobInbox.openConversation(/alice/i);
+    await expect(bobInbox.main.getByText(dmMsg)).toBeVisible();
   });
 
   // ---- Chapter: Message Requests (charlie) ----
@@ -188,7 +151,7 @@ test('Journey 3: Moderation & Privacy', async ({ browser }, testInfo) => {
   const bobDMs = new DMPage(bobPage);
 
   await chapter(charliePage, testInfo, 'Message Requests', async () => {
-    await charliePage.goto('/');
+    await openApp(charliePage);
     await charlie.openHome();
     for (const username of ['e2e_alice', 'e2e_bob']) {
       await charlie.sendFriendRequest(username);
@@ -203,7 +166,7 @@ test('Journey 3: Moderation & Privacy', async ({ browser }, testInfo) => {
       [aliceDMs, alicePage, fromAlice],
       [bobDMs, bobPage, fromBob],
     ] as const) {
-      await page.goto('/');
+      await openApp(page);
       await sender.openHome();
       await sender.messageFromFriendRequest('e2e_charlie');
       // Leave no friendship behind: accepting would turn the DM active.
@@ -212,9 +175,7 @@ test('Journey 3: Moderation & Privacy', async ({ browser }, testInfo) => {
       await sender.send(text);
     }
 
-    await expect(charlie.requestsButton).toContainText('2', {
-      timeout: 15_000,
-    });
+    await expect(charlie.requestsButton).toContainText('2');
     await expect(charlie.conversations.getByText(/alice|bob/i)).toHaveCount(0);
 
     // Accept Alice's: the DM opens and her message decrypts for Charlie.
@@ -223,9 +184,9 @@ test('Journey 3: Moderation & Privacy', async ({ browser }, testInfo) => {
       .getByRole('button', { name: 'Accept', exact: true })
       .click();
     await charlie.waitForEncryption();
-    await expect(charliePage.locator('main').getByText(fromAlice)).toBeVisible({
-      timeout: 15_000,
-    });
+    await expect(
+      charliePage.locator('main').getByText(fromAlice),
+    ).toBeVisible();
     await expect(
       charlie.conversations.getByText(/alice/i).first(),
     ).toBeVisible();
@@ -233,9 +194,7 @@ test('Journey 3: Moderation & Privacy', async ({ browser }, testInfo) => {
     // Accepted means Charlie can reply, and Alice reads it.
     const reply = `Charlie accepts ${ts()}`;
     await charlie.send(reply);
-    await expect(alicePage.locator('main').getByText(reply)).toBeVisible({
-      timeout: 15_000,
-    });
+    await expect(alicePage.locator('main').getByText(reply)).toBeVisible();
 
     // Decline Bob's: it leaves the requests and never becomes a conversation.
     await expect(charlie.requestsButton).toContainText('1');
@@ -243,7 +202,7 @@ test('Journey 3: Moderation & Privacy', async ({ browser }, testInfo) => {
     await charliePage
       .getByRole('button', { name: 'Decline', exact: true })
       .click();
-    await expect(charlie.requestsButton).toHaveCount(0, { timeout: 10_000 });
+    await expect(charlie.requestsButton).toHaveCount(0);
     await expect(
       charliePage.locator('main').getByText('No pending requests'),
     ).toBeVisible();

@@ -30,19 +30,19 @@ setup('stack under test is this worktree', async ({ request, baseURL }) => {
 setup('health check services', async ({ request }) => {
   for (const [name, envVar, fallback] of SERVICES) {
     const port = Number(process.env[envVar] ?? fallback);
-    let healthy = false;
-    for (let attempt = 0; attempt < 30; attempt++) {
-      try {
-        const res = await request.get(`http://localhost:${port}/health`);
-        if (res.ok()) {
-          healthy = true;
-          break;
-        }
-      } catch {
-        // Service not up yet
-      }
-      await new Promise((r) => setTimeout(r, 2000));
-    }
-    expect(healthy, `${name} on port ${port} not healthy`).toBe(true);
+    await expect
+      .poll(
+        async () =>
+          (await request
+            .get(`http://localhost:${port}/health`)
+            .then((res) => res.status())
+            .catch(() => 0)) || 'unreachable',
+        {
+          message: `${name} on port ${port} not healthy`,
+          intervals: [500, 1_000, 2_000],
+          timeout: 60_000,
+        },
+      )
+      .toBe(200);
   }
 });

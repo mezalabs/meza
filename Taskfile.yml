@@ -245,7 +245,7 @@ tasks:
       - WORKTREE_ID={{.WORKTREE_ID}} bash scripts/e2e-stack.sh {{.CLI_ARGS}}
 
   test:e2e:smoke:
-    desc: Run the setup journey on a throwaway stack as a quick smoke test
+    desc: Run the stack check, actors setup and journey 1 on a throwaway stack as a quick smoke test
     cmds:
       - WORKTREE_ID={{.WORKTREE_ID}} bash scripts/e2e-stack.sh journeys/01-setup.spec.ts
 

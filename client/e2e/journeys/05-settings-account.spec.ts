@@ -2,18 +2,32 @@
  * Journey 5: Settings & Account
  *
  * Tests user settings, profile editing, server settings, channel management,
- * tiling window manager, session management, and account recovery.
+ * session management, and account recovery. Session management and recovery
+ * use a user this journey registers, so alice's saved session survives them.
  *
- * Depends on Journey 1 (alice registered, server + channels exist).
+ * Depends on the actors setup project (setup/actors.setup.ts: alice registered, server + channels exist).
  */
 
-import * as fs from 'node:fs';
 import { expect, test } from '../fixtures';
+import { oneOffUser, TEST_SERVER } from '../helpers/auth';
 import { AuthPage } from '../pages/AuthPage';
 import { ChannelPage } from '../pages/ChannelPage';
-import { chapter, createContext, reportFailures, saveAuth } from './helpers';
+import {
+  createServer,
+  logOut,
+  openApp,
+  reloadApp,
+  serverButton,
+  settingsButton,
+} from '../pages/Shell';
+import {
+  chapter,
+  createContext,
+  createFreshContext,
+  reportFailures,
+} from './helpers';
 
-const SERVER = 'Test Server';
+const SERVER = TEST_SERVER;
 const ts = () => `${Date.now()}`;
 
 test('Journey 5: Settings & Account', async ({ browser }, testInfo) => {
@@ -26,18 +40,11 @@ test('Journey 5: Settings & Account', async ({ browser }, testInfo) => {
 
   const alice = new ChannelPage(alicePage);
 
-  await alicePage.goto('/');
-  await expect(
-    alicePage.getByRole('button', { name: 'Settings', exact: true }),
-  ).toBeVisible({
-    timeout: 15_000,
-  });
+  await openApp(alicePage);
 
   // ---- Chapter: User Settings ----
   await chapter(alicePage, testInfo, 'User Settings', async () => {
-    await alicePage
-      .getByRole('button', { name: 'Settings', exact: true })
-      .click();
+    await settingsButton(alicePage).click();
 
     // Verify main sections exist
     await expect(
@@ -59,7 +66,7 @@ test('Journey 5: Settings & Account', async ({ browser }, testInfo) => {
     await alicePage.getByLabel('View profile').click();
     await expect(
       alicePage.getByRole('button', { name: 'Edit Profile' }).first(),
-    ).toBeVisible({ timeout: 10_000 });
+    ).toBeVisible();
     await alicePage
       .getByRole('button', { name: 'Edit Profile' })
       .first()
@@ -69,9 +76,9 @@ test('Journey 5: Settings & Account', async ({ browser }, testInfo) => {
     await alicePage.locator('#profile-display-name').fill(displayName);
     await alicePage.locator('#profile-bio').fill('E2E test bio');
     await alicePage.getByRole('button', { name: 'Save' }).click();
-    await expect(alicePage.locator('main').getByText(displayName)).toBeVisible({
-      timeout: 5_000,
-    });
+    await expect(
+      alicePage.locator('main').getByText(displayName),
+    ).toBeVisible();
   });
 
   // ---- Chapter: Server Settings ----
@@ -87,11 +94,7 @@ test('Journey 5: Settings & Account', async ({ browser }, testInfo) => {
       alicePage.getByText('Admin', { exact: true }).first(),
     ).toBeVisible();
 
-    await alicePage
-      .getByLabel('Servers')
-      .locator('button[title="Test Server"]')
-      .first()
-      .click();
+    await serverButton(alicePage, SERVER).click();
   });
 
   // ---- Chapter: Channel Management ----
@@ -101,9 +104,7 @@ test('Journey 5: Settings & Account', async ({ browser }, testInfo) => {
     // Channel Settings pane via right-click
     await channelNav.getByText('general').first().click({ button: 'right' });
     await alicePage.getByRole('menuitem', { name: 'Channel Settings' }).click();
-    await expect(alicePage.locator('#channel-name')).toBeVisible({
-      timeout: 5_000,
-    });
+    await expect(alicePage.locator('#channel-name')).toBeVisible();
 
     // Navigate back to the channel by clicking it in the sidebar
     await channelNav.getByText('general').first().click();
@@ -112,12 +113,8 @@ test('Journey 5: Settings & Account', async ({ browser }, testInfo) => {
     await alicePage.getByLabel('Create text channel').click();
     await alicePage.getByPlaceholder('new-channel').fill('delete-me');
     await alicePage.getByRole('button', { name: 'Create' }).click();
-    await expect(alicePage.getByRole('dialog')).not.toBeVisible({
-      timeout: 5_000,
-    });
-    await expect(channelNav.getByText('delete-me').first()).toBeVisible({
-      timeout: 5_000,
-    });
+    await expect(alicePage.getByRole('dialog')).not.toBeVisible();
+    await expect(channelNav.getByText('delete-me').first()).toBeVisible();
 
     // Open channel settings for delete-me, navigate to Danger Zone
     await channelNav.getByText('delete-me').first().click({ button: 'right' });
@@ -127,101 +124,78 @@ test('Journey 5: Settings & Account', async ({ browser }, testInfo) => {
     // Confirm deletion by typing channel name
     await alicePage.locator('#confirm-delete').fill('delete-me');
     await alicePage.getByRole('button', { name: 'Delete Channel' }).click();
-    await expect(channelNav.getByText('delete-me')).not.toBeVisible({
-      timeout: 5_000,
-    });
+    await expect(channelNav.getByText('delete-me')).not.toBeVisible();
   });
 
-  // ---- Chapter: Session Management ----
-  await chapter(alicePage, testInfo, 'Session Management', async () => {
-    // Alice logs out (open settings then click Log out)
-    await alicePage
-      .getByRole('button', { name: 'Settings', exact: true })
-      .click();
-    await alicePage.getByLabel('Log out').click();
+  await aliceCtx.close();
 
-    // After logout, the marketing landing page shows — click through to auth
-    const auth = new AuthPage(alicePage);
-    await auth.dismissMarketingPage();
-    await expect(
-      alicePage.getByRole('button', { name: /sign in/i }),
-    ).toBeVisible({ timeout: 15_000 });
-    await auth.login('e2e_alice@test.local', 'testpass123');
-    await expect(
-      alicePage.getByRole('button', { name: 'Settings', exact: true }),
-    ).toBeVisible({
-      timeout: 30_000,
-    });
+  // Logging out revokes a session and recovery changes the password, so
+  // these chapters use a user of their own: alice's saved session stays
+  // valid for the journeys after this one.
+  const erin = oneOffUser('erin');
+  const { context: erinCtx, page: erinPage } = await createFreshContext(
+    browser,
+    'erin',
+  );
+  const auth = new AuthPage(erinPage);
+  const erinView = new ChannelPage(erinPage);
+  const erinServer = `Erin ${ts()}`;
+  const beforeRecovery = `before recovery ${ts()}`;
+  let recoveryPhrase = '';
+
+  // ---- Chapter: Session Management ----
+  await chapter(erinPage, testInfo, 'Session Management', async () => {
+    await auth.goto();
+    recoveryPhrase = await auth.registerAndConfirm(
+      erin.email,
+      erin.username,
+      erin.password,
+    );
+    expect(recoveryPhrase.split(' ')).toHaveLength(12);
+
+    // Something encrypted under erin's keys, for recovery to keep readable.
+    await createServer(erinPage, erinServer);
+    await erinView.sendMessage(beforeRecovery);
+    await erinView.expectMessage(beforeRecovery);
+
+    await logOut(erinPage);
+    await auth.loginAndWait(erin.email, erin.password);
 
     // Refresh page → still logged in
-    await alicePage.reload();
-    await expect(
-      alicePage.getByRole('button', { name: 'Settings', exact: true }),
-    ).toBeVisible({
-      timeout: 15_000,
-    });
+    await reloadApp(erinPage);
   });
 
   // ---- Chapter: Account Recovery ----
-  await chapter(alicePage, testInfo, 'Account Recovery', async () => {
-    // Read recovery phrase from file (saved by Journey 1)
-    const recoveryPhrase = fs
-      .readFileSync('.auth/alice-recovery-phrase.txt', 'utf-8')
-      .trim();
-    expect(recoveryPhrase.split(' ').length).toBe(12);
-
-    // Log out (open settings then click Log out)
-    await alicePage
-      .getByRole('button', { name: 'Settings', exact: true })
-      .click();
-    await alicePage.getByLabel('Log out').click();
-
-    const auth = new AuthPage(alicePage);
-    await auth.dismissMarketingPage();
-    await expect(
-      alicePage.getByRole('button', { name: /sign in/i }),
-    ).toBeVisible({ timeout: 15_000 });
-
+  await chapter(erinPage, testInfo, 'Account Recovery', async () => {
+    expect(recoveryPhrase.split(' ')).toHaveLength(12);
+    await logOut(erinPage);
     await auth.switchToRecover();
 
     // Recover with correct phrase + new password
     const newPassword = 'recovered123';
-    await auth.recoverAccount(
-      'e2e_alice@test.local',
+    const newPhrase = await auth.recoverAccount(
+      erin.email,
       recoveryPhrase,
       newPassword,
     );
-    await expect(
-      alicePage.getByRole('button', { name: 'Settings', exact: true }),
-    ).toBeVisible({
-      timeout: 60_000,
-    });
+    expect(newPhrase.split(' ')).toHaveLength(12);
+    expect(newPhrase).not.toBe(recoveryPhrase);
+    await expect(settingsButton(erinPage)).toBeVisible({ timeout: 60_000 });
 
-    // Login with new password after logout (open settings then click Log out)
-    await alicePage
-      .getByRole('button', { name: 'Settings', exact: true })
-      .click();
-    await alicePage.getByLabel('Log out').click();
+    // Login with new password after logout
+    await logOut(erinPage);
+    await auth.loginAndWait(erin.email, newPassword);
 
-    const newAuth = new AuthPage(alicePage);
-    await newAuth.dismissMarketingPage();
-    await expect(
-      alicePage.getByRole('button', { name: /sign in/i }),
-    ).toBeVisible({ timeout: 15_000 });
-
-    await newAuth.login('e2e_alice@test.local', newPassword);
-    await expect(
-      alicePage.getByRole('button', { name: 'Settings', exact: true }),
-    ).toBeVisible({
-      timeout: 30_000,
-    });
+    // Recovery kept erin's keys: her channel still decrypts and encrypts.
+    await erinView.selectServer(erinServer);
+    await erinView.selectChannel('general');
+    await erinView.expectMessage(beforeRecovery);
+    await erinView.expectNoRawJson();
+    const afterRecovery = `after recovery ${ts()}`;
+    await erinView.sendMessage(afterRecovery);
+    await erinView.expectMessage(afterRecovery);
   });
 
-  // Save updated auth state so later journeys (06, 07) get valid tokens.
-  // Session Management and Account Recovery chapters invalidated the
-  // original tokens saved by Journey 1.
-  await saveAuth(aliceCtx, 'alice');
-
-  await aliceCtx.close();
+  await erinCtx.close();
   reportFailures();
 });

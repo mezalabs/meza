@@ -4,7 +4,7 @@
  * Tests file attachments in chat, and that two peers in a voice channel
  * exchange end-to-end encrypted audio that each side decrypts and decodes.
  *
- * Depends on Journey 1 (alice and bob registered, server + channels exist).
+ * Depends on the actors setup project (setup/actors.setup.ts: alice and bob registered, server + channels exist).
  */
 
 import * as fs from 'node:fs';
@@ -99,9 +99,7 @@ test('Journey 4: Media & Voice', async ({ browser }, testInfo) => {
 
     // Wait for E2EE channel key setup before attaching files — the attach
     // button is disabled while encryption is pending.
-    await expect(alicePage.getByTitle('Attach files')).toBeEnabled({
-      timeout: 15_000,
-    });
+    await expect(alicePage.getByTitle('Attach files')).toBeEnabled();
 
     const txtPath = createTestTextFile();
     const fileChooserPromise = alicePage.waitForEvent('filechooser');
@@ -117,7 +115,7 @@ test('Journey 4: Media & Voice', async ({ browser }, testInfo) => {
       alice.messageList
         .getByText('test-upload.txt')
         .or(alice.messageList.locator('a[download]')),
-    ).toBeVisible({ timeout: 15_000 });
+    ).toBeVisible();
   });
 
   // ---- Chapter: Voice Channel ----
@@ -140,7 +138,7 @@ test('Journey 4: Media & Voice', async ({ browser }, testInfo) => {
       await expect(
         panel.getByText('Encrypted', { exact: true }),
         `${who}: voice panel connected`,
-      ).toBeVisible({ timeout: 15_000 });
+      ).toBeVisible();
       // Participant rows come from the LiveKit room itself (useParticipants),
       // so the peer's row means both joined the room. Each lock is the
       // participant's E2EE status as LiveKit reports it.
@@ -176,15 +174,15 @@ test('Journey 4: Media & Voice', async ({ browser }, testInfo) => {
     await alicePage.locator('main').getByTitle('Disconnect').click();
     await expect(
       alicePage.locator('main').getByText('Encrypted', { exact: true }),
-    ).not.toBeVisible({ timeout: 10_000 });
+    ).not.toBeVisible();
     await expect(
       bobPage.locator('main').getByText('e2e_alice', { exact: true }),
-    ).toHaveCount(0, { timeout: 15_000 });
+    ).toHaveCount(0);
 
     await bobPage.locator('main').getByTitle('Disconnect').click();
     await expect(
       bobPage.locator('main').getByText('Encrypted', { exact: true }),
-    ).not.toBeVisible({ timeout: 10_000 });
+    ).not.toBeVisible();
   });
 
   // ---- Chapter: Soundboard ----
@@ -192,9 +190,7 @@ test('Journey 4: Media & Voice', async ({ browser }, testInfo) => {
     await alice.selectServer(SERVER);
     await alicePage.getByLabel('Server settings').click();
     await alicePage.getByRole('button', { name: 'Soundboard' }).click();
-    await expect(alicePage.getByText(/soundboard/i)).toBeVisible({
-      timeout: 5_000,
-    });
+    await expect(alicePage.getByText(/soundboard/i)).toBeVisible();
   });
 
   await aliceCtx.close();

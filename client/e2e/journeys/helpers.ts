@@ -1,6 +1,12 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import type { Browser, BrowserContext, Page, TestInfo } from '@playwright/test';
+import {
+  type Browser,
+  type BrowserContext,
+  type Page,
+  type TestInfo,
+  test,
+} from '@playwright/test';
 import {
   DB_NAME,
   STORE_KEY_BUNDLE,
@@ -17,7 +23,19 @@ type StepFailure = {
   screenshot?: string;
 };
 
-const failures: StepFailure[] = [];
+// Per test: a journey that throws before reportFailures() must not hand its
+// failures to the next journey in the same worker.
+const failuresByTest = new WeakMap<TestInfo, StepFailure[]>();
+
+function failures(): StepFailure[] {
+  const info = test.info();
+  let list = failuresByTest.get(info);
+  if (!list) {
+    list = [];
+    failuresByTest.set(info, list);
+  }
+  return list;
+}
 
 /**
  * Chapter — a group of dependent steps. If any step within the chapter's
@@ -45,7 +63,7 @@ export async function chapter(
     );
     await page.screenshot({ path: screenshotPath }).catch(() => {});
     const message = err instanceof Error ? err.message : String(err);
-    failures.push({
+    failures().push({
       step: `[chapter] ${name}`,
       error: message,
       screenshot: screenshotPath,
@@ -78,7 +96,7 @@ export async function softStep(
     );
     await page.screenshot({ path: screenshotPath }).catch(() => {});
     const message = err instanceof Error ? err.message : String(err);
-    failures.push({
+    failures().push({
       step: `[soft] ${name}`,
       error: message,
       screenshot: screenshotPath,
@@ -95,11 +113,11 @@ export async function softStep(
  * throws a summary error so the overall test reports failure.
  */
 export function reportFailures() {
-  if (failures.length === 0) return;
-  const summary = failures.map((f) => `  - ${f.step}: ${f.error}`).join('\n');
-  // Reset for next journey
-  const count = failures.length;
-  failures.length = 0;
+  const list = failures();
+  if (list.length === 0) return;
+  const summary = list.map((f) => `  - ${f.step}: ${f.error}`).join('\n');
+  const count = list.length;
+  list.length = 0;
   throw new Error(`${count} step(s) failed:\n${summary}`);
 }
 
@@ -108,11 +126,14 @@ export function reportFailures() {
 // ---------------------------------------------------------------------------
 
 /**
- * Create a new browser context and page, restoring `.auth/{name}.json` if a
- * journey saved one. That snapshot holds localStorage and the whole
- * `meza-crypto` IndexedDB, which Playwright writes back before the app loads.
- * The session wrapping key in sessionStorage, which storageState never
- * covers, comes from `.auth/{name}-session.json`.
+ * Open a browser context and page signed in as `name`, from the session the
+ * actors setup project saved: `.auth/{name}.json` holds localStorage and the
+ * whole `meza-crypto` IndexedDB, which Playwright writes back before the app
+ * loads, and `.auth/{name}-session.json` the session wrapping key from
+ * sessionStorage, which storageState never covers.
+ *
+ * Throws when that session is missing rather than opening a signed-out
+ * context, which would fail much later on a sign-up screen.
  */
 export async function createContext(
   browser: Browser,
@@ -120,28 +141,42 @@ export async function createContext(
 ): Promise<{ context: BrowserContext; page: Page }> {
   const authFile = `.auth/${name}.json`;
   const sessionFile = `.auth/${name}-session.json`;
-  const hasAuth = fs.existsSync(authFile);
-  const context = await browser.newContext(
-    hasAuth ? { storageState: authFile } : undefined,
-  );
+  for (const file of [authFile, sessionFile]) {
+    if (!fs.existsSync(file))
+      throw new Error(
+        `No saved session for ${name} (${file}). The actors setup project ` +
+          'saves it: run without --no-deps, or see why setup failed.',
+      );
+  }
+  const context = await browser.newContext({ storageState: authFile });
   labelContext(context, name);
   const page = await context.newPage();
 
-  if (hasAuth && fs.existsSync(sessionFile)) {
-    const { sk } = JSON.parse(fs.readFileSync(sessionFile, 'utf-8'));
-    // Once per tab, as sessionStorage survives reloads. Seeding it on every
-    // load would put this old key back over the one a later login in the
-    // same tab installs, and the reload after that login would fail to
-    // unwrap meza-mk ("Sign in to restore this tab.").
-    if (sk) {
-      await page.addInitScript((value: string) => {
-        if (sessionStorage.getItem('meza-e2e:sk-seeded')) return;
-        sessionStorage.setItem('meza-e2e:sk-seeded', '1');
-        sessionStorage.setItem('meza-sk', value);
-      }, sk);
-    }
-  }
+  const { sk } = JSON.parse(fs.readFileSync(sessionFile, 'utf-8'));
+  // Once per tab, as sessionStorage survives reloads. Seeding it on every
+  // load would put this old key back over the one a later login in the
+  // same tab installs, and the reload after that login would fail to
+  // unwrap meza-mk ("Sign in to restore this tab.").
+  await page.addInitScript((value: string) => {
+    if (sessionStorage.getItem('meza-e2e:sk-seeded')) return;
+    sessionStorage.setItem('meza-e2e:sk-seeded', '1');
+    sessionStorage.setItem('meza-sk', value);
+  }, sk);
 
+  return { context, page };
+}
+
+/**
+ * Open a signed-out browser context and page: a new device, or a user a
+ * test registers itself. `label` names it in e2eeConsole reports.
+ */
+export async function createFreshContext(
+  browser: Browser,
+  label: string,
+): Promise<{ context: BrowserContext; page: Page }> {
+  const context = await browser.newContext();
+  labelContext(context, label);
+  const page = await context.newPage();
   return { context, page };
 }
 
@@ -159,7 +194,8 @@ export async function saveAuth(
   context: BrowserContext,
   name: string,
 ): Promise<void> {
-  fs.mkdirSync('.auth', { recursive: true });
+  // Sessions and keys: keep them to this user.
+  fs.mkdirSync('.auth', { recursive: true, mode: 0o700 });
   const page = context.pages()[0];
   if (!page) throw new Error(`saveAuth(${name}): the context has no page`);
 
@@ -198,5 +234,8 @@ export async function saveAuth(
   if (!sk) throw new Error(`saveAuth(${name}): no meza-sk in sessionStorage`);
 
   await context.storageState({ path: `.auth/${name}.json`, indexedDB: true });
-  fs.writeFileSync(`.auth/${name}-session.json`, JSON.stringify({ sk }));
+  fs.chmodSync(`.auth/${name}.json`, 0o600);
+  fs.writeFileSync(`.auth/${name}-session.json`, JSON.stringify({ sk }), {
+    mode: 0o600,
+  });
 }

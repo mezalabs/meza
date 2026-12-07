@@ -17,33 +17,34 @@
  * the app's own `@meza/core` API in the page. Everything that follows them
  * (events, key distribution, decryption) runs as it would for a user.
  *
- * Depends on Journey 1 (alice, bob, charlie registered with saved auth).
+ * Depends on the actors setup project (setup/actors.setup.ts: alice, bob, charlie registered with saved auth).
  * Dave is registered here under a per-run name; nuke.ts removes him with the
  * other `e2e_` users.
  */
 
 import type { Locator, Page } from '@playwright/test';
 import { expect, test } from '../fixtures';
+import { oneOffUser } from '../helpers/auth';
 import { AuthPage } from '../pages/AuthPage';
 import { ChannelPage } from '../pages/ChannelPage';
 import { DMPage } from '../pages/DMPage';
-import { chapter, createContext, reportFailures, softStep } from './helpers';
+import { openApp } from '../pages/Shell';
+import {
+  chapter,
+  createContext,
+  createFreshContext,
+  reportFailures,
+  softStep,
+} from './helpers';
 
 const ts = () => `${Date.now()}`;
 
 /** Sent in every message; it renders as an image only once decrypted. */
 const EMOJI = '🔐';
 
-/** Wait for the app shell after a load. */
-async function waitForShell(page: Page) {
-  await expect(
-    page.getByRole('button', { name: 'Settings', exact: true }),
-  ).toBeVisible({ timeout: 15_000 });
-}
-
 /** Load the app fresh and show the DMs home pane. */
 async function openDMs(page: Page): Promise<DMPage> {
-  await page.goto('/');
+  await openApp(page);
   const dms = new DMPage(page);
   await dms.openHome();
   return dms;
@@ -155,12 +156,7 @@ test('Journey 8: Group DMs', async ({ browser, e2eeConsole }, testInfo) => {
 
   const run = ts();
   const groupName = `Group ${run}`;
-  const suffix = Date.now().toString(36);
-  const dave = {
-    email: `e2e_dave_${suffix}@test.local`,
-    username: `e2e_d${suffix}`,
-    password: 'testpass123',
-  };
+  const dave = oneOffUser('dave');
 
   const { context: aliceCtx, page: alicePage } = await createContext(
     browser,
@@ -182,7 +178,7 @@ test('Journey 8: Group DMs', async ({ browser, e2eeConsole }, testInfo) => {
     'Alice befriends bob and charlie',
     async () => {
       const aliceDMs = new DMPage(alicePage);
-      await alicePage.goto('/');
+      await openApp(alicePage);
       for (const username of ['e2e_bob', 'e2e_charlie']) {
         await aliceDMs.sendFriendRequest(username);
       }
@@ -198,9 +194,9 @@ test('Journey 8: Group DMs', async ({ browser, e2eeConsole }, testInfo) => {
           .filter({ has: page.getByText('@e2e_alice', { exact: true }) })
           .filter({ has: page.getByRole('button', { name: 'Accept' }) })
           .last();
-        await expect(request).toBeVisible({ timeout: 15_000 });
+        await expect(request).toBeVisible();
         await request.getByRole('button', { name: 'Accept' }).click();
-        await expect(request).toHaveCount(0, { timeout: 10_000 });
+        await expect(request).toHaveCount(0);
       }
     },
   );
@@ -219,11 +215,9 @@ test('Journey 8: Group DMs', async ({ browser, e2eeConsole }, testInfo) => {
     await dialog.getByRole('button', { name: /charlie/i }).click();
     await expect(dialog.getByText('(2/9 selected)')).toBeVisible();
     await dialog.getByRole('button', { name: 'Create', exact: true }).click();
-    await expect(dialog).not.toBeVisible({ timeout: 15_000 });
+    await expect(dialog).not.toBeVisible();
 
-    await expect(sidebarEntry(alicePage, groupName)).toBeVisible({
-      timeout: 15_000,
-    });
+    await expect(sidebarEntry(alicePage, groupName)).toBeVisible();
     // Participant count badge.
     await expect(sidebarEntry(alicePage, groupName)).toContainText('3');
   });
@@ -260,7 +254,7 @@ test('Journey 8: Group DMs', async ({ browser, e2eeConsole }, testInfo) => {
   );
 
   // ---- Chapter: Add a member ----
-  const { context: daveCtx, page: davePage } = await createContext(
+  const { context: daveCtx, page: davePage } = await createFreshContext(
     browser,
     'dave',
   );
@@ -276,7 +270,6 @@ test('Journey 8: Group DMs', async ({ browser, e2eeConsole }, testInfo) => {
         dave.username,
         dave.password,
       );
-      await waitForShell(davePage);
       const daveId = await currentUserId(davePage);
 
       // Alice and bob stay on the group: their clients hold the key and
@@ -326,9 +319,7 @@ test('Journey 8: Group DMs', async ({ browser, e2eeConsole }, testInfo) => {
     await setMember(alicePage, 'remove', channelId, charlieId);
 
     // Live: the member-remove event drops the group from charlie's list.
-    await expect(sidebarEntry(charliePage, groupName)).toHaveCount(0, {
-      timeout: 15_000,
-    });
+    await expect(sidebarEntry(charliePage, groupName)).toHaveCount(0);
 
     await softStep(alicePage, testInfo, 'Leave system message', async () => {
       await alice.expectSystemMessage(/left the group/i);
@@ -348,9 +339,6 @@ test('Journey 8: Group DMs', async ({ browser, e2eeConsole }, testInfo) => {
       .poll(
         async () =>
           (await groupInfo(alicePage, groupName)).participantIds.length,
-        {
-          timeout: 10_000,
-        },
       )
       .toBe(3);
   });

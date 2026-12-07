@@ -12,11 +12,18 @@
  * 5. Alice comes back online (page reload)
  * 6. Bob's keys arrive — composer appears, messages decrypt
  *
- * Depends on Journey 1 (alice and bob registered with saved auth).
+ * Depends on the actors setup project (setup/actors.setup.ts: alice and bob registered with saved auth).
  */
 
 import { expect, test } from '../fixtures';
 import { ChannelPage } from '../pages/ChannelPage';
+import {
+  channelItem,
+  createInvite,
+  createServer,
+  joinServer,
+  openApp,
+} from '../pages/Shell';
 import { chapter, createContext, reportFailures } from './helpers';
 
 const ts = () => `${Date.now()}`;
@@ -38,48 +45,19 @@ test('Journey 7: Offline Key Distribution', async ({ browser }, testInfo) => {
     testInfo,
     'Alice creates server and sends message',
     async () => {
-      await alicePage.goto('/');
-      await expect(
-        alicePage.getByRole('button', { name: 'Settings', exact: true }),
-      ).toBeVisible({ timeout: 15_000 });
-
-      // Create server
-      await alicePage.getByLabel('Create server').click();
-      await alicePage.getByRole('button', { name: /Friends/ }).click();
-      await alicePage.getByLabel('Server name').fill(serverName);
-      await alicePage.getByRole('button', { name: 'Next' }).click();
-      await alicePage.getByRole('button', { name: 'Next' }).click();
-      await alicePage.getByRole('button', { name: 'Skip' }).click();
-
-      // Dismiss invite modal if shown
-      const inviteHeading = alicePage.getByText('Your server is ready!');
-      if (
-        await inviteHeading.isVisible({ timeout: 3_000 }).catch(() => false)
-      ) {
-        await alicePage.getByRole('button', { name: 'Done' }).click();
-      }
-
-      // Navigate to general channel using ChannelPage helpers (handles channel load retries)
+      await openApp(alicePage);
+      // Ends in the new server's #general, ready to encrypt.
+      await createServer(alicePage, serverName);
       const alice = new ChannelPage(alicePage);
-      await alice.selectServer(serverName);
-      await alice.selectChannel('general');
 
       // Send a test message
       const msg = `Alice says hello ${ts()}`;
       await alice.sendMessage(msg);
       await alice.expectMessage(msg);
 
-      // Create invite and extract code
-      await alicePage.getByLabel('Invite people').click();
-      await expect(alicePage.getByText('Share this invite link')).toBeVisible({
-        timeout: 10_000,
-      });
-      const inviteText = await alicePage.locator('.font-mono').textContent();
-      // Extract just the 8-char code (strip URL and fragment)
-      const match = inviteText?.match(/\/invite\/([a-z0-9]{8})/i);
-      inviteCode = match?.[1]?.toLowerCase() ?? '';
-      expect(inviteCode.length).toBeGreaterThan(0);
-      await alicePage.getByRole('button', { name: 'Done' }).click();
+      // Create an invite (the code only: the link's fragment would carry
+      // the key bundle secret, and this journey tests joining without it)
+      inviteCode = await createInvite(alicePage);
     },
   );
 
@@ -101,43 +79,22 @@ test('Journey 7: Offline Key Distribution', async ({ browser }, testInfo) => {
     testInfo,
     'Bob joins server while Alice is offline',
     async () => {
-      await bobPage.goto('/');
-      await expect(
-        bobPage.getByRole('button', { name: 'Settings', exact: true }),
-      ).toBeVisible({ timeout: 15_000 });
-
-      // Join via invite code
-      await bobPage.getByLabel('Join server').click();
-      await expect(
-        bobPage.getByRole('heading', { name: 'Join a Server' }),
-      ).toBeVisible();
-      await bobPage.getByLabel('Invite Code').fill(inviteCode);
-      await bobPage.getByRole('button', { name: 'Preview' }).click();
-      await expect(bobPage.getByText(serverName)).toBeVisible({
-        timeout: 10_000,
-      });
-      await bobPage.getByRole('button', { name: 'Join Server' }).click();
+      await openApp(bobPage);
+      await joinServer(bobPage, inviteCode, serverName);
 
       // Navigate to general channel
       const bobChannel = new ChannelPage(bobPage);
       await bobChannel.selectServer(serverName);
       // Click channel but DON'T use selectChannel (it expects a composer).
       // Bob has no keys yet so the composer won't appear.
-      await bobChannel.ensureChannelsLoaded();
-      await bobPage
-        .locator('nav[aria-label="Channels"]')
-        .locator('[data-channel-type]')
-        .filter({ hasText: 'general' })
-        .click({ timeout: 10_000 });
+      await channelItem(bobPage, 'general').click();
 
       // Bob should see the "You're almost there" status bar instead of the composer
-      await expect(bobPage.getByText("You're almost there!")).toBeVisible({
-        timeout: 15_000,
-      });
+      await expect(bobPage.getByText("You're almost there!")).toBeVisible();
 
       // Composer should NOT be visible (no keys yet)
       const composer = bobPage.getByRole('textbox', { name: /message #/i });
-      await expect(composer).not.toBeVisible({ timeout: 5_000 });
+      await expect(composer).not.toBeVisible();
     },
   );
 
@@ -153,7 +110,7 @@ test('Journey 7: Offline Key Distribution', async ({ browser }, testInfo) => {
       // Wait for Alice's gateway to reconnect and redistribute keys.
       // Cooldown is 5s, so keys should arrive quickly after reconnect.
       const composer = bobPage.getByRole('textbox', { name: /message #/i });
-      await expect(composer).toBeVisible({ timeout: 15_000 });
+      await expect(composer).toBeVisible();
 
       // The "You're almost there" bar should be gone
       await expect(bobPage.getByText("You're almost there!")).not.toBeVisible();
