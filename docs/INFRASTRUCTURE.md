@@ -17,9 +17,9 @@ Infrastructure services managed via `deploy/docker/docker-compose.yml`:
 | PostgreSQL | `postgres:16-alpine` | 5432 |
 | ScyllaDB | `scylladb/scylla:6.2` | 9042 |
 | Redis | `redis:7-alpine` | 6379 |
-| NATS | `nats:2.10-alpine` | 4222, 8222 |
-| MinIO (S3) | `minio/minio` | 9000, 9001 |
-| LiveKit | `livekit/livekit-server` | 7880, 7881, 7882/udp |
+| NATS | `nats:2.15.3-alpine` | 4222, 8222 |
+| MinIO (S3) | `minio/minio:RELEASE.2025-09-07T16-13-09Z` (see below) | 9000, 9001 |
+| LiveKit | `livekit/livekit-server:v1.13.11` | 7880, 7881, 7882/udp |
 
 All services have health checks configured. The `notification` service (port 8086) requires `MEZA_VAPID_PUBLIC_KEY` and `MEZA_VAPID_PRIVATE_KEY` for Web Push.
 
@@ -29,10 +29,15 @@ and Vite on 4080. These and the infrastructure ports above are defaults: a
 worktree gets its own block (see
 [Running more than one stack](#running-more-than-one-stack)).
 
-The MinIO and LiveKit images are unpinned and float on `latest`, so a fresh
-pull can change their behavior.
+NATS, MinIO and LiveKit are pinned by tag and digest, and Dependabot's
+`docker-compose` entry proposes updates after a seven-day cooldown. MinIO no
+longer publishes community images: `minio/minio` is pinned to its last release,
+Docker Hub no longer serves it, and Dependabot ignores it. A machine without
+that image cached can't start the stack until MinIO is replaced with an S3
+server that is still published.
 
-The NATS broker is the `nats:2.10-alpine` image above. The
+The NATS broker is the `nats:2.15.3-alpine` image above, the same release as
+the embedded test broker. The
 `github.com/nats-io/nats-server/v2` module in `server/go.mod` is only an
 embedded test broker (`server/internal/testutil`). Upgrading the Go module
 does not change the broker that services connect to, and vice versa.
@@ -213,7 +218,7 @@ JSON structured logs shipped to Loki via Promtail.
 Configured at `.github/workflows/ci.yml`:
 
 - **server-test** — `go vet` + `go test -race` (installs libvips-dev), then `govulncheck` at the version pinned in `tools/go.mod`. A scan that exits with findings fails the job; a panic gives no verdict, not a clean result.
-- **server-build** — `go build ./...`
+- **server-build** — `scripts/check-go-version.sh` (the `golang` images in `deploy/docker/Dockerfile*` and `tools/go.mod` match `server/go.mod`), then `go build ./...`
 - **codegen** — runs `scripts/gen.sh` (`task gen`) and fails if `server/gen`, `client/gen` or the generated client permission bits differ from what is committed
 - **client-test** — `pnpm test`, `pnpm check:all` (TypeScript across root, e2e, desktop main/preload, landing and `scripts/seed`), `pnpm lint` (Biome, warnings fail)
 - **web-build** — `pnpm --filter @meza/web... build`, as `Dockerfile.client` runs it

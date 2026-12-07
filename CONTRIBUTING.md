@@ -178,7 +178,9 @@ dependency changes follow the same rules:
   protobuf and Connect versions must move in client and seed together (see
   [docs/CLIENT.md](docs/CLIENT.md#toolchain-map)).
 - **Platform floors are deliberate.** Capacitor 7 (iOS 14, Android API 23) and
-  macOS 13 for Electron. Raise them only as an explicit decision.
+  macOS 13 for Electron. Raise them only as an explicit decision. Dependabot
+  ignores major bumps of `@capacitor/*`, `@capawesome/*` and `electron`, and
+  the web build pins `build.target` to Safari 14 / iOS 14.
 
 CI doesn't build Android/iOS packages or exercise `scripts/seed`, so check
 those paths by hand when a dependency touches them.

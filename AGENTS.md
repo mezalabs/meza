@@ -139,6 +139,8 @@ regenerate; don't edit the `.gen.ts` file.
 - **Platform floors are deliberate.** Capacitor stays on 7.x for iOS 14 and
   Android API 23. Electron 45 requires macOS 13, and the updater feed guard
   keeps older macOS off it. Don't raise a floor as a side effect of an upgrade.
+  Dependabot ignores their majors, and `packages/web/vite.config.ts` pins
+  `build.target` to Safari 14 / iOS 14; keep both when upgrading Vite.
 - CI doesn't build Android/iOS packages or run `scripts/seed`, so a green
   Dependabot PR proves nothing for those paths.
 

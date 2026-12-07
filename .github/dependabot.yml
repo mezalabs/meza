@@ -40,6 +40,16 @@ updates:
         update-types:
           - minor
           - patch
+    # Platform floors (AGENTS.md): Capacitor 7 keeps iOS 14 and Android API 23,
+    # and Electron's major sets the oldest macOS. Raise them on purpose, not
+    # through a Dependabot bump. Capacitor plugins move majors with Capacitor.
+    ignore:
+      - dependency-name: "@capacitor/*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@capawesome/*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "electron"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: npm
     directory: /scripts/seed
@@ -48,3 +58,16 @@ updates:
     schedule:
       interval: monthly
     open-pull-requests-limit: 3
+
+  # Images in the dev stack (deploy/docker/docker-compose.yml). Dependabot
+  # updates the tag and the pinned digest together.
+  - package-ecosystem: docker-compose
+    directory: /deploy/docker
+    cooldown:
+      default-days: 7
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 3
+    ignore:
+      # No longer published; see the comment on the minio service.
+      - dependency-name: "minio/minio"
