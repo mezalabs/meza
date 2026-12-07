@@ -334,16 +334,14 @@ test('Journey 1: Setup', async ({ browser }, testInfo) => {
     await charlieCtx.close();
   });
 
-  // Save recovery phrase for Journey 5
-  await testInfo.attach('alice-recovery-phrase', {
-    contentType: 'text/plain',
-    body: aliceRecoveryPhrase,
-  });
-
-  // Write recovery phrase to a file so Journey 5 can access it
+  // Hand the recovery phrase to Journey 5 through an owner-only file. It is
+  // never attached to the report: reporters print text attachments to the
+  // console and CI logs.
   const fs = await import('node:fs');
-  fs.mkdirSync('.auth', { recursive: true });
-  fs.writeFileSync('.auth/alice-recovery-phrase.txt', aliceRecoveryPhrase);
+  fs.mkdirSync('.auth', { recursive: true, mode: 0o700 });
+  const phraseFile = '.auth/alice-recovery-phrase.txt';
+  fs.rmSync(phraseFile, { force: true });
+  fs.writeFileSync(phraseFile, aliceRecoveryPhrase, { mode: 0o600 });
 
   await aliceCtx.close();
   reportFailures();
