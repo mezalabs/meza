@@ -6,7 +6,7 @@ services:
   # ── Infrastructure ──────────────────────────────────────────────
 
   postgres:
-    image: postgres:16-alpine
+    image: postgres:19-alpine
     ports:
       - "${MEZA_POSTGRES_PORT:-5432}:5432"
     environment:
