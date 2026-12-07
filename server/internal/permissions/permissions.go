@@ -6,12 +6,12 @@ package permissions
 // copied to the client by go generate: one with a single bit is a permission,
 // one with several is a mask. Keep other constants untyped or in another file.
 const (
-	KickMembers    int64 = 1 << 0
-	BanMembers     int64 = 1 << 1
-	ManageRoles    int64 = 1 << 2
-	Administrator  int64 = 1 << 3
-	ManageEmojis   int64 = 1 << 4
-	ManageChannels int64 = 1 << 5
+	KickMembers      int64 = 1 << 0
+	BanMembers       int64 = 1 << 1
+	ManageRoles      int64 = 1 << 2
+	Administrator    int64 = 1 << 3
+	ManageEmojis     int64 = 1 << 4
+	ManageChannels   int64 = 1 << 5
 	ManageMessages   int64 = 1 << 6
 	TimeoutMembers   int64 = 1 << 7
 	ViewAuditLog     int64 = 1 << 8
@@ -39,6 +39,11 @@ const (
 	ManageNicknames    int64 = 1 << 28 // others' nicknames
 	ManageWebhooks     int64 = 1 << 29 // create/edit/delete webhooks
 	ManageReports      int64 = 1 << 30 // view + resolve in-app content reports
+	// ManageSpace lets a member curate a channel's Space: create folders,
+	// file inbox items, rename, move and remove kept files. Channel-scoped
+	// so a server can name curators per channel; never granted to
+	// @everyone by default. Enabling a Space stays under ManageChannels.
+	ManageSpace int64 = 1 << 31
 
 	// AllPermissions is the union of all defined permissions.
 	AllPermissions = KickMembers | BanMembers | ManageRoles | Administrator |
@@ -48,7 +53,7 @@ const (
 		ManageServer | CreateInvite | EmbedLinks | AttachFiles |
 		ReadMessageHistory | UseExternalEmojis | Speak | MuteMembers |
 		DeafenMembers | MoveMembers | ChangeNickname | ManageNicknames |
-		ManageWebhooks | ManageReports
+		ManageWebhooks | ManageReports | ManageSpace
 
 	// ChannelScopedPermissions contains the bits valid in permission overrides.
 	// Server-wide permissions (NOT overridable per-channel):
@@ -59,7 +64,7 @@ const (
 		ManageSoundboard | AddReactions | ViewChannel | SendMessages |
 		Connect | MentionEveryone | ManageEmojis | EmbedLinks | AttachFiles |
 		ReadMessageHistory | UseExternalEmojis | Speak | MuteMembers |
-		DeafenMembers | MoveMembers | ManageWebhooks
+		DeafenMembers | MoveMembers | ManageWebhooks | ManageSpace
 
 	// DefaultEveryonePermissions is the default permission set for the @everyone role.
 	DefaultEveryonePermissions = ViewChannel | SendMessages | Connect | Speak |

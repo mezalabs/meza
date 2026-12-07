@@ -12,6 +12,7 @@ import { ArrowLeftIcon } from '@phosphor-icons/react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useMobile } from '../../hooks/useMobile.ts';
 import { closeChannelPanes } from '../../stores/tiling.ts';
+import { SpaceSettingsSection } from '../spaces/SpaceSettingsSection.tsx';
 import { ChannelOverrideEditor } from './ChannelOverrideEditor.tsx';
 import { ChannelOverviewSection } from './ChannelOverviewSection.tsx';
 import { EffectivePermissionsViewer } from './EffectivePermissionsViewer.tsx';
@@ -29,6 +30,7 @@ const ALL_SECTIONS: SectionDef[] = [
   { id: 'permissions', label: 'Permissions', perm: 'manageRoles' },
   { id: 'effective', label: 'Effective Permissions', perm: 'manageRoles' },
   { id: 'webhooks', label: 'Webhooks', perm: 'manageWebhooks', textOnly: true },
+  { id: 'space', label: 'Space', perm: 'manageChannels', textOnly: true },
   { id: 'danger', label: 'Danger Zone', perm: 'manageChannels' },
 ];
 
@@ -229,6 +231,8 @@ function renderChannelSettingsContent(
       );
     case 'webhooks':
       return <WebhooksSection serverId={serverId} channelId={channelId} />;
+    case 'space':
+      return <SpaceSettingsSection channelId={channelId} />;
     case 'danger':
       return channel ? (
         <DangerZoneSection

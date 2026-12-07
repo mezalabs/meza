@@ -26,6 +26,8 @@ import { CategorySettingsView } from '../settings/CategorySettingsView.tsx';
 import { ChannelSettingsView } from '../settings/ChannelSettingsView.tsx';
 import { ServerSettingsView } from '../settings/ServerSettingsView.tsx';
 import { SettingsView } from '../settings/SettingsView.tsx';
+import { OpenSpaceButton } from '../spaces/OpenSpaceButton.tsx';
+import { SpacePane } from '../spaces/SpacePane.tsx';
 import { MobileVoiceBar } from '../voice/MobileVoiceBar.tsx';
 import { PersistentVoiceConnection } from '../voice/PersistentVoiceConnection.tsx';
 import { ScreenSharePane } from '../voice/ScreenSharePane.tsx';
@@ -143,6 +145,7 @@ export function MobileShell() {
                   onTogglePins={() => setShowPins((p) => !p)}
                   onOpenMembers={() => openMobileOverlay('members')}
                   onOpenSearch={() => openMobileOverlay('search')}
+                  onOpenSpace={() => openMobileOverlay('space')}
                 />
               )}
             </MobileSlideOver>
@@ -193,6 +196,20 @@ export function MobileShell() {
         </MobileOverlay>
 
         <MobileOverlay
+          open={mobileOverlay === 'space'}
+          onClose={closeMobileOverlay}
+          title="Space"
+        >
+          {mobileActiveChannel?.type === 'channel' && (
+            <SpacePane
+              key={mobileActiveChannel.channelId}
+              channelId={mobileActiveChannel.channelId}
+              onNavigateAway={closeMobileOverlay}
+            />
+          )}
+        </MobileOverlay>
+
+        <MobileOverlay
           open={mobileOverlay === 'settings'}
           onClose={closeMobileOverlay}
           title="Settings"
@@ -217,6 +234,7 @@ function MobileChannelContent({
   onTogglePins,
   onOpenMembers,
   onOpenSearch,
+  onOpenSpace,
 }: {
   content: PaneContent;
   onBack: () => void;
@@ -224,6 +242,7 @@ function MobileChannelContent({
   onTogglePins: () => void;
   onOpenMembers: () => void;
   onOpenSearch: () => void;
+  onOpenSpace: () => void;
 }) {
   const channelName = useContentLabel(content);
 
@@ -262,6 +281,12 @@ function MobileChannelContent({
             >
               <PushPinIcon size={20} aria-hidden="true" />
             </button>
+            {content.type === 'channel' && (
+              <OpenSpaceButton
+                channelId={content.channelId}
+                onOpen={onOpenSpace}
+              />
+            )}
             {content.type === 'channel' && (
               <button
                 type="button"
@@ -397,6 +422,13 @@ function renderMobileContent(
       return <MessageRequestsPane />;
     case 'friends':
       return <FriendsPane tab={content.tab} />;
+    case 'space':
+      return (
+        <SpacePane
+          channelId={content.channelId}
+          initialFolderId={content.folderId}
+        />
+      );
     case 'search':
       return (
         <SearchPane
@@ -447,6 +479,8 @@ function useContentLabel(content: PaneContent): string {
       return 'Profile';
     case 'search':
       return 'Search';
+    case 'space':
+      return 'Space';
     case 'serverOnboarding':
       return 'Welcome';
     case 'getStarted':

@@ -147,6 +147,8 @@ Channel keys are versioned for availability, not for forward secrecy. Versioning
 
 `RotateChannelKey` uses optimistic concurrency (expected version check) and retries once on version conflict. Up to 3 key versions are retained per channel in the local cache.
 
+Versions pushed out of that cache are kept in a bounded, memory-only historical cache (64 keys) so older files — notably Space files kept after many rotations — stay decryptable within a session. When a file was wrapped with a version this device has no envelope for, decryption fails with `ChannelKeyUnavailableError` and the UI shows "key unavailable"; there is no plaintext fallback.
+
 ---
 
 ## Voice & Video E2EE
@@ -391,6 +393,18 @@ MLS-era stores (`provider-state`, `mls-groups`) are automatically deleted on upg
 | Channel key envelopes | ECIES-wrapped | No (needs recipient's private key) |
 | Message content | Yes (AES-256-GCM) | No |
 | Message metadata | No | Yes (sender, channel, timestamp, key_version) |
+| Attachment bytes | Yes (AES-256-GCM, per-file key wrapped with the channel key) | No |
+| Space file and folder names, folder tree | No | Yes (see below) |
+
+### Spaces: what is not encrypted
+
+A channel Space is an index over the channel's encrypted attachments. File **contents** use exactly the attachment encryption above, and a file filed into a Space keeps its original per-file key. The index itself is server-visible so the server can enforce unique names, folder moves, and cycles:
+
+- display names of files and folders, and the folder structure
+- which attachment each file entry points at, its size and content type
+- who filed or uploaded an entry, and when
+
+Turning a Space on shows this trade-off in the confirmation, and the name dialogs repeat it. Shares of Space files carry only entry IDs (and the name at share time) inside the encrypted message, never a key. Download URLs are issued only after a fresh `ViewChannel` + `ReadMessageHistory` check against a live reference.
 
 ---
 

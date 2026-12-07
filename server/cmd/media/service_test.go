@@ -130,14 +130,15 @@ func (m *mockMediaStore) LinkAttachments(_ context.Context, ids []string, channe
 	return nil
 }
 
-func (m *mockMediaStore) FindUnlinkedAttachments(_ context.Context, olderThan time.Time, limit int) ([]*models.Attachment, error) {
+func (m *mockMediaStore) ClaimUnlinkedAttachments(_ context.Context, olderThan time.Time, limit int) ([]*models.Attachment, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var unlinked []*models.Attachment
 	for _, a := range m.attachments {
-		if a.Status == models.AttachmentStatusCompleted && a.LinkedAt == nil &&
+		if a.Status == models.AttachmentStatusCompleted && a.LinkedAt == nil && !a.SpaceTracked &&
 			a.UploadPurpose == "chat_attachment" &&
 			a.CompletedAt != nil && a.CompletedAt.Before(olderThan) {
+			a.Status = models.AttachmentStatusDeleting
 			unlinked = append(unlinked, a)
 			if len(unlinked) >= limit {
 				break
@@ -145,6 +146,24 @@ func (m *mockMediaStore) FindUnlinkedAttachments(_ context.Context, olderThan ti
 		}
 	}
 	return unlinked, nil
+}
+
+func (m *mockMediaStore) ClaimReleasedAttachments(context.Context, time.Time, int) ([]*models.Attachment, error) {
+	return nil, nil
+}
+
+func (m *mockMediaStore) FindStaleDeletingAttachments(context.Context, time.Time, int) ([]*models.Attachment, error) {
+	return nil, nil
+}
+
+func (m *mockMediaStore) DeleteClaimedAttachment(ctx context.Context, id string) error {
+	m.mu.Lock()
+	a, ok := m.attachments[id]
+	m.mu.Unlock()
+	if !ok || a.Status != models.AttachmentStatusDeleting {
+		return nil
+	}
+	return m.DeleteAttachment(ctx, id)
 }
 
 func (m *mockMediaStore) NullifyChannelAttachments(_ context.Context, channelID string) error {
@@ -628,8 +647,32 @@ func TestCleanupOrphans(t *testing.T) {
 		Status: models.AttachmentStatusCompleted,
 	}
 
+	old := time.Now().Add(-48 * time.Hour)
+	mockStore.attachments["unlinked-1"] = &models.Attachment{
+		ID:            "unlinked-1",
+		Status:        models.AttachmentStatusCompleted,
+		UploadPurpose: "chat_attachment",
+		CompletedAt:   &old,
+	}
+	mockStore.attachments["space-1"] = &models.Attachment{
+		ID:            "space-1",
+		Status:        models.AttachmentStatusCompleted,
+		UploadPurpose: "chat_attachment",
+		CompletedAt:   &old,
+		SpaceTracked:  true,
+	}
+
 	// Run cleanup — S3 client is nil but ObjectKey is empty, so no S3 call.
 	cleanupOrphans(context.Background(), mockStore, nil)
+
+	if _, err := mockStore.GetAttachment(context.Background(), "unlinked-1"); err == nil {
+		t.Error("expected never-linked unlinked-1 to be deleted")
+	}
+	// A pending Space capture has linked_at NULL but must not be collected
+	// as an abandoned upload.
+	if _, err := mockStore.GetAttachment(context.Background(), "space-1"); err != nil {
+		t.Error("expected space-tracked space-1 to survive never-linked cleanup")
+	}
 
 	if _, err := mockStore.GetAttachment(context.Background(), "orphan-1"); err == nil {
 		t.Error("expected orphan-1 to be deleted")

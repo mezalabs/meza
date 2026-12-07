@@ -33,6 +33,7 @@ export const Permissions = {
   MANAGE_NICKNAMES: 1n << 28n,
   MANAGE_WEBHOOKS: 1n << 29n,
   MANAGE_REPORTS: 1n << 30n,
+  MANAGE_SPACE: 1n << 31n,
 } as const;
 
 /** AllPermissions in permissions.go. */
@@ -67,7 +68,8 @@ export const ALL_PERMISSIONS =
   Permissions.CHANGE_NICKNAME |
   Permissions.MANAGE_NICKNAMES |
   Permissions.MANAGE_WEBHOOKS |
-  Permissions.MANAGE_REPORTS;
+  Permissions.MANAGE_REPORTS |
+  Permissions.MANAGE_SPACE;
 
 /** ChannelScopedPermissions in permissions.go. */
 export const CHANNEL_SCOPED_PERMISSIONS =
@@ -89,7 +91,8 @@ export const CHANNEL_SCOPED_PERMISSIONS =
   Permissions.MUTE_MEMBERS |
   Permissions.DEAFEN_MEMBERS |
   Permissions.MOVE_MEMBERS |
-  Permissions.MANAGE_WEBHOOKS;
+  Permissions.MANAGE_WEBHOOKS |
+  Permissions.MANAGE_SPACE;
 
 /** DefaultEveryonePermissions in permissions.go. */
 export const DEFAULT_EVERYONE_PERMISSIONS =

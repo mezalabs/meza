@@ -491,6 +491,32 @@ type MediaAccessChecker interface {
 	CheckAttachmentAccess(ctx context.Context, attachment *models.Attachment, userID string) error
 }
 
+// SpaceStorer provides access to Spaces: the channel file index, its tree,
+// and the message references that decide how long a captured file lives.
+type SpaceStorer interface {
+	EnableSpace(ctx context.Context, channelID, actorID string) (*models.ChannelSpace, bool, error)
+	DisableSpace(ctx context.Context, channelID string) (*models.ChannelSpace, bool, error)
+	GetSpace(ctx context.Context, channelID string) (*models.ChannelSpace, error)
+	GetEntry(ctx context.Context, channelID, entryID string) (*models.SpaceEntry, error)
+	ListFolder(ctx context.Context, channelID, folderID, cursor string, limit int) (*models.SpaceEntry, []*models.SpaceEntry, string, error)
+	GetAncestors(ctx context.Context, channelID, entryID string) ([]*models.SpaceEntry, error)
+	ResolveEntries(ctx context.Context, channelID string, ids []string) (map[string]*models.SpaceEntry, error)
+	CreateFolder(ctx context.Context, channelID, parentID, name, creatorID string) (*SpaceMutation, error)
+	AttachUpload(ctx context.Context, p SpaceAttachUploadParams) (*SpaceMutation, error)
+	MoveEntry(ctx context.Context, p SpaceMoveParams) (*SpaceMutation, error)
+	RenameEntry(ctx context.Context, channelID, entryID string, expectedVersion int64, name string) (*SpaceMutation, error)
+	RemoveEntry(ctx context.Context, channelID, entryID string, expectedVersion int64) (*SpaceMutation, error)
+	ReserveCapture(ctx context.Context, channelID, messageID, authorID string, attachmentIDs []string) (bool, error)
+	FinalizeCapture(ctx context.Context, channelID, messageID string) (*SpaceMutation, error)
+	AbandonCapture(ctx context.Context, channelID, messageID string) error
+	BeginSourceDeletion(ctx context.Context, channelID, messageID string) (bool, *SpaceMutation, error)
+	CompleteSourceDeletion(ctx context.Context, channelID, messageID string) error
+	ListUnsettled(ctx context.Context, olderThan time.Time, limit int) ([]models.SpaceUnsettledMessage, error)
+	TouchUnsettled(ctx context.Context, channelID, messageID string) error
+	OldestUnsettledAge(ctx context.Context) (time.Duration, error)
+	ReleaseChannel(ctx context.Context, channelID string) error
+}
+
 // MediaStorer provides access to attachment data in Postgres.
 type MediaStorer interface {
 	CreateAttachment(ctx context.Context, attachment *models.Attachment) (*models.Attachment, error)
@@ -503,6 +529,9 @@ type MediaStorer interface {
 	FindOrphanedUploads(ctx context.Context, before time.Time, limit int) ([]*models.Attachment, error)
 	ResetAttachmentToPending(ctx context.Context, id string) error
 	LinkAttachments(ctx context.Context, ids []string, channelID string) error
-	FindUnlinkedAttachments(ctx context.Context, olderThan time.Time, limit int) ([]*models.Attachment, error)
+	ClaimUnlinkedAttachments(ctx context.Context, olderThan time.Time, limit int) ([]*models.Attachment, error)
+	ClaimReleasedAttachments(ctx context.Context, releasedBefore time.Time, limit int) ([]*models.Attachment, error)
+	FindStaleDeletingAttachments(ctx context.Context, before time.Time, limit int) ([]*models.Attachment, error)
+	DeleteClaimedAttachment(ctx context.Context, id string) error
 	NullifyChannelAttachments(ctx context.Context, channelID string) error
 }

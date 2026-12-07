@@ -1,10 +1,12 @@
-import { deleteMessage } from '@meza/core';
+import { deleteMessage, useSpaceStore } from '@meza/core';
 import * as Dialog from '@radix-ui/react-dialog';
 import { useState } from 'react';
 
 interface DeleteMessageDialogProps {
   channelId: string;
   messageId: string;
+  /** The message carries files; a channel Space may have filed them. */
+  hasAttachments?: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }
@@ -12,9 +14,13 @@ interface DeleteMessageDialogProps {
 export function DeleteMessageDialog({
   channelId,
   messageId,
+  hasAttachments = false,
   open,
   onOpenChange,
 }: DeleteMessageDialogProps) {
+  const spaceOn = useSpaceStore(
+    (s) => !!s.byChannel[channelId]?.space?.enabled,
+  );
   const [isDeleting, setIsDeleting] = useState(false);
   const [error, setError] = useState('');
 
@@ -53,6 +59,15 @@ export function DeleteMessageDialog({
             Are you sure you want to delete this message? This action cannot be
             undone.
           </p>
+          {hasAttachments && spaceOn && (
+            <p
+              className="mt-2 text-sm text-text-muted"
+              data-testid="delete-space-note"
+            >
+              Its files are removed from this channel's Space /uploads. Any copy
+              already filed into a Space folder will remain there.
+            </p>
+          )}
 
           {error && <p className="mt-2 text-xs text-error">{error}</p>}
 

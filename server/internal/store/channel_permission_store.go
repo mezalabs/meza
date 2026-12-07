@@ -32,11 +32,60 @@ func (s *ChannelPermissionStore) HasViewChannel(ctx context.Context, userID, cha
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 
+	effective, isDM, err := s.resolveEffective(ctx, userID, channelID)
+	if err != nil || isDM {
+		// For DMs, resolveEffective reports participation as ViewChannel.
+		return effective != 0, err
+	}
+	return permissions.Has(effective, permissions.ViewChannel), nil
+}
+
+// CanReadChannelHistory reports whether the user may read a server channel's
+// history right now: ViewChannel and ReadMessageHistory, and for a private
+// channel, channel membership, ownership or Administrator. It is uncached on
+// purpose; Space downloads use it so a revoked reader loses access at once.
+func (s *ChannelPermissionStore) CanReadChannelHistory(ctx context.Context, userID, channelID string) (bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+
+	effective, isDM, err := s.resolveEffective(ctx, userID, channelID)
+	if err != nil || isDM || effective == 0 {
+		return false, err
+	}
+	if !permissions.Has(effective, permissions.ViewChannel) || !permissions.Has(effective, permissions.ReadMessageHistory) {
+		return false, nil
+	}
+	var private, member, owner bool
+	err = s.pool.QueryRow(ctx,
+		`SELECT c.is_private,
+		        EXISTS(SELECT 1 FROM channel_members cm WHERE cm.channel_id = c.id AND cm.user_id = $2),
+		        s.owner_id = $2
+		   FROM channels c JOIN servers s ON s.id = c.server_id
+		  WHERE c.id = $1`, channelID, userID).Scan(&private, &member, &owner)
+	if err != nil {
+		if err == pgx.ErrNoRows {
+			return false, nil
+		}
+		return false, fmt.Errorf("lookup channel privacy: %w", err)
+	}
+	if !private || member || owner {
+		return true, nil
+	}
+	// Owners resolve to AllPermissions, which includes Administrator, so
+	// test the Administrator bit itself rather than through Has.
+	return effective&permissions.Administrator != 0, nil
+}
+
+// resolveEffective computes a user's effective permissions in a channel.
+// For a DM channel (no channels row) it returns isDM with effective set to
+// ViewChannel when the user participates and 0 otherwise.
+func (s *ChannelPermissionStore) resolveEffective(ctx context.Context, userID, channelID string) (effective int64, isDM bool, err error) {
+
 	// 1. Get channel metadata + server owner in a single query.
 	var serverID string
 	var channelGroupID *string
 	var ownerID string
-	err := s.pool.QueryRow(ctx,
+	err = s.pool.QueryRow(ctx,
 		`SELECT c.server_id, c.channel_group_id, s.owner_id
 		 FROM channels c
 		 JOIN servers s ON s.id = c.server_id
@@ -46,14 +95,18 @@ func (s *ChannelPermissionStore) HasViewChannel(ctx context.Context, userID, cha
 	if err != nil {
 		if err == pgx.ErrNoRows {
 			// DM channels don't have a row in channels -- check channel_members.
-			return s.isDMParticipant(ctx, channelID, userID)
+			ok, dmErr := s.isDMParticipant(ctx, channelID, userID)
+			if ok {
+				return permissions.ViewChannel, true, dmErr
+			}
+			return 0, true, dmErr
 		}
-		return false, fmt.Errorf("lookup channel server: %w", err)
+		return 0, false, fmt.Errorf("lookup channel server: %w", err)
 	}
 
 	// Owner bypass -- all permissions.
 	if ownerID == userID {
-		return true, nil
+		return permissions.AllPermissions, false, nil
 	}
 
 	// 2. Get member record (role IDs via member_roles join + timed_out_until)
@@ -73,9 +126,9 @@ func (s *ChannelPermissionStore) HasViewChannel(ctx context.Context, userID, cha
 	).Scan(&roleIDs, &timedOutUntil, &everyonePerms)
 	if err != nil {
 		if err == pgx.ErrNoRows {
-			return false, nil // Not a server member -- no access.
+			return 0, false, nil // Not a server member -- no access.
 		}
-		return false, fmt.Errorf("lookup member: %w", err)
+		return 0, false, fmt.Errorf("lookup member: %w", err)
 	}
 
 	// 3. Get permissions for the member's assigned roles.
@@ -86,18 +139,18 @@ func (s *ChannelPermissionStore) HasViewChannel(ctx context.Context, userID, cha
 			roleIDs, serverID,
 		)
 		if err != nil {
-			return false, fmt.Errorf("lookup role permissions: %w", err)
+			return 0, false, fmt.Errorf("lookup role permissions: %w", err)
 		}
 		defer rows.Close()
 		for rows.Next() {
 			var p int64
 			if err := rows.Scan(&p); err != nil {
-				return false, fmt.Errorf("scan role permission: %w", err)
+				return 0, false, fmt.Errorf("scan role permission: %w", err)
 			}
 			rolePerms = append(rolePerms, p)
 		}
 		if err := rows.Err(); err != nil {
-			return false, fmt.Errorf("iterate role permissions: %w", err)
+			return 0, false, fmt.Errorf("iterate role permissions: %w", err)
 		}
 	}
 
@@ -119,7 +172,7 @@ func (s *ChannelPermissionStore) HasViewChannel(ctx context.Context, userID, cha
 	allRoleIDs := append([]string{serverID}, roleIDs...)
 	overrides, err := s.getAllOverrides(ctx, channelID, channelGroupID, allRoleIDs, userID)
 	if err != nil {
-		return false, fmt.Errorf("lookup overrides: %w", err)
+		return 0, false, fmt.Errorf("lookup overrides: %w", err)
 	}
 	input.GroupRoleOverrides = overrides.GroupRoleOverrides
 	input.ChannelRoleOverrides = overrides.ChannelRoleOverrides
@@ -127,8 +180,7 @@ func (s *ChannelPermissionStore) HasViewChannel(ctx context.Context, userID, cha
 	input.ChannelUserOverride = overrides.ChannelUserOverride
 
 	// 6. Resolve.
-	effective := permissions.ResolveEffective(input, time.Now().Unix())
-	return permissions.Has(effective, permissions.ViewChannel), nil
+	return permissions.ResolveEffective(input, time.Now().Unix()), false, nil
 }
 
 type resolvedOverrides struct {

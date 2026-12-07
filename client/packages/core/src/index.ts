@@ -3,11 +3,16 @@ export type {
   FriendRequestEntry,
   ReplyEntry,
   Report,
+  Space,
+  SpaceCapabilities,
+  SpaceEntry,
 } from '@meza/gen/meza/v1/chat_pb.ts';
 export {
   ReportCategory,
   ReportStatus,
   ResolveAction,
+  SpaceEntryKind,
+  SpaceRetention,
 } from '@meza/gen/meza/v1/chat_pb.ts';
 export { UploadPurpose } from '@meza/gen/meza/v1/media_pb.ts';
 export type {
@@ -208,6 +213,27 @@ export {
   type StoredServer,
   type VoiceActivity,
 } from './api/profile.ts';
+// API — Spaces
+export {
+  clearSpaceResolveCache,
+  createSpaceFolder,
+  decryptSpaceAttachment,
+  describeSpaceError,
+  disableSpace,
+  enableSpace,
+  loadSpaceFolder,
+  moveSpaceEntry,
+  refreshOpenSpaces,
+  refreshSpace,
+  removeSpaceEntry,
+  renameSpaceEntry,
+  resolveSpaceEntries,
+  type SpaceErrorInfo,
+  SpaceErrorReason,
+  shareSpaceEntries,
+  spaceErrorInfo,
+  uploadToSpace,
+} from './api/spaces.ts';
 // API — voice
 export {
   getStreamPreviewToken,
@@ -235,7 +261,9 @@ export {
   base64ToUint8,
   bootstrapSession,
   buildMessageContent,
+  buildSpaceShareContent,
   type CachedKeyRecord,
+  ChannelKeyUnavailableError,
   cachePublicKey,
   clearChannelKeyCache,
   clearCryptoStorage,
@@ -292,6 +320,7 @@ export {
   loadAllVerifications,
   loadCachedChannelKeys,
   loadKeyBundle,
+  MAX_SPACE_REFS,
   markVerified,
   onCrossTabTeardown,
   onKeyChanged,
@@ -307,6 +336,7 @@ export {
   releaseBlobURL,
   restoreIdentity,
   rotateChannelKey,
+  type SpaceRef,
   safeParseMessageText,
   serializeIdentity,
   signMessage,
@@ -386,6 +416,15 @@ export * from './search/index.ts';
 // Sound
 export type { SoundType } from './sound/SoundManager.ts';
 export { soundManager } from './sound/SoundManager.ts';
+export {
+  describeSpaceNameProblem,
+  namesForDangerCheck,
+  SPACE_MAX_NAME_LENGTH,
+  type SpaceNameProblem,
+  spaceNameKey,
+  suggestFreeName,
+  validateSpaceName,
+} from './spaces/names.ts';
 // Stores
 export type {
   AudioSettingsActions,
@@ -498,6 +537,13 @@ export type { ServerActions, ServerState } from './store/servers.ts';
 export { useServerStore } from './store/servers.ts';
 export type { SoundActions, SoundState } from './store/sounds.ts';
 export { useSoundStore } from './store/sounds.ts';
+export type {
+  ChannelSpaceView,
+  SpaceActions,
+  SpaceFolderView,
+  SpaceState,
+} from './store/spaces.ts';
+export { useSpaceStore } from './store/spaces.ts';
 export type {
   ContentHint,
   ScreenSharePresetKey,

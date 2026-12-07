@@ -36,6 +36,57 @@ let cacheMaterial: (() => Promise<CacheMaterial>) | null = null;
 /** channelId → (version → channelKey) */
 const channelKeyCache = new Map<string, Map<number, Uint8Array>>();
 
+/**
+ * Older key versions fetched on demand, `${channelId}:${version}` → key.
+ * The main cache keeps only the newest few versions per channel, but a file
+ * kept in a Space can outlive many rotations. Memory only, bounded, LRU.
+ */
+const historicalKeyCache = new Map<string, Uint8Array>();
+const MAX_HISTORICAL_KEYS = 64;
+
+function rememberHistoricalKey(
+  channelId: string,
+  version: number,
+  key: Uint8Array,
+): void {
+  const id = `${channelId}:${version}`;
+  historicalKeyCache.delete(id);
+  historicalKeyCache.set(id, key);
+  while (historicalKeyCache.size > MAX_HISTORICAL_KEYS) {
+    const oldest = historicalKeyCache.keys().next().value;
+    if (oldest === undefined) break;
+    historicalKeyCache.delete(oldest);
+  }
+}
+
+function recallHistoricalKey(
+  channelId: string,
+  version: number,
+): Uint8Array | undefined {
+  const id = `${channelId}:${version}`;
+  const key = historicalKeyCache.get(id);
+  if (key) {
+    historicalKeyCache.delete(id);
+    historicalKeyCache.set(id, key);
+  }
+  return key;
+}
+
+/**
+ * Thrown when this device is not entitled to a channel key version (the
+ * server returned no envelope for it). Callers show "key unavailable";
+ * there is no fallback.
+ */
+export class ChannelKeyUnavailableError extends Error {
+  constructor(
+    readonly channelId: string,
+    readonly version: number,
+  ) {
+    super(`Channel key not available: ${channelId} v${version}`);
+    this.name = 'ChannelKeyUnavailableError';
+  }
+}
+
 let persistTimeout: ReturnType<typeof setTimeout> | null = null;
 const PERSIST_DEBOUNCE_MS = 100;
 
@@ -70,6 +121,7 @@ export function clearChannelKeyCache(): void {
     persistTimeout = null;
   }
   channelKeyCache.clear();
+  historicalKeyCache.clear();
   fetchInFlight.clear();
   lazyInitInFlight.clear();
   identityKeypair = null;
@@ -206,6 +258,10 @@ function setCachedKey(
       versions.length - MAX_VERSIONS_PER_CHANNEL,
     );
     for (const v of toRemove) {
+      // Keep evicted versions reachable in memory: a file kept in a Space
+      // can be encrypted under a version many rotations old.
+      const evicted = versionMap.get(v);
+      if (evicted) rememberHistoricalKey(channelId, v, evicted);
       versionMap.delete(v);
     }
   }
@@ -246,13 +302,19 @@ export async function getChannelKey(
     const key = versionMap.get(version);
     if (key) return key;
   }
+  const historical = recallHistoricalKey(channelId, version);
+  if (historical) return historical;
 
-  // Not in cache — fetch from server
+  // Not in cache — fetch from server. The fetch also records every
+  // version it unwraps in the historical cache, so a version older than
+  // the main cache keeps is still found.
   await fetchAndCacheChannelKeys(channelId);
 
-  const key = channelKeyCache.get(channelId)?.get(version);
+  const key =
+    channelKeyCache.get(channelId)?.get(version) ??
+    recallHistoricalKey(channelId, version);
   if (!key) {
-    throw new Error(`Channel key not available: ${channelId} v${version}`);
+    throw new ChannelKeyUnavailableError(channelId, version);
   }
   return key;
 }

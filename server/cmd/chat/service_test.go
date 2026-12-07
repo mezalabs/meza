@@ -13,6 +13,7 @@ import (
 
 	"connectrpc.com/connect"
 	"github.com/alicebob/miniredis/v2"
+	"github.com/gocql/gocql"
 	"github.com/redis/go-redis/v9"
 	"google.golang.org/protobuf/proto"
 
@@ -509,7 +510,7 @@ func (m *mockMessageStore) GetMessage(_ context.Context, channelID, messageID st
 			return msg, nil
 		}
 	}
-	return nil, fmt.Errorf("message not found")
+	return nil, fmt.Errorf("message not found: %w", gocql.ErrNotFound)
 }
 
 func (m *mockMessageStore) GetMessages(_ context.Context, channelID string, opts store.GetMessagesOpts) ([]*models.Message, bool, error) {
@@ -1157,9 +1158,16 @@ func (m *mockMediaStore) LinkAttachments(_ context.Context, ids []string, channe
 	}
 	return nil
 }
-func (m *mockMediaStore) FindUnlinkedAttachments(context.Context, time.Time, int) ([]*models.Attachment, error) {
+func (m *mockMediaStore) ClaimUnlinkedAttachments(context.Context, time.Time, int) ([]*models.Attachment, error) {
 	return nil, nil
 }
+func (m *mockMediaStore) ClaimReleasedAttachments(context.Context, time.Time, int) ([]*models.Attachment, error) {
+	return nil, nil
+}
+func (m *mockMediaStore) FindStaleDeletingAttachments(context.Context, time.Time, int) ([]*models.Attachment, error) {
+	return nil, nil
+}
+func (m *mockMediaStore) DeleteClaimedAttachment(context.Context, string) error { return nil }
 func (m *mockMediaStore) NullifyChannelAttachments(_ context.Context, channelID string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()

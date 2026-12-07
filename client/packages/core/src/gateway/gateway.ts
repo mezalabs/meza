@@ -23,6 +23,7 @@ import {
   getMyPresence,
   updatePresence,
 } from '../api/presence.ts';
+import { handleSpaceUpdate, refreshOpenSpaces } from '../api/spaces.ts';
 import {
   distributeKeyToMember,
   fetchAndCacheChannelKeys,
@@ -66,6 +67,7 @@ import { useReadStateStore } from '../store/read-state.ts';
 import { useRoleStore } from '../store/roles.ts';
 import { useServerStore } from '../store/servers.ts';
 import { useSoundStore } from '../store/sounds.ts';
+import { useSpaceStore } from '../store/spaces.ts';
 import { useTypingStore } from '../store/typing.ts';
 import { useUsersStore } from '../store/users.ts';
 import { useVoiceStore } from '../store/voice.ts';
@@ -546,6 +548,8 @@ function dispatch(op: GatewayOpCode, payload: Uint8Array) {
           useGatewayStore.getState().incrementReconnectCount();
           useTypingStore.getState().reset();
           usePresenceStore.getState().reset();
+          // Space events may have been missed while disconnected.
+          refreshOpenSpaces();
         }
         // E2EE: redistribute cached channel keys to all members.
         // Covers both initial connection (Bob opens a fresh tab while
@@ -779,6 +783,7 @@ function dispatch(op: GatewayOpCode, payload: Uint8Array) {
       ) {
         const { channelId } = event.payload.value;
         useChannelStore.getState().removeChannel(channelId);
+        useSpaceStore.getState().clearChannel(channelId);
         // Clean up typing throttle for the deleted channel
         typingThrottles.delete(channelId);
         // Disconnect voice if the deleted channel is the one we're connected to
@@ -996,6 +1001,14 @@ function dispatch(op: GatewayOpCode, payload: Uint8Array) {
       ) {
         const { serverId, channelGroupId } = event.payload.value;
         useChannelGroupStore.getState().removeGroup(serverId, channelGroupId);
+      } else if (event.payload.case === 'spaceUpdate' && event.payload.value) {
+        const { channelId, revision, affectedFolderIds, spaceChanged } =
+          event.payload.value;
+        handleSpaceUpdate(channelId, {
+          revision,
+          affectedFolderIds,
+          spaceChanged,
+        });
       } else if (
         event.payload.case === 'permissionsUpdated' &&
         event.payload.value
@@ -1005,6 +1018,9 @@ function dispatch(op: GatewayOpCode, payload: Uint8Array) {
         if (serverId) {
           fetchChannels(serverId).catch(() => {});
         }
+        // Space capabilities follow channel permissions; a reader who lost
+        // access gets an empty pane rather than stale names.
+        refreshOpenSpaces();
       } else if (
         event.payload.case === 'permissionOverrideUpdate' &&
         event.payload.value
@@ -1018,6 +1034,7 @@ function dispatch(op: GatewayOpCode, payload: Uint8Array) {
         if (serverId) {
           fetchChannels(serverId).catch(() => {});
         }
+        refreshOpenSpaces();
       } else if (
         event.payload.case === 'permissionOverrideDelete' &&
         event.payload.value
@@ -1033,6 +1050,7 @@ function dispatch(op: GatewayOpCode, payload: Uint8Array) {
               .removeOverride(targetId, match.roleId, match.userId);
           }
         }
+        refreshOpenSpaces();
         if (serverId) {
           fetchChannels(serverId).catch(() => {});
         }

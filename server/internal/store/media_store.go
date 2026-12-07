@@ -23,14 +23,14 @@ func NewMediaStore(pool *pgxpool.Pool) *MediaStore {
 }
 
 // attachmentColumns is the canonical column list for attachment queries.
-const attachmentColumns = `id, uploader_id, upload_purpose, object_key, thumbnail_key, filename, content_type, original_content_type, size_bytes, width, height, status, micro_thumbnail_data, encrypted_key, is_spoiler, channel_id, created_at, updated_at, completed_at, expires_at, linked_at`
+const attachmentColumns = `id, uploader_id, upload_purpose, object_key, thumbnail_key, filename, content_type, original_content_type, size_bytes, width, height, status, micro_thumbnail_data, encrypted_key, is_spoiler, channel_id, created_at, updated_at, completed_at, expires_at, linked_at, space_tracked`
 
 func scanAttachment(row interface{ Scan(dest ...any) error }, a *models.Attachment) error {
 	return row.Scan(
 		&a.ID, &a.UploaderID, &a.UploadPurpose, &a.ObjectKey, &a.ThumbnailKey,
 		&a.Filename, &a.ContentType, &a.OriginalContentType, &a.SizeBytes, &a.Width, &a.Height,
 		&a.Status, &a.MicroThumbnailData, &a.EncryptedKey, &a.IsSpoiler, &a.ChannelID, &a.CreatedAt, &a.UpdatedAt, &a.CompletedAt, &a.ExpiresAt,
-		&a.LinkedAt,
+		&a.LinkedAt, &a.SpaceTracked,
 	)
 }
 
@@ -173,7 +173,11 @@ func (s *MediaStore) ResetAttachmentToPending(ctx context.Context, id string) er
 
 	_, err := s.pool.Exec(ctx,
 		`UPDATE attachments SET status = 'pending', expires_at = now() + interval '2 hours', updated_at = now()
-		 WHERE id = $1 AND status = 'completed'`,
+		 WHERE id = $1 AND status = 'completed'
+		   -- Never revive a file another message or a Space still holds:
+		   -- linked means an earlier message owns it; tracked means a
+		   -- Space entry or live reference does.
+		   AND linked_at IS NULL AND NOT space_tracked`,
 		id,
 	)
 	if err != nil {
@@ -200,14 +204,16 @@ func (s *MediaStore) LinkAttachments(ctx context.Context, ids []string, channelI
 }
 
 // NullifyChannelAttachments sets channel_id to NULL for all attachments
-// linked to the given channel. Called when a channel is deleted so that
+// linked to the given channel. Space-tracked attachments are skipped: they
+// are released through their references and must never reach the legacy
+// null-channel access path. Called when a channel is deleted so that
 // access checks don't reference a non-existent channel.
 func (s *MediaStore) NullifyChannelAttachments(ctx context.Context, channelID string) error {
 	ctx, cancel := context.WithTimeout(ctx, defaultQueryTimeout)
 	defer cancel()
 
 	_, err := s.pool.Exec(ctx,
-		`UPDATE attachments SET channel_id = NULL WHERE channel_id = $1`,
+		`UPDATE attachments SET channel_id = NULL WHERE channel_id = $1 AND NOT space_tracked`,
 		channelID,
 	)
 	if err != nil {
@@ -216,33 +222,128 @@ func (s *MediaStore) NullifyChannelAttachments(ctx context.Context, channelID st
 	return nil
 }
 
-func (s *MediaStore) FindUnlinkedAttachments(ctx context.Context, olderThan time.Time, limit int) ([]*models.Attachment, error) {
+// ClaimUnlinkedAttachments claims completed chat uploads that were never
+// linked to a message or a Space, moving them to 'deleting' so a concurrent
+// send or Space attach (which require 'completed') can no longer take them.
+// The caller deletes the objects, then the rows.
+func (s *MediaStore) ClaimUnlinkedAttachments(ctx context.Context, olderThan time.Time, limit int) ([]*models.Attachment, error) {
 	ctx, cancel := context.WithTimeout(ctx, defaultQueryTimeout)
 	defer cancel()
 
 	rows, err := s.pool.Query(ctx,
-		`SELECT `+attachmentColumns+`
-		 FROM attachments
-		 WHERE status = 'completed' AND linked_at IS NULL AND upload_purpose = 'chat_attachment'
-		   AND completed_at IS NOT NULL AND completed_at < $1
-		 ORDER BY completed_at LIMIT $2`,
+		`UPDATE attachments SET status = 'deleting', updated_at = now()
+		  WHERE id IN (
+		        SELECT id FROM attachments
+		         WHERE status = 'completed' AND linked_at IS NULL AND upload_purpose = 'chat_attachment'
+		           AND NOT space_tracked AND completed_at IS NOT NULL AND completed_at < $1
+		         ORDER BY completed_at LIMIT $2
+		         FOR UPDATE SKIP LOCKED)
+		    AND status = 'completed' AND linked_at IS NULL AND NOT space_tracked
+		 RETURNING `+attachmentColumns,
 		olderThan, limit,
 	)
 	if err != nil {
-		return nil, fmt.Errorf("query unlinked attachments: %w", err)
+		return nil, fmt.Errorf("claim unlinked attachments: %w", err)
 	}
-	defer rows.Close()
+	return collectAttachments(rows)
+}
 
+// ClaimReleasedAttachments claims Space-tracked attachments whose last
+// reference went away before releasedBefore. Candidates are locked first and
+// then re-checked in a fresh statement, so a reference committed by a
+// concurrent send or attach — both of which update the attachment row
+// before adding a reference — is always seen and the row is skipped.
+func (s *MediaStore) ClaimReleasedAttachments(ctx context.Context, releasedBefore time.Time, limit int) ([]*models.Attachment, error) {
+	ctx, cancel := context.WithTimeout(ctx, defaultQueryTimeout)
+	defer cancel()
+
+	var claimed []*models.Attachment
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx,
+			`SELECT id FROM attachments
+			  WHERE space_tracked AND space_released_at IS NOT NULL AND space_released_at < $1
+			    AND status = 'completed'
+			  ORDER BY space_released_at LIMIT $2
+			  FOR UPDATE SKIP LOCKED`, releasedBefore, limit)
+		if err != nil {
+			return fmt.Errorf("lock released attachments: %w", err)
+		}
+		var ids []string
+		for rows.Next() {
+			var id string
+			if err := rows.Scan(&id); err != nil {
+				rows.Close()
+				return err
+			}
+			ids = append(ids, id)
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		if len(ids) == 0 {
+			return nil
+		}
+		rows, err = tx.Query(ctx,
+			`UPDATE attachments a SET status = 'deleting', updated_at = now()
+			  WHERE a.id = ANY($1) AND a.status = 'completed' AND a.space_released_at IS NOT NULL
+			    AND NOT EXISTS (SELECT 1 FROM space_message_refs r WHERE r.attachment_id = a.id)
+			    AND NOT EXISTS (SELECT 1 FROM space_entries e WHERE e.attachment_id = a.id)
+			 RETURNING `+attachmentColumns, ids)
+		if err != nil {
+			return fmt.Errorf("claim released attachments: %w", err)
+		}
+		claimed, err = collectAttachments(rows)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return claimed, nil
+}
+
+// FindStaleDeletingAttachments returns rows claimed for deletion whose
+// object delete has not finished since before, so cleanup can retry them.
+func (s *MediaStore) FindStaleDeletingAttachments(ctx context.Context, before time.Time, limit int) ([]*models.Attachment, error) {
+	ctx, cancel := context.WithTimeout(ctx, defaultQueryTimeout)
+	defer cancel()
+
+	rows, err := s.pool.Query(ctx,
+		`UPDATE attachments SET updated_at = now()
+		  WHERE id IN (SELECT id FROM attachments WHERE status = 'deleting' AND updated_at < $1
+		                ORDER BY updated_at LIMIT $2 FOR UPDATE SKIP LOCKED)
+		 RETURNING `+attachmentColumns, before, limit)
+	if err != nil {
+		return nil, fmt.Errorf("find stale deleting attachments: %w", err)
+	}
+	return collectAttachments(rows)
+}
+
+// DeleteClaimedAttachment removes a row cleanup claimed, once its objects
+// are gone. It never deletes a row that is not in 'deleting'.
+func (s *MediaStore) DeleteClaimedAttachment(ctx context.Context, id string) error {
+	ctx, cancel := context.WithTimeout(ctx, defaultQueryTimeout)
+	defer cancel()
+
+	_, err := s.pool.Exec(ctx, `DELETE FROM attachments WHERE id = $1 AND status = 'deleting'`, id)
+	if err != nil {
+		return fmt.Errorf("delete claimed attachment: %w", err)
+	}
+	return nil
+}
+
+func collectAttachments(rows pgx.Rows) ([]*models.Attachment, error) {
+	defer rows.Close()
 	var attachments []*models.Attachment
 	for rows.Next() {
 		var a models.Attachment
 		if err := scanAttachment(rows, &a); err != nil {
-			return nil, fmt.Errorf("scan unlinked attachment: %w", err)
+			return nil, fmt.Errorf("scan attachment: %w", err)
 		}
 		attachments = append(attachments, &a)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("iterate unlinked attachments: %w", err)
+		return nil, fmt.Errorf("iterate attachments: %w", err)
 	}
 	return attachments, nil
 }

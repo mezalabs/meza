@@ -624,45 +624,86 @@ func startCleanup(ctx context.Context, st store.MediaStorer, s3Client *s3.Client
 // (not referenced by any message) before cleanup considers it abandoned.
 const unlinkedGracePeriod = 24 * time.Hour
 
+// releasedGracePeriod is how long a Space-tracked attachment stays after its
+// last reference goes before cleanup claims it.
+const releasedGracePeriod = 10 * time.Minute
+
+// deletingRetryAfter is how long a claimed row may sit in 'deleting' before
+// cleanup retries its object delete.
+const deletingRetryAfter = 15 * time.Minute
+
 func cleanupOrphans(ctx context.Context, st store.MediaStorer, s3Client *s3.Client) {
 	orphans, err := st.FindOrphanedUploads(ctx, time.Now(), cleanupBatchSize)
 	if err != nil {
 		slog.Error("finding orphaned uploads", "err", err)
 		return
 	}
-
-	// Also find completed chat attachments that were never linked to a message.
-	unlinked, err := st.FindUnlinkedAttachments(ctx, time.Now().Add(-unlinkedGracePeriod), cleanupBatchSize)
-	if err != nil {
-		slog.Error("finding unlinked attachments", "err", err)
-	} else {
-		orphans = append(orphans, unlinked...)
-	}
-
 	for _, a := range orphans {
-		if a.ObjectKey != "" {
-			if err := s3Client.DeleteObject(ctx, a.ObjectKey); err != nil {
-				slog.Error("deleting orphan object", "err", err, "key", a.ObjectKey)
-			}
-			// Also try to delete the derived thumbnail key deterministically.
-			// If the server crashed between uploading a thumbnail and persisting
-			// thumbnail_key in Postgres, only this derived path will catch the leak.
-			derivedThumbKey := strings.TrimSuffix(a.ObjectKey, "/"+filepath.Base(a.ObjectKey)) + "/thumb.webp"
-			if derivedThumbKey != a.ThumbnailKey {
-				_ = s3Client.DeleteObject(ctx, derivedThumbKey)
-			}
-		}
-		if a.ThumbnailKey != "" {
-			if err := s3Client.DeleteObject(ctx, a.ThumbnailKey); err != nil {
-				slog.Error("deleting orphan thumbnail", "err", err, "key", a.ThumbnailKey)
-			}
-		}
+		deleteAttachmentObjects(ctx, s3Client, a)
 		if err := st.DeleteAttachment(ctx, a.ID); err != nil {
 			slog.Error("deleting orphan record", "err", err, "id", a.ID)
 		}
 	}
 
-	if len(orphans) > 0 {
-		slog.Info("cleaned up orphaned uploads", "count", len(orphans))
+	// Completed chat uploads never linked to a message or a Space, and
+	// Space-tracked attachments whose last reference is gone. Both are
+	// claimed (status 'deleting') before any object is touched, so a send
+	// or Space attach racing with cleanup either wins first or fails.
+	var claimed []*models.Attachment
+	unlinked, err := st.ClaimUnlinkedAttachments(ctx, time.Now().Add(-unlinkedGracePeriod), cleanupBatchSize)
+	if err != nil {
+		slog.Error("claiming unlinked attachments", "err", err)
 	}
+	claimed = append(claimed, unlinked...)
+	released, err := st.ClaimReleasedAttachments(ctx, time.Now().Add(-releasedGracePeriod), cleanupBatchSize)
+	if err != nil {
+		slog.Error("claiming released space attachments", "err", err)
+	}
+	claimed = append(claimed, released...)
+	stale, err := st.FindStaleDeletingAttachments(ctx, time.Now().Add(-deletingRetryAfter), cleanupBatchSize)
+	if err != nil {
+		slog.Error("finding stale deleting attachments", "err", err)
+	}
+	claimed = append(claimed, stale...)
+
+	for _, a := range claimed {
+		if !deleteAttachmentObjects(ctx, s3Client, a) {
+			// Leave the row in 'deleting'; the stale pass retries it.
+			continue
+		}
+		if err := st.DeleteClaimedAttachment(ctx, a.ID); err != nil {
+			slog.Error("deleting claimed attachment record", "err", err, "id", a.ID)
+		}
+	}
+
+	if n := len(orphans) + len(claimed); n > 0 {
+		slog.Info("cleaned up attachments", "orphaned", len(orphans), "unlinked", len(unlinked),
+			"space_released", len(released), "retried", len(stale))
+	}
+}
+
+// deleteAttachmentObjects deletes an attachment's object and thumbnail. It
+// reports whether every required delete succeeded.
+func deleteAttachmentObjects(ctx context.Context, s3Client *s3.Client, a *models.Attachment) bool {
+	ok := true
+	if a.ObjectKey != "" {
+		if err := s3Client.DeleteObject(ctx, a.ObjectKey); err != nil {
+			slog.Error("deleting attachment object", "err", err, "id", a.ID)
+			ok = false
+		}
+		// Also try to delete the derived thumbnail key deterministically.
+		// If the server crashed between uploading a thumbnail and persisting
+		// thumbnail_key in Postgres, only this derived path will catch the leak.
+		derivedThumbKey := strings.TrimSuffix(a.ObjectKey, "/"+filepath.Base(a.ObjectKey)) + "/thumb.webp"
+		if derivedThumbKey != a.ThumbnailKey {
+			_ = s3Client.DeleteObject(ctx, derivedThumbKey)
+		}
+	}
+	if a.ThumbnailKey != "" {
+		if err := s3Client.DeleteObject(ctx, a.ThumbnailKey); err != nil {
+			slog.Error("deleting attachment thumbnail", "err", err, "id", a.ID)
+			ok = false
+		}
+	}
+	return ok
 }

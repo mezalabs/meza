@@ -113,6 +113,18 @@ service ChatService {
   rpc ReportUser(ReportUserRequest) returns (ReportUserResponse);
   rpc ListReports(ListReportsRequest) returns (ListReportsResponse);
   rpc ResolveReport(ResolveReportRequest) returns (ResolveReportResponse);
+  // Spaces — a channel-owned file index over existing encrypted attachments.
+  // Entries are addressed by opaque ID, never by path.
+  rpc EnableSpace(EnableSpaceRequest) returns (EnableSpaceResponse);
+  rpc DisableSpace(DisableSpaceRequest) returns (DisableSpaceResponse);
+  rpc GetSpace(GetSpaceRequest) returns (GetSpaceResponse);
+  rpc ListSpaceFolder(ListSpaceFolderRequest) returns (ListSpaceFolderResponse);
+  rpc ResolveSpaceEntries(ResolveSpaceEntriesRequest) returns (ResolveSpaceEntriesResponse);
+  rpc CreateSpaceFolder(CreateSpaceFolderRequest) returns (CreateSpaceFolderResponse);
+  rpc AttachSpaceUpload(AttachSpaceUploadRequest) returns (AttachSpaceUploadResponse);
+  rpc MoveSpaceEntry(MoveSpaceEntryRequest) returns (MoveSpaceEntryResponse);
+  rpc RenameSpaceEntry(RenameSpaceEntryRequest) returns (RenameSpaceEntryResponse);
+  rpc RemoveSpaceEntry(RemoveSpaceEntryRequest) returns (RemoveSpaceEntryResponse);
 }
 
 // Messages
@@ -502,6 +514,7 @@ message Event {
     DeviceRecoveryRequestEvent device_recovery_request = 61;
     ServerUpdateEvent server_update = 62;
     UserUpdateEvent user_update = 63;
+    SpaceUpdateEvent space_update = 64;
   }
 }
 
@@ -561,6 +574,7 @@ enum EventType {
   EVENT_TYPE_DEVICE_RECOVERY_REQUEST = 52;
   EVENT_TYPE_SERVER_UPDATE = 53;
   EVENT_TYPE_USER_UPDATE = 54;
+  EVENT_TYPE_SPACE_UPDATE = 55;
 }
 
 message MessageDeleteEvent {
@@ -1508,4 +1522,178 @@ message ResolveReportRequest {
 
 message ResolveReportResponse {
   Report report = 1;
+}
+
+// --- Spaces ---------------------------------------------------------------
+//
+// File bytes and thumbnails stay end-to-end encrypted. Display names, folder
+// names and tree structure are server-readable, like attachment filenames.
+
+enum SpaceEntryKind {
+  SPACE_ENTRY_KIND_UNSPECIFIED = 0;
+  SPACE_ENTRY_KIND_ROOT = 1;
+  SPACE_ENTRY_KIND_INBOX = 2;   // the reserved /uploads folder
+  SPACE_ENTRY_KIND_FOLDER = 3;
+  SPACE_ENTRY_KIND_FILE = 4;
+}
+
+enum SpaceRetention {
+  SPACE_RETENTION_UNSPECIFIED = 0;
+  // In /uploads; goes away when its chat message is deleted.
+  SPACE_RETENTION_INBOX = 1;
+  // Filed or uploaded directly; survives deletion of its chat message.
+  SPACE_RETENTION_KEPT = 2;
+}
+
+// Why a Space call failed, attached as an error detail so clients can react
+// (refresh on a stale version, prompt for a name on a clash, ...).
+enum SpaceErrorReason {
+  SPACE_ERROR_REASON_UNSPECIFIED = 0;
+  SPACE_ERROR_REASON_NOT_ENABLED = 1;
+  SPACE_ERROR_REASON_DISABLED = 2;
+  SPACE_ERROR_REASON_ENTRY_NOT_FOUND = 3;
+  SPACE_ERROR_REASON_STALE_VERSION = 4;
+  SPACE_ERROR_REASON_DUPLICATE_NAME = 5;
+  SPACE_ERROR_REASON_FOLDER_NOT_EMPTY = 6;
+  SPACE_ERROR_REASON_INVALID_DESTINATION = 7;
+  SPACE_ERROR_REASON_RESERVED_ENTRY = 8;
+  SPACE_ERROR_REASON_CYCLE = 9;
+  SPACE_ERROR_REASON_TOO_DEEP = 10;
+  SPACE_ERROR_REASON_SOURCE_DELETED = 11;
+  SPACE_ERROR_REASON_INVALID_NAME = 12;
+  SPACE_ERROR_REASON_QUOTA_EXCEEDED = 13;
+  SPACE_ERROR_REASON_UPLOAD_UNAVAILABLE = 14;
+  SPACE_ERROR_REASON_NOT_FILED = 15;
+}
+
+message SpaceError {
+  SpaceErrorReason reason = 1;
+  // For STALE_VERSION: the entry as it is now, so the client can say where
+  // it went.
+  optional SpaceEntry current = 2;
+}
+
+message Space {
+  string channel_id = 1;
+  bool enabled = 2;
+  string root_entry_id = 3;
+  string inbox_entry_id = 4;
+  int64 revision = 5;
+  int32 file_count = 6;
+}
+
+// What the caller may do in this Space, resolved by the server.
+message SpaceCapabilities {
+  bool can_view = 1;     // ViewChannel + ReadMessageHistory
+  bool can_upload = 2;   // + SendMessages + AttachFiles (rules ack, timeouts)
+  bool can_manage = 3;   // + ManageSpace
+  bool can_enable = 4;   // ManageChannels
+}
+
+message SpaceEntry {
+  string id = 1;
+  string channel_id = 2;
+  string parent_id = 3;          // empty for the root
+  SpaceEntryKind kind = 4;
+  string name = 5;               // display name; the attachment filename is unchanged
+  SpaceRetention retention = 6;  // files only
+  Attachment attachment = 7;     // files only
+  // Set while the chat message the file came from still exists ("Show in
+  // chat"). Empty for direct uploads and after that message is deleted.
+  string source_message_id = 8;
+  string creator_id = 9;
+  int64 version = 10;            // pass back as expected_version
+  google.protobuf.Timestamp created_at = 11;
+  google.protobuf.Timestamp updated_at = 12;
+}
+
+message EnableSpaceRequest { string channel_id = 1; }
+message EnableSpaceResponse { Space space = 1; }
+
+message DisableSpaceRequest { string channel_id = 1; }
+message DisableSpaceResponse { Space space = 1; }
+
+message GetSpaceRequest { string channel_id = 1; }
+message GetSpaceResponse {
+  // Absent when the channel has never had a Space. Present but disabled
+  // only for callers who may enable it.
+  optional Space space = 1;
+  SpaceCapabilities capabilities = 2;
+}
+
+message ListSpaceFolderRequest {
+  string channel_id = 1;
+  string folder_id = 2;
+  string cursor = 3;   // from next_cursor; empty for the first page
+  int32 limit = 4;     // default and max 200
+}
+message ListSpaceFolderResponse {
+  SpaceEntry folder = 1;
+  repeated SpaceEntry entries = 2;   // folders first, then files, by name
+  string next_cursor = 3;            // empty on the last page
+  repeated SpaceEntry breadcrumbs = 4; // root .. folder
+  int64 revision = 5;
+}
+
+message ResolveSpaceEntriesRequest {
+  string channel_id = 1;
+  repeated string entry_ids = 2;   // max 200
+}
+message ResolveSpaceEntriesResponse {
+  // Only entries that still exist; a missing ID is "no longer available".
+  repeated SpaceEntry entries = 1;
+}
+
+message CreateSpaceFolderRequest {
+  string channel_id = 1;
+  string parent_id = 2;
+  string name = 3;
+}
+message CreateSpaceFolderResponse { SpaceEntry entry = 1; int64 revision = 2; }
+
+// Attach a finished chat_attachment upload (encrypted with this channel's
+// key) as a kept file. Creates no chat message.
+message AttachSpaceUploadRequest {
+  string channel_id = 1;
+  string parent_id = 2;
+  string attachment_id = 3;
+  string name = 4;             // optional; defaults to the upload filename
+  string client_op_id = 5;     // optional idempotency key
+}
+message AttachSpaceUploadResponse { SpaceEntry entry = 1; int64 revision = 2; }
+
+// Move an entry; moving an inbox file out of /uploads files it.
+message MoveSpaceEntryRequest {
+  string channel_id = 1;
+  string entry_id = 2;
+  string new_parent_id = 3;
+  int64 expected_version = 4;
+  string new_name = 5;         // optional; rename while moving
+}
+message MoveSpaceEntryResponse { SpaceEntry entry = 1; int64 revision = 2; }
+
+message RenameSpaceEntryRequest {
+  string channel_id = 1;
+  string entry_id = 2;
+  int64 expected_version = 3;
+  string name = 4;
+}
+message RenameSpaceEntryResponse { SpaceEntry entry = 1; int64 revision = 2; }
+
+// Remove a kept file or an empty folder.
+message RemoveSpaceEntryRequest {
+  string channel_id = 1;
+  string entry_id = 2;
+  int64 expected_version = 3;
+}
+message RemoveSpaceEntryResponse { int64 revision = 1; }
+
+// Channel-scoped invalidation. Carries IDs only, never names: clients
+// refetch the affected folders they have open.
+message SpaceUpdateEvent {
+  string channel_id = 1;
+  int64 revision = 2;
+  repeated string affected_folder_ids = 3;
+  // Enabled/disabled changed; refetch GetSpace.
+  bool space_changed = 4;
 }
