@@ -82,6 +82,19 @@ export default defineConfig(async () => {
     resolve: {
       dedupe: ['@phosphor-icons/react', 'react', 'react-dom'],
     },
+    build: {
+      // This bundle is also the mobile app (Capacitor webDir), whose floor is
+      // iOS 14. Vite 6's default ('modules') happens to include safari14, but
+      // Vite 7 moves the default to Safari 16, so pin it here.
+      target: [
+        'es2020',
+        'chrome87',
+        'edge88',
+        'firefox78',
+        'safari14',
+        'ios14',
+      ],
+    },
     worker: {
       format: 'es',
     },

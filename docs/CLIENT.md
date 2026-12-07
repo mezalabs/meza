@@ -165,6 +165,9 @@ Mobile and native builds need more than sync:
 - Android compiles with **JDK 21**; JDK 17 fails at `assembleDebug`.
 - Platform floors are deliberate. Capacitor stays on 7.x to keep iOS 14 and
   Android API 23, so don't assume iOS 15+ Web APIs (for example Web Locks).
+  `packages/web/vite.config.ts` pins `build.target` to Safari 14 / iOS 14
+  for the same reason (Vite 7's default is Safari 16). Dependabot ignores
+  major bumps of `@capacitor/*`, `@capawesome/*` and `electron`.
   Electron 45 requires macOS 13 (see above).
 
 ### Unit tests
