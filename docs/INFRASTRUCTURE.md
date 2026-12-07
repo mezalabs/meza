@@ -217,7 +217,8 @@ JSON structured logs shipped to Loki via Promtail.
 
 Configured at `.github/workflows/ci.yml`:
 
-- **server-test** — `go vet` + `go test -race` (installs libvips-dev), then `govulncheck` at the version pinned in `tools/go.mod`. A scan that exits with findings fails the job; a panic gives no verdict, not a clean result.
+- **server-test** — `go vet` + `go test -race` (installs libvips-dev)
+- **server-vuln** — `govulncheck` at the version pinned in `tools/go.mod`, advisory only: the job passes whatever the scan finds. Findings (exit 3) or a scan that didn't complete (no verdict, not a clean result) show as a warning annotation and in the job summary. On PRs, `vuln-comment.yml` posts them as a PR comment and updates that comment once the scan is clean.
 - **server-build** — `scripts/check-go-version.sh` (the `golang` images in `deploy/docker/Dockerfile*` and `tools/go.mod` match `server/go.mod`), then `go build ./...`
 - **codegen** — runs `scripts/gen.sh` (`task gen`) and fails if `server/gen`, `client/gen` or the generated client permission bits differ from what is committed
 - **client-test** — `pnpm test`, `pnpm check:all` (TypeScript across root, e2e, desktop main/preload, landing and `scripts/seed`), `pnpm lint` (Biome, warnings fail)

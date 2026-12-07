@@ -52,8 +52,8 @@ commonly bite on a fresh machine:
 | `task test:server` / `task test:client` | Go tests / client Vitest |
 | `cd client && pnpm check:all && pnpm lint` | TypeScript (root, `e2e`, desktop main/preload, landing `astro check`, `scripts/seed`) and Biome; both fail on any diagnostic, warnings included |
 | `server/security/check-offline.sh` | Portable security assertions; no Docker or services (see [server/security/README.md](server/security/README.md)) |
-| `.githooks/pre-push` | Mirrors CI in parallel, scoped to what the push changed: `go vet`, `go test -race`, `go build` and `govulncheck` when `server/`, `proto/` or `tools/` changed; `pnpm test`, `check:all` and `lint` when `client/`, `scripts/seed/` or `proto/` changed. `MEZA_PREPUSH_ALL=1` runs everything |
-| `go -C tools tool govulncheck -C "$PWD/server" ./...` | The govulncheck version CI pins, from `tools/go.mod` |
+| `.githooks/pre-push` | Mirrors CI in parallel, scoped to what the push changed: `go vet`, `go test -race` and `go build` when `server/`, `proto/` or `tools/` changed; `pnpm test`, `check:all` and `lint` when `client/`, `scripts/seed/` or `proto/` changed. `MEZA_PREPUSH_ALL=1` runs everything |
+| `go -C tools tool govulncheck -C "$PWD/server" ./...` | The govulncheck version CI pins, from `tools/go.mod`. Advisory in CI (warning + PR comment) and not in the pre-push hook |
 
 - Client Vitest runs in **node only**. There is no jsdom and no Testing
   Library, so test pure functions rather than components or hooks. Adding a DOM

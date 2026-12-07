@@ -49,9 +49,8 @@ Before every push the hook runs the CI checks, in parallel, for the parts of
 the tree the push changes (measured from where the branch forked off the
 remote's default branch):
 
-- `server/`, `proto/` or `tools/`: `go vet`, `go test -race`, `go build` and
-  `govulncheck` in `server/`. govulncheck is the version CI pins in
-  `tools/go.mod`, run with `go tool`, so there is nothing to install.
+- `server/`, `proto/` or `tools/`: `go vet`, `go test -race` and `go build` in
+  `server/`.
 - `client/`, `scripts/seed/` or `proto/`: `pnpm test`, `pnpm check:all` and
   `pnpm lint` in `client/`. `check:all` type-checks `scripts/seed` too, so
   install its dependencies once (`pnpm install --frozen-lockfile` there).
@@ -60,6 +59,11 @@ A push that touches neither, such as a docs change, runs no checks. A change to
 the hook itself, or `MEZA_PREPUSH_ALL=1 git push`, runs all of them. CI always
 runs everything. Expect a full run to take a few minutes. Don't bypass the hook
 with `--no-verify`.
+
+The hook doesn't run `govulncheck`: in CI it is advisory (a warning and a PR
+comment, never a failing check). When you change server dependencies, run it
+yourself from the repo root with
+`go -C tools tool govulncheck -C "$PWD/server" ./...`.
 
 ## Running Tests
 

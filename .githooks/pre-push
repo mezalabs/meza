@@ -125,9 +125,8 @@ if [ "$RUN_SERVER" = "1" ]; then
   run_check "server-vet"   "$ROOT/server" go vet ./... &
   run_check "server-test"  "$ROOT/server" go test -race -count=1 -timeout=5m ./... &
   run_check "server-build" "$ROOT/server" go build ./... &
-  # govulncheck at the version pinned in tools/go.mod (the same one CI runs),
-  # kept out of the server module graph it scans.
-  run_check "server-vuln"  "$ROOT/tools"  go tool govulncheck -C "$ROOT/server" ./... &
+  # govulncheck is advisory in CI (a warning and a PR comment), so it doesn't
+  # block a push either. Run it by hand: go -C tools tool govulncheck -C ../server ./...
 fi
 
 if [ "$RUN_CLIENT" = "1" ]; then
@@ -158,7 +157,6 @@ if [ "$RUN_SERVER" = "1" ]; then
   report "server-vet"   "go vet ./..."
   report "server-test"  "go test -race -count=1 -timeout=5m ./..."
   report "server-build" "go build ./..."
-  report "server-vuln"  "govulncheck ./... (tools/go.mod)"
 else
   skip "skipped: no changes under server/, proto/ or tools/"
 fi
