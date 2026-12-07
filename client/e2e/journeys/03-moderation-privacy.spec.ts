@@ -9,6 +9,7 @@
 
 import { expect, test } from '../fixtures';
 import { ChannelPage } from '../pages/ChannelPage';
+import { DMPage } from '../pages/DMPage';
 import { chapter, createContext, reportFailures, softStep } from './helpers';
 
 const SERVER = 'Test Server';
@@ -171,63 +172,83 @@ test('Journey 3: Moderation & Privacy', async ({ browser }, testInfo) => {
   });
 
   // ---- Chapter: Message Requests (charlie) ----
+  // Charlie shares no server with anyone (Journey 1) and keeps the default DM
+  // privacy, message_requests, so a DM to him from a non-friend starts as a
+  // request. The only way to reach a user you share no server with is their
+  // profile, so Charlie sends friend requests and Alice and Bob message him
+  // from his profile on the request. He accepts Alice's and declines Bob's.
+  // Needs a fresh stack (task test:e2e wipes one): on a rerun the DMs already
+  // exist and are no longer requests.
   const { context: charlieCtx, page: charliePage } = await createContext(
     browser,
     'charlie',
   );
+  const charlie = new DMPage(charliePage);
+  const aliceDMs = new DMPage(alicePage);
+  const bobDMs = new DMPage(bobPage);
 
   await chapter(charliePage, testInfo, 'Message Requests', async () => {
     await charliePage.goto('/');
+    await charlie.openHome();
+    for (const username of ['e2e_alice', 'e2e_bob']) {
+      await charlie.sendFriendRequest(username);
+    }
+
+    // Alice and Bob each message Charlie from his profile. The DM is a
+    // request: it reaches them as the sender, encrypted, but not Charlie's
+    // conversation list.
+    const fromAlice = `Request from alice ${ts()}`;
+    const fromBob = `Request from bob ${ts()}`;
+    for (const [sender, page, text] of [
+      [aliceDMs, alicePage, fromAlice],
+      [bobDMs, bobPage, fromBob],
+    ] as const) {
+      await page.goto('/');
+      await sender.openHome();
+      await sender.messageFromFriendRequest('e2e_charlie');
+      // Leave no friendship behind: accepting would turn the DM active.
+      await sender.declineFriendRequest('e2e_charlie');
+      await sender.openConversation(/charlie/i);
+      await sender.send(text);
+    }
+
+    await expect(charlie.requestsButton).toContainText('2', {
+      timeout: 15_000,
+    });
+    await expect(charlie.conversations.getByText(/alice|bob/i)).toHaveCount(0);
+
+    // Accept Alice's: the DM opens and her message decrypts for Charlie.
+    await charlie.openRequest('e2e_alice');
+    await charliePage
+      .getByRole('button', { name: 'Accept', exact: true })
+      .click();
+    await charlie.waitForEncryption();
+    await expect(charliePage.locator('main').getByText(fromAlice)).toBeVisible({
+      timeout: 15_000,
+    });
     await expect(
-      charliePage.getByRole('button', { name: 'Settings', exact: true }),
-    ).toBeVisible({
+      charlie.conversations.getByText(/alice/i).first(),
+    ).toBeVisible();
+
+    // Accepted means Charlie can reply, and Alice reads it.
+    const reply = `Charlie accepts ${ts()}`;
+    await charlie.send(reply);
+    await expect(alicePage.locator('main').getByText(reply)).toBeVisible({
       timeout: 15_000,
     });
 
-    // Charlie opens DMs → new message → search for alice
-    await charliePage.getByLabel('Servers').locator('button').first().click();
-
-    const newDmBtn = charliePage
-      .getByRole('button', { name: /new/i })
-      .or(charliePage.getByLabel('New message'));
-    if (await newDmBtn.isVisible({ timeout: 3_000 }).catch(() => false)) {
-      await newDmBtn.click();
-      const searchInput = charliePage.getByPlaceholder(/search|find/i).first();
-      await searchInput.fill('e2e_alice');
-      await charliePage.getByText('e2e_alice').first().click();
-
-      const composer = charliePage.locator('main').getByRole('textbox');
-      await expect(composer.first()).toBeVisible({ timeout: 10_000 });
-      // Wait until encryption is set up
-      await expect(composer.first()).not.toHaveAttribute(
-        'aria-label',
-        /Setting up encryption|Encryption unavailable/,
-        { timeout: 15_000 },
-      );
-      await composer.first().fill(`Request from charlie ${ts()}`);
-      await composer.first().press('Enter');
-    }
-
-    // Alice checks message requests
-    await alicePage.goto('/');
+    // Decline Bob's: it leaves the requests and never becomes a conversation.
+    await expect(charlie.requestsButton).toContainText('1');
+    await charlie.openRequest('e2e_bob');
+    await charliePage
+      .getByRole('button', { name: 'Decline', exact: true })
+      .click();
+    await expect(charlie.requestsButton).toHaveCount(0, { timeout: 10_000 });
     await expect(
-      alicePage.getByRole('button', { name: 'Settings', exact: true }),
-    ).toBeVisible({
-      timeout: 15_000,
-    });
-    await alicePage.getByLabel('Servers').locator('button').first().click();
-
-    const requestsBtn = alicePage.getByRole('button', { name: /Requests/i });
-    if (await requestsBtn.isVisible({ timeout: 5_000 }).catch(() => false)) {
-      await requestsBtn.click();
-      const charlieRequest = alicePage.getByText('e2e_charlie').first();
-      if (
-        await charlieRequest.isVisible({ timeout: 5_000 }).catch(() => false)
-      ) {
-        await charlieRequest.click();
-        await alicePage.getByRole('button', { name: 'Accept' }).click();
-      }
-    }
+      charliePage.locator('main').getByText('No pending requests'),
+    ).toBeVisible();
+    await expect(charlie.conversations.getByText(/bob/i)).toHaveCount(0);
+    await expect(charliePage.getByText(fromBob)).toHaveCount(0);
   });
 
   await charlieCtx.close();
