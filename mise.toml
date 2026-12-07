@@ -1,0 +1,13 @@
+# Toolchain for working on Meza. With mise (https://mise.jdx.dev), `mise install`
+# in the repo root installs these and puts them on PATH here. Without it,
+# install the same versions yourself; `task doctor` checks what you have.
+#
+# Keep in step with: go (server/go.mod, tools/go.mod, deploy/docker golang
+# images), node (CI's node-version), pnpm (client/package.json packageManager).
+# buf and govulncheck are pinned by the repo itself (client devDependencies and
+# tools/go.mod), so they are not listed here.
+[tools]
+go = "1.27.4"
+node = "22.23.4"
+pnpm = "10.29.3"
+task = "3.54.0"

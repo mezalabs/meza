@@ -719,6 +719,11 @@ tasks:
 
         echo "✓ All icons and splash screens generated"
 
+  doctor:
+    desc: Check the toolchain, libvips, hooks and optional E2E/Android tools, with install hints
+    cmds:
+      - bash scripts/doctor.sh
+
   hooks:install:
     desc: Configure git to use .githooks/ for pre-push checks
     cmds:
