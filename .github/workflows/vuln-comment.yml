@@ -1,0 +1,89 @@
+name: Dependency Scan Comment
+
+# Posts the govulncheck result from CI as a PR comment. It runs in the base
+# repository's context, so it can comment on Dependabot and fork PRs, whose
+# own CI token is read-only. It never checks out or runs PR code; the artifact
+# it reads is treated as untrusted data.
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+
+permissions:
+  contents: read
+
+jobs:
+  comment:
+    if: github.event.workflow_run.event == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      pull-requests: write
+
+    steps:
+      - uses: actions/download-artifact@v4
+        # A cancelled CI run may not have produced a report.
+        continue-on-error: true
+        with:
+          name: govulncheck-report
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+          path: report
+
+      - name: Post or update comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          [ -f report/status ] || { echo "No scan report; nothing to post."; exit 0; }
+
+          pr=$(head -c 20 report/pr | tr -d '[:space:]')
+          [[ "$pr" =~ ^[0-9]+$ ]] || { echo "::error::Bad PR number in report"; exit 1; }
+          # Only comment on the PR whose head this CI run actually scanned.
+          pr_sha=$(gh api "repos/$REPO/pulls/$pr" --jq .head.sha)
+          if [ "$pr_sha" != "$HEAD_SHA" ]; then
+            echo "PR #$pr has moved on from $HEAD_SHA; skipping stale report."
+            exit 0
+          fi
+
+          status=$(head -c 20 report/status | tr -d '[:space:]')
+          marker='<!-- govulncheck-report -->'
+          existing=$(gh api --paginate "repos/$REPO/issues/$pr/comments" \
+            --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\"))) | .id" | head -n1)
+
+          case "$status" in
+            clean)
+              # Stay quiet on clean PRs unless there's an earlier warning to clear.
+              [ -n "$existing" ] || exit 0
+              title="✅ **govulncheck:** no reachable vulnerabilities in server dependencies." ;;
+            findings)
+              title="⚠️ **govulncheck found reachable vulnerabilities in server dependencies.** This is advisory and doesn't fail CI." ;;
+            *)
+              title="⚠️ **govulncheck did not complete, so there's no verdict.** This is advisory and doesn't fail CI." ;;
+          esac
+
+          {
+            echo "$marker"
+            echo "$title"
+            echo
+            echo "Scanned \`${HEAD_SHA:0:7}\`."
+            if [ "$status" != clean ]; then
+              echo
+              echo "<details><summary>Output</summary>"
+              echo
+              echo '````'
+              head -c 60000 report/output.txt
+              echo '````'
+              echo
+              echo "</details>"
+            fi
+          } > body.md
+
+          if [ -n "$existing" ]; then
+            gh api -X PATCH "repos/$REPO/issues/comments/$existing" -F body=@body.md > /dev/null
+          else
+            gh api "repos/$REPO/issues/$pr/comments" -F body=@body.md > /dev/null
+          fi

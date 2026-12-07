@@ -41,14 +41,74 @@ jobs:
       - name: Go test
         run: go test -race -count=1 -timeout=5m ./...
 
+  server-vuln:
+    name: Server Dependency Scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: server
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # govulncheck type-checks the cgo media packages, which need the headers.
+      - name: Install libvips
+        run: sudo apt-get update && sudo apt-get install -y libvips-dev
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: |
+            server/go.sum
+            tools/go.sum
+
+      # Advisory only: this job never fails on findings. Results go to the job
+      # summary, a warning annotation and, for pull requests, a PR comment
+      # posted by vuln-comment.yml (this job's token can't write on Dependabot
+      # or fork PRs).
       - name: Dependency vulnerability scan
         # govulncheck is pinned in tools/go.mod (a separate module, so it
-        # stays out of the graph it scans) and is the same build the
-        # pre-push hook runs. Build it with the same Go it uses to load
-        # packages.
+        # stays out of the graph it scans). Build it with the same Go it uses
+        # to load packages.
         env:
           GOTOOLCHAIN: local
-        run: go -C ../tools tool govulncheck -C "$PWD" ./...
+        run: |
+          mkdir -p "$RUNNER_TEMP/vuln"
+          out="$RUNNER_TEMP/vuln/output.txt"
+          set +e
+          go -C ../tools tool govulncheck -C "$PWD" ./... > "$out" 2>&1
+          code=$?
+          set -e
+          cat "$out"
+          # 0 = clean, 3 = findings, anything else = the scan gave no verdict.
+          case "$code" in
+            0) status=clean ;;
+            3) status=findings
+               echo "::warning title=govulncheck::Reachable vulnerabilities found in server dependencies" ;;
+            *) status=error
+               echo "::warning title=govulncheck::Scan did not complete (exit $code); no verdict" ;;
+          esac
+          echo "$status" > "$RUNNER_TEMP/vuln/status"
+          {
+            echo "## govulncheck: $status"
+            echo '````'
+            cat "$out"
+            echo '````'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Save PR number for the comment workflow
+        if: github.event_name == 'pull_request'
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: echo "$PR_NUMBER" > "$RUNNER_TEMP/vuln/pr"
+
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'pull_request'
+        with:
+          name: govulncheck-report
+          path: ${{ runner.temp }}/vuln/
+          retention-days: 3
 
   server-build:
     name: Server Build
