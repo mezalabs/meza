@@ -18,8 +18,10 @@ infer protocols from field names.
 
 ## Setup
 
-See [CONTRIBUTING.md § Prerequisites](CONTRIBUTING.md#prerequisites). Things
-that commonly bite on a fresh machine:
+See [CONTRIBUTING.md § Prerequisites](CONTRIBUTING.md#prerequisites).
+`mise install` installs the pinned Go, Node, pnpm and Task (`mise.toml`), and
+`task doctor` checks the rest and prints a fix for each failure. Things that
+commonly bite on a fresh machine:
 
 - `task start` enables the pre-push hook when `core.hooksPath` is unset. If
   you never run it, or another hooks path is set, run `task hooks:install`.

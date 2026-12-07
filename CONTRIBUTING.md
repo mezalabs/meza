@@ -4,6 +4,11 @@ Thank you for your interest in contributing to Meza. This guide covers how to se
 
 ## Prerequisites
 
+The versions below are pinned in `mise.toml`. With [mise](https://mise.jdx.dev),
+`mise install` in the repo root installs Go, Node, pnpm and Task. Then
+`task doctor` (or `bash scripts/doctor.sh` before Task is installed) checks
+everything on this list and prints how to fix what's missing.
+
 - [Go](https://go.dev/) 1.27.4
 - [Node.js](https://nodejs.org/) 22.23.4 or newer (required by the Astro landing build)
 - [pnpm](https://pnpm.io/) 10.29.3 (pinned in `client/package.json`)
