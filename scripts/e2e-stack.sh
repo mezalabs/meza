@@ -25,10 +25,12 @@ export COMPOSE_PROJECT="$MEZA_STACK_ID"
 export PID_DIR
 PID_DIR="$(meza_runtime_dir)/$MEZA_STACK_ID"
 
+# Absolute paths: the script cds into client/e2e before Playwright, and
+# teardown runs from there.
 compose() {
   docker compose -p "$COMPOSE_PROJECT" \
-    -f deploy/docker/docker-compose.yml \
-    -f deploy/docker/docker-compose.e2e.yml "$@"
+    -f "$ROOT/deploy/docker/docker-compose.yml" \
+    -f "$ROOT/deploy/docker/docker-compose.e2e.yml" "$@"
 }
 
 # Outside client/e2e/test-results, which Playwright empties when it starts.
@@ -38,6 +40,9 @@ start_pid=""
 teardown() {
   local status=$?
   set +e
+  # A second Ctrl+C must not cut the teardown short.
+  trap '' INT TERM
+  cd "$ROOT" || exit 1
   if [[ "${MEZA_E2E_KEEP:-0}" == "1" ]]; then
     echo ""
     echo "MEZA_E2E_KEEP=1: leaving $COMPOSE_PROJECT running at $BASE_URL"
@@ -51,11 +56,22 @@ teardown() {
   echo ""
   echo "Tearing down $COMPOSE_PROJECT..."
   if [[ -n "$start_pid" ]] && kill -0 "$start_pid" 2>/dev/null; then
+    # start.sh stops its services and Vite on TERM. Give it 15s, then
+    # cleanup.sh below kills whatever is left by PID file and port.
     kill -TERM "$start_pid" 2>/dev/null
+    (sleep 15 && kill -KILL "$start_pid" 2>/dev/null) &
+    local watchdog=$!
     wait "$start_pid" 2>/dev/null
+    kill "$watchdog" 2>/dev/null
   fi
   bash "$SCRIPT_DIR/cleanup.sh" >/dev/null 2>&1
-  compose down -v --remove-orphans >/dev/null 2>&1
+  if ! compose down -v --remove-orphans >/dev/null 2>&1; then
+    echo "WARNING: could not remove $COMPOSE_PROJECT. Retrying with output:" >&2
+    compose down -v --remove-orphans >&2 || {
+      echo "  Stop it with: task test:e2e:down" >&2
+      [[ "$status" == 0 ]] && status=1
+    }
+  fi
   exit "$status"
 }
 trap teardown EXIT
