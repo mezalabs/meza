@@ -105,6 +105,11 @@ reproducible, and the CI `codegen` job fails if a fresh `task gen` differs from
 what is committed. Bumping one of those runtimes changes generated headers, so
 run `task gen` in the same PR. Never hand-edit `server/gen/` or `client/gen/`.
 
+`task gen` also writes the client's permission bits,
+`client/packages/core/src/store/permissions.gen.ts`, from
+`server/internal/permissions/permissions.go`. Change a permission in Go and
+regenerate; don't edit the `.gen.ts` file.
+
 ## Dependency Policy
 
 - **Stable releases only, at least 7 days old.** This applies to every newly

@@ -7,6 +7,7 @@
       "!**/out",
       "!**/.astro",
       "!gen",
+      "!packages/core/src/store/permissions.gen.ts",
       "!vendor",
       "!e2e/.auth",
       "!e2e/playwright-report",

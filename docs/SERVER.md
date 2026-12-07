@@ -188,12 +188,17 @@ Permission enforcement follows a 9-step resolution algorithm:
 
 **Server-only permissions** (NOT overridable): Administrator, ManageServer, ManageRoles, ManageChannels, KickMembers, BanMembers, TimeoutMembers, ManageNicknames, ViewAuditLog, ChangeNickname, CreateInvite.
 
-Bits are defined in `server/internal/permissions/permissions.go` and mirrored
-by hand in `client/packages/core/src/store/permissions.ts`. Nothing checks that
-the two match, and the client map currently lacks `ManageReports` (bit 30).
-A new bit needs the Go mask, the TS map, the role and override editors, and
-validation. `permissions.Has(combined, perm)` is true if **any** bit of `perm`
-is set, so check multi-permission requirements one permission at a time.
+Bits and masks are defined in `server/internal/permissions/permissions.go`.
+`go generate` (part of `task gen`) writes them to
+`client/packages/core/src/store/permissions.gen.ts`, and the CI `codegen` job
+fails if that file is stale. A new bit also needs a `PERMISSION_INFO` entry and
+a category in `store/permissions.ts` (the TypeScript check fails without them)
+and any validation it calls for.
+
+`permissions.Has(combined, perm)` (`hasPermission` in the client) checks one
+permission. For a mask of several, use `HasAll` or `HasAny`
+(`hasAllPermissions` / `hasAnyPermission`). All of them treat Administrator as
+granting everything, and an empty mask as granting nothing.
 
 ---
 

@@ -217,7 +217,7 @@ tasks:
         fi
 
   gen:
-    desc: Regenerate server/gen and client/gen from proto/ with the pinned buf and plugins
+    desc: Regenerate server/gen and client/gen from proto/ with the pinned buf and plugins, and the client permission bits from Go
     cmds:
       - bash scripts/gen.sh
 

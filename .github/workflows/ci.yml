@@ -106,10 +106,11 @@ jobs:
 
       - name: Fail if generated code differs from what is committed
         run: |
-          if ! git diff --exit-code -- server/gen client/gen \
-            || [ -n "$(git ls-files --others --exclude-standard -- server/gen client/gen)" ]; then
-            git status --short -- server/gen client/gen
-            echo "::error::server/gen or client/gen is out of date. Run 'task gen' and commit the result."
+          generated="server/gen client/gen client/packages/core/src/store/permissions.gen.ts"
+          if ! git diff --exit-code -- $generated \
+            || [ -n "$(git ls-files --others --exclude-standard -- $generated)" ]; then
+            git status --short -- $generated
+            echo "::error::Generated code is out of date. Run 'task gen' and commit the result."
             exit 1
           fi
 

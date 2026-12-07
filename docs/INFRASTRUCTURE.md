@@ -214,7 +214,7 @@ Configured at `.github/workflows/ci.yml`:
 
 - **server-test** — `go vet` + `go test -race` (installs libvips-dev), then `govulncheck` at the version pinned in `tools/go.mod`. A scan that exits with findings fails the job; a panic gives no verdict, not a clean result.
 - **server-build** — `go build ./...`
-- **codegen** — runs `scripts/gen.sh` (`task gen`) and fails if `server/gen` or `client/gen` differ from what is committed
+- **codegen** — runs `scripts/gen.sh` (`task gen`) and fails if `server/gen`, `client/gen` or the generated client permission bits differ from what is committed
 - **client-test** — `pnpm test`, `pnpm check:all` (TypeScript across root, e2e, desktop main/preload, landing and `scripts/seed`), `pnpm lint` (Biome, warnings fail)
 - **web-build** — `pnpm --filter @meza/web... build`, as `Dockerfile.client` runs it
 - **desktop-build** — `electron-vite build` (no packaging)
