@@ -1,66 +1,40 @@
-export const Permissions = {
-  KICK_MEMBERS: 1n << 0n,
-  BAN_MEMBERS: 1n << 1n,
-  MANAGE_ROLES: 1n << 2n,
-  ADMINISTRATOR: 1n << 3n,
-  MANAGE_EMOJIS: 1n << 4n,
-  MANAGE_CHANNELS: 1n << 5n,
-  MANAGE_MESSAGES: 1n << 6n,
-  TIMEOUT_MEMBERS: 1n << 7n,
-  VIEW_AUDIT_LOG: 1n << 8n,
-  EXEMPT_SLOW_MODE: 1n << 9n,
-  STREAM_VIDEO: 1n << 10n,
-  MANAGE_SOUNDBOARD: 1n << 11n,
-  ADD_REACTIONS: 1n << 12n,
-  VIEW_CHANNEL: 1n << 13n,
-  SEND_MESSAGES: 1n << 14n,
-  CONNECT: 1n << 15n,
-  MENTION_EVERYONE: 1n << 16n,
-  MANAGE_SERVER: 1n << 17n,
-  CREATE_INVITE: 1n << 18n,
-  EMBED_LINKS: 1n << 19n,
-  ATTACH_FILES: 1n << 20n,
-  READ_MESSAGE_HISTORY: 1n << 21n,
-  USE_EXTERNAL_EMOJIS: 1n << 22n,
-  SPEAK: 1n << 23n,
-  MUTE_MEMBERS: 1n << 24n,
-  DEAFEN_MEMBERS: 1n << 25n,
-  MOVE_MEMBERS: 1n << 26n,
-  CHANGE_NICKNAME: 1n << 27n,
-  MANAGE_NICKNAMES: 1n << 28n,
-  MANAGE_WEBHOOKS: 1n << 29n,
-} as const;
+import {
+  ALL_PERMISSIONS,
+  CHANNEL_SCOPED_PERMISSIONS,
+  Permissions,
+} from './permissions.gen.ts';
 
-/** OR of all 30 permission bits. */
-export const ALL_PERMISSIONS = Object.values(Permissions).reduce(
-  (acc, v) => acc | v,
-  0n,
-);
+// The bits and masks are generated from server/internal/permissions; edit them
+// there and run `task gen`.
+export {
+  ALL_PERMISSIONS,
+  CHANNEL_SCOPED_PERMISSIONS,
+  DEFAULT_EVERYONE_PERMISSIONS,
+  Permissions,
+  SAFE_EVERYONE_PERMISSIONS,
+} from './permissions.gen.ts';
 
-export const CHANNEL_SCOPED_PERMISSIONS =
-  Permissions.MANAGE_MESSAGES |
-  Permissions.EXEMPT_SLOW_MODE |
-  Permissions.STREAM_VIDEO |
-  Permissions.MANAGE_SOUNDBOARD |
-  Permissions.ADD_REACTIONS |
-  Permissions.VIEW_CHANNEL |
-  Permissions.SEND_MESSAGES |
-  Permissions.CONNECT |
-  Permissions.MENTION_EVERYONE |
-  Permissions.MANAGE_EMOJIS |
-  Permissions.EMBED_LINKS |
-  Permissions.ATTACH_FILES |
-  Permissions.READ_MESSAGE_HISTORY |
-  Permissions.USE_EXTERNAL_EMOJIS |
-  Permissions.SPEAK |
-  Permissions.MUTE_MEMBERS |
-  Permissions.DEAFEN_MEMBERS |
-  Permissions.MOVE_MEMBERS |
-  Permissions.MANAGE_WEBHOOKS;
-
+/**
+ * Whether combined grants perm, a single permission bit. Administrator grants
+ * everything. For a mask of several bits, say which you mean with
+ * hasAllPermissions or hasAnyPermission; this treats a mask as "all".
+ */
 export function hasPermission(combined: bigint, perm: bigint): boolean {
+  return hasAllPermissions(combined, perm);
+}
+
+/** Whether combined grants every bit in perms. An empty perms grants nothing. */
+export function hasAllPermissions(combined: bigint, perms: bigint): boolean {
+  if (perms === 0n) return false;
   if ((combined & Permissions.ADMINISTRATOR) !== 0n) return true;
-  return (combined & perm) !== 0n;
+  return (combined & perms) === perms;
+}
+
+/** Whether combined grants at least one bit in perms. */
+export function hasAnyPermission(combined: bigint, perms: bigint): boolean {
+  if (perms === 0n) return false;
+  if ((combined & Permissions.ADMINISTRATOR) !== 0n) return true;
+  return (combined & perms) !== 0n;
 }
 
 export function validateChannelScoped(perms: bigint): boolean {
@@ -257,7 +231,12 @@ export const PERMISSION_INFO = {
     description: 'Allows creating, editing, and deleting webhooks',
     category: 'server',
   },
-} as const satisfies Record<string, PermInfo>;
+  MANAGE_REPORTS: {
+    name: 'Manage Reports',
+    description: 'Allows viewing and resolving content reports in the server',
+    category: 'moderation',
+  },
+} as const satisfies Record<keyof typeof Permissions, PermInfo>;
 
 /** Group permission keys by category for UI rendering. */
 export const PERMISSIONS_BY_CATEGORY: Record<PermCategory, PermissionKey[]> = {
@@ -287,6 +266,7 @@ export const PERMISSIONS_BY_CATEGORY: Record<PermCategory, PermissionKey[]> = {
     'BAN_MEMBERS',
     'TIMEOUT_MEMBERS',
     'MANAGE_NICKNAMES',
+    'MANAGE_REPORTS',
   ],
   server: [
     'ADMINISTRATOR',

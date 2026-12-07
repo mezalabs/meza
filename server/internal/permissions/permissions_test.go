@@ -28,6 +28,39 @@ func TestHas(t *testing.T) {
 	}
 }
 
+func TestHasAllHasAny(t *testing.T) {
+	kickBan := KickMembers | BanMembers
+	tests := []struct {
+		name     string
+		combined int64
+		perms    int64
+		wantAll  bool
+		wantAny  bool
+	}{
+		{"both bits", kickBan, kickBan, true, true},
+		{"one of two", KickMembers, kickBan, false, true},
+		{"neither", ManageRoles, kickBan, false, false},
+		{"superset", kickBan | ManageRoles, kickBan, true, true},
+		{"single bit", KickMembers, KickMembers, true, true},
+		{"admin", Administrator, kickBan, true, true},
+		{"empty perms fails closed", AllPermissions, 0, false, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := HasAll(tt.combined, tt.perms); got != tt.wantAll {
+				t.Errorf("HasAll(%d, %d) = %v, want %v", tt.combined, tt.perms, got, tt.wantAll)
+			}
+			if got := HasAny(tt.combined, tt.perms); got != tt.wantAny {
+				t.Errorf("HasAny(%d, %d) = %v, want %v", tt.combined, tt.perms, got, tt.wantAny)
+			}
+			// Has is HasAll, so a mask can no longer pass on one matching bit.
+			if got := Has(tt.combined, tt.perms); got != tt.wantAll {
+				t.Errorf("Has(%d, %d) = %v, want %v", tt.combined, tt.perms, got, tt.wantAll)
+			}
+		})
+	}
+}
+
 func TestCombine(t *testing.T) {
 	got := Combine(KickMembers, BanMembers)
 	want := KickMembers | BanMembers

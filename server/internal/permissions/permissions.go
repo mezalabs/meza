@@ -1,6 +1,10 @@
 package permissions
 
-// Permission bitfield constants.
+//go:generate go run ./gen -out ../../../client/packages/core/src/store/permissions.gen.ts
+
+// Permission bitfield constants. Every exported int64 constant in this file is
+// copied to the client by go generate: one with a single bit is a permission,
+// one with several is a mask. Keep other constants untyped or in another file.
 const (
 	KickMembers    int64 = 1 << 0
 	BanMembers     int64 = 1 << 1
@@ -82,13 +86,36 @@ const (
 // - ViewGuildInsights: no analytics
 // - RequestToSpeak: no stage channels
 
-// Has returns true if combined has the given permission.
-// Administrator grants all permissions.
+// Has reports whether combined grants perm, a single permission bit.
+// Administrator grants all permissions. For a mask of several bits, say which
+// you mean with HasAll or HasAny; Has treats a mask as HasAll.
 func Has(combined, perm int64) bool {
+	return HasAll(combined, perm)
+}
+
+// HasAll reports whether combined grants every bit in perms. Administrator
+// grants all permissions. An empty perms grants nothing, so a check built from
+// a zero value fails closed.
+func HasAll(combined, perms int64) bool {
+	if perms == 0 {
+		return false
+	}
 	if combined&Administrator != 0 {
 		return true
 	}
-	return combined&perm != 0
+	return combined&perms == perms
+}
+
+// HasAny reports whether combined grants at least one bit in perms.
+// Administrator grants all permissions.
+func HasAny(combined, perms int64) bool {
+	if perms == 0 {
+		return false
+	}
+	if combined&Administrator != 0 {
+		return true
+	}
+	return combined&perms != 0
 }
 
 // Combine returns the bitwise OR of all permissions.
