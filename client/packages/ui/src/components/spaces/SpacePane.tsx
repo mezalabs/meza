@@ -838,7 +838,7 @@ function ViewToggle({
   return (
     <button
       type="button"
-      className={`flex h-6 w-7 items-center justify-center rounded transition-colors focus-visible:outline-2 focus-visible:outline-focus ${
+      className={`flex h-6 w-7 items-center justify-center rounded-[8px] transition-colors focus-visible:outline-2 focus-visible:outline-focus ${
         active
           ? 'bg-bg-tertiary text-text shadow-sm'
           : 'text-text-subtle hover:text-text'
