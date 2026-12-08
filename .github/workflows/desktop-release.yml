@@ -177,7 +177,8 @@ jobs:
             minimum=$(unzip -p "Meza-$version-mac-$arch.zip" Meza.app/Contents/Info.plist | plutil -extract LSMinimumSystemVersion raw -o - -)
             [[ "$minimum" == 13.0 || "$minimum" == 13.0.0 ]] || { echo "Review $arch macOS floor: $minimum"; exit 1; }
           done
-          # builder 26.8.1 does not copy the bundle minimum to the update feed.
+          # builder 26.18.0 does not copy the bundle minimum to the update feed
+          # (mac.minimumSystemVersion only reaches Info.plist and pkg targets).
           # updater 6.8.3 compares os.release() (Darwin), not the product version.
           test -s latest-mac.yml
           if grep -q '^minimumSystemVersion:' latest-mac.yml; then
@@ -205,6 +206,9 @@ jobs:
   release:
     name: Create Release
     needs: build
+    # A dispatch from a branch is a build-only dry run (e.g. to test macOS
+    # signing); only a desktop-v* tag ref creates a release.
+    if: startsWith(github.ref, 'refs/tags/desktop-v')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
