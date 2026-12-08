@@ -220,6 +220,21 @@ describe('bootstrapSession', () => {
     expect(isSessionReady()).toBe(false);
   });
 
+  it('copies the master key, so the caller may wipe it right after calling', async () => {
+    const masterKey = crypto.getRandomValues(new Uint8Array(32));
+    const original = masterKey.slice();
+    vi.mocked(restoreIdentity).mockResolvedValue(fakeKeypair);
+
+    const pending = bootstrapSession(masterKey);
+    masterKey.fill(0);
+
+    expect(await pending).toBe(true);
+    expect(restoreIdentity).toHaveBeenCalledWith(original);
+    const material = vi.mocked(initChannelKeys).mock.calls[0][2];
+    const { key } = await material();
+    expect(key).toEqual(original);
+  });
+
   it('deduplicates concurrent calls (restoreIdentity called once)', async () => {
     const masterKey = crypto.getRandomValues(new Uint8Array(32));
     vi.mocked(restoreIdentity).mockResolvedValue(fakeKeypair);
