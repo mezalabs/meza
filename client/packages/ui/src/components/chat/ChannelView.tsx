@@ -79,6 +79,7 @@ import { ReportModal } from '../shared/ReportModal.tsx';
 import { stripMarkdown } from '../shared/stripMarkdown.ts';
 import { parseRenderableContent } from '../spaces/renderableContent.ts';
 import { SpaceRefCards } from '../spaces/SpaceRefCard.tsx';
+import { useChatSpaceDrop } from '../spaces/spaceDrag.tsx';
 import { AttachmentRenderer } from './AttachmentRenderer.tsx';
 import { ContentWarningInterstitial } from './ContentWarningInterstitial.tsx';
 import type { ComposerEditorHandle } from './composer/schema.ts';
@@ -760,6 +761,7 @@ export function ChannelView({
     s.isChannelDismissed(channelId),
   );
   const channelCW = channel?.contentWarning;
+  const spaceDrop = useChatSpaceDrop(channelId);
 
   if (channelCW && !cwDismissed) {
     return (
@@ -773,7 +775,11 @@ export function ChannelView({
 
   return (
     <div className="flex flex-1 min-h-0 min-w-0">
-      <div className="relative flex flex-1 flex-col min-h-0 min-w-0">
+      <div
+        className="relative flex flex-1 flex-col min-h-0 min-w-0"
+        {...spaceDrop.props}
+      >
+        {spaceDrop.overlay}
         {/* Floating unread indicator */}
         <div aria-live="polite">
           {unreadSnapshot && (

@@ -64,6 +64,13 @@ import {
   NameDialog,
 } from './SpaceDialogs.tsx';
 import { jumpToMessage, showMessageInChat } from './showInChat.ts';
+import {
+  copyIntoSpace,
+  endSpaceDrag,
+  isSpaceFile,
+  spaceDragOf,
+  startSpaceDrag,
+} from './spaceDrag.tsx';
 
 interface SpacePaneProps {
   channelId: string;
@@ -154,6 +161,10 @@ export function SpacePane({
   const [creatingFolder, setCreatingFolder] = useState(false);
   const [uploads, setUploads] = useState<Record<string, number>>({});
   const [dragDepth, setDragDepth] = useState(0);
+  /** Name of a Space file from another channel being dragged in to copy */
+  const [copyName, setCopyName] = useState<string | null>(null);
+  /** Folder under the pointer during a Space drag */
+  const [dropFolder, setDropFolder] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const go = useCallback(
@@ -361,7 +372,75 @@ export function SpacePane({
           uploadValues.reduce((a, b) => a + b, 0) / uploadValues.length,
         )
       : 0;
-  const dropActive = canUpload && dragDepth > 0;
+  const dropActive = dragDepth > 0;
+
+  /**
+   * What dropping a dragged Space entry on a folder would do: move it
+   * within this Space, copy it in from another channel's Space, or nothing.
+   */
+  const dropAction = (
+    e: React.DragEvent,
+    folderId: string,
+  ): 'move' | 'copy' | null => {
+    const drag = spaceDragOf(e);
+    if (!drag || folderId === space.inboxEntryId) return null;
+    if (drag.channelId === channelId) {
+      const { entry } = drag;
+      if (!canManage || entry.kind === SpaceEntryKind.INBOX) return null;
+      if (entry.id === folderId || entry.parentId === folderId) return null;
+      return 'move';
+    }
+    return caps?.canUpload && isSpaceFile(drag.entry) ? 'copy' : null;
+  };
+
+  const moveByDrop = async (entry: SpaceEntry, folderId: string) => {
+    try {
+      await moveSpaceEntry({ channelId, entry, newParentId: folderId });
+    } catch (err) {
+      if (spaceErrorInfo(err).reason === SpaceErrorReason.DUPLICATE_NAME) {
+        addToast(`Something named "${entry.name}" is already there.`, 'error');
+      } else {
+        handleError(err, entry);
+      }
+    }
+  };
+
+  /** Drop-target props for anything that stands for a folder. */
+  const folderDrop = (folderId: string) => ({
+    onDragOver: (e: React.DragEvent) => {
+      const action = dropAction(e, folderId);
+      if (!action) return;
+      e.preventDefault();
+      e.stopPropagation();
+      e.dataTransfer.dropEffect = action;
+      if (dropFolder !== folderId) setDropFolder(folderId);
+    },
+    onDragLeave: (e: React.DragEvent) => {
+      if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+      setDropFolder((f) => (f === folderId ? null : f));
+    },
+    onDrop: (e: React.DragEvent) => {
+      const action = dropAction(e, folderId);
+      const drag = spaceDragOf(e);
+      setDropFolder(null);
+      setDragDepth(0);
+      setCopyName(null);
+      if (!action || !drag) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (action === 'move') void moveByDrop(drag.entry, folderId);
+      else void copyIntoSpace(drag, channelId, folderId);
+    },
+  });
+
+  /** What the pane as a whole accepts: native files, or a copy in. */
+  const paneAccepts = (e: React.DragEvent): 'files' | 'copy' | null => {
+    if (e.dataTransfer.types.includes('Files'))
+      return canUpload ? 'files' : null;
+    return canUpload && dropAction(e, currentFolderId) === 'copy'
+      ? 'copy'
+      : null;
+  };
 
   // Images open in the same viewer as chat attachments, as a gallery of
   // this folder's images. Space names can differ from the original
@@ -404,20 +483,34 @@ export function SpacePane({
       className="@container relative flex min-h-0 min-w-0 flex-1 flex-col bg-bg-base"
       aria-label="Space"
       onDragEnter={(e) => {
-        if (canUpload && e.dataTransfer.types.includes('Files'))
-          setDragDepth((d) => d + 1);
+        const accepts = paneAccepts(e);
+        if (!accepts) return;
+        setCopyName(
+          accepts === 'copy' ? (spaceDragOf(e)?.entry.name ?? null) : null,
+        );
+        setDragDepth((d) => d + 1);
       }}
       onDragLeave={(e) => {
-        if (e.dataTransfer.types.includes('Files'))
-          setDragDepth((d) => Math.max(0, d - 1));
+        if (paneAccepts(e)) setDragDepth((d) => Math.max(0, d - 1));
       }}
       onDragOver={(e) => {
-        if (canUpload && e.dataTransfer.types.includes('Files')) {
+        const accepts = paneAccepts(e);
+        if (!accepts) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'copy';
+      }}
+      onDrop={(e) => {
+        const accepts = paneAccepts(e);
+        const drag = spaceDragOf(e);
+        setDropFolder(null);
+        setCopyName(null);
+        if (accepts === 'files') return onDrop(e);
+        setDragDepth(0);
+        if (accepts === 'copy' && drag) {
           e.preventDefault();
-          e.dataTransfer.dropEffect = 'copy';
+          void copyIntoSpace(drag, channelId, currentFolderId);
         }
       }}
-      onDrop={canUpload ? onDrop : () => setDragDepth(0)}
       onMouseUp={(e) => {
         // Mouse back/forward buttons, as in a desktop file manager.
         if (e.button === 3) goBack();
@@ -485,9 +578,10 @@ export function SpacePane({
                   type="button"
                   className={`max-w-48 truncate rounded px-1.5 py-0.5 transition-colors hover:bg-bg-hover ${
                     current ? 'font-medium text-text' : 'text-text-muted'
-                  }`}
+                  } ${dropFolder === c.id ? dropRing : ''}`}
                   aria-current={current ? 'page' : undefined}
                   onClick={() => go(c.id)}
+                  {...folderDrop(c.id)}
                 >
                   {crumbLabel(c)}
                 </button>
@@ -564,6 +658,8 @@ export function SpacePane({
             active={currentFolderId === space.rootEntryId}
             icon={<HardDrivesIcon size={16} aria-hidden="true" />}
             onClick={() => go(space.rootEntryId)}
+            drop={folderDrop(space.rootEntryId)}
+            dropping={dropFolder === space.rootEntryId}
           >
             Space
           </PlaceItem>
@@ -586,6 +682,8 @@ export function SpacePane({
                   }
                   icon={<FolderGlyph size={16} />}
                   onClick={() => go(f.id)}
+                  drop={folderDrop(f.id)}
+                  dropping={dropFolder === f.id}
                 >
                   {f.name}
                 </PlaceItem>
@@ -644,6 +742,9 @@ export function SpacePane({
                   layout={viewMode}
                   canManage={canManage}
                   actions={tileHandlers(entry)}
+                  onDragStart={(e) => startSpaceDrag(e, channelId, entry)}
+                  drop={isFile(entry) ? undefined : folderDrop(entry.id)}
+                  dropping={dropFolder === entry.id}
                 />
               ))}
             </ul>
@@ -671,7 +772,8 @@ export function SpacePane({
                 aria-hidden="true"
               />
               <p className="text-sm text-text">
-                Drop to upload to {crumbLabelFor(folder?.folder) ?? 'Space'}
+                {copyName ? `Copy "${copyName}" to` : 'Drop to upload to'}{' '}
+                {crumbLabelFor(folder?.folder) ?? 'Space'}
               </p>
             </div>
           )}
@@ -861,15 +963,27 @@ function PlacesHeading({ children }: { children: ReactNode }) {
   );
 }
 
+type DropProps = {
+  onDragOver: (e: React.DragEvent) => void;
+  onDragLeave: (e: React.DragEvent) => void;
+  onDrop: (e: React.DragEvent) => void;
+};
+
+const dropRing = 'bg-accent/15 ring-1 ring-accent/50';
+
 function PlaceItem({
   active,
   icon,
   onClick,
+  drop,
+  dropping,
   children,
 }: {
   active: boolean;
   icon: ReactNode;
   onClick: () => void;
+  drop?: DropProps;
+  dropping?: boolean;
   children: ReactNode;
 }) {
   return (
@@ -879,9 +993,10 @@ function PlaceItem({
         active
           ? 'bg-accent/10 text-text'
           : 'text-text-muted hover:bg-bg-hover hover:text-text'
-      }`}
+      } ${dropping ? dropRing : ''}`}
       aria-current={active ? 'location' : undefined}
       onClick={onClick}
+      {...drop}
     >
       <span
         className={`flex w-4 shrink-0 justify-center ${active ? 'text-accent' : 'text-text-subtle'}`}
@@ -1176,12 +1291,18 @@ function SpaceTile({
   layout,
   canManage,
   actions,
+  onDragStart,
+  drop,
+  dropping,
 }: {
   channelId: string;
   entry: SpaceEntry;
   layout: ViewMode;
   canManage: boolean;
   actions: TileActions;
+  onDragStart: (e: React.DragEvent) => void;
+  drop?: DropProps;
+  dropping: boolean;
 }) {
   const file = isFile(entry);
   const spoiler = !!entry.attachment?.isSpoiler;
@@ -1321,7 +1442,11 @@ function SpaceTile({
   return (
     <li
       ref={ref}
-      className="group relative"
+      draggable={entry.kind !== SpaceEntryKind.INBOX}
+      onDragStart={onDragStart}
+      onDragEnd={endSpaceDrag}
+      {...drop}
+      className={`group relative rounded-lg ${dropping ? dropRing : ''}`}
       data-testid="space-entry"
       data-entry-name={entry.name}
     >
