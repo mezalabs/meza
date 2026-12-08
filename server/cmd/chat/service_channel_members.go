@@ -262,8 +262,21 @@ func (s *chatService) publishChannelMemberEvent(ch *models.Channel, targetID, ac
 		s.nc.Publish(subjects.ServerChannel(ch.ServerID), subjects.EncodeServerChannelEvent(eventData, privateChID))
 	}
 
+	userSubject := subjects.UserSubscription(targetID)
+
+	// An added user's gateway only subscribes to the channel after the
+	// refresh below, so the event above can't reach them: a group DM or
+	// private channel would stay missing until they reloaded. Forward it
+	// to them directly (a non-empty payload is delivered, not a refresh).
+	// Public server channels already reach them through the server.
+	if eventType == v1.EventType_EVENT_TYPE_CHANNEL_MEMBER_ADD && (s.isServerlessChannel(ch) || ch.IsPrivate) {
+		if err := s.nc.Publish(userSubject, eventData); err != nil {
+			slog.Warn("nats publish failed", "subject", userSubject, "err", err)
+		}
+	}
+
 	// Signal gateway to refresh channel subscriptions for the affected user.
-	s.nc.Publish(subjects.UserSubscription(targetID), nil)
+	s.nc.Publish(userSubject, nil)
 }
 
 func (s *chatService) ListChannelMembers(ctx context.Context, req *connect.Request[v1.ListChannelMembersRequest]) (*connect.Response[v1.ListChannelMembersResponse], error) {

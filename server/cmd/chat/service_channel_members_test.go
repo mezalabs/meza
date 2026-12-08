@@ -13,7 +13,9 @@ import (
 	"github.com/mezalabs/meza/internal/auth"
 	"github.com/mezalabs/meza/internal/models"
 	"github.com/mezalabs/meza/internal/permissions"
+	"github.com/mezalabs/meza/internal/subjects"
 	"github.com/mezalabs/meza/internal/testutil"
+	"google.golang.org/protobuf/proto"
 )
 
 // channelMemberAwareMockChatStore extends mockChatStore with working channel member tracking.
@@ -457,5 +459,70 @@ func TestListChannelMembersNotServerMember(t *testing.T) {
 	}
 	if connect.CodeOf(err) != connect.CodePermissionDenied {
 		t.Errorf("code = %v, want PermissionDenied", connect.CodeOf(err))
+	}
+}
+
+// --- Delivery of member events to the affected user ---
+
+// TestPublishChannelMemberEventReachesAddedUser checks what the affected
+// user's own subject receives. Their gateway subscribes to a group DM or
+// private channel only on the refresh signal (a nil payload), after the
+// channel event has gone out, so an add must also be forwarded to them.
+func TestPublishChannelMemberEventReachesAddedUser(t *testing.T) {
+	tests := []struct {
+		name      string
+		ch        *models.Channel
+		eventType v1.EventType
+		forwarded bool
+	}{
+		{"group DM add", &models.Channel{ID: models.NewID(), Type: 4}, v1.EventType_EVENT_TYPE_CHANNEL_MEMBER_ADD, true},
+		{"private channel add", &models.Channel{ID: models.NewID(), ServerID: models.NewID(), IsPrivate: true}, v1.EventType_EVENT_TYPE_CHANNEL_MEMBER_ADD, true},
+		{"public channel add", &models.Channel{ID: models.NewID(), ServerID: models.NewID()}, v1.EventType_EVENT_TYPE_CHANNEL_MEMBER_ADD, false},
+		{"group DM remove", &models.Channel{ID: models.NewID(), Type: 4}, v1.EventType_EVENT_TYPE_CHANNEL_MEMBER_REMOVE, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			nc := testutil.StartTestNATS(t)
+			s := &chatService{nc: nc}
+			targetID, actorID := models.NewID(), models.NewID()
+
+			sub, err := nc.SubscribeSync(subjects.UserSubscription(targetID))
+			if err != nil {
+				t.Fatalf("subscribe: %v", err)
+			}
+			if err := nc.Flush(); err != nil {
+				t.Fatalf("flush: %v", err)
+			}
+
+			s.publishChannelMemberEvent(tt.ch, targetID, actorID, tt.eventType)
+
+			if tt.forwarded {
+				msg, err := sub.NextMsg(2 * time.Second)
+				if err != nil {
+					t.Fatalf("forwarded event: %v", err)
+				}
+				var event v1.Event
+				if err := proto.Unmarshal(msg.Data, &event); err != nil {
+					t.Fatalf("unmarshal forwarded event: %v", err)
+				}
+				add := event.GetChannelMemberAdd()
+				if add == nil || add.ChannelId != tt.ch.ID || add.UserId != targetID || add.ActorId != actorID {
+					t.Fatalf("forwarded event = %v, want channel member add of %s to %s", &event, targetID, tt.ch.ID)
+				}
+			}
+
+			// The refresh signal comes last, so the client already knows of
+			// the channel when its subscription is updated.
+			msg, err := sub.NextMsg(2 * time.Second)
+			if err != nil {
+				t.Fatalf("refresh signal: %v", err)
+			}
+			if len(msg.Data) != 0 {
+				t.Fatalf("got a %d-byte payload, want the empty refresh signal", len(msg.Data))
+			}
+			if extra, err := sub.NextMsg(100 * time.Millisecond); err == nil {
+				t.Fatalf("unexpected extra message: %d bytes", len(extra.Data))
+			}
+		})
 	}
 }

@@ -7,8 +7,9 @@
  *   which provisions the channel key for all three members
  * - Each member sends a message, and every member decrypts all of them
  * - Alice adds dave, a user who never held the key: an online member's
- *   client wraps the key for him on the member-add event, and he decrypts
- *   messages sent before and after he joined
+ *   client wraps the key for him on the member-add event, the group appears
+ *   in his open app without a reload, and he decrypts messages sent before
+ *   and after he joined
  * - Alice removes charlie: the group leaves his DM list and he stops
  *   receiving its messages, while the others carry on
  *
@@ -271,6 +272,10 @@ test('Journey 8: Group DMs', async ({ browser, e2eeConsole }, testInfo) => {
         dave.password,
       );
       const daveId = await currentUserId(davePage);
+      // Dave's DM list is loaded before he is added: the group must then
+      // arrive live, through his open gateway connection, with no reload.
+      await new DMPage(davePage).openHome();
+      await expect(sidebarEntry(davePage, groupName)).toHaveCount(0);
 
       // Alice and bob stay on the group: their clients hold the key and
       // distribute it to dave when the member-add event arrives.
@@ -281,10 +286,7 @@ test('Journey 8: Group DMs', async ({ browser, e2eeConsole }, testInfo) => {
         await alice.expectSystemMessage(/joined the group/i);
       });
 
-      // Dave's gateway only subscribes to the channel after the add, so it
-      // misses the event that would refresh his DM list: load it fresh.
-      // An added member needing a reload is tracked in Ouijit task 91.
-      await openDMs(davePage);
+      await expect(sidebarEntry(davePage, groupName)).toBeVisible();
       const daveView = await openGroup(davePage, groupName);
       await expect(sidebarEntry(davePage, groupName)).toContainText('4');
 
