@@ -51,6 +51,48 @@ function spaceEntry(page: Page, name: string): Locator {
   );
 }
 
+/**
+ * A tile's "⋯" menu. It is a Radix Popover portalled to <body> (with
+ * role="dialog"), so it is found at page level, never inside the tile. Every
+ * file's menu offers Download, which tells it apart from other dialogs; the
+ * share card in chat has its own Download button, so don't look items up
+ * across the whole page.
+ */
+function entryMenu(page: Page, name: string): Locator {
+  return dialogWith(page, `Download ${name}`);
+}
+
+async function openEntryMenu(page: Page, name: string): Promise<Locator> {
+  const tile = spaceEntry(page, name);
+  await tile.hover();
+  await tile.getByRole('button', { name: `More actions for ${name}` }).click();
+  const menu = entryMenu(page, name);
+  // Proves the menu is open before any absence check against it.
+  await expect(menu).toBeVisible();
+  return menu;
+}
+
+function menuItem(menu: Locator, label: string): Locator {
+  return menu.getByRole('button', { name: label, exact: true });
+}
+
+/** Pick an item from a tile's menu and wait for the menu to close. */
+async function entryAction(page: Page, name: string, label: string) {
+  const menu = await openEntryMenu(page, name);
+  await menuItem(menu, label).click();
+  await expect(menu).toHaveCount(0);
+}
+
+/**
+ * A modal dialog holding the given button. Radix Popover content also has
+ * role="dialog", so a bare getByRole('dialog') can match the tile menu.
+ */
+function dialogWith(page: Page, button: string): Locator {
+  return page
+    .getByRole('dialog')
+    .filter({ has: page.getByRole('button', { name: button, exact: true }) });
+}
+
 async function openFolder(page: Page, label: string) {
   await spacePane(page)
     .getByRole('button', { name: `Open folder ${label}`, exact: true })
@@ -168,13 +210,9 @@ test('Journey 9: Spaces', async ({ browser }, testInfo) => {
     ).toBeVisible();
 
     await openFolder(alicePage, 'uploads');
-    const tile = spaceEntry(alicePage, keptName);
-    await tile.hover();
-    await tile
-      .getByRole('button', { name: `File ${keptName} in Space` })
-      .click();
+    await entryAction(alicePage, keptName, `File ${keptName} in Space`);
 
-    const picker = alicePage.getByRole('dialog');
+    const picker = dialogWith(alicePage, 'File here');
     await expect(picker).toBeVisible();
     await picker.getByRole('button', { name: 'Docs' }).click();
     await picker.getByRole('button', { name: 'File here' }).click();
@@ -206,9 +244,10 @@ test('Journey 9: Spaces', async ({ browser }, testInfo) => {
     await openFolder(alicePage, 'Docs');
     const kept = spaceEntry(alicePage, keptName);
     await expect(kept).toBeVisible();
-    await expect(
-      kept.getByRole('button', { name: `Show ${keptName} in chat` }),
-    ).toHaveCount(0);
+    const keptMenu = await openEntryMenu(alicePage, keptName);
+    await expect(menuItem(keptMenu, `Show ${keptName} in chat`)).toHaveCount(0);
+    await alicePage.keyboard.press('Escape');
+    await expect(keptMenu).toHaveCount(0);
   });
 
   // ---- Chapter: Bob, fresh device, opens and decrypts ----
@@ -234,13 +273,12 @@ test('Journey 9: Spaces', async ({ browser }, testInfo) => {
       const tile = spaceEntry(bobPage, keptName);
       await expect(tile).toBeVisible();
       // A plain member can view and download but not curate.
-      await expect(
-        tile.getByRole('button', { name: `Remove ${keptName}` }),
-      ).toHaveCount(0);
+      const menu = await openEntryMenu(bobPage, keptName);
+      await expect(menuItem(menu, `Remove ${keptName}`)).toHaveCount(0);
+      await expect(menuItem(menu, `Move ${keptName}`)).toHaveCount(0);
 
-      await tile.hover();
       const download = bobPage.waitForEvent('download');
-      await tile.getByRole('button', { name: `Download ${keptName}` }).click();
+      await menuItem(menu, `Download ${keptName}`).click();
       const file = await download;
       const saved = await file.path();
       expect(saved).toBeTruthy();
@@ -250,11 +288,7 @@ test('Journey 9: Spaces', async ({ browser }, testInfo) => {
 
   // ---- Chapter: Share to chat ----
   await chapter(alicePage, testInfo, 'Share kept file to chat', async () => {
-    const tile = spaceEntry(alicePage, keptName);
-    await tile.hover();
-    await tile
-      .getByRole('button', { name: `Share ${keptName} to chat` })
-      .click();
+    await entryAction(alicePage, keptName, `Share ${keptName} to chat`);
 
     const card = bob.messageList.locator(
       `[data-testid="space-ref-card"][data-entry-name="${keptName}"]`,
@@ -272,12 +306,9 @@ test('Journey 9: Spaces', async ({ browser }, testInfo) => {
     testInfo,
     'Removed file shows unavailable',
     async () => {
-      const tile = spaceEntry(alicePage, keptName);
-      await tile.hover();
-      await tile.getByRole('button', { name: `Remove ${keptName}` }).click();
-      await alicePage
-        .getByRole('dialog')
-        .getByRole('button', { name: 'Remove' })
+      await entryAction(alicePage, keptName, `Remove ${keptName}`);
+      await dialogWith(alicePage, 'Remove')
+        .getByRole('button', { name: 'Remove', exact: true })
         .click();
       await expect(spaceEntry(alicePage, keptName)).toHaveCount(0);
 
