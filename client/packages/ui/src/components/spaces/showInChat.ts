@@ -1,4 +1,8 @@
-import { getMessages, useMessageStore } from '@meza/core';
+import {
+  decryptFetchedMessages,
+  getMessages,
+  useMessageStore,
+} from '@meza/core';
 import { showChannelPane } from '../../stores/tiling.ts';
 
 /**
@@ -19,6 +23,8 @@ export function showMessageInChat(
 export function jumpToMessage(channelId: string, messageId: string): void {
   useMessageStore.getState().setViewMode(channelId, 'historical');
   getMessages(channelId, { around: messageId })
+    // The window was just replaced with raw history; decrypt before scrolling.
+    .then((res) => decryptFetchedMessages(channelId, res.messages))
     .then(() => {
       requestAnimationFrame(() => {
         const el = document.querySelector(

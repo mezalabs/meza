@@ -11,6 +11,7 @@ import {
   DownloadSimpleIcon,
   FileIcon,
   FolderOpenIcon,
+  HardDrivesIcon,
   LinkBreakIcon,
 } from '@phosphor-icons/react';
 import { useEffect, useState } from 'react';
@@ -19,6 +20,7 @@ import { useDangerousDownloadStore } from '../../stores/dangerousDownload.ts';
 import { useNavigationStore } from '../../stores/navigation.ts';
 import { openSpacePane } from '../../stores/tiling.ts';
 import { isDangerousFile } from '../../utils/dangerousFiles.ts';
+import { fileVisual, formatSize } from './fileVisuals.tsx';
 
 // --- Batched resolution ---------------------------------------------------------------
 // A history page can hold many shares; collect every reference requested in
@@ -61,13 +63,6 @@ function requestEntries(
       queueMicrotask(flush);
     }
   });
-}
-
-function formatSize(bytes: bigint): string {
-  const n = Number(bytes);
-  if (n < 1024) return `${n} B`;
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
-  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 /**
@@ -124,12 +119,18 @@ function SpaceRefCard({
   const isMobile = useMobile();
   const addToast = useToastStore((s) => s.addToast);
   const box =
-    'flex max-w-sm items-center gap-3 rounded-lg border border-border bg-bg-surface px-3 py-2';
+    'group/card flex max-w-sm items-center gap-3 rounded-lg border border-border bg-bg-surface p-2 pr-2.5 transition-colors hover:border-accent/30';
+  const glyphBox =
+    'flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-bg-base ring-1 ring-border';
+  const action =
+    'flex h-7 w-7 items-center justify-center rounded-md text-text-muted transition-colors hover:bg-accent/[0.12] hover:text-accent';
 
   if (entry === undefined) {
     return (
       <div className={box} aria-busy="true">
-        <FileIcon size={28} className="text-text-subtle" aria-hidden="true" />
+        <span className={`${glyphBox} animate-pulse`}>
+          <FileIcon size={22} className="text-text-subtle" aria-hidden="true" />
+        </span>
         <span className="truncate text-sm text-text-muted">
           {ref_.n || 'File'}
         </span>
@@ -139,11 +140,13 @@ function SpaceRefCard({
   if (entry === null || !entry.attachment) {
     return (
       <div className={box} data-testid="space-ref-unavailable">
-        <LinkBreakIcon
-          size={28}
-          className="text-text-subtle"
-          aria-hidden="true"
-        />
+        <span className={glyphBox}>
+          <LinkBreakIcon
+            size={22}
+            className="text-text-subtle"
+            aria-hidden="true"
+          />
+        </span>
         <span className="text-sm text-text-muted">
           File no longer available
         </span>
@@ -152,6 +155,7 @@ function SpaceRefCard({
   }
 
   const att = entry.attachment;
+  const visual = fileVisual(att.contentType, att.filename || entry.name);
   const download = () => {
     const run = async () => {
       try {
@@ -184,31 +188,46 @@ function SpaceRefCard({
       data-testid="space-ref-card"
       data-entry-name={entry.name}
     >
-      <FileIcon
-        size={28}
-        className="shrink-0 text-text-subtle"
-        aria-hidden="true"
-      />
+      <span className={glyphBox}>
+        <visual.Icon
+          size={22}
+          weight="duotone"
+          className={visual.tone}
+          aria-hidden="true"
+        />
+      </span>
       <div className="min-w-0 flex-1">
-        <p className="truncate text-sm text-text" title={entry.name}>
+        <p
+          className="truncate text-sm font-medium text-text"
+          title={entry.name}
+        >
           {entry.name}
         </p>
-        <p className="text-xs text-text-subtle">
-          {formatSize(att.sizeBytes)} · in Space
+        <p className="flex items-center gap-1 text-xs text-text-subtle">
+          {formatSize(att.sizeBytes)}
+          <span aria-hidden="true">·</span>
+          <HardDrivesIcon
+            size={12}
+            className="text-accent-muted"
+            aria-hidden="true"
+          />
+          in Space
         </p>
       </div>
       <button
         type="button"
-        className="rounded p-1 text-text-subtle hover:bg-bg-elevated hover:text-text"
+        className={action}
         onClick={openInSpace}
+        title="Open in Space"
         aria-label={`Open ${entry.name} in Space`}
       >
         <FolderOpenIcon size={18} aria-hidden="true" />
       </button>
       <button
         type="button"
-        className="rounded p-1 text-text-subtle hover:bg-bg-elevated hover:text-text"
+        className={action}
         onClick={download}
+        title="Download"
         aria-label={`Download ${entry.name}`}
       >
         <DownloadSimpleIcon size={18} aria-hidden="true" />

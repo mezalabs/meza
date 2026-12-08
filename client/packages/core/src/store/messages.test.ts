@@ -142,3 +142,61 @@ describe('message store', () => {
     });
   });
 });
+
+describe('carryDecrypted (no flicker on refetch)', () => {
+  const ts = (seconds: bigint) => ({ seconds, nanos: 0 }) as never;
+  const plain = new TextEncoder().encode('hello');
+  const cipher = new Uint8Array([9, 9, 9]);
+  const decrypted = {
+    id: 'e1',
+    keyVersion: 0,
+    encryptedContent: plain,
+    attachments: [{ id: 'a1', filename: 'real.png' }],
+  } as never;
+  const refetched = {
+    id: 'e1',
+    keyVersion: 3,
+    encryptedContent: cipher,
+    attachments: [{ id: 'a1', filename: '' }],
+    embeds: [{ url: 'https://example.com' }],
+  } as never;
+
+  it('keeps the decrypted copy when the server resends the same message', () => {
+    useMessageStore.getState().setMessages('c1', [decrypted]);
+    useMessageStore.getState().hydrateMessages('c1', [refetched]);
+    const m = useMessageStore.getState().byId.c1.e1;
+    expect(m.keyVersion).toBe(0);
+    expect(m.encryptedContent).toEqual(plain);
+    expect(m.attachments[0].filename).toBe('real.png');
+    // Server-side fields still come from the fresh copy.
+    expect(m.embeds).toHaveLength(1);
+  });
+
+  it('keeps it across an around-jump (setMessages) too', () => {
+    useMessageStore.getState().setMessages('c1', [decrypted]);
+    useMessageStore.getState().setMessages('c1', [refetched]);
+    expect(useMessageStore.getState().byId.c1.e1.keyVersion).toBe(0);
+  });
+
+  it('takes the server copy when the message was edited since', () => {
+    useMessageStore
+      .getState()
+      .setMessages('c1', [
+        { ...(decrypted as object), editedAt: ts(1n) } as never,
+      ]);
+    useMessageStore
+      .getState()
+      .hydrateMessages('c1', [
+        { ...(refetched as object), editedAt: ts(2n) } as never,
+      ]);
+    const m = useMessageStore.getState().byId.c1.e1;
+    expect(m.keyVersion).toBe(3);
+    expect(m.encryptedContent).toEqual(cipher);
+  });
+
+  it('never carries a stored copy that is still encrypted', () => {
+    useMessageStore.getState().setMessages('c1', [refetched]);
+    useMessageStore.getState().hydrateMessages('c1', [refetched]);
+    expect(useMessageStore.getState().byId.c1.e1.keyVersion).toBe(3);
+  });
+});

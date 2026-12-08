@@ -17,7 +17,7 @@ import * as Dialog from '@radix-ui/react-dialog';
 import { type ReactNode, useEffect, useState } from 'react';
 
 const contentClass =
-  'fixed top-1/2 left-1/2 z-50 w-full max-w-md -translate-x-1/2 -translate-y-1/2 rounded-xl bg-bg-elevated p-6 shadow-lg animate-scale-in';
+  'fixed top-1/2 left-1/2 z-50 w-full max-w-md -translate-x-1/2 -translate-y-1/2 rounded-xl border border-border bg-bg-elevated p-6 shadow-lg animate-scale-in';
 const cancelClass =
   'rounded-md bg-bg-surface px-3 py-1.5 text-sm text-text-muted hover:bg-bg-elevated hover:text-text disabled:opacity-50';
 const primaryClass =
@@ -42,7 +42,7 @@ function Shell({
       }}
     >
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-50 bg-black/60" />
+        <Dialog.Overlay className="fixed inset-0 z-50 bg-black/60 backdrop-blur-[2px] animate-fade-in" />
         <Dialog.Content
           className={contentClass}
           aria-describedby={undefined}
@@ -119,7 +119,7 @@ export function NameDialog({
               setName(e.target.value);
               setError('');
             }}
-            className="rounded-md border border-border bg-bg-base px-3 py-2 text-text"
+            className="rounded-md border border-border bg-bg-base px-3 py-2 text-text outline-none transition-colors focus:border-accent/60 focus:ring-2 focus:ring-accent/15"
             aria-invalid={!!error}
           />
         </label>
@@ -268,14 +268,16 @@ export function FolderPickerDialog({
       )}
       <nav
         aria-label="Destination path"
-        className="mt-3 flex flex-wrap gap-1 text-sm"
+        className="mt-3 flex flex-wrap items-center gap-0.5 rounded-md border border-border bg-bg-base px-1 py-1 text-sm"
       >
         {crumbs.map((c, i) => (
           <span key={c.id} className="flex items-center gap-1">
-            {i > 0 && <span className="text-text-subtle">/</span>}
+            {i > 0 && <span className="text-text-subtle">›</span>}
             <button
               type="button"
-              className="rounded px-1 text-text-muted hover:bg-bg-surface hover:text-text"
+              className={`rounded-[5px] px-1.5 py-0.5 hover:bg-bg-hover hover:text-text ${
+                c.id === at ? 'font-medium text-text' : 'text-text-muted'
+              }`}
               onClick={() => setAt(c.id)}
             >
               {c.kind === SpaceEntryKind.ROOT ? 'Space' : c.name}
@@ -284,7 +286,7 @@ export function FolderPickerDialog({
         ))}
       </nav>
       <ul
-        className="mt-2 max-h-64 overflow-y-auto rounded-md border border-border"
+        className="mt-2 max-h-64 overflow-y-auto rounded-md border border-border bg-bg-base p-1"
         aria-label="Folders"
       >
         {choices.length === 0 && (
@@ -296,10 +298,15 @@ export function FolderPickerDialog({
           <li key={c.id}>
             <button
               type="button"
-              className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-text hover:bg-bg-surface"
+              className="group flex w-full items-center gap-2.5 rounded-[5px] border border-transparent px-2.5 py-1.5 text-left text-sm text-text transition-colors hover:border-accent/25 hover:bg-accent/[0.07]"
               onClick={() => setAt(c.id)}
             >
-              <FolderIcon size={16} aria-hidden="true" />
+              <FolderIcon
+                size={18}
+                weight="fill"
+                className="text-accent-muted group-hover:text-accent"
+                aria-hidden="true"
+              />
               <span className="truncate">{c.name}</span>
             </button>
           </li>

@@ -2,6 +2,8 @@ import type { EncryptedUploadResult, UploadedFile } from '@meza/core';
 import {
   buildMessageContent,
   gatewaySendTyping,
+  MAX_SPACE_REFS,
+  type SpaceEntry,
   safeParseMessageText,
   sendMessage,
   uploadEncryptedFile,
@@ -12,6 +14,7 @@ import {
   EyeIcon,
   EyeSlashIcon,
   FileIcon,
+  FolderOpenIcon,
   PaperclipIcon,
   PaperPlaneRightIcon,
   XIcon,
@@ -30,6 +33,7 @@ import { getCommand } from '../../commands/index.ts';
 import { useChannelEncryption } from '../../hooks/useChannelEncryption.ts';
 import { useDisplayName } from '../../hooks/useDisplayName.ts';
 import { useMobile } from '../../hooks/useMobile.ts';
+import { useComposerDropStore } from '../../stores/composerDrops.ts';
 import { stripMarkdown } from '../shared/stripMarkdown.ts';
 import { ChannelAutocomplete } from './ChannelAutocomplete.tsx';
 import type { AutocompleteState } from './composer/ComposerEditor.tsx';
@@ -101,6 +105,8 @@ export function MessageComposer({
 }: MessageComposerProps) {
   const [sending, setSending] = useState(false);
   const [pendingFiles, setPendingFiles] = useState<PendingFile[]>([]);
+  /** Space files of this channel, sent as a share card with the message */
+  const [pendingRefs, setPendingRefs] = useState<SpaceEntry[]>([]);
   const [gifPickerQuery, setGifPickerQuery] = useState<string | null>(null);
   const [autocomplete, setAutocomplete] = useState<AutocompleteState>({
     trigger: null,
@@ -160,7 +166,7 @@ export function MessageComposer({
     };
   }, []);
 
-  function addFiles(files: FileList) {
+  function addFiles(files: FileList | File[]) {
     const currentCount = pendingFiles.length;
     const toAdd: PendingFile[] = [];
     for (
@@ -186,6 +192,25 @@ export function MessageComposer({
       setPendingFiles((prev) => [...prev, ...toAdd]);
     }
   }
+
+  // Drafts handed over from elsewhere (a Space file dropped on this chat).
+  const droppedFiles = useComposerDropStore((s) => s.files[channelId]);
+  const droppedRefs = useComposerDropStore((s) => s.refs[channelId]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: addFiles is recreated each render; run only when drafts arrive
+  useEffect(() => {
+    if (!droppedFiles?.length && !droppedRefs?.length) return;
+    const { files, refs } = useComposerDropStore.getState().take(channelId);
+    if (files.length > 0) addFiles(files);
+    if (refs.length > 0) {
+      setPendingRefs((prev) =>
+        [
+          ...prev,
+          ...refs.filter((r) => !prev.some((p) => p.id === r.id)),
+        ].slice(0, MAX_SPACE_REFS),
+      );
+    }
+    editorRef.current?.focus();
+  }, [droppedFiles, droppedRefs, channelId]);
 
   function removeFile(id: string) {
     setPendingFiles((prev) => {
@@ -265,7 +290,8 @@ export function MessageComposer({
 
       text = text.trim();
       const hasFiles = pendingFiles.length > 0;
-      if ((!text && !hasFiles) || sendingRef.current) return;
+      const hasRefs = pendingRefs.length > 0;
+      if ((!text && !hasFiles && !hasRefs) || sendingRef.current) return;
       sendingRef.current = true;
       setSending(true);
 
@@ -330,7 +356,15 @@ export function MessageComposer({
               )
             : undefined;
 
-        const plaintext = buildMessageContent(text, attachmentMeta);
+        // Space files ride in the same message as references, rendered as
+        // cards alongside the text and uploads.
+        const plaintext = buildMessageContent(
+          text,
+          attachmentMeta,
+          hasRefs
+            ? pendingRefs.map((e) => ({ entryId: e.id, name: e.name }))
+            : undefined,
+        );
         const encrypted = await encrypt(plaintext);
         if (!encrypted) return;
         const encryptedContent = encrypted.data;
@@ -357,6 +391,7 @@ export function MessageComposer({
         }
 
         setPendingFiles([]);
+        setPendingRefs([]);
         if (replyingTo) {
           useMessageStore.getState().setReplyingTo(channelId, null);
         }
@@ -368,7 +403,7 @@ export function MessageComposer({
         editorRef.current?.focus();
       }
     },
-    [channelId, serverId, encrypt, pendingFiles, replyingTo],
+    [channelId, serverId, encrypt, pendingFiles, pendingRefs, replyingTo],
   );
 
   // Handler for ComposerEditor onSend callback
@@ -481,8 +516,36 @@ export function MessageComposer({
       )}
 
       {/* Pending files preview strip */}
-      {pendingFiles.length > 0 && (
+      {(pendingFiles.length > 0 || pendingRefs.length > 0) && (
         <div className="flex flex-wrap gap-2 mb-2">
+          {pendingRefs.map((ref) => (
+            <div
+              key={ref.id}
+              className="group relative flex h-32 w-32 flex-col items-center justify-center gap-1 rounded-md border border-accent/30 bg-bg-elevated px-2 text-center"
+              title={`From this channel's Space. Sent as a link to the file, not a copy.`}
+            >
+              <FolderOpenIcon
+                size={24}
+                className="text-accent-muted"
+                aria-hidden="true"
+              />
+              <p className="max-w-[112px] truncate text-xs text-text">
+                {ref.name}
+              </p>
+              <p className="text-[10px] text-text-subtle">from Space</p>
+              <button
+                type="button"
+                onClick={() =>
+                  setPendingRefs((prev) => prev.filter((r) => r.id !== ref.id))
+                }
+                className="absolute inset-0 flex items-center justify-center rounded-md bg-black/50 text-white opacity-0 transition-opacity hover:text-error group-hover:opacity-100 focus-visible:opacity-100"
+                aria-label={`Remove ${ref.name}`}
+                title="Remove"
+              >
+                <XIcon weight="bold" size={28} aria-hidden="true" />
+              </button>
+            </div>
+          ))}
           {pendingFiles.map((pf) => (
             <div
               key={pf.id}

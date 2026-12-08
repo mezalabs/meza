@@ -40,6 +40,7 @@ export {
 export {
   decryptAndUpdateMessage,
   decryptAndUpdateMessages,
+  decryptFetchedMessages,
 } from './decrypt-store.ts';
 export {
   deriveVerificationCode,

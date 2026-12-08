@@ -55,6 +55,42 @@ function buildByIdIndex(messages: Message[]): Record<string, Message> {
   return index;
 }
 
+/**
+ * Keep the plaintext this device already decrypted when the server sends
+ * the same message again (a refetch on re-entering a channel, a jump into
+ * history). Without this the copy on screen reverts to ciphertext until
+ * decryption runs again, so the channel flickers.
+ *
+ * A stored copy is reused only if it is decrypted (keyVersion 0) and the
+ * fetched copy is the same revision: same editedAt. Everything else comes
+ * from the server's copy, so embeds and other server-side changes still
+ * land.
+ */
+export function carryDecrypted(
+  fetched: Message[],
+  prev: Record<string, Message> | undefined,
+): Message[] {
+  if (!prev) return fetched;
+  return fetched.map((m) => {
+    if (m.keyVersion === 0) return m;
+    const old = prev[m.id];
+    if (!old || old.keyVersion !== 0 || !sameEdit(old, m)) return m;
+    return {
+      ...m,
+      encryptedContent: old.encryptedContent,
+      keyVersion: 0,
+      attachments: old.attachments,
+    };
+  });
+}
+
+function sameEdit(a: Message, b: Message): boolean {
+  const x = a.editedAt;
+  const y = b.editedAt;
+  if (!x || !y) return !x && !y;
+  return x.seconds === y.seconds && x.nanos === y.nanos;
+}
+
 export const useMessageStore = create<MessageState & MessageActions>()(
   immer((set) => ({
     byChannel: {},
@@ -66,16 +102,18 @@ export const useMessageStore = create<MessageState & MessageActions>()(
     pendingMessages: {},
     replyingTo: {},
 
-    setMessages: (channelId, messages) => {
+    setMessages: (channelId, fetched) => {
       set((state) => {
+        const messages = carryDecrypted(fetched, state.byId[channelId]);
         state.byChannel[channelId] = messages;
         state.byId[channelId] = buildByIdIndex(messages);
         delete state.isLoading[channelId];
       });
     },
 
-    hydrateMessages: (channelId, fetched) => {
+    hydrateMessages: (channelId, raw) => {
       set((state) => {
+        const fetched = carryDecrypted(raw, state.byId[channelId]);
         const existing = state.byChannel[channelId];
         const pending = state.pendingMessages[channelId];
 
