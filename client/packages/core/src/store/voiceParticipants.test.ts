@@ -10,7 +10,6 @@ const participant = (
   isMuted: false,
   isDeafened: false,
   isStreamingVideo: false,
-  isEncrypted: false,
   ...overrides,
 });
 
@@ -88,10 +87,10 @@ describe('voiceParticipants store', () => {
         .upsertParticipant('ch1', participant('u1'));
       useVoiceParticipantsStore
         .getState()
-        .updateParticipant('ch1', 'u1', { isEncrypted: true });
+        .updateParticipant('ch1', 'u1', { isStreamingVideo: true });
 
       const p = useVoiceParticipantsStore.getState().byChannel.ch1?.[0];
-      expect(p.isEncrypted).toBe(true);
+      expect(p.isStreamingVideo).toBe(true);
       // Other fields unchanged
       expect(p.isMuted).toBe(false);
     });
@@ -102,16 +101,16 @@ describe('voiceParticipants store', () => {
         .upsertParticipant('ch1', participant('u1'));
       useVoiceParticipantsStore
         .getState()
-        .updateParticipant('ch1', 'unknown', { isEncrypted: true });
+        .updateParticipant('ch1', 'unknown', { isStreamingVideo: true });
 
       const p = useVoiceParticipantsStore.getState().byChannel.ch1?.[0];
-      expect(p.isEncrypted).toBe(false);
+      expect(p.isStreamingVideo).toBe(false);
     });
 
     it('is a no-op when channel does not exist', () => {
       useVoiceParticipantsStore
         .getState()
-        .updateParticipant('nonexistent', 'u1', { isEncrypted: true });
+        .updateParticipant('nonexistent', 'u1', { isStreamingVideo: true });
 
       expect(
         useVoiceParticipantsStore.getState().byChannel.nonexistent,
@@ -143,51 +142,6 @@ describe('voiceParticipants store', () => {
       expect(useVoiceParticipantsStore.getState().byChannel.ch1).toHaveLength(
         1,
       );
-    });
-  });
-
-  describe('isEncrypted preservation', () => {
-    it('setParticipants does not carry over isEncrypted from previous state by itself', () => {
-      // isEncrypted must be explicitly passed when calling setParticipants
-      useVoiceParticipantsStore
-        .getState()
-        .upsertParticipant('ch1', participant('u1', { isEncrypted: true }));
-
-      useVoiceParticipantsStore
-        .getState()
-        .setParticipants('ch1', [participant('u1', { isEncrypted: false })]);
-
-      const p = useVoiceParticipantsStore.getState().byChannel.ch1?.[0];
-      expect(p.isEncrypted).toBe(false);
-    });
-
-    it('updateParticipant can toggle isEncrypted without affecting other fields', () => {
-      useVoiceParticipantsStore
-        .getState()
-        .upsertParticipant(
-          'ch1',
-          participant('u1', { isMuted: true, isDeafened: true }),
-        );
-      useVoiceParticipantsStore
-        .getState()
-        .updateParticipant('ch1', 'u1', { isEncrypted: true });
-
-      const p = useVoiceParticipantsStore.getState().byChannel.ch1?.[0];
-      expect(p.isEncrypted).toBe(true);
-      expect(p.isMuted).toBe(true);
-      expect(p.isDeafened).toBe(true);
-    });
-
-    it('upsertParticipant replaces isEncrypted when updating', () => {
-      useVoiceParticipantsStore
-        .getState()
-        .upsertParticipant('ch1', participant('u1', { isEncrypted: true }));
-      useVoiceParticipantsStore
-        .getState()
-        .upsertParticipant('ch1', participant('u1', { isEncrypted: false }));
-
-      const p = useVoiceParticipantsStore.getState().byChannel.ch1?.[0];
-      expect(p.isEncrypted).toBe(false);
     });
   });
 

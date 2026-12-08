@@ -1,5 +1,6 @@
 import type { TrackReference } from '@livekit/components-react';
 import {
+  useIsEncrypted,
   useIsSpeaking,
   useLocalParticipant,
   useParticipants,
@@ -280,12 +281,9 @@ function ParticipantRow({
         (p) => p.userId === userId && p.isDeafened,
       ) ?? false,
   );
-  const isEncrypted = useVoiceParticipantsStore(
-    (s) =>
-      s.byChannel[channelId]?.some(
-        (p) => p.userId === userId && p.isEncrypted,
-      ) ?? false,
-  );
+  // From LiveKit, like the row itself. It reports peers already in the room
+  // as soon as we connect, before any store row could exist for them.
+  const isEncrypted = useIsEncrypted(participant);
   const displayName = useDisplayName(userId, serverId);
   const avatarUrl = useUsersStore((s) => s.profiles[userId]?.avatarUrl);
   const perUserVolume = useAudioSettingsStore(
