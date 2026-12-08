@@ -1,10 +1,19 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect } from '@playwright/test';
+import { serverListFetch, settleStartup } from './Shell';
 
+/** Registration derives keys with Argon2 before the phrase shows. */
+const KEY_DERIVATION_TIMEOUT = 60_000;
+
+/** The RPC that publishes a new account's public key. */
+const REGISTER_PUBLIC_KEY = '/meza.v1.KeyService/RegisterPublicKey';
+
+/** The signed-out auth form (LandingPage → AuthForm). */
 export class AuthPage {
   readonly page: Page;
   readonly signUpTab: Locator;
   readonly signInTab: Locator;
+  readonly form: Locator;
   readonly emailInput: Locator;
   readonly usernameInput: Locator;
   readonly passwordInput: Locator;
@@ -14,52 +23,45 @@ export class AuthPage {
 
   constructor(page: Page) {
     this.page = page;
-    this.signUpTab = page.getByRole('button', { name: /sign up/i });
-    this.signInTab = page.getByRole('button', { name: /sign in/i });
-    this.emailInput = page.getByPlaceholder('Email');
-    this.usernameInput = page.getByPlaceholder('Username');
+    // The tabs sit above the form; the form's submit is also "Sign In".
+    this.signUpTab = page.getByRole('button', { name: 'Sign Up', exact: true });
+    this.signInTab = page
+      .getByRole('button', { name: 'Sign In', exact: true })
+      .first();
+    this.form = page.locator('form');
+    this.emailInput = page.getByPlaceholder('Email', { exact: true });
+    this.usernameInput = page.getByPlaceholder('Username', { exact: true });
     this.passwordInput = page.getByPlaceholder('Password', { exact: true });
     this.confirmPasswordInput = page.getByPlaceholder('Confirm password');
     this.createAccountButton = page.getByRole('button', {
-      name: /create account/i,
+      name: 'Create Account',
+      exact: true,
     });
-    this.signInButton = page.getByRole('button', { name: /sign in/i });
+    this.signInButton = this.form.getByRole('button', {
+      name: 'Sign In',
+      exact: true,
+    });
   }
 
-  /**
-   * If the marketing landing page is showing, click "Continue in browser"
-   * to get to the auth form. No-op if the auth form is already visible.
-   */
-  async dismissMarketingPage() {
-    // Wait for either the marketing page or the auth form to appear
-    const continueButton = this.page.getByRole('button', {
-      name: /continue in browser/i,
-    });
-    const authForm = this.signUpTab;
-
-    // Race: whichever appears first
-    await Promise.race([
-      continueButton.waitFor({ state: 'visible', timeout: 15_000 }),
-      authForm.waitFor({ state: 'visible', timeout: 15_000 }),
-    ]).catch(() => {});
-
-    if (await continueButton.isVisible()) {
-      await continueButton.click();
-      await expect(authForm).toBeVisible({ timeout: 10_000 });
-    }
-  }
-
+  /** Load the app signed out and wait for the auth form. */
   async goto() {
     await this.page.goto('/');
-    await this.dismissMarketingPage();
+    await this.expectForm();
+  }
+
+  /** The auth form is showing (e.g. after a load or a log out). */
+  async expectForm() {
+    await expect(this.signUpTab).toBeVisible();
   }
 
   async switchToSignUp() {
     await this.signUpTab.click();
+    await expect(this.createAccountButton).toBeVisible();
   }
 
   async switchToSignIn() {
     await this.signInTab.click();
+    await expect(this.signInButton).toBeVisible();
   }
 
   /** Fill the registration form and click Create Account (does not handle recovery phrase). */
@@ -73,8 +75,14 @@ export class AuthPage {
   }
 
   /**
-   * Full registration flow: fill form, submit, confirm recovery phrase.
-   * Returns the 12-word recovery phrase string.
+   * Full registration: fill the form, confirm the recovery phrase, and wait
+   * until the account is usable by others. Returns the 12-word phrase.
+   *
+   * The shell renders as soon as the session is set, before the client has
+   * published its public key (finalizeRegistration in core/src/api/auth.ts
+   * does that last, and swallows its errors). Closing the page in that
+   * window drops the key, and later key lookups for the user fail. So this
+   * waits for the publication itself.
    */
   async registerAndConfirm(
     email: string,
@@ -82,23 +90,28 @@ export class AuthPage {
     password: string,
   ): Promise<string> {
     await this.register(email, username, password);
-    return this.confirmRecoveryPhrase();
+    const published = this.page.waitForResponse(
+      (res) => new URL(res.url()).pathname === REGISTER_PUBLIC_KEY,
+      { timeout: KEY_DERIVATION_TIMEOUT },
+    );
+    const serverList = serverListFetch(this.page);
+    const phrase = await this.confirmRecoveryPhrase();
+    const res = await published;
+    expect(res.ok(), `${REGISTER_PUBLIC_KEY} answered ${res.status()}`).toBe(
+      true,
+    );
+    await settleStartup(this.page, serverList);
+    return phrase;
   }
 
   /** Read the 12 recovery words from the phrase display grid. */
   async getRecoveryPhraseWords(): Promise<string[]> {
     await expect(
       this.page.getByText('Recovery Phrase', { exact: true }),
-    ).toBeVisible({ timeout: 30_000 });
-
-    const wordElements = this.page.locator('.grid .font-mono');
-    const words: string[] = [];
-    const count = await wordElements.count();
-    for (let i = 0; i < count; i++) {
-      const text = await wordElements.nth(i).textContent();
-      if (text) words.push(text.trim());
-    }
-    return words;
+    ).toBeVisible({ timeout: KEY_DERIVATION_TIMEOUT });
+    const words = this.page.locator('.grid .font-mono');
+    await expect(words).toHaveCount(12);
+    return (await words.allTextContents()).map((w) => w.trim());
   }
 
   /**
@@ -107,23 +120,23 @@ export class AuthPage {
    */
   async confirmRecoveryPhrase(): Promise<string> {
     const words = await this.getRecoveryPhraseWords();
-    const phrase = words.join(' ');
-
     await this.page.getByLabel(/I have saved my recovery phrase/i).check();
     await this.page.getByRole('button', { name: /continue/i }).click();
-
-    return phrase;
+    return words.join(' ');
   }
 
-  async login(email: string, password: string) {
+  async login(identifier: string, password: string) {
     await this.switchToSignIn();
-    await this.emailInput.fill(email);
-    await this.page.getByPlaceholder('Password').fill(password);
-    // The "Sign In" button inside the login form
-    await this.page
-      .getByRole('button', { name: /sign in/i })
-      .last()
-      .click();
+    await this.page.getByPlaceholder('Email or username').fill(identifier);
+    await this.passwordInput.fill(password);
+    await this.signInButton.click();
+  }
+
+  /** Sign in and wait until the shell's startup has settled. */
+  async loginAndWait(identifier: string, password: string) {
+    const serverList = serverListFetch(this.page);
+    await this.login(identifier, password);
+    await settleStartup(this.page, serverList);
   }
 
   /** Navigate to the account recovery form from the login view. */
@@ -132,14 +145,20 @@ export class AuthPage {
     await this.page
       .getByRole('button', { name: /recover with recovery phrase/i })
       .click();
-  }
-
-  /** Fill and submit the account recovery form, then confirm the new recovery phrase if shown. */
-  async recoverAccount(email: string, phrase: string, newPassword: string) {
     await expect(
       this.page.getByRole('heading', { name: 'Recover Account' }),
-    ).toBeVisible({ timeout: 10_000 });
+    ).toBeVisible();
+  }
 
+  /**
+   * Fill and submit the account recovery form, then confirm the new recovery
+   * phrase, which recovery always shows. Returns the new phrase.
+   */
+  async recoverAccount(
+    email: string,
+    phrase: string,
+    newPassword: string,
+  ): Promise<string> {
     await this.page.getByPlaceholder('Email').fill(email);
     await this.page
       .getByPlaceholder('Enter your 12-word recovery phrase')
@@ -149,21 +168,10 @@ export class AuthPage {
       .fill(newPassword);
     await this.page.getByPlaceholder('Confirm new password').fill(newPassword);
     await this.page.getByRole('button', { name: /recover account/i }).click();
-
-    // Recovery generates new E2EE keys → confirm the new recovery phrase if shown
-    const phraseHeading = this.page.getByText('Recovery Phrase', {
-      exact: true,
-    });
-    const showsPhrase = await phraseHeading
-      .waitFor({ state: 'visible', timeout: 10_000 })
-      .then(() => true)
-      .catch(() => false);
-    if (showsPhrase) {
-      await this.confirmRecoveryPhrase();
-    }
+    return this.confirmRecoveryPhrase();
   }
 
   async expectError(text: string) {
-    await expect(this.page.getByText(text)).toBeVisible({ timeout: 30_000 });
+    await expect(this.page.getByText(text)).toBeVisible();
   }
 }

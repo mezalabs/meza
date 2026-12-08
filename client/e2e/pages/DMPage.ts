@@ -24,11 +24,11 @@ export class DMPage {
     this.composer = this.main.getByRole('textbox').first();
   }
 
-  /** Show the DM column and the DMs home pane (Quick Actions, Pending). */
+  /**
+   * Show the DM column and the DMs home pane (Quick Actions, Pending). Load
+   * the app with openApp() first, so its startup does not replace the pane.
+   */
   async openHome() {
-    await expect(
-      this.page.getByRole('button', { name: 'Settings', exact: true }),
-    ).toBeVisible({ timeout: 15_000 });
     await this.page
       .getByLabel('Servers')
       // By title: an unread badge inside becomes the accessible name.
@@ -71,7 +71,7 @@ export class DMPage {
    */
   async messageFromFriendRequest(username: string) {
     const row = this.friendRequestRow(username);
-    await expect(row).toBeVisible({ timeout: 15_000 });
+    await expect(row).toBeVisible();
     // The name is a profile trigger; the avatar beside it is another.
     await row
       .getByRole('button')
@@ -86,20 +86,20 @@ export class DMPage {
   async declineFriendRequest(username: string) {
     const row = this.friendRequestRow(username);
     await row.getByRole('button', { name: 'Decline', exact: true }).click();
-    await expect(row).toHaveCount(0, { timeout: 10_000 });
+    await expect(row).toHaveCount(0);
   }
 
   /** Open a conversation from the sidebar's DM list. */
   async openConversation(name: RegExp) {
     const entry = this.conversations.getByText(name).first();
-    await expect(entry).toBeVisible({ timeout: 15_000 });
+    await expect(entry).toBeVisible();
     await entry.click();
     await this.waitForEncryption();
   }
 
   /** Wait until the open DM's composer has its channel key. */
   async waitForEncryption() {
-    await expect(this.composer).toBeVisible({ timeout: 15_000 });
+    await expect(this.composer).toBeVisible();
     await expect(this.composer).toHaveAttribute(
       'aria-label',
       /Type a message/,
@@ -113,7 +113,7 @@ export class DMPage {
   async send(text: string) {
     await this.composer.fill(text);
     await this.composer.press('Enter');
-    await expect(this.main.getByText(text)).toBeVisible({ timeout: 10_000 });
+    await expect(this.main.getByText(text)).toBeVisible();
   }
 
   /** Open the message requests pane and select one sender's request. */

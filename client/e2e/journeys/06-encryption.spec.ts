@@ -5,11 +5,12 @@
  * page refresh persistence, rapid bursts, and new-member bidirectional
  * key availability.
  *
- * Depends on Journey 1 (alice and bob registered, server + channels exist).
+ * Depends on the actors setup project (setup/actors.setup.ts: alice and bob registered, server + channels exist).
  */
 
-import { expect, test } from '../fixtures';
+import { test } from '../fixtures';
 import { ChannelPage } from '../pages/ChannelPage';
+import { reloadApp } from '../pages/Shell';
 import { chapter, createContext, reportFailures } from './helpers';
 
 const SERVER = 'Test Server';
@@ -31,11 +32,9 @@ test('Journey 6: Encryption', async ({ browser }, testInfo) => {
   const alice = new ChannelPage(alicePage);
   const bob = new ChannelPage(bobPage);
 
-  // Navigate and wait for encryption
+  // Navigate; goto waits until each can encrypt in the channel
   await alice.goto(SERVER, CHANNEL);
   await bob.goto(SERVER, CHANNEL);
-  await alice.waitForEncryption();
-  await bob.waitForEncryption();
 
   // ---- Chapter 1: Happy path — send and receive encrypted messages ----
   await chapter(alicePage, testInfo, 'Happy path send/receive', async () => {
@@ -89,14 +88,9 @@ test('Journey 6: Encryption', async ({ browser }, testInfo) => {
     await bob.expectMessage(preRefresh);
 
     // Bob refreshes the page
-    await bobPage.reload({ waitUntil: 'networkidle' });
-    // Wait for app to load
-    await expect(
-      bobPage.getByRole('button', { name: 'Settings', exact: true }),
-    ).toBeVisible({ timeout: 15_000 });
+    await reloadApp(bobPage);
     await bob.selectServer(SERVER);
     await bob.selectChannel(CHANNEL);
-    await bob.waitForEncryption();
 
     // All messages should still be readable after refresh
     await bob.expectMessage(preRefresh);
