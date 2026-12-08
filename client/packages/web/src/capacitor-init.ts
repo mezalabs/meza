@@ -20,8 +20,8 @@ import {
   isSessionReady,
   parseDeepLink,
   startBadgeSync,
+  startPushRegistration,
   stopBadgeSync,
-  subscribeToPush,
   useAuthStore,
 } from '@meza/core';
 import { CapacitorPushAdapter } from './capacitor-push-adapter.ts';
@@ -56,7 +56,7 @@ export async function initCapacitor(): Promise<void> {
   setupStatusBar();
   setupAppLifecycle(App);
   setupDeepLinkHandler(App);
-  setupPushNotifications();
+  startPushRegistration(pushAdapter);
   setupBackButton(App);
   setupBadgeSync();
 }
@@ -116,23 +116,6 @@ export function setupAppLifecycle(
       }
     }
     await gatewayConnect({ owner });
-  });
-}
-
-function setupPushNotifications(): void {
-  const { isAuthenticated } = useAuthStore.getState();
-  if (isAuthenticated) {
-    subscribeToPush(pushAdapter).catch((err) =>
-      console.error('Push subscription failed:', err),
-    );
-  }
-
-  useAuthStore.subscribe((state, prevState) => {
-    if (state.isAuthenticated && !prevState.isAuthenticated) {
-      subscribeToPush(pushAdapter).catch((err) =>
-        console.error('Push subscription failed:', err),
-      );
-    }
   });
 }
 

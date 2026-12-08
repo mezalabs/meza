@@ -25,7 +25,7 @@ vi.mock('@meza/core', () => ({
   parseDeepLink: vi.fn(),
   startBadgeSync: vi.fn(),
   stopBadgeSync: vi.fn(),
-  subscribeToPush: vi.fn(),
+  startPushRegistration: vi.fn(),
   detachAuth: () => clearAuth(),
   useAuthStore: {
     getState: () => ({ ...authState, owner: 'unit', clearAuth }),

@@ -409,8 +409,8 @@ export {
   type TemplateChannelGroup,
   type TemplateRole,
 } from './onboarding/templates.ts';
-export { subscribeToPush } from './push/push-manager.ts';
 // Push notifications
+export { startPushRegistration } from './push/push-manager.ts';
 export type { PushAdapter, PushSubscriptionDetails } from './push/types.ts';
 // Search
 export * from './search/index.ts';

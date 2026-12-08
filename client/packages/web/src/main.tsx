@@ -20,8 +20,8 @@ import {
   onSessionReady,
   parseDeepLink,
   startBadgeSync,
+  startPushRegistration,
   stopBadgeSync,
-  subscribeToPush,
   teardownSession,
   useAuthStore,
   useInviteStore,
@@ -200,21 +200,9 @@ if (isCapacitor()) {
     .catch((err) => console.error('Capacitor init failed:', err));
 } else if (!isElectron()) {
   // Web: register for push notifications.
-  import('./push-adapter.ts').then(({ WebPushAdapter }) => {
-    const adapter = new WebPushAdapter();
-    if (useAuthStore.getState().isAuthenticated) {
-      subscribeToPush(adapter).catch((err) =>
-        console.error('Push subscription failed:', err),
-      );
-    }
-    useAuthStore.subscribe((state, prevState) => {
-      if (state.isAuthenticated && !prevState.isAuthenticated) {
-        subscribeToPush(adapter).catch((err) =>
-          console.error('Push subscription failed:', err),
-        );
-      }
-    });
-  });
+  import('./push-adapter.ts')
+    .then(({ WebPushAdapter }) => startPushRegistration(new WebPushAdapter()))
+    .catch((err) => console.error('Push init failed:', err));
 }
 
 // Initialize auto-update listeners when running inside Electron.
