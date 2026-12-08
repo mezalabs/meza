@@ -27,6 +27,7 @@ import { handleSpaceUpdate, refreshOpenSpaces } from '../api/spaces.ts';
 import {
   distributeKeyToMember,
   fetchAndCacheChannelKeys,
+  forgetChannelKeys,
   getCachedChannelIds,
   hasChannelKey,
   prefetchChannelKeys,
@@ -555,12 +556,17 @@ function dispatch(op: GatewayOpCode, payload: Uint8Array) {
         // Covers both initial connection (Bob opens a fresh tab while
         // Charlie is waiting for keys) and reconnects (missed memberJoin).
         // Cooldown prevents flooding on flapping connections.
-        // UPSERT semantics make duplicates safe.
+        // UPSERT semantics make duplicates safe. Only channels READY still
+        // lists as ours: a key cached for one we have left (removed while
+        // offline) would be refused.
         if (
           isSessionReady() &&
           Date.now() - lastRedistributeTime > REDISTRIBUTE_COOLDOWN_MS
         ) {
-          const channelIds = getCachedChannelIds();
+          const memberOf = new Set<string>(readyData.channel_ids ?? []);
+          const channelIds = getCachedChannelIds().filter((id) =>
+            memberOf.has(id),
+          );
           if (channelIds.length > 0) {
             lastRedistributeTime = Date.now();
             redistributeChannelKeys(channelIds).catch((err) =>
@@ -860,6 +866,13 @@ function dispatch(op: GatewayOpCode, payload: Uint8Array) {
         useMemberStore.getState().removeMember(serverId, userId);
         // If the removed user is us, clean up all server-related state.
         if (userId === currentUserId) {
+          // Drop the server's channel keys first, while its channels are
+          // still in the store.
+          forgetChannelKeys(
+            (useChannelStore.getState().byServer[serverId] ?? []).map(
+              (ch) => ch.id,
+            ),
+          );
           useServerStore.getState().removeServer(serverId);
           useChannelStore.getState().removeServerChannels(serverId);
           useRoleStore.getState().removeServerRoles(serverId);
@@ -980,9 +993,12 @@ function dispatch(op: GatewayOpCode, payload: Uint8Array) {
             fetchDMChannels().catch(() => {});
           }
         }
-        // Clean up typing throttle if we were removed
+        // We were removed: clean up the typing throttle and drop the
+        // channel's key, so it is neither used nor redistributed (the
+        // server would refuse) on a later connect.
         if (removeChId && userId === currentUserId) {
           typingThrottles.delete(removeChId);
+          forgetChannelKeys([removeChId]);
         }
         // Note: no key rotation on member removal (universal E2EE with static keys)
       } else if (

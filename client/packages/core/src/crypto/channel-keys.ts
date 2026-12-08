@@ -96,6 +96,12 @@ const fetchInFlight = new Map<string, Promise<void>>();
 /** In-flight lazy-init deduplication: channelId → pending promise */
 const lazyInitInFlight = new Map<string, Promise<boolean>>();
 
+/**
+ * Bumped by forgetChannelKeys, so a fetch that was already running when the
+ * channel was forgotten doesn't put its key back.
+ */
+const forgetEpoch = new Map<string, number>();
+
 // --- Initialization ---
 
 /**
@@ -201,11 +207,14 @@ function schedulePersist(): void {
  * Call before session teardown to avoid data loss.
  */
 export async function flushChannelKeys(): Promise<void> {
+  const pending = persistTimeout !== null;
   if (persistTimeout) {
     clearTimeout(persistTimeout);
     persistTimeout = null;
   }
-  if (cacheMaterial && channelKeyCache.size > 0) {
+  // An empty cache is written only when a change asked for it (the last
+  // keys were forgotten); otherwise it may simply not be loaded yet.
+  if (cacheMaterial && (pending || channelKeyCache.size > 0)) {
     await persistToStorage();
   }
 }
@@ -384,9 +393,10 @@ async function doFetchAndCache(channelId: string): Promise<void> {
   }
 
   const check = guardCache();
+  const epoch = forgetEpoch.get(channelId);
   const envelopes = await getKeyEnvelopes(channelId);
   check();
-  if (envelopes.length === 0) return;
+  if (envelopes.length === 0 || forgetEpoch.get(channelId) !== epoch) return;
 
   for (const { keyVersion, envelope } of envelopes) {
     const aad = buildKeyWrapAAD(channelId, identityKeypair.publicKey);
@@ -659,6 +669,27 @@ export async function rotateChannelKey(
  */
 export function getCachedChannelIds(): string[] {
   return [...channelKeyCache.keys()];
+}
+
+/**
+ * Drop every cached key for channels this user no longer belongs to (removed
+ * from a group DM or private channel, or from the server). The persisted
+ * cache is rewritten, so the next connect neither redistributes nor reuses
+ * them.
+ */
+export function forgetChannelKeys(channelIds: Iterable<string>): void {
+  let changed = false;
+  for (const channelId of channelIds) {
+    forgetEpoch.set(channelId, (forgetEpoch.get(channelId) ?? 0) + 1);
+    if (channelKeyCache.delete(channelId)) changed = true;
+    fetchInFlight.delete(channelId);
+    lazyInitInFlight.delete(channelId);
+    const prefix = `${channelId}:`;
+    for (const id of [...historicalKeyCache.keys()]) {
+      if (id.startsWith(prefix)) historicalKeyCache.delete(id);
+    }
+  }
+  if (changed) schedulePersist();
 }
 
 /**

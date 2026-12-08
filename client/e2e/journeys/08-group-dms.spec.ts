@@ -151,7 +151,7 @@ async function setMember(
   );
 }
 
-test('Journey 8: Group DMs', async ({ browser, e2eeConsole }, testInfo) => {
+test('Journey 8: Group DMs', async ({ browser }, testInfo) => {
   test.setTimeout(420_000); // registers dave (expensive crypto) and runs 4 users
 
   const run = ts();
@@ -308,14 +308,9 @@ test('Journey 8: Group DMs', async ({ browser, e2eeConsole }, testInfo) => {
   await chapter(alicePage, testInfo, 'Charlie is removed', async () => {
     const charlieId = await currentUserId(charliePage);
     const { channelId } = await groupInfo(alicePage, groupName);
-    // Known bug, not by design (Ouijit task 91): charlie's client keeps this
-    // group's key cached and, on its next connect, tries to redistribute it
-    // to a channel it has left; the server refuses. Remove once fixed.
-    e2eeConsole.allow(
-      new RegExp(
-        `^\\[charlie\\] \\[E2EE\\] redistributeChannelKeys failed for ${channelId}: .*permission_denied`,
-      ),
-    );
+    // Charlie's client drops the group's key on removal, so his next connect
+    // (the reload below) must not try to redistribute it: any [E2EE] error,
+    // such as a refused redistribution, fails the journey.
     await setMember(alicePage, 'remove', channelId, charlieId);
 
     // Live: the member-remove event drops the group from charlie's list.
