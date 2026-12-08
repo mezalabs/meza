@@ -1,4 +1,5 @@
 import {
+  decryptFetchedMessages,
   getMessages,
   parseMessageContent,
   type SearchResultItem,
@@ -401,6 +402,8 @@ const SearchResultRow = React.memo(function SearchResultRow({
       const msgStore = useMessageStore.getState();
       msgStore.setViewMode(channelId, 'historical');
       getMessages(channelId, { around: messageId })
+        // The window was just replaced with raw history; decrypt it.
+        .then((res) => decryptFetchedMessages(channelId, res.messages))
         .then(() => {
           // Scroll to and highlight the target message
           requestAnimationFrame(() => {

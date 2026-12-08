@@ -276,6 +276,7 @@ export {
   type DerivedKeys,
   decryptAndUpdateMessage,
   decryptAndUpdateMessages,
+  decryptFetchedMessages,
   decryptFile,
   decryptMessage,
   decryptPayload,

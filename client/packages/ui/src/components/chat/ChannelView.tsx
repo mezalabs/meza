@@ -5,15 +5,14 @@ import {
   backfillChannel,
   buildMessageContent,
   decryptAndUpdateMessages,
+  decryptFetchedMessages,
   editMessage,
   encryptMessage,
-  fetchAndCacheChannelKeys,
   formatRelativeTime,
   getMessages,
   getMessagesByIDs,
   getPublicKeys,
   getReactions,
-  hasChannelKey,
   hasPermission,
   hideKeyboard,
   isSessionReady,
@@ -476,32 +475,9 @@ export function ChannelView({
         // Background-index historical messages for local search
         backfillChannel(channelId).catch(() => {});
 
-        // Decrypt historical messages for encrypted channels
-        if (needsEncryption && isSessionReady()) {
-          if (!hasChannelKey(channelId)) {
-            try {
-              await fetchAndCacheChannelKeys(channelId);
-            } catch {}
-          }
-          if (hasChannelKey(channelId)) {
-            const encrypted = res.messages.filter(
-              (m: { keyVersion: number }) => m.keyVersion > 0,
-            );
-            if (encrypted.length === 0) return;
-            const authorIds = [
-              ...new Set(
-                encrypted.map((m: { authorId: string }) => m.authorId),
-              ),
-            ];
-            let pubKeys: Record<string, Uint8Array> = {};
-            try {
-              pubKeys = await getPublicKeys(authorIds);
-            } catch {}
-            if (!ignore) {
-              await decryptAndUpdateMessages(channelId, encrypted, pubKeys);
-            }
-          }
-        }
+        // Decrypt historical messages (a no-op for plaintext ones). Copies
+        // this device already decrypted were kept by the store.
+        if (!ignore) await decryptFetchedMessages(channelId, res.messages);
       })
       .catch(() => {
         if (!ignore) {
@@ -743,6 +719,9 @@ export function ChannelView({
       // Case 2: Fetch around target
       const res = await getMessages(channelId, { around: messageId });
       if (gen !== jumpGeneration.current) return;
+      // The window was just replaced with raw history; decrypt it.
+      await decryptFetchedMessages(channelId, res.messages);
+      if (gen !== jumpGeneration.current) return;
 
       if (res.messages.some((m: { id: string }) => m.id === messageId)) {
         msgStore.setViewMode(channelId, 'historical');
@@ -913,7 +892,11 @@ export function ChannelView({
                 wasNearBottomRef.current = true;
                 setUnreadSnapshot(null);
                 useMessageStore.getState().returnToPresent(channelId);
-                getMessages(channelId).catch(() => {});
+                getMessages(channelId)
+                  .then((res) =>
+                    decryptFetchedMessages(channelId, res.messages),
+                  )
+                  .catch(() => {});
               }}
             >
               Return to Present

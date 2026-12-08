@@ -11,12 +11,15 @@
  */
 
 import type { Attachment, Message } from '@meza/gen/meza/v1/models_pb.ts';
+import { getPublicKeys } from '../api/keys.ts';
 import {
   indexIncomingMessage,
   indexIncomingMessages,
 } from '../search/indexer.ts';
 import { useMessageStore } from '../store/messages.ts';
+import { fetchAndCacheChannelKeys, hasChannelKey } from './channel-keys.ts';
 import { decryptMessage, parseMessageContent } from './messages.ts';
+import { isSessionReady } from './session.ts';
 
 /**
  * Decrypt an encrypted message and update the message store in place.
@@ -105,6 +108,49 @@ export async function decryptAndUpdateMessages(
     indexIncomingMessages(channelId, results);
   }
   return results.length;
+}
+
+/**
+ * Decrypt a batch just fetched from history and write it to the store,
+ * fetching the channel key and the authors' public keys as needed.
+ *
+ * Any fetch that replaces or extends the store's window (a jump to a
+ * message, Return to Present) must call this: the store holds whatever the
+ * server sent, which for an encrypted channel is ciphertext. Plaintext
+ * messages are skipped, so it is safe to call for any channel.
+ */
+export async function decryptFetchedMessages(
+  channelId: string,
+  msgs: Array<
+    Pick<
+      Message,
+      'id' | 'authorId' | 'keyVersion' | 'encryptedContent' | 'attachments'
+    >
+  >,
+): Promise<number> {
+  // Skip copies the store already holds as plaintext (see carryDecrypted).
+  const stored = useMessageStore.getState().byId[channelId];
+  const encrypted = msgs.filter(
+    (m) => m.keyVersion > 0 && stored?.[m.id]?.keyVersion !== 0,
+  );
+  if (encrypted.length === 0 || !isSessionReady()) return 0;
+  if (!hasChannelKey(channelId)) {
+    try {
+      await fetchAndCacheChannelKeys(channelId);
+    } catch {
+      // Left encrypted; ChannelView re-decrypts once keys arrive.
+    }
+  }
+  if (!hasChannelKey(channelId)) return 0;
+  let pubKeys: Record<string, Uint8Array>;
+  try {
+    pubKeys = await getPublicKeys([
+      ...new Set(encrypted.map((m) => m.authorId)),
+    ]);
+  } catch {
+    return 0;
+  }
+  return decryptAndUpdateMessages(channelId, encrypted, pubKeys);
 }
 
 /**
