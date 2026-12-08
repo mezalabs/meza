@@ -513,6 +513,29 @@ describe('space share content', () => {
     expect(dec(buildMessageContent('hi')).spaceRefs).toBeUndefined();
   });
 
+  it('carries references alongside text and attachments in one message', () => {
+    const parsed = dec(
+      buildMessageContent(
+        'check it out',
+        new Map([
+          [
+            'att1',
+            {
+              microThumb: new Uint8Array([1]),
+              filename: 'shot.png',
+              contentType: 'image/png',
+            },
+          ],
+        ]),
+        [{ entryId: 'e1', name: 'mockup.png' }],
+      ),
+    );
+    expect(parsed.text).toBe('check it out');
+    expect(parsed.textIsFallback).toBe(false);
+    expect(parsed.spaceRefs).toEqual([{ e: 'e1', n: 'mockup.png' }]);
+    expect(parsed.attachmentMeta?.att1?.fn).toBe('shot.png');
+  });
+
   it('rejects empty and oversized shares', () => {
     expect(() => buildSpaceShareContent([])).toThrow();
     expect(() =>

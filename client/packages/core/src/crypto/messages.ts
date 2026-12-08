@@ -62,9 +62,14 @@ interface ContentJson {
   sf?: 1;
 }
 
+/** Most Space references one message may carry. */
+export const MAX_SPACE_REFS = 10;
+
 /**
- * Build encrypted content bytes with optional attachment metadata.
- * Always uses the V1 JSON format (0x01 prefix + JSON).
+ * Build encrypted content bytes with optional attachment metadata and Space
+ * references. Always uses the V1 JSON format (0x01 prefix + JSON). Space
+ * references with no text get a generated fallback line for clients that
+ * cannot render them.
  */
 export function buildMessageContent(
   text: string,
@@ -72,8 +77,22 @@ export function buildMessageContent(
     string,
     { microThumb: Uint8Array; filename: string; contentType: string }
   >,
+  spaceRefs?: { entryId: string; name: string }[],
 ): Uint8Array {
   const json: ContentJson = { t: text };
+
+  if (spaceRefs && spaceRefs.length > 0) {
+    if (spaceRefs.length > MAX_SPACE_REFS) {
+      throw new Error(
+        `a message carries at most ${MAX_SPACE_REFS} Space files`,
+      );
+    }
+    json.s = spaceRefs.map((r) => ({ e: r.entryId, n: r.name }));
+    if (!text) {
+      json.t = `Shared from this channel's Space: ${spaceRefs.map((r) => r.name).join(', ')}`;
+      json.sf = 1;
+    }
+  }
 
   if (attachments && attachments.size > 0) {
     const a: Record<string, AttachmentMeta> = {};
@@ -102,9 +121,6 @@ export interface ParsedMessageContent {
   textIsFallback?: boolean;
 }
 
-/** Most Space references one message may carry. */
-export const MAX_SPACE_REFS = 10;
-
 /**
  * Build content that shares kept Space files. Readers on clients without
  * Spaces see the fallback line; Spaces-aware clients render each reference
@@ -114,19 +130,10 @@ export function buildSpaceShareContent(
   refs: { entryId: string; name: string }[],
   caption = '',
 ): Uint8Array {
-  if (refs.length === 0 || refs.length > MAX_SPACE_REFS) {
+  if (refs.length === 0) {
     throw new Error(`a share carries 1–${MAX_SPACE_REFS} files`);
   }
-  const s = refs.map((r) => ({ e: r.entryId, n: r.name }));
-  const fallback = `Shared from this channel's Space: ${refs.map((r) => r.name).join(', ')}`;
-  const json: ContentJson = caption
-    ? { t: caption, s }
-    : { t: fallback, s, sf: 1 };
-  const jsonBytes = new TextEncoder().encode(JSON.stringify(json));
-  const result = new Uint8Array(1 + jsonBytes.length);
-  result[0] = FORMAT_V1;
-  result.set(jsonBytes, 1);
-  return result;
+  return buildMessageContent(caption, undefined, refs);
 }
 
 function parseSpaceRefs(raw: unknown): SpaceRef[] | undefined {

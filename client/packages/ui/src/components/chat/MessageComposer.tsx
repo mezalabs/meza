@@ -6,7 +6,6 @@ import {
   type SpaceEntry,
   safeParseMessageText,
   sendMessage,
-  shareSpaceEntries,
   uploadEncryptedFile,
   useChannelStore,
   useMessageStore,
@@ -297,17 +296,6 @@ export function MessageComposer({
       setSending(true);
 
       try {
-        // Space files go first, as their own share card, so the message
-        // below keeps its reply, mentions and uploads as usual.
-        if (hasRefs) {
-          await shareSpaceEntries(channelId, pendingRefs);
-          setPendingRefs([]);
-          if (!text && !hasFiles) {
-            editorRef.current?.clear();
-            return;
-          }
-        }
-
         // Upload files
         const encryptedResults: EncryptedUploadResult[] = [];
         const uploadedFiles: UploadedFile[] = [];
@@ -368,7 +356,15 @@ export function MessageComposer({
               )
             : undefined;
 
-        const plaintext = buildMessageContent(text, attachmentMeta);
+        // Space files ride in the same message as references, rendered as
+        // cards alongside the text and uploads.
+        const plaintext = buildMessageContent(
+          text,
+          attachmentMeta,
+          hasRefs
+            ? pendingRefs.map((e) => ({ entryId: e.id, name: e.name }))
+            : undefined,
+        );
         const encrypted = await encrypt(plaintext);
         if (!encrypted) return;
         const encryptedContent = encrypted.data;
@@ -395,6 +391,7 @@ export function MessageComposer({
         }
 
         setPendingFiles([]);
+        setPendingRefs([]);
         if (replyingTo) {
           useMessageStore.getState().setReplyingTo(channelId, null);
         }
