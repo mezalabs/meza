@@ -42,10 +42,8 @@ import {
   TrashIcon,
   TrayIcon,
   UploadSimpleIcon,
-  XIcon,
 } from '@phosphor-icons/react';
 import * as ContextMenu from '@radix-ui/react-context-menu';
-import * as Dialog from '@radix-ui/react-dialog';
 import * as Popover from '@radix-ui/react-popover';
 import {
   Fragment,
@@ -55,7 +53,9 @@ import {
   useRef,
   useState,
 } from 'react';
+import { useContentWarningStore } from '../../stores/contentWarnings.ts';
 import { useDangerousDownloadStore } from '../../stores/dangerousDownload.ts';
+import { useImageViewerStore } from '../../stores/imageViewer.ts';
 import { isDangerousFile } from '../../utils/dangerousFiles.ts';
 import { fileVisual, formatSize } from './fileVisuals.tsx';
 import {
@@ -85,6 +85,10 @@ const EMPTY_VIEW: ChannelSpaceView = {
 
 function isFile(e: SpaceEntry) {
   return e.kind === SpaceEntryKind.FILE;
+}
+
+function isImage(e: SpaceEntry) {
+  return isFile(e) && !!e.attachment?.contentType.startsWith('image/');
 }
 
 function readViewMode(): ViewMode {
@@ -148,7 +152,6 @@ export function SpacePane({
   const [moving, setMoving] = useState<SpaceEntry | null>(null);
   const [removing, setRemoving] = useState<SpaceEntry | null>(null);
   const [creatingFolder, setCreatingFolder] = useState(false);
-  const [preview, setPreview] = useState<SpaceEntry | null>(null);
   const [uploads, setUploads] = useState<Record<string, number>>({});
   const [dragDepth, setDragDepth] = useState(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -360,10 +363,25 @@ export function SpacePane({
       : 0;
   const dropActive = canUpload && dragDepth > 0;
 
+  // Images open in the same viewer as chat attachments, as a gallery of
+  // this folder's images. Space names can differ from the original
+  // filename, so the viewer is given the name shown here.
+  const openImages = (entry: SpaceEntry) => {
+    const images = entries.filter(isImage);
+    const attachments = images.flatMap((e) =>
+      e.attachment ? [{ ...e.attachment, filename: e.name }] : [],
+    );
+    const index = images.findIndex((e) => e.id === entry.id);
+    useImageViewerStore
+      .getState()
+      .openViewer(attachments, Math.max(0, index), channelId);
+  };
+
   const tileHandlers = (entry: SpaceEntry): TileActions => ({
     onOpen: () => {
-      if (isFile(entry)) setPreview(entry);
-      else go(entry.id);
+      if (!isFile(entry)) go(entry.id);
+      else if (isImage(entry)) openImages(entry);
+      else download(entry);
     },
     onDownload: () => download(entry),
     onMove: () => setMoving(entry),
@@ -767,15 +785,6 @@ export function SpacePane({
           }}
         />
       )}
-
-      {preview && (
-        <SpacePreview
-          channelId={channelId}
-          entry={preview}
-          onClose={() => setPreview(null)}
-          onDownload={() => download(preview)}
-        />
-      )}
     </section>
   );
 }
@@ -1176,7 +1185,10 @@ function SpaceTile({
 }) {
   const file = isFile(entry);
   const spoiler = !!entry.attachment?.isSpoiler;
-  const [revealed, setRevealed] = useState(false);
+  const attachmentId = entry.attachment?.id ?? '';
+  const revealed = useContentWarningStore((s) =>
+    s.isSpoilerRevealed(attachmentId),
+  );
   const [menuOpen, setMenuOpen] = useState(false);
   const { ref, url } = useLazyThumbnail(channelId, entry, !spoiler || revealed);
   const covered = spoiler && !revealed;
@@ -1187,7 +1199,9 @@ function SpaceTile({
     : file
       ? `Open ${entry.name}`
       : `Open folder ${crumbLabel(entry)}`;
-  const onActivate = covered ? () => setRevealed(true) : actions.onOpen;
+  const onActivate = covered
+    ? () => useContentWarningStore.getState().revealSpoiler(attachmentId)
+    : actions.onOpen;
   const meta =
     file && entry.attachment ? formatSize(entry.attachment.sizeBytes) : '';
   const highlighted = menuOpen ? 'bg-bg-surface' : '';
@@ -1315,15 +1329,22 @@ function SpaceTile({
         <ContextMenu.Trigger asChild>{body}</ContextMenu.Trigger>
         <ContextMenu.Portal>
           <ContextMenu.Content className={menuSurface}>
-            <ContextMenu.Item className={menuItemClass()} onSelect={onActivate}>
-              <MenuIcon>
-                {file ? <EyeIcon size={15} /> : <FolderOpenIcon size={15} />}
-              </MenuIcon>
-              {covered ? 'Reveal spoiler' : file ? 'Preview' : 'Open'}
-            </ContextMenu.Item>
+            {(covered || !file || isImage(entry)) && (
+              <ContextMenu.Item
+                className={menuItemClass()}
+                onSelect={onActivate}
+              >
+                <MenuIcon>
+                  {file ? <EyeIcon size={15} /> : <FolderOpenIcon size={15} />}
+                </MenuIcon>
+                {covered ? 'Reveal spoiler' : file ? 'View' : 'Open'}
+              </ContextMenu.Item>
+            )}
             {list.map((a, i) => (
               <Fragment key={a.key}>
-                {(i === 0 ? a.group > 0 : a.group !== list[i - 1].group) && (
+                {(i === 0
+                  ? a.group > 0 && (covered || !file || isImage(entry))
+                  : a.group !== list[i - 1].group) && (
                   <ContextMenu.Separator className="mx-1 my-1 h-px bg-border" />
                 )}
                 <ContextMenu.Item
@@ -1403,137 +1424,5 @@ function MoreMenu({
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>
-  );
-}
-
-// --- Preview ------------------------------------------------------------------------
-
-function SpacePreview({
-  channelId,
-  entry,
-  onClose,
-  onDownload,
-}: {
-  channelId: string;
-  entry: SpaceEntry;
-  onClose: () => void;
-  onDownload: () => void;
-}) {
-  const att = entry.attachment;
-  const isImage = !!att?.contentType.startsWith('image/');
-  const isVideo = !!att?.contentType.startsWith('video/');
-  const [url, setUrl] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!att || (!isImage && !isVideo)) return;
-    let cancelled = false;
-    let objectUrl: string | null = null;
-    decryptSpaceAttachment(channelId, att)
-      .then((blob) => {
-        if (cancelled) return;
-        objectUrl = URL.createObjectURL(blob);
-        setUrl(objectUrl);
-      })
-      .catch((err) => !cancelled && setError(describeSpaceError(err)));
-    return () => {
-      cancelled = true;
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
-    };
-  }, [channelId, att, isImage, isVideo]);
-
-  const visual = fileVisual(
-    att?.contentType ?? '',
-    att?.filename || entry.name,
-  );
-
-  let body: ReactNode;
-  if (error) body = <p className="text-sm text-text-muted">{error}</p>;
-  else if (!isImage && !isVideo)
-    body = (
-      <div className="flex flex-col items-center gap-3 rounded-xl border border-border bg-bg-elevated px-12 py-10">
-        <visual.Icon
-          size={72}
-          weight="duotone"
-          className={visual.tone}
-          aria-hidden="true"
-        />
-        <p className="text-sm text-text-muted">
-          No preview for this file type.
-        </p>
-      </div>
-    );
-  else if (!url)
-    body = (
-      <p className="flex items-center gap-2 text-sm text-text-muted">
-        <LockSimpleIcon size={14} className="text-accent" aria-hidden="true" />
-        Decrypting…
-      </p>
-    );
-  else if (isImage)
-    body = (
-      <img
-        src={url}
-        alt={entry.name}
-        className="max-h-full max-w-full rounded-md object-contain shadow-lg"
-      />
-    );
-  else
-    body = (
-      <video controls className="max-h-full max-w-full rounded-md shadow-lg">
-        <source src={url} type={att?.contentType} />
-        <track kind="captions" />
-      </video>
-    );
-
-  return (
-    <Dialog.Root open onOpenChange={(open) => !open && onClose()}>
-      <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm animate-fade-in" />
-        <Dialog.Content
-          aria-describedby={undefined}
-          className="fixed inset-0 z-50 flex flex-col animate-fade-in"
-        >
-          <div className="flex items-center gap-3 border-b border-white/10 bg-bg-base/70 px-4 py-2.5 backdrop-blur">
-            <visual.Icon
-              size={20}
-              weight="duotone"
-              className={visual.tone}
-              aria-hidden="true"
-            />
-            <div className="min-w-0 flex-1">
-              <Dialog.Title className="truncate text-sm font-medium text-text">
-                {entry.name}
-              </Dialog.Title>
-              {att && (
-                <p className="text-xs text-text-subtle">
-                  {visual.label} · {formatSize(att.sizeBytes)}
-                </p>
-              )}
-            </div>
-            <button
-              type="button"
-              className="flex h-8 items-center gap-1.5 rounded-md bg-accent px-3 text-sm font-medium text-black hover:bg-accent-hover"
-              onClick={onDownload}
-            >
-              <DownloadSimpleIcon size={16} weight="bold" aria-hidden="true" />
-              Download
-            </button>
-            <Dialog.Close asChild>
-              <button
-                type="button"
-                className="flex h-8 w-8 items-center justify-center rounded-md text-text-muted hover:bg-bg-hover hover:text-text"
-                aria-label="Close"
-              >
-                <XIcon size={18} aria-hidden="true" />
-              </button>
-            </Dialog.Close>
-          </div>
-          <div className="flex min-h-0 flex-1 items-center justify-center p-6">
-            {body}
-          </div>
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
   );
 }
