@@ -205,12 +205,18 @@ function VoiceEventHandler() {
           isMuted: !participant.isMicrophoneEnabled,
           isDeafened: false,
           isStreamingVideo: participant.isScreenShareEnabled,
-          isEncrypted: false,
         });
       }
     };
 
+    // Last encryption status LiveKit reported per participant, for the
+    // downgrade warning. The lock itself reads LiveKit directly
+    // (useIsEncrypted in VoicePanel).
+    const lastEncrypted = new Map<string, boolean>();
+
     const onParticipantDisconnected = (_participant: RemoteParticipant) => {
+      // A rejoin starts unencrypted; don't compare it with this session.
+      lastEncrypted.delete(_participant.identity);
       // Ignore hidden preview participants — they should be invisible.
       if (_participant.identity.startsWith('preview:')) return;
 
@@ -379,18 +385,13 @@ function VoiceEventHandler() {
       enabled: boolean,
       participant?: Participant,
     ) => {
-      const channelId = useVoiceStore.getState().channelId;
-      if (!participant || !channelId) return;
+      if (!participant) return;
 
-      // Check previous status before updating — only warn when a
-      // previously-encrypted participant loses encryption, not during
-      // the initial handshake (where status starts as false).
+      // Only warn when a previously-encrypted participant loses encryption,
+      // not during the initial handshake (where status starts as false).
+      const wasEncrypted = lastEncrypted.get(participant.identity) ?? false;
+      lastEncrypted.set(participant.identity, enabled);
       if (!enabled) {
-        const wasEncrypted = useVoiceParticipantsStore
-          .getState()
-          .byChannel[channelId]?.some(
-            (p) => p.userId === participant.identity && p.isEncrypted,
-          );
         if (wasEncrypted) {
           useToastStore
             .getState()
@@ -400,13 +401,6 @@ function VoiceEventHandler() {
             );
         }
       }
-
-      // Update the participant's encryption status in the store
-      useVoiceParticipantsStore
-        .getState()
-        .updateParticipant(channelId, participant.identity, {
-          isEncrypted: enabled,
-        });
     };
 
     const onEncryptionError = (error: Error) => {
@@ -424,46 +418,11 @@ function VoiceEventHandler() {
       }
     };
 
-    // Sync encryption status from LiveKit participant objects into the store.
-    // Called at mount and on Connected to catch status the event may have
-    // fired before we subscribed (e.g. React Strict Mode double-mount).
-    const syncEncryptionStatus = () => {
-      const channelId = useVoiceStore.getState().channelId;
-      if (!channelId) return;
-      // Local participant
-      if (room.localParticipant.identity) {
-        useVoiceParticipantsStore
-          .getState()
-          .updateParticipant(channelId, room.localParticipant.identity, {
-            isEncrypted: room.localParticipant.isEncrypted,
-          });
-      }
-      // Remote participants
-      for (const p of room.remoteParticipants.values()) {
-        if (!p.identity) continue;
-        useVoiceParticipantsStore
-          .getState()
-          .updateParticipant(channelId, p.identity, {
-            isEncrypted: p.isEncrypted,
-          });
-      }
-    };
-
-    // E2EE status isn't available immediately on Connected — the worker
-    // needs time to process the first frames.  Poll briefly after connect
-    // so we catch the status even if the event fired before we subscribed.
-    let encryptionPollTimer: ReturnType<typeof setTimeout> | undefined;
-
-    const onConnected = () => {
-      encryptionPollTimer = setTimeout(syncEncryptionStatus, 2000);
-    };
-
     room.on(
       RoomEvent.ParticipantEncryptionStatusChanged,
       onEncryptionStatusChanged,
     );
     room.on(RoomEvent.EncryptionError, onEncryptionError);
-    room.on(RoomEvent.Connected, onConnected);
 
     // Seed remote participants from current room state on mount.
     // Local user is already handled optimistically by useVoiceConnection.
@@ -471,16 +430,15 @@ function VoiceEventHandler() {
     if (channelId) {
       for (const p of room.remoteParticipants.values()) {
         if (!p.identity || p.identity.startsWith('preview:')) continue;
+        // Their status event may have fired before we subscribed.
+        lastEncrypted.set(p.identity, p.isEncrypted);
         useVoiceParticipantsStore.getState().upsertParticipant(channelId, {
           userId: p.identity,
           isMuted: !p.isMicrophoneEnabled,
           isDeafened: false,
           isStreamingVideo: p.isScreenShareEnabled,
-          isEncrypted: p.isEncrypted,
         });
       }
-      // For already-connected rooms, poll after a delay to let E2EE settle
-      encryptionPollTimer = setTimeout(syncEncryptionStatus, 2000);
     }
 
     return () => {
@@ -501,8 +459,6 @@ function VoiceEventHandler() {
         onEncryptionStatusChanged,
       );
       room.off(RoomEvent.EncryptionError, onEncryptionError);
-      room.off(RoomEvent.Connected, onConnected);
-      clearTimeout(encryptionPollTimer);
     };
   }, [room]);
 
