@@ -166,7 +166,8 @@ All services use environment variables via `envconfig` with `MEZA_` prefix. No c
 
 - **Logging**: Structured JSON via `slog` (configurable level via `MEZA_LOG_LEVEL`)
 - **Metrics**: Prometheus counters (`meza_requests_total` by method/code) and histograms (`meza_request_duration_seconds` by method) on `/metrics`
-- **Health checks**: All services expose `GET /health` checking critical dependencies
+- **Health checks**: All services expose `GET /health` for liveness. The gateway's `GET /readyz` checks Redis; chat's checks the ScyllaDB session and fails after 30s of failed probes. Keep Scylla out of liveness: an outage would restart every pod and fix nothing.
+- **ScyllaDB session**: chat and gateway probe their session every 5s, export `meza_scylla_session_healthy` (1/0), and log `scylla session unhealthy` / `still unhealthy` (every minute) / `recovered`. With one host in `MEZA_SCYLLA_HOSTS`, the driver is pinned to it, so a Scylla that advertises an unroutable `rpc_address` (its Docker IP, say) doesn't strand the pool after a restart. With several hosts, their `rpc_address` must be routable.
 
 ---
 

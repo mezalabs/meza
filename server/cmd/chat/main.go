@@ -46,6 +46,8 @@ func main() {
 		os.Exit(1)
 	}
 	defer scyllaSession.Close()
+	scyllaMonitor := database.NewScyllaMonitor(scyllaSession)
+	go scyllaMonitor.Run(ctx)
 
 	rdb, err := bfredis.NewClient(ctx, cfg.RedisURL)
 	if err != nil {
@@ -177,6 +179,7 @@ func main() {
 	mux.Handle("/webhooks/", webhookLimiter.Wrap(http.HandlerFunc(svc.handleWebhookExecute)))
 
 	mux.HandleFunc("/health", healthHandler)
+	mux.HandleFunc("/readyz", readinessHandler(scyllaMonitor))
 	mux.Handle("/metrics", observability.MetricsHandler())
 
 	p := new(http.Protocols)
@@ -227,4 +230,26 @@ func registerChatRoutes(mux *http.ServeMux, path string, handler http.Handler) {
 func healthHandler(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
+}
+
+// scyllaReadyGrace is how long the Scylla session may fail before chat
+// reports not ready, so a brief blip doesn't drain every pod at once.
+const scyllaReadyGrace = 30 * time.Second
+
+// readinessHandler fails while the Scylla session has been unhealthy for
+// longer than scyllaReadyGrace. Message reads and writes, chat's core RPCs,
+// need Scylla. It reads the monitor's cached state rather than querying.
+//
+// Readiness takes a pod out of the Service without restarting it. Keep Scylla
+// out of liveness (/health): an outage would restart every pod and fix nothing.
+func readinessHandler(scylla *database.ScyllaMonitor) http.HandlerFunc {
+	return func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if err := scylla.Check(scyllaReadyGrace); err != nil {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			json.NewEncoder(w).Encode(map[string]string{"status": "not ready", "scylla": err.Error()})
+			return
+		}
+		json.NewEncoder(w).Encode(map[string]string{"status": "ready"})
+	}
 }

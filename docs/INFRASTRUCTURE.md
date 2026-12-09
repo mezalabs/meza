@@ -161,7 +161,7 @@ Development Caddyfile at `deploy/Caddyfile` proxies API traffic to the gateway a
 Intended approach:
 - Namespace: `meza`
 - Secrets via sealed-secrets or external-secrets-operator
-- Per-service Deployments with readiness/liveness probes on `/health`
+- Per-service Deployments with liveness probes on `/health`, and readiness on `/readyz` where a service has one (chat, gateway)
 - HPA scaling on custom metrics (e.g., `meza_gateway_connections` at 4000/pod)
 - Network policies restricting database access to authorized services
 

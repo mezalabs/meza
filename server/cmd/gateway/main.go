@@ -53,6 +53,10 @@ func main() {
 		os.Exit(1)
 	}
 	defer scyllaSession.Close()
+	// Metric and logs only: the gateway degrades without Scylla (READY sends
+	// zero unread counts, real-time events go through NATS), so Scylla stays
+	// out of its readiness probe.
+	go database.NewScyllaMonitor(scyllaSession).Run(ctx)
 
 	chatStore := store.NewChatStore(pool)
 	readStateStore := store.NewReadStateStore(pool)
