@@ -463,10 +463,14 @@ export async function replaceIdentityMaterial(
  * the cached master key from localStorage is used.
  *
  * Returns true if the session was initialized, false if unable to decrypt.
+ *
+ * The caller keeps ownership of `masterKey`: it is copied before the first
+ * await, so the caller may wipe its buffer as soon as this call returns.
  */
 export async function bootstrapSession(
   masterKey?: Uint8Array,
 ): Promise<boolean> {
+  const ownKey = masterKey?.slice();
   const owner = boundOwner();
   assertAttached(owner);
   if (cryptoOwner !== owner) {
@@ -479,7 +483,7 @@ export async function bootstrapSession(
   if (sessionReady) return true;
   if (bootstrapPromise) return bootstrapPromise;
   const epoch = bootstrapEpoch;
-  bootstrapPromise = doBootstrap(owner, epoch, masterKey).finally(() => {
+  bootstrapPromise = doBootstrap(owner, epoch, ownKey).finally(() => {
     if (epoch === bootstrapEpoch) bootstrapPromise = null;
   });
   return bootstrapPromise;
