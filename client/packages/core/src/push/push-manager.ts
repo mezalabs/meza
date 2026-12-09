@@ -1,25 +1,61 @@
 import { createClient } from '@connectrpc/connect';
 import { AuthService } from '@meza/gen/meza/v1/auth_pb.ts';
 import { transport } from '../api/client.ts';
-import type { PushAdapter } from './types.ts';
+import { isSessionReady, onSessionReady } from '../crypto/session.ts';
+import { useAuthStore } from '../store/auth.ts';
+import type { PushAdapter, PushSubscriptionDetails } from './types.ts';
 
 const authClient = createClient(AuthService, transport);
 
-/**
- * Subscribe to push notifications using the provided platform adapter.
- * Registers the device with the server after obtaining push credentials.
- */
-export async function subscribeToPush(adapter: PushAdapter): Promise<void> {
-  const details = await adapter.subscribe();
-
+async function registerDevice(
+  platform: string,
+  details: PushSubscriptionDetails | null,
+): Promise<void> {
   await authClient.registerDevice({
     devicePublicKey: new Uint8Array(0),
     deviceSignature: new Uint8Array(0),
     deviceName: '',
-    platform: adapter.platform,
+    platform,
     pushEndpoint: details?.pushEndpoint ?? '',
     pushP256dh: details?.pushP256dh ?? '',
     pushAuth: details?.pushAuth ?? '',
     pushToken: details?.pushToken ?? '',
   });
+}
+
+type AuthView = { isAuthenticated: boolean; owner: string | null };
+
+/**
+ * Register this device for push once per sign-in, but only after the
+ * encrypted session is ready. Registering on the auth commit alone could
+ * enable push for a tab that bootstrap then signs out, or, after a slow
+ * permission prompt, for whichever account signed in meanwhile.
+ * Returns a function that stops watching for sign-ins.
+ */
+export function startPushRegistration(adapter: PushAdapter): () => void {
+  const stillCurrent = (owner: string) => {
+    const { isAuthenticated, owner: current } = useAuthStore.getState();
+    return isAuthenticated && current === owner && isSessionReady();
+  };
+
+  const onAuth = (state: AuthView, prev: AuthView) => {
+    const owner = state.owner;
+    if (!state.isAuthenticated || prev.isAuthenticated || !owner) return;
+    // teardownSession drops this callback, so a closed session never registers.
+    onSessionReady(() => {
+      if (!stillCurrent(owner)) return;
+      adapter
+        .subscribe()
+        .then((details) =>
+          // A permission prompt can outlast the sign-in that opened it.
+          stillCurrent(owner)
+            ? registerDevice(adapter.platform, details)
+            : undefined,
+        )
+        .catch((err) => console.error('Push subscription failed:', err));
+    });
+  };
+
+  onAuth(useAuthStore.getState(), { isAuthenticated: false, owner: null });
+  return useAuthStore.subscribe(onAuth);
 }
