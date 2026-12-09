@@ -340,6 +340,68 @@ jobs:
           name: ios-release
           path: artifacts
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # altool reports every App Store Connect lookup failure as "Cannot
+      # determine the Apple ID from Bundle ID". Ask the API directly first so
+      # the job fails with the real cause (unsigned agreement, revoked key,
+      # missing app record, key without access to the app).
+      - name: Check App Store Connect access
+        env:
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          BUNDLE_ID: chat.meza.app
+        run: |
+          node --input-type=module <<'EOF'
+          import { sign } from 'node:crypto';
+
+          const { APPLE_API_KEY, APPLE_API_KEY_ID, APPLE_API_ISSUER, BUNDLE_ID } = process.env;
+          const b64 = (obj) => Buffer.from(JSON.stringify(obj)).toString('base64url');
+          const now = Math.floor(Date.now() / 1000);
+          const unsigned =
+            b64({ alg: 'ES256', kid: APPLE_API_KEY_ID, typ: 'JWT' }) + '.' +
+            b64({ iss: APPLE_API_ISSUER, iat: now, exp: now + 600, aud: 'appstoreconnect-v1' });
+          const signature = sign('sha256', Buffer.from(unsigned), {
+            key: APPLE_API_KEY,
+            dsaEncoding: 'ieee-p1363',
+          }).toString('base64url');
+
+          const url = new URL('https://api.appstoreconnect.apple.com/v1/apps');
+          url.searchParams.set('filter[bundleId]', BUNDLE_ID);
+          url.searchParams.set('fields[apps]', 'bundleId,name');
+          const res = await fetch(url, {
+            headers: { Authorization: `Bearer ${unsigned}.${signature}` },
+          });
+          const body = await res.json().catch(() => ({}));
+
+          const fail = (msg) => {
+            console.log(`::error title=App Store Connect::${msg}`);
+            process.exit(1);
+          };
+
+          if (!res.ok) {
+            const errors = body.errors ?? [];
+            for (const e of errors) console.log(`${res.status} ${e.code}: ${e.title} - ${e.detail}`);
+            const codes = errors.map((e) => e.code ?? '').join(' ');
+            if (/AGREEMENT/i.test(codes)) {
+              fail('An agreement is missing or expired. The Account Holder must accept it in App Store Connect > Business (and developer.apple.com > Account).');
+            }
+            if (res.status === 401) {
+              fail('API key rejected (401). It may be revoked, or APPLE_API_KEY_ID / APPLE_API_ISSUER / APPLE_API_KEY do not belong together.');
+            }
+            fail(`App Store Connect API returned HTTP ${res.status}.`);
+          }
+
+          const app = (body.data ?? []).find((a) => a.attributes?.bundleId === BUNDLE_ID);
+          if (!app) {
+            fail(`The API key cannot see an app with bundle ID ${BUNDLE_ID}. Either no app record exists for it, the key belongs to another team, or the key's role/app access excludes it (needs App Manager or Admin).`);
+          }
+          console.log(`Found ${app.attributes.name} (${BUNDLE_ID}), Apple ID ${app.id}`);
+          EOF
+
       - name: Upload IPA to TestFlight
         env:
           APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
