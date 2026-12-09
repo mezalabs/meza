@@ -270,10 +270,12 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       # Main and preload bundles only; packaging (electron-builder) is left to
-      # desktop-release.yml.
+      # desktop-release.yml. The build script also runs
+      # scripts/verify-bundle.mjs, which fails if electron-vite runs on an
+      # unsupported Vite or the electron npm package ends up in a bundle.
       - name: Build
         working-directory: client/packages/desktop
-        run: pnpm exec electron-vite build
+        run: pnpm run build
 
   android-build:
     name: Android Build

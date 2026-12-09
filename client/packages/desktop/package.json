@@ -16,10 +16,10 @@
   "main": "out/main/index.js",
   "scripts": {
     "dev": "electron-vite dev",
-    "build": "electron-vite build",
-    "package:mac": "DESKTOP_BUILD=1 pnpm --filter @meza/web build && electron-vite build && mkdir -p out/renderer && cp -r ../web/dist/* out/renderer/ && electron-builder --mac",
-    "package:win": "DESKTOP_BUILD=1 pnpm --filter @meza/web build && electron-vite build && mkdir -p out/renderer && cp -r ../web/dist/* out/renderer/ && electron-builder --win",
-    "package:linux": "DESKTOP_BUILD=1 pnpm --filter @meza/web build && electron-vite build && mkdir -p out/renderer && cp -r ../web/dist/* out/renderer/ && electron-builder --linux"
+    "build": "electron-vite build && node scripts/verify-bundle.mjs",
+    "package:mac": "DESKTOP_BUILD=1 pnpm --filter @meza/web build && electron-vite build && node scripts/verify-bundle.mjs && mkdir -p out/renderer && cp -r ../web/dist/* out/renderer/ && electron-builder --mac",
+    "package:win": "DESKTOP_BUILD=1 pnpm --filter @meza/web build && electron-vite build && node scripts/verify-bundle.mjs && mkdir -p out/renderer && cp -r ../web/dist/* out/renderer/ && electron-builder --win",
+    "package:linux": "DESKTOP_BUILD=1 pnpm --filter @meza/web build && electron-vite build && node scripts/verify-bundle.mjs && mkdir -p out/renderer && cp -r ../web/dist/* out/renderer/ && electron-builder --linux"
   },
   "dependencies": {
     "electron-store": "^11.0.2",
