@@ -22,6 +22,14 @@ import { getSavedWindowState, store, trackWindowState } from './store.js';
 import { createTray, destroyTray } from './tray.js';
 import { initAutoUpdater } from './updater.js';
 
+// Single-instance lock, first thing in this module. ES imports are evaluated
+// before it, so anything an import does at load time still runs in a second
+// instance; keep imported modules free of side effects that spawn or relaunch.
+const gotTheLock = app.requestSingleInstanceLock();
+if (!gotTheLock) {
+  app.quit();
+}
+
 // On Linux, enable PipeWire-based screen capture so getDisplayMedia() goes
 // through xdg-desktop-portal natively (single dialog, no desktopCapturer).
 if (process.platform === 'linux') {
@@ -42,12 +50,6 @@ protocol.registerSchemesAsPrivileged([
     },
   },
 ]);
-
-// Single-instance lock
-const gotTheLock = app.requestSingleInstanceLock();
-if (!gotTheLock) {
-  app.quit();
-}
 
 let mainWindow: BrowserWindow | null = null;
 

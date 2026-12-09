@@ -133,6 +133,21 @@ jobs:
           WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
           WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
 
+      # Launch the packaged app and check it runs as one main process. 0.4.1
+      # relaunched itself without end on every start; this would have failed.
+      - name: Smoke test packaged app (macOS)
+        if: matrix.platform == 'mac'
+        working-directory: client/packages/desktop
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(node -p "require('./package.json').version")
+          case "$(uname -m)" in
+            arm64) dir=mac-arm64 ;;
+            *) dir=mac ;;
+          esac
+          scripts/smoke-packaged.sh "release/$version/$dir/Meza.app/Contents/MacOS/Meza" 20
+
       - name: Notarize macOS builds
         if: matrix.platform == 'mac' && env.APPLE_API_KEY != ''
         working-directory: client/packages/desktop

@@ -1,12 +1,19 @@
 import { resolve } from 'node:path';
 import { defineConfig } from 'electron-vite';
 
+// electron-vite already externalizes `electron`, but only on a Vite it
+// supports. Desktop 0.4.1 was built on Vite 8, which inlined the electron npm
+// package; its index.js then relaunched the app in an endless chain. Keep the
+// runtime module external here too. scripts/verify-bundle.mjs checks both.
+const electronExternal = ['electron', /^electron\/.+/];
+
 export default defineConfig({
   main: {
     build: {
       outDir: 'out/main',
       rollupOptions: {
         input: { index: resolve(__dirname, 'src/main/index.ts') },
+        external: electronExternal,
       },
     },
   },
@@ -17,6 +24,7 @@ export default defineConfig({
         input: {
           index: resolve(__dirname, 'src/preload/index.ts'),
         },
+        external: electronExternal,
         output: { format: 'cjs', entryFileNames: '[name].js' },
       },
     },
