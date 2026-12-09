@@ -41,6 +41,24 @@ vi.mock('../api/presence.ts', () => ({
   getMyPresence: vi.fn().mockResolvedValue(null),
 }));
 
+// Channel-key side effects, observed rather than run (no identity here).
+const keyMocks = vi.hoisted(() => ({
+  forgetChannelKeys: vi.fn(),
+  redistributeChannelKeys: vi.fn().mockResolvedValue(undefined),
+  prefetchChannelKeys: vi.fn().mockResolvedValue(undefined),
+  getCachedChannelIds: vi.fn((): string[] => []),
+}));
+vi.mock('../crypto/channel-keys.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../crypto/channel-keys.ts')>()),
+  ...keyMocks,
+}));
+// Most tests run with no E2EE session; the redistribution test turns it on.
+const session = vi.hoisted(() => ({ ready: false }));
+vi.mock('../crypto/session.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../crypto/session.ts')>()),
+  isSessionReady: () => session.ready,
+}));
+
 const mockListChannels = vi.fn().mockResolvedValue([]);
 vi.mock('../api/chat.ts', () => ({
   listChannels: (...args: unknown[]) => mockListChannels(...args),
@@ -221,6 +239,9 @@ beforeEach(() => {
     error: null,
   });
   mockListChannels.mockClear();
+  for (const mock of Object.values(keyMocks)) mock.mockClear();
+  keyMocks.getCachedChannelIds.mockReturnValue([]);
+  session.ready = false;
 });
 
 afterEach(async () => {
@@ -1129,6 +1150,69 @@ describe('gateway', () => {
       );
 
       expect(mockListChannels).toHaveBeenCalledWith('s1');
+    });
+
+    it('channelMemberRemove of us from a group DM forgets its key', async () => {
+      useAuthStore.setState({ user: ME_USER });
+      const sock = await connectAndOpen();
+
+      for (const userId of ['someone-else', 'me']) {
+        const event = create(EventSchema, {
+          payload: {
+            case: 'channelMemberRemove',
+            value: { channelId: 'gdm1', userId, serverId: '' } as never,
+          },
+        });
+        deliverEnvelope(
+          sock,
+          GatewayOpCode.GATEWAY_OP_EVENT,
+          toBinary(EventSchema, event),
+        );
+      }
+
+      // Only our own removal drops the key.
+      expect(keyMocks.forgetChannelKeys).toHaveBeenCalledTimes(1);
+      expect(keyMocks.forgetChannelKeys).toHaveBeenCalledWith(['gdm1']);
+    });
+
+    it('memberRemove of us forgets the server channel keys', async () => {
+      useAuthStore.setState({ user: ME_USER });
+      useChannelStore.setState({
+        byServer: { s1: [{ id: 'c1' }, { id: 'c2' }] as never },
+      });
+      const sock = await connectAndOpen();
+
+      const event = create(EventSchema, {
+        payload: {
+          case: 'memberRemove',
+          value: { serverId: 's1', userId: 'me' } as never,
+        },
+      });
+      deliverEnvelope(
+        sock,
+        GatewayOpCode.GATEWAY_OP_EVENT,
+        toBinary(EventSchema, event),
+      );
+
+      expect(keyMocks.forgetChannelKeys).toHaveBeenCalledWith(['c1', 'c2']);
+    });
+
+    it('READY redistributes keys only for channels it still lists', async () => {
+      // Clear the module's redistribution cooldown from earlier tests.
+      vi.setSystemTime(Date.now() + 60_000);
+      session.ready = true;
+      keyMocks.getCachedChannelIds.mockReturnValue(['kept', 'left']);
+      const sock = await connectAndOpen();
+
+      deliverEnvelope(
+        sock,
+        GatewayOpCode.GATEWAY_OP_READY,
+        new TextEncoder().encode(
+          JSON.stringify({ user_id: 'me', channel_ids: ['kept', 'other'] }),
+        ),
+      );
+
+      expect(keyMocks.redistributeChannelKeys).toHaveBeenCalledWith(['kept']);
     });
 
     it('channelDelete disconnects voice if active channel', async () => {

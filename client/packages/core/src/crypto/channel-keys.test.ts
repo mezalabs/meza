@@ -48,6 +48,7 @@ const {
   distributeKeyToMember,
   fetchAndCacheChannelKeys,
   flushChannelKeys,
+  forgetChannelKeys,
   getCachedChannelIds,
   getChannelKey,
   getLatestKeyVersion,
@@ -279,6 +280,68 @@ describe('getCachedChannelIds', () => {
 
   it('returns empty array when no keys cached', () => {
     expect(getCachedChannelIds()).toEqual([]);
+  });
+});
+
+describe('forgetChannelKeys', () => {
+  it('drops only the named channels and persists the change', async () => {
+    createChannelKey('left');
+    createChannelKey('kept');
+    await flushChannelKeys();
+    vi.mocked(storeChannelKeys).mockClear();
+
+    forgetChannelKeys(['left']);
+    expect(hasChannelKey('left')).toBe(false);
+    expect(getLatestKeyVersion('left')).toBeNull();
+    expect(getCachedChannelIds()).toEqual(['kept']);
+
+    await flushChannelKeys();
+    expect(storeChannelKeys).toHaveBeenCalledTimes(1);
+  });
+
+  it('persists an empty cache when the last key is forgotten', async () => {
+    createChannelKey('only');
+    await flushChannelKeys();
+    vi.mocked(storeChannelKeys).mockClear();
+
+    forgetChannelKeys(['only']);
+    await flushChannelKeys();
+    // Without this write the stored cache would bring the key back on the
+    // next start.
+    expect(storeChannelKeys).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a fetch already in flight from restoring the key', async () => {
+    const key = generateChannelKey();
+    const envelope = await wrapChannelKey(
+      key,
+      alice.publicKey,
+      buildKeyWrapAAD(TEST_CH, alice.publicKey),
+    );
+    let respond!: (v: { keyVersion: number; envelope: Uint8Array }[]) => void;
+    vi.mocked(getKeyEnvelopes).mockReturnValue(
+      new Promise((resolve) => {
+        respond = resolve;
+      }),
+    );
+
+    const fetching = fetchAndCacheChannelKeys(TEST_CH);
+    forgetChannelKeys([TEST_CH]);
+    respond([{ keyVersion: 1, envelope }]);
+    await fetching;
+
+    expect(hasChannelKey(TEST_CH)).toBe(false);
+  });
+
+  it('is a no-op for channels with no cached key', () => {
+    createChannelKey('kept');
+    forgetChannelKeys(['unknown']);
+    expect(getCachedChannelIds()).toEqual(['kept']);
+  });
+
+  it('does not write an empty, never-loaded cache on flush', async () => {
+    await flushChannelKeys();
+    expect(storeChannelKeys).not.toHaveBeenCalled();
   });
 });
 
