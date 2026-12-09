@@ -1132,6 +1132,29 @@ describe('gateway', () => {
       expect(mockListChannels).toHaveBeenCalledWith('s1');
     });
 
+    it('channelMemberAdd of us to a group DM fetches the DM list', async () => {
+      useAuthStore.setState({ user: ME_USER });
+      const { listDMChannels } = await import('../api/chat.ts');
+      vi.mocked(listDMChannels).mockClear();
+      const sock = await connectAndOpen();
+
+      // The server forwards this to the added user directly: their gateway
+      // is not yet subscribed to the group.
+      const event = create(EventSchema, {
+        payload: {
+          case: 'channelMemberAdd',
+          value: { channelId: 'gdm1', userId: 'me', serverId: '' } as never,
+        },
+      });
+      deliverEnvelope(
+        sock,
+        GatewayOpCode.GATEWAY_OP_EVENT,
+        toBinary(EventSchema, event),
+      );
+
+      expect(listDMChannels).toHaveBeenCalledTimes(1);
+    });
+
     it('channelMemberRemove re-fetches channels for current user', async () => {
       useAuthStore.setState({ user: ME_USER });
 
