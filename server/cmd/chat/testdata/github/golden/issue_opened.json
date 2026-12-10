@@ -1,0 +1,14 @@
+{
+  "content": "",
+  "embeds": [
+    {
+      "title": "[Hello-World] Issue opened: #1 Spelling error in the README file",
+      "url": "https://github.com/Codertocat/Hello-World/issues/1",
+      "color": 2066493,
+      "author": {
+        "name": "Codertocat",
+        "url": "https://github.com/Codertocat"
+      }
+    }
+  ]
+}

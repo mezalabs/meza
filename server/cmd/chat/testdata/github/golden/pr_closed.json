@@ -1,0 +1,21 @@
+{
+  "content": "",
+  "embeds": [
+    {
+      "title": "[Hello-World] Pull request closed: #2 Update the README with new information.",
+      "url": "https://github.com/Codertocat/Hello-World/pull/2",
+      "color": 13574702,
+      "author": {
+        "name": "Codertocat",
+        "url": "https://github.com/Codertocat"
+      },
+      "fields": [
+        {
+          "name": "Branch",
+          "value": "changes → master",
+          "inline": true
+        }
+      ]
+    }
+  ]
+}

@@ -310,6 +310,11 @@ message Webhook {
   string created_by = 6;
   google.protobuf.Timestamp created_at = 7;
   google.protobuf.Timestamp updated_at = 8;
+  // Deliveries to the GitHub-compatible path must be signed with the secret.
+  bool has_signing_secret = 9;
+  // GitHub messages may include issue, pull request, comment, review and
+  // release body excerpts.
+  bool include_excerpts = 10;
 }
 
 message WebhookEmbed {

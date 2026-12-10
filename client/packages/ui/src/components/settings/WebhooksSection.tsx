@@ -4,7 +4,10 @@ import {
   getApiOrigin,
   listChannelWebhooks,
   listWebhookDeliveries,
+  regenerateWebhookSecret,
   regenerateWebhookToken,
+  removeWebhookSecret,
+  setWebhookIncludeExcerpts,
   updateWebhook,
 } from '@meza/core';
 import {
@@ -29,6 +32,8 @@ export function WebhooksSection({ channelId }: WebhooksSectionProps) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [showCreate, setShowCreate] = useState(false);
+  // The webhook the open create form shows a URL and secret for.
+  const [createdId, setCreatedId] = useState<string | null>(null);
 
   const loadWebhooks = useCallback(async () => {
     setLoading(true);
@@ -46,6 +51,22 @@ export function WebhooksSection({ channelId }: WebhooksSectionProps) {
   useEffect(() => {
     loadWebhooks();
   }, [loadWebhooks]);
+
+  // Card and create-form actions patch the list from what the RPC returned
+  // rather than refetching it, so expanded cards (and a secret one is
+  // showing once) stay mounted. A patch merges into the current entry, so two
+  // actions in flight on one webhook don't undo each other.
+  const patchWebhook = (id: string, patch: Partial<WebhookItem>) =>
+    setWebhooks((ws) => ws.map((w) => (w.id === id ? { ...w, ...patch } : w)));
+
+  // A card that rotates, removes or deletes the secret the create form is
+  // still showing closes the form, so nobody copies a dead secret.
+  const closeCreateFor = (id: string) => {
+    if (id === createdId) {
+      setShowCreate(false);
+      setCreatedId(null);
+    }
+  };
 
   return (
     <div className="max-w-lg space-y-6">
@@ -68,8 +89,15 @@ export function WebhooksSection({ channelId }: WebhooksSectionProps) {
       {showCreate && (
         <CreateWebhookForm
           channelId={channelId}
-          onCreated={loadWebhooks}
-          onClose={() => setShowCreate(false)}
+          onCreated={(created) => {
+            setWebhooks((ws) => [...ws, created]);
+            setCreatedId(created.id);
+          }}
+          onWebhookChange={(w) => patchWebhook(w.id, w)}
+          onClose={() => {
+            setShowCreate(false);
+            setCreatedId(null);
+          }}
         />
       )}
 
@@ -95,7 +123,12 @@ export function WebhooksSection({ channelId }: WebhooksSectionProps) {
             <WebhookCard
               key={webhook.id}
               webhook={webhook}
-              onUpdate={loadWebhooks}
+              onChange={(patch) => patchWebhook(webhook.id, patch)}
+              onSecretChange={() => closeCreateFor(webhook.id)}
+              onDelete={() => {
+                setWebhooks((ws) => ws.filter((w) => w.id !== webhook.id));
+                closeCreateFor(webhook.id);
+              }}
             />
           ))}
         </div>
@@ -107,17 +140,20 @@ export function WebhooksSection({ channelId }: WebhooksSectionProps) {
 function CreateWebhookForm({
   channelId,
   onCreated,
+  onWebhookChange,
   onClose,
 }: {
   channelId: string;
-  onCreated: () => void;
+  onCreated: (webhook: WebhookItem) => void;
+  onWebhookChange: (webhook: WebhookItem) => void;
   onClose: () => void;
 }) {
   const [name, setName] = useState('');
   const [creating, setCreating] = useState(false);
-  const [result, setResult] = useState<{ token: string; url: string } | null>(
-    null,
-  );
+  const [result, setResult] = useState<Awaited<
+    ReturnType<typeof createWebhook>
+  > | null>(null);
+  const [tab, setTab] = useState<'github' | 'generic'>('github');
   const [error, setError] = useState('');
 
   const handleCreate = async () => {
@@ -125,8 +161,8 @@ function CreateWebhookForm({
     setError('');
     try {
       const res = await createWebhook(channelId, name);
-      setResult({ token: res.token, url: res.url });
-      onCreated();
+      setResult(res);
+      onCreated(res.webhook);
     } catch {
       setError('Failed to create webhook');
     } finally {
@@ -139,60 +175,74 @@ function CreateWebhookForm({
       {result ? (
         <>
           <p className="text-sm font-medium text-text">Webhook created!</p>
-          <p className="text-xs text-text-muted">
-            Copy the URL below. It won't be shown again.
-          </p>
-          <CopyField
-            value={`${getApiOrigin()}${result.url}`}
-            label="Webhook URL"
-          />
-
-          <div className="space-y-2 rounded-md border border-border bg-bg-base p-3">
-            <p className="text-xs font-medium text-text">Usage</p>
-            <p className="text-xs text-text-muted">
-              Send a{' '}
-              <code className="rounded bg-bg-tertiary px-1 py-0.5 text-text">
-                POST
-              </code>{' '}
-              request with a JSON body to the URL above.
-            </p>
-            <pre className="overflow-x-auto rounded bg-bg-tertiary px-3 py-2 text-xs text-text font-mono leading-relaxed">
-              {`curl -X POST ${getApiOrigin()}${result.url} \\
+          <WebhookTabs value={tab} onChange={setTab} />
+          {tab === 'github' ? (
+            <GitHubSetup
+              url={result.url}
+              secret={result.secret}
+              webhook={result.webhook}
+              onWebhookChange={(webhook) => {
+                setResult({ ...result, webhook });
+                onWebhookChange(webhook);
+              }}
+            />
+          ) : (
+            <>
+              <p className="text-xs text-text-muted">
+                Copy the URL below. It won't be shown again.
+              </p>
+              <CopyField
+                value={`${getApiOrigin()}${result.url}`}
+                label="Webhook URL"
+              />
+              <div className="space-y-2 rounded-md border border-border bg-bg-base p-3">
+                <p className="text-xs font-medium text-text">Usage</p>
+                <p className="text-xs text-text-muted">
+                  Send a{' '}
+                  <code className="rounded bg-bg-tertiary px-1 py-0.5 text-text">
+                    POST
+                  </code>{' '}
+                  request with a JSON body to the URL above.
+                </p>
+                <pre className="overflow-x-auto rounded bg-bg-tertiary px-3 py-2 text-xs text-text font-mono leading-relaxed">
+                  {`curl -X POST ${getApiOrigin()}${result.url} \\
   -H "Content-Type: application/json" \\
   -d '${JSON.stringify({ content: 'Hello from a webhook!' }, null, 2)}'`}
-            </pre>
-            <details className="group">
-              <summary className="cursor-pointer text-xs text-text-muted hover:text-text">
-                <span className="ml-0.5">All fields</span>
-              </summary>
-              <div className="mt-2 space-y-1 text-xs text-text-muted">
-                <p>
-                  <code className="rounded bg-bg-tertiary px-1 py-0.5 text-text">
-                    content
-                  </code>{' '}
-                  — message text (required if no embeds)
-                </p>
-                <p>
-                  <code className="rounded bg-bg-tertiary px-1 py-0.5 text-text">
-                    username
-                  </code>{' '}
-                  — override display name
-                </p>
-                <p>
-                  <code className="rounded bg-bg-tertiary px-1 py-0.5 text-text">
-                    avatar_url
-                  </code>{' '}
-                  — override avatar (HTTPS only)
-                </p>
-                <p>
-                  <code className="rounded bg-bg-tertiary px-1 py-0.5 text-text">
-                    embeds
-                  </code>{' '}
-                  — array of rich embeds (max 10)
-                </p>
+                </pre>
+                <details className="group">
+                  <summary className="cursor-pointer text-xs text-text-muted hover:text-text">
+                    <span className="ml-0.5">All fields</span>
+                  </summary>
+                  <div className="mt-2 space-y-1 text-xs text-text-muted">
+                    <p>
+                      <code className="rounded bg-bg-tertiary px-1 py-0.5 text-text">
+                        content
+                      </code>{' '}
+                      — message text (required if no embeds)
+                    </p>
+                    <p>
+                      <code className="rounded bg-bg-tertiary px-1 py-0.5 text-text">
+                        username
+                      </code>{' '}
+                      — override display name
+                    </p>
+                    <p>
+                      <code className="rounded bg-bg-tertiary px-1 py-0.5 text-text">
+                        avatar_url
+                      </code>{' '}
+                      — override avatar (HTTPS only)
+                    </p>
+                    <p>
+                      <code className="rounded bg-bg-tertiary px-1 py-0.5 text-text">
+                        embeds
+                      </code>{' '}
+                      — array of rich embeds (max 10)
+                    </p>
+                  </div>
+                </details>
               </div>
-            </details>
-          </div>
+            </>
+          )}
 
           <button
             type="button"
@@ -248,10 +298,14 @@ function CreateWebhookForm({
 
 function WebhookCard({
   webhook,
-  onUpdate,
+  onChange,
+  onSecretChange,
+  onDelete,
 }: {
   webhook: WebhookItem;
-  onUpdate: () => void;
+  onChange: (patch: Partial<WebhookItem>) => void;
+  onSecretChange: () => void;
+  onDelete: () => void;
 }) {
   const [expanded, setExpanded] = useState(false);
   const [showToken, setShowToken] = useState<{
@@ -267,6 +321,47 @@ function WebhookCard({
   const [editName, setEditName] = useState(webhook.name);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [newSecret, setNewSecret] = useState<string | null>(null);
+  const [secretBusy, setSecretBusy] = useState(false);
+
+  const runSecretAction = async (
+    confirmText: string | null,
+    action: () => Promise<string | null>,
+    failMessage: string,
+  ) => {
+    if (confirmText && !window.confirm(confirmText)) return;
+    setSecretBusy(true);
+    setError('');
+    try {
+      const secret = await action();
+      setNewSecret(secret);
+      onChange({ hasSigningSecret: secret !== null });
+      onSecretChange();
+    } catch {
+      setError(failMessage);
+    } finally {
+      setSecretBusy(false);
+    }
+  };
+
+  const handleRegenerateSecret = () =>
+    runSecretAction(
+      webhook.hasSigningSecret
+        ? 'Regenerate the GitHub secret? Deliveries signed with the current secret will fail until you paste the new one into GitHub.'
+        : null,
+      () => regenerateWebhookSecret(webhook.id),
+      'Failed to generate secret',
+    );
+
+  const handleRemoveSecret = () =>
+    runSecretAction(
+      'Remove the GitHub secret? The GitHub URL will then accept unsigned deliveries from anyone who has it.',
+      async () => {
+        await removeWebhookSecret(webhook.id);
+        return null;
+      },
+      'Failed to remove secret',
+    );
 
   const handleDelete = async () => {
     if (!window.confirm('Delete this webhook? This cannot be undone.')) return;
@@ -274,7 +369,7 @@ function WebhookCard({
     setError('');
     try {
       await deleteWebhook(webhook.id);
-      onUpdate();
+      onDelete();
     } catch {
       setError('Failed to delete webhook');
       setDeleting(false);
@@ -304,8 +399,7 @@ function WebhookCard({
     setSaving(true);
     setError('');
     try {
-      await updateWebhook(webhook.id, editName);
-      onUpdate();
+      onChange(await updateWebhook(webhook.id, editName));
       setEditing(false);
     } catch {
       setError('Failed to save webhook');
@@ -408,12 +502,76 @@ function WebhookCard({
               <p className="text-xs text-text-muted">
                 New token generated. Copy it now — it won't be shown again.
               </p>
+              <p className="text-xs font-medium text-text">Webhook URL</p>
               <CopyField
                 value={`${getApiOrigin()}${showToken.url}`}
-                label="Webhook URL"
+                label="Copy webhook URL"
+              />
+              <p className="text-xs font-medium text-text">
+                GitHub Payload URL
+              </p>
+              <CopyField
+                value={`${getApiOrigin()}${showToken.url}/github`}
+                label="Copy GitHub payload URL"
               />
             </div>
           )}
+
+          {/* GitHub signing secret and excerpts */}
+          <div className="space-y-2 rounded-md border border-border bg-bg-base p-3 text-xs">
+            <div className="flex items-start justify-between gap-3">
+              <div className="space-y-0.5">
+                <p className="font-medium text-text">GitHub signing secret</p>
+                <p className="text-text-muted">
+                  {webhook.hasSigningSecret
+                    ? 'Deliveries to the GitHub URL must carry a valid X-Hub-Signature-256.'
+                    : 'Off. The GitHub URL accepts unsigned deliveries.'}
+                </p>
+              </div>
+              <span
+                className={`shrink-0 rounded px-1.5 py-0.5 font-medium ${
+                  webhook.hasSigningSecret
+                    ? 'bg-success/15 text-success'
+                    : 'bg-bg-tertiary text-text-muted'
+                }`}
+              >
+                {webhook.hasSigningSecret ? 'On' : 'Off'}
+              </span>
+            </div>
+            {newSecret && (
+              <div className="space-y-1">
+                <p className="text-text-muted">
+                  New secret. Paste it into the webhook's Secret field in GitHub
+                  now — it won't be shown again.
+                </p>
+                <CopyField value={newSecret} label="Copy secret" />
+              </div>
+            )}
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={secretBusy}
+                onClick={handleRegenerateSecret}
+                className="flex items-center gap-1 rounded px-2 py-1 text-text-muted hover:bg-bg-tertiary hover:text-text disabled:opacity-50"
+              >
+                <ArrowClockwiseIcon size={14} aria-hidden="true" />
+                {webhook.hasSigningSecret
+                  ? 'Regenerate Secret'
+                  : 'Generate Secret'}
+              </button>
+              {webhook.hasSigningSecret && (
+                <button
+                  type="button"
+                  disabled={secretBusy}
+                  onClick={handleRemoveSecret}
+                  className="rounded px-2 py-1 text-text-muted hover:bg-bg-tertiary hover:text-text disabled:opacity-50"
+                >
+                  Remove Secret
+                </button>
+              )}
+            </div>
+            <ExcerptsSetting webhook={webhook} onChange={onChange} />
+          </div>
 
           {/* Actions */}
           <div className="flex flex-wrap items-center gap-2">
@@ -462,25 +620,29 @@ function WebhookCard({
                   {deliveries.map((d) => (
                     <div
                       key={d.id}
-                      className={`flex items-center justify-between rounded px-2 py-1 text-xs ${
+                      className={`flex items-center gap-3 rounded px-2 py-1 text-xs ${
                         d.success ? 'bg-success/10' : 'bg-error/10'
                       }`}
                     >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span
-                          className={`font-mono ${d.success ? 'text-success' : 'text-error'}`}
-                        >
-                          {d.success ? 'OK' : d.errorCode}
-                        </span>
-                        <span className="text-text-muted truncate">
-                          {d.createdAt
-                            ? new Date(
-                                Number(d.createdAt.seconds) * 1000,
-                              ).toLocaleString()
-                            : ''}
-                        </span>
-                      </div>
-                      <span className="text-text-subtle shrink-0">
+                      <span
+                        className={`shrink-0 font-mono ${d.success ? 'text-success' : 'text-error'}`}
+                      >
+                        {d.success ? 'OK' : d.errorCode}
+                      </span>
+                      <span
+                        className="min-w-0 flex-1 truncate text-text"
+                        title={d.requestBodyPreview}
+                      >
+                        {d.requestBodyPreview}
+                      </span>
+                      <span className="shrink-0 text-text-muted">
+                        {d.createdAt
+                          ? new Date(
+                              Number(d.createdAt.seconds) * 1000,
+                            ).toLocaleString()
+                          : ''}
+                      </span>
+                      <span className="w-10 shrink-0 text-right text-text-subtle">
                         {d.latencyMs}ms
                       </span>
                     </div>
@@ -491,6 +653,165 @@ function WebhookCard({
           )}
         </div>
       )}
+    </div>
+  );
+}
+
+function WebhookTabs({
+  value,
+  onChange,
+}: {
+  value: 'github' | 'generic';
+  onChange: (value: 'github' | 'generic') => void;
+}) {
+  const tabs = [
+    { id: 'generic', label: 'Generic JSON' },
+    { id: 'github', label: 'GitHub' },
+  ] as const;
+  return (
+    <div
+      role="tablist"
+      aria-label="Webhook format"
+      className="flex w-fit gap-1 rounded-md bg-bg-base p-1"
+    >
+      {tabs.map((t) => (
+        <button
+          key={t.id}
+          type="button"
+          role="tab"
+          aria-selected={value === t.id}
+          onClick={() => onChange(t.id)}
+          className={`rounded px-2.5 py-1 text-xs ${
+            value === t.id
+              ? 'bg-bg-tertiary font-medium text-text'
+              : 'text-text-muted hover:text-text'
+          }`}
+        >
+          {t.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Setup instructions for pointing a GitHub webhook at this one. */
+function GitHubSetup({
+  url,
+  secret,
+  webhook,
+  onWebhookChange,
+}: {
+  url: string;
+  secret: string;
+  webhook: WebhookItem;
+  onWebhookChange: (webhook: WebhookItem) => void;
+}) {
+  return (
+    <>
+      <p className="text-xs text-text-muted">
+        Copy these into GitHub now. They won't be shown again.
+      </p>
+      <div className="space-y-1">
+        <p className="text-xs font-medium text-text">Payload URL</p>
+        <CopyField
+          value={`${getApiOrigin()}${url}/github`}
+          label="Copy payload URL"
+        />
+      </div>
+      {secret && (
+        <div className="space-y-1">
+          <p className="text-xs font-medium text-text">Secret</p>
+          <CopyField value={secret} label="Copy secret" />
+        </div>
+      )}
+      <div className="space-y-1.5 rounded-md border border-border bg-bg-base p-3 text-xs text-text-muted">
+        <p className="font-medium text-text">Set up in GitHub</p>
+        <p>Repository or organization → Settings → Webhooks → Add webhook.</p>
+        <ol className="list-decimal space-y-1 pl-4">
+          <li>Paste the Payload URL and Secret above.</li>
+          <li>
+            Set Content type to{' '}
+            <code className="rounded bg-bg-tertiary px-1 py-0.5 text-text">
+              application/json
+            </code>
+            .
+          </li>
+          <li>
+            Choose “Let me select individual events”: Pushes, Pull requests,
+            Issues, Issue comments, Pull request reviews, Releases, Workflow
+            runs, Branch or tag creation, Branch or tag deletion, Stars. Other
+            events are accepted and ignored.
+          </li>
+        </ol>
+        <ExcerptsSetting webhook={webhook} onChange={onWebhookChange} />
+      </div>
+    </>
+  );
+}
+
+/**
+ * The per-webhook opt-in for issue, PR, comment, review and release body
+ * excerpts, shown with the note that webhook messages aren't end-to-end
+ * encrypted.
+ */
+function ExcerptsSetting({
+  webhook,
+  onChange,
+}: {
+  webhook: WebhookItem;
+  onChange: (webhook: WebhookItem) => void;
+}) {
+  const value = webhook.includeExcerpts;
+  const labelId = `excerpts-${webhook.id}`;
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+
+  const toggle = async () => {
+    setSaving(true);
+    setError('');
+    try {
+      onChange(await setWebhookIncludeExcerpts(webhook.id, !value));
+    } catch {
+      setError('Failed to save');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="space-y-1.5 border-t border-border pt-2">
+      <p className="text-warning">
+        Webhook messages are not end-to-end encrypted: the server stores them
+        readable.
+      </p>
+      <div className="flex items-center justify-between gap-3">
+        <span id={labelId} className="text-text">
+          Include issue and pull request text
+          <span className="block text-text-muted">
+            Excerpts of descriptions, comments, reviews and release notes. Off
+            keeps that text off the server; titles and commit messages are
+            always shown.
+          </span>
+        </span>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={value}
+          aria-labelledby={labelId}
+          disabled={saving}
+          onClick={toggle}
+          className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full transition-colors disabled:opacity-50 ${
+            value ? 'bg-accent' : 'bg-bg-surface'
+          }`}
+        >
+          <span
+            className={`inline-block h-3.5 w-3.5 rounded-full bg-white transition-transform ${
+              value ? 'translate-x-4.5' : 'translate-x-0.5'
+            }`}
+          />
+        </button>
+      </div>
+      {error && <p className="text-error">{error}</p>}
     </div>
   );
 }

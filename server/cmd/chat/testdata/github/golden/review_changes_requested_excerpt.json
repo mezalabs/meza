@@ -1,0 +1,15 @@
+{
+  "content": "",
+  "embeds": [
+    {
+      "title": "[Hello-World] ✕ Changes requested: #2 Update the README with new information.",
+      "description": "Please add tests for the \\[edge case\\]\\(javascript\\:alert\\(1\\)\\) \\\u003c@⁠01ABCDEFGHJKMNPQRSTVWXYZ01\\\u003e @⁠everyone",
+      "url": "https://github.com/Codertocat/Hello-World/pull/2#pullrequestreview-237895671",
+      "color": 13574702,
+      "author": {
+        "name": "Codertocat",
+        "url": "https://github.com/Codertocat"
+      }
+    }
+  ]
+}

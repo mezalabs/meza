@@ -1,0 +1,22 @@
+{
+  "content": "",
+  "embeds": [
+    {
+      "title": "[octo-repo] ✕ “CI” failed on master",
+      "description": "[`3484a3f`](https://github.com/octo-org/octo-repo/commit/3484a3fb816e0859fd6e1cea078d76385ff50625) build\\(test\\)\\: check workflow run event payload — Matthias Fax",
+      "url": "https://github.com/octo-org/octo-repo/actions/runs/289782451",
+      "color": 13574702,
+      "author": {
+        "name": "Codertocat",
+        "url": "https://github.com/Codertocat"
+      },
+      "fields": [
+        {
+          "name": "Event",
+          "value": "repository_dispatch",
+          "inline": true
+        }
+      ]
+    }
+  ]
+}

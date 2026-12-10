@@ -471,11 +471,12 @@ type WebhookStorer interface {
 	CreateWebhook(ctx context.Context, webhook *models.Webhook) error
 	GetWebhook(ctx context.Context, webhookID string) (*models.Webhook, error)
 	GetWebhookWithToken(ctx context.Context, webhookID string) (*models.Webhook, error)
-	UpdateWebhook(ctx context.Context, webhookID string, name, avatarURL *string) (*models.Webhook, error)
+	UpdateWebhook(ctx context.Context, webhookID string, name, avatarURL *string, includeExcerpts *bool) (*models.Webhook, error)
 	DeleteWebhook(ctx context.Context, webhookID string) error
 	ListByChannel(ctx context.Context, channelID string) ([]*models.Webhook, error)
 	ListByServer(ctx context.Context, serverID string) ([]*models.Webhook, error)
 	UpdateTokenHash(ctx context.Context, webhookID string, newHash []byte) error
+	SetSigningSecret(ctx context.Context, webhookID, secret string) error
 	CountByChannel(ctx context.Context, channelID string) (int, error)
 	CountByServer(ctx context.Context, serverID string) (int, error)
 	// Delivery logs

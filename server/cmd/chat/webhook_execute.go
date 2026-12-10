@@ -4,9 +4,11 @@ import (
 	"context"
 	"crypto/subtle"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"net/url"
@@ -26,13 +28,15 @@ const (
 	webhookRateLimitPerMinute = 30
 	webhookMaxEmbeds          = 10
 	webhookMaxEmbedFields     = 25
-	webhookMaxTitleLen         = 256
-	webhookMaxDescriptionLen   = 4096
-	webhookMaxFieldNameLen     = 256
-	webhookMaxFieldValueLen    = 1024
-	webhookMaxBodySize         = maxEncryptedContentSize // 64KB, same as messages
-	webhookDeliveryKeepCount   = 25
-	webhookMaxAuthorNameLen    = 256
+	webhookMaxTitleLen        = 256
+	webhookMaxDescriptionLen  = 4096
+	webhookMaxFieldNameLen    = 256
+	webhookMaxFieldValueLen   = 1024
+	webhookMaxBodySize        = maxEncryptedContentSize // 64KB, same as messages
+	webhookDeliveryKeepCount  = 25
+	webhookMaxAuthorNameLen   = 256
+	// Trim a webhook's delivery log on about one delivery in this many.
+	webhookDeliveryCleanupEvery = 10
 )
 
 // webhookExecuteRequest is the JSON body of a webhook POST.
@@ -93,34 +97,12 @@ func (s *chatService) handleWebhookExecute(w http.ResponseWriter, r *http.Reques
 	webhookID, submittedToken := parts[0], parts[1]
 	sourceIP := webhookClientIP(r)
 
-	// Look up webhook (including token hash for validation).
-	webhook, err := s.webhookStore.GetWebhookWithToken(r.Context(), webhookID)
-	if err != nil {
-		if err == store.ErrNotFound {
-			writeWebhookError(w, http.StatusNotFound, "webhook_not_found", "webhook not found")
-			return
-		}
-		slog.Error("webhook execute: get webhook", "err", err, "webhook_id", webhookID)
-		writeWebhookError(w, http.StatusInternalServerError, "internal_error", "internal error")
+	webhook, ok := s.authenticateWebhook(w, r, webhookID, submittedToken)
+	if !ok {
 		return
 	}
 
-	// Validate token (timing-attack safe).
-	submittedHash := store.HashWebhookToken(submittedToken)
-	if subtle.ConstantTimeCompare(submittedHash, webhook.TokenHash) != 1 {
-		writeWebhookError(w, http.StatusUnauthorized, "invalid_token", "invalid webhook token")
-		return
-	}
-
-	// Per-webhook rate limit via Redis.
-	rateKey := fmt.Sprintf("webhook_rate:%s", webhookID)
-	rateLimitScript := `local count = redis.call('INCR', KEYS[1])
-if count == 1 then redis.call('EXPIRE', KEYS[1], ARGV[1]) end
-return count`
-	count, rateErr := s.rdb.Eval(r.Context(), rateLimitScript, []string{rateKey}, 60).Int64()
-	if rateErr != nil {
-		slog.Warn("webhook rate limit check failed, allowing", "key", rateKey, "err", rateErr)
-	} else if count > webhookRateLimitPerMinute {
+	if s.checkRateLimit(r.Context(), "webhook_rate", webhookID, 60, webhookRateLimitPerMinute) != nil {
 		s.logDelivery(r.Context(), webhookID, false, "rate_limited", "", sourceIP, "", time.Since(start))
 		w.Header().Set("Retry-After", "60")
 		writeWebhookError(w, http.StatusTooManyRequests, "rate_limited", "rate limit exceeded (30 per minute)")
@@ -160,7 +142,45 @@ return count`
 		return
 	}
 
-	// Build webhook message content.
+	msg, err := s.postWebhookMessage(r.Context(), webhook, &req)
+	if err != nil {
+		slog.Error("webhook execute: post message", "err", err)
+		s.logDelivery(r.Context(), webhookID, false, "internal_error", truncateString(string(body), 500), sourceIP, "", time.Since(start))
+		writeWebhookError(w, http.StatusInternalServerError, "internal_error", "failed to create message")
+		return
+	}
+
+	// Log successful delivery.
+	s.logDelivery(r.Context(), webhookID, true, "", truncateString(string(body), 500), sourceIP, msg.MessageID, time.Since(start))
+
+	writeWebhookPosted(w, msg)
+}
+
+// authenticateWebhook looks up a webhook and checks the URL token in constant
+// time. On failure it has already written the error response.
+func (s *chatService) authenticateWebhook(w http.ResponseWriter, r *http.Request, webhookID, submittedToken string) (*models.Webhook, bool) {
+	webhook, err := s.webhookStore.GetWebhookWithToken(r.Context(), webhookID)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			writeWebhookError(w, http.StatusNotFound, "webhook_not_found", "webhook not found")
+			return nil, false
+		}
+		slog.Error("webhook execute: get webhook", "err", err, "webhook_id", webhookID)
+		writeWebhookError(w, http.StatusInternalServerError, "internal_error", "internal error")
+		return nil, false
+	}
+
+	submittedHash := store.HashWebhookToken(submittedToken)
+	if subtle.ConstantTimeCompare(submittedHash, webhook.TokenHash) != 1 {
+		writeWebhookError(w, http.StatusUnauthorized, "invalid_token", "invalid webhook token")
+		return nil, false
+	}
+	return webhook, true
+}
+
+// postWebhookMessage stores a validated webhook request as an unencrypted
+// MESSAGE_TYPE_WEBHOOK message and publishes it to the channel.
+func (s *chatService) postWebhookMessage(ctx context.Context, webhook *models.Webhook, req *webhookExecuteRequest) (*models.Message, error) {
 	username := req.Username
 	if username == "" {
 		username = webhook.Name
@@ -170,23 +190,18 @@ return count`
 		avatarURL = webhook.AvatarURL
 	}
 
-	msgContent := webhookMessageContent{
+	contentBytes, err := json.Marshal(webhookMessageContent{
 		WebhookID:   webhook.ID,
 		WebhookName: webhook.Name,
 		Username:    username,
 		AvatarURL:   avatarURL,
 		Content:     req.Content,
 		Embeds:      req.Embeds,
-	}
-
-	contentBytes, err := json.Marshal(msgContent)
+	})
 	if err != nil {
-		slog.Error("webhook execute: marshal content", "err", err)
-		writeWebhookError(w, http.StatusInternalServerError, "internal_error", "internal error")
-		return
+		return nil, fmt.Errorf("marshal content: %w", err)
 	}
 
-	// Create message.
 	msg := &models.Message{
 		ChannelID:        webhook.ChannelID,
 		MessageID:        models.NewID(),
@@ -196,12 +211,8 @@ return count`
 		Type:             6, // MESSAGE_TYPE_WEBHOOK
 		CreatedAt:        time.Now(),
 	}
-
-	if err := s.messageStore.InsertMessage(r.Context(), msg); err != nil {
-		slog.Error("webhook execute: insert message", "err", err)
-		s.logDelivery(r.Context(), webhookID, false, "internal_error", truncateString(string(body), 500), sourceIP, "", time.Since(start))
-		writeWebhookError(w, http.StatusInternalServerError, "internal_error", "failed to create message")
-		return
+	if err := s.messageStore.InsertMessage(ctx, msg); err != nil {
+		return nil, fmt.Errorf("insert message: %w", err)
 	}
 
 	// Publish to NATS for real-time delivery.
@@ -217,17 +228,7 @@ return count`
 	} else if err := s.nc.Publish(subjects.DeliverChannel(webhook.ChannelID), eventBytes); err != nil {
 		slog.Error("webhook execute: publish event", "err", err)
 	}
-
-	// Log successful delivery.
-	s.logDelivery(r.Context(), webhookID, true, "", truncateString(string(body), 500), sourceIP, msg.MessageID, time.Since(start))
-
-	// Return success.
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusOK)
-	json.NewEncoder(w).Encode(map[string]string{
-		"message_id": msg.MessageID,
-		"created_at": msg.CreatedAt.Format(time.RFC3339Nano),
-	})
+	return msg, nil
 }
 
 func (s *chatService) logDelivery(ctx context.Context, webhookID string, success bool, errorCode, bodyPreview, sourceIP, messageID string, latency time.Duration) {
@@ -246,7 +247,12 @@ func (s *chatService) logDelivery(ctx context.Context, webhookID string, success
 		slog.Warn("failed to log webhook delivery", "err", err, "webhook_id", webhookID)
 	}
 
-	// Best-effort cleanup of old deliveries.
+	// Best-effort cleanup of old deliveries. Busy GitHub webhooks log every
+	// delivery, ignored ones included, so trim on a sample rather than after
+	// each insert; ListDeliveries returns the newest 25 either way.
+	if rand.IntN(webhookDeliveryCleanupEvery) != 0 {
+		return
+	}
 	go func() {
 		cleanCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
@@ -405,12 +411,21 @@ func validateWebhookPayload(req *webhookExecuteRequest) error {
 }
 
 func writeWebhookError(w http.ResponseWriter, status int, code, message string) {
+	writeJSON(w, status, map[string]string{"code": code, "message": message})
+}
+
+// writeWebhookPosted writes the success response of both execute paths.
+func writeWebhookPosted(w http.ResponseWriter, msg *models.Message) {
+	writeJSON(w, http.StatusOK, map[string]string{
+		"message_id": msg.MessageID,
+		"created_at": msg.CreatedAt.Format(time.RFC3339Nano),
+	})
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	json.NewEncoder(w).Encode(map[string]string{
-		"code":    code,
-		"message": message,
-	})
+	_ = json.NewEncoder(w).Encode(v)
 }
 
 func webhookClientIP(r *http.Request) string {

@@ -1903,8 +1903,13 @@ export async function createWebhook(
     name,
     avatarUrl,
   });
-  // biome-ignore lint/style/noNonNullAssertion: protobuf response always includes webhook on success
-  return { webhook: res.webhook!, token: res.token, url: res.url };
+  return {
+    // biome-ignore lint/style/noNonNullAssertion: protobuf response always includes webhook on success
+    webhook: res.webhook!,
+    token: res.token,
+    url: res.url,
+    secret: res.secret,
+  };
 }
 
 export async function getWebhook(webhookId: string) {
@@ -1940,6 +1945,26 @@ export async function listServerWebhooks(serverId: string) {
 export async function regenerateWebhookToken(webhookId: string) {
   const res = await chatClient.regenerateWebhookToken({ webhookId });
   return { token: res.token, url: res.url };
+}
+
+/** Lets GitHub messages carry issue, PR, comment, review and release body excerpts. */
+export async function setWebhookIncludeExcerpts(
+  webhookId: string,
+  includeExcerpts: boolean,
+) {
+  const res = await chatClient.updateWebhook({ webhookId, includeExcerpts });
+  // biome-ignore lint/style/noNonNullAssertion: protobuf response always includes webhook on success
+  return res.webhook!;
+}
+
+/** Replaces the GitHub signing secret; the new one is returned once. */
+export async function regenerateWebhookSecret(webhookId: string) {
+  const res = await chatClient.regenerateWebhookSecret({ webhookId });
+  return res.secret;
+}
+
+export async function removeWebhookSecret(webhookId: string) {
+  await chatClient.removeWebhookSecret({ webhookId });
 }
 
 export async function listWebhookDeliveries(webhookId: string, limit?: number) {
