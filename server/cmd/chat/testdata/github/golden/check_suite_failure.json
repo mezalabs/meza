@@ -1,0 +1,15 @@
+{
+  "content": "",
+  "embeds": [
+    {
+      "title": "[Hello-World] ✕ octocoders-linter failed on changes",
+      "description": "[`ec26c3e`](https://github.com/Codertocat/Hello-World/commit/ec26c3e57ca3a959ca5aad62de7213c562f8c821) Update README\\.md — Codertocat",
+      "url": "https://github.com/Codertocat/Hello-World/commit/ec26c3e57ca3a959ca5aad62de7213c562f8c821/checks",
+      "color": 13574702,
+      "author": {
+        "name": "Codertocat",
+        "url": "https://github.com/Codertocat"
+      }
+    }
+  ]
+}

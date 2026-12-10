@@ -86,6 +86,12 @@ func (s *chatService) CreateWebhook(ctx context.Context, req *connect.Request[v1
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
 
+	secret, err := store.GenerateWebhookSecret()
+	if err != nil {
+		slog.Error("generate webhook secret", "err", err)
+		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
+	}
+
 	var avatarURL string
 	if req.Msg.AvatarUrl != nil {
 		if err := validateWebhookAvatarURL(*req.Msg.AvatarUrl); err != nil {
@@ -96,15 +102,16 @@ func (s *chatService) CreateWebhook(ctx context.Context, req *connect.Request[v1
 
 	now := time.Now()
 	webhook := &models.Webhook{
-		ID:        models.NewID(),
-		ChannelID: ch.ID,
-		ServerID:  ch.ServerID,
-		Name:      req.Msg.Name,
-		AvatarURL: avatarURL,
-		TokenHash: tokenHash,
-		CreatedBy: userID,
-		CreatedAt: now,
-		UpdatedAt: now,
+		ID:            models.NewID(),
+		ChannelID:     ch.ID,
+		ServerID:      ch.ServerID,
+		Name:          req.Msg.Name,
+		AvatarURL:     avatarURL,
+		TokenHash:     tokenHash,
+		SigningSecret: secret,
+		CreatedBy:     userID,
+		CreatedAt:     now,
+		UpdatedAt:     now,
 	}
 
 	if err := s.webhookStore.CreateWebhook(ctx, webhook); err != nil {
@@ -116,6 +123,7 @@ func (s *chatService) CreateWebhook(ctx context.Context, req *connect.Request[v1
 		Webhook: webhookToProto(webhook),
 		Token:   rawToken,
 		Url:     fmt.Sprintf("/webhooks/%s/%s", webhook.ID, rawToken),
+		Secret:  secret,
 	}), nil
 }
 
@@ -189,7 +197,7 @@ func (s *chatService) UpdateWebhook(ctx context.Context, req *connect.Request[v1
 		}
 	}
 
-	updated, err := s.webhookStore.UpdateWebhook(ctx, req.Msg.WebhookId, req.Msg.Name, req.Msg.AvatarUrl)
+	updated, err := s.webhookStore.UpdateWebhook(ctx, req.Msg.WebhookId, req.Msg.Name, req.Msg.AvatarUrl, req.Msg.IncludeExcerpts)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			return nil, connect.NewError(connect.CodeNotFound, errors.New("webhook not found"))
@@ -412,18 +420,84 @@ func (s *chatService) ListWebhookDeliveries(ctx context.Context, req *connect.Re
 	}), nil
 }
 
+func (s *chatService) RegenerateWebhookSecret(ctx context.Context, req *connect.Request[v1.RegenerateWebhookSecretRequest]) (*connect.Response[v1.RegenerateWebhookSecretResponse], error) {
+	webhook, err := s.requireManagedWebhook(ctx, req.Msg.WebhookId)
+	if err != nil {
+		return nil, err
+	}
+
+	secret, err := store.GenerateWebhookSecret()
+	if err != nil {
+		slog.Error("generate webhook secret", "err", err)
+		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
+	}
+	if err := s.webhookStore.SetSigningSecret(ctx, webhook.ID, secret); err != nil {
+		slog.Error("set webhook secret", "err", err)
+		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
+	}
+
+	return connect.NewResponse(&v1.RegenerateWebhookSecretResponse{Secret: secret}), nil
+}
+
+func (s *chatService) RemoveWebhookSecret(ctx context.Context, req *connect.Request[v1.RemoveWebhookSecretRequest]) (*connect.Response[v1.RemoveWebhookSecretResponse], error) {
+	webhook, err := s.requireManagedWebhook(ctx, req.Msg.WebhookId)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := s.webhookStore.SetSigningSecret(ctx, webhook.ID, ""); err != nil {
+		slog.Error("remove webhook secret", "err", err)
+		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
+	}
+
+	return connect.NewResponse(&v1.RemoveWebhookSecretResponse{}), nil
+}
+
 // --- Helpers ---
+
+// requireManagedWebhook loads a webhook and checks that the caller is a member
+// of its server with ManageWebhooks on its channel.
+func (s *chatService) requireManagedWebhook(ctx context.Context, webhookID string) (*models.Webhook, error) {
+	userID, ok := auth.UserIDFromContext(ctx)
+	if !ok {
+		return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("missing user"))
+	}
+
+	webhook, err := s.webhookStore.GetWebhook(ctx, webhookID)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return nil, connect.NewError(connect.CodeNotFound, errors.New("webhook not found"))
+		}
+		slog.Error("get webhook", "err", err)
+		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
+	}
+
+	if err := s.requireMembership(ctx, userID, webhook.ServerID); err != nil {
+		return nil, err
+	}
+
+	perms, permErr := s.resolvePermissions(ctx, userID, webhook.ServerID, webhook.ChannelID)
+	if permErr != nil {
+		return nil, permErr
+	}
+	if !permissions.Has(perms, permissions.ManageWebhooks) {
+		return nil, connect.NewError(connect.CodePermissionDenied, errors.New("missing ManageWebhooks permission"))
+	}
+	return webhook, nil
+}
 
 func webhookToProto(w *models.Webhook) *v1.Webhook {
 	return &v1.Webhook{
-		Id:        w.ID,
-		ChannelId: w.ChannelID,
-		ServerId:  w.ServerID,
-		Name:      w.Name,
-		AvatarUrl: w.AvatarURL,
-		CreatedBy: w.CreatedBy,
-		CreatedAt: timestamppb.New(w.CreatedAt),
-		UpdatedAt: timestamppb.New(w.UpdatedAt),
+		Id:               w.ID,
+		ChannelId:        w.ChannelID,
+		ServerId:         w.ServerID,
+		Name:             w.Name,
+		AvatarUrl:        w.AvatarURL,
+		HasSigningSecret: w.HasSigningSecret,
+		IncludeExcerpts:  w.IncludeExcerpts,
+		CreatedBy:        w.CreatedBy,
+		CreatedAt:        timestamppb.New(w.CreatedAt),
+		UpdatedAt:        timestamppb.New(w.UpdatedAt),
 	}
 }
 

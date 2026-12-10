@@ -302,6 +302,12 @@ const (
 	// ChatServiceListWebhookDeliveriesProcedure is the fully-qualified name of the ChatService's
 	// ListWebhookDeliveries RPC.
 	ChatServiceListWebhookDeliveriesProcedure = "/meza.v1.ChatService/ListWebhookDeliveries"
+	// ChatServiceRegenerateWebhookSecretProcedure is the fully-qualified name of the ChatService's
+	// RegenerateWebhookSecret RPC.
+	ChatServiceRegenerateWebhookSecretProcedure = "/meza.v1.ChatService/RegenerateWebhookSecret"
+	// ChatServiceRemoveWebhookSecretProcedure is the fully-qualified name of the ChatService's
+	// RemoveWebhookSecret RPC.
+	ChatServiceRemoveWebhookSecretProcedure = "/meza.v1.ChatService/RemoveWebhookSecret"
 	// ChatServiceReportMessageProcedure is the fully-qualified name of the ChatService's ReportMessage
 	// RPC.
 	ChatServiceReportMessageProcedure = "/meza.v1.ChatService/ReportMessage"
@@ -446,6 +452,8 @@ type ChatServiceClient interface {
 	ListServerWebhooks(context.Context, *connect.Request[v1.ListServerWebhooksRequest]) (*connect.Response[v1.ListServerWebhooksResponse], error)
 	RegenerateWebhookToken(context.Context, *connect.Request[v1.RegenerateWebhookTokenRequest]) (*connect.Response[v1.RegenerateWebhookTokenResponse], error)
 	ListWebhookDeliveries(context.Context, *connect.Request[v1.ListWebhookDeliveriesRequest]) (*connect.Response[v1.ListWebhookDeliveriesResponse], error)
+	RegenerateWebhookSecret(context.Context, *connect.Request[v1.RegenerateWebhookSecretRequest]) (*connect.Response[v1.RegenerateWebhookSecretResponse], error)
+	RemoveWebhookSecret(context.Context, *connect.Request[v1.RemoveWebhookSecretRequest]) (*connect.Response[v1.RemoveWebhookSecretResponse], error)
 	// Reports — in-app content reporting (Google Play UGC compliance).
 	ReportMessage(context.Context, *connect.Request[v1.ReportMessageRequest]) (*connect.Response[v1.ReportMessageResponse], error)
 	ReportUser(context.Context, *connect.Request[v1.ReportUserRequest]) (*connect.Response[v1.ReportUserResponse], error)
@@ -1082,6 +1090,18 @@ func NewChatServiceClient(httpClient connect.HTTPClient, baseURL string, opts ..
 			connect.WithSchema(chatServiceMethods.ByName("ListWebhookDeliveries")),
 			connect.WithClientOptions(opts...),
 		),
+		regenerateWebhookSecret: connect.NewClient[v1.RegenerateWebhookSecretRequest, v1.RegenerateWebhookSecretResponse](
+			httpClient,
+			baseURL+ChatServiceRegenerateWebhookSecretProcedure,
+			connect.WithSchema(chatServiceMethods.ByName("RegenerateWebhookSecret")),
+			connect.WithClientOptions(opts...),
+		),
+		removeWebhookSecret: connect.NewClient[v1.RemoveWebhookSecretRequest, v1.RemoveWebhookSecretResponse](
+			httpClient,
+			baseURL+ChatServiceRemoveWebhookSecretProcedure,
+			connect.WithSchema(chatServiceMethods.ByName("RemoveWebhookSecret")),
+			connect.WithClientOptions(opts...),
+		),
 		reportMessage: connect.NewClient[v1.ReportMessageRequest, v1.ReportMessageResponse](
 			httpClient,
 			baseURL+ChatServiceReportMessageProcedure,
@@ -1272,6 +1292,8 @@ type chatServiceClient struct {
 	listServerWebhooks        *connect.Client[v1.ListServerWebhooksRequest, v1.ListServerWebhooksResponse]
 	regenerateWebhookToken    *connect.Client[v1.RegenerateWebhookTokenRequest, v1.RegenerateWebhookTokenResponse]
 	listWebhookDeliveries     *connect.Client[v1.ListWebhookDeliveriesRequest, v1.ListWebhookDeliveriesResponse]
+	regenerateWebhookSecret   *connect.Client[v1.RegenerateWebhookSecretRequest, v1.RegenerateWebhookSecretResponse]
+	removeWebhookSecret       *connect.Client[v1.RemoveWebhookSecretRequest, v1.RemoveWebhookSecretResponse]
 	reportMessage             *connect.Client[v1.ReportMessageRequest, v1.ReportMessageResponse]
 	reportUser                *connect.Client[v1.ReportUserRequest, v1.ReportUserResponse]
 	listReports               *connect.Client[v1.ListReportsRequest, v1.ListReportsResponse]
@@ -1793,6 +1815,16 @@ func (c *chatServiceClient) ListWebhookDeliveries(ctx context.Context, req *conn
 	return c.listWebhookDeliveries.CallUnary(ctx, req)
 }
 
+// RegenerateWebhookSecret calls meza.v1.ChatService.RegenerateWebhookSecret.
+func (c *chatServiceClient) RegenerateWebhookSecret(ctx context.Context, req *connect.Request[v1.RegenerateWebhookSecretRequest]) (*connect.Response[v1.RegenerateWebhookSecretResponse], error) {
+	return c.regenerateWebhookSecret.CallUnary(ctx, req)
+}
+
+// RemoveWebhookSecret calls meza.v1.ChatService.RemoveWebhookSecret.
+func (c *chatServiceClient) RemoveWebhookSecret(ctx context.Context, req *connect.Request[v1.RemoveWebhookSecretRequest]) (*connect.Response[v1.RemoveWebhookSecretResponse], error) {
+	return c.removeWebhookSecret.CallUnary(ctx, req)
+}
+
 // ReportMessage calls meza.v1.ChatService.ReportMessage.
 func (c *chatServiceClient) ReportMessage(ctx context.Context, req *connect.Request[v1.ReportMessageRequest]) (*connect.Response[v1.ReportMessageResponse], error) {
 	return c.reportMessage.CallUnary(ctx, req)
@@ -1967,6 +1999,8 @@ type ChatServiceHandler interface {
 	ListServerWebhooks(context.Context, *connect.Request[v1.ListServerWebhooksRequest]) (*connect.Response[v1.ListServerWebhooksResponse], error)
 	RegenerateWebhookToken(context.Context, *connect.Request[v1.RegenerateWebhookTokenRequest]) (*connect.Response[v1.RegenerateWebhookTokenResponse], error)
 	ListWebhookDeliveries(context.Context, *connect.Request[v1.ListWebhookDeliveriesRequest]) (*connect.Response[v1.ListWebhookDeliveriesResponse], error)
+	RegenerateWebhookSecret(context.Context, *connect.Request[v1.RegenerateWebhookSecretRequest]) (*connect.Response[v1.RegenerateWebhookSecretResponse], error)
+	RemoveWebhookSecret(context.Context, *connect.Request[v1.RemoveWebhookSecretRequest]) (*connect.Response[v1.RemoveWebhookSecretResponse], error)
 	// Reports — in-app content reporting (Google Play UGC compliance).
 	ReportMessage(context.Context, *connect.Request[v1.ReportMessageRequest]) (*connect.Response[v1.ReportMessageResponse], error)
 	ReportUser(context.Context, *connect.Request[v1.ReportUserRequest]) (*connect.Response[v1.ReportUserResponse], error)
@@ -2599,6 +2633,18 @@ func NewChatServiceHandler(svc ChatServiceHandler, opts ...connect.HandlerOption
 		connect.WithSchema(chatServiceMethods.ByName("ListWebhookDeliveries")),
 		connect.WithHandlerOptions(opts...),
 	)
+	chatServiceRegenerateWebhookSecretHandler := connect.NewUnaryHandler(
+		ChatServiceRegenerateWebhookSecretProcedure,
+		svc.RegenerateWebhookSecret,
+		connect.WithSchema(chatServiceMethods.ByName("RegenerateWebhookSecret")),
+		connect.WithHandlerOptions(opts...),
+	)
+	chatServiceRemoveWebhookSecretHandler := connect.NewUnaryHandler(
+		ChatServiceRemoveWebhookSecretProcedure,
+		svc.RemoveWebhookSecret,
+		connect.WithSchema(chatServiceMethods.ByName("RemoveWebhookSecret")),
+		connect.WithHandlerOptions(opts...),
+	)
 	chatServiceReportMessageHandler := connect.NewUnaryHandler(
 		ChatServiceReportMessageProcedure,
 		svc.ReportMessage,
@@ -2887,6 +2933,10 @@ func NewChatServiceHandler(svc ChatServiceHandler, opts ...connect.HandlerOption
 			chatServiceRegenerateWebhookTokenHandler.ServeHTTP(w, r)
 		case ChatServiceListWebhookDeliveriesProcedure:
 			chatServiceListWebhookDeliveriesHandler.ServeHTTP(w, r)
+		case ChatServiceRegenerateWebhookSecretProcedure:
+			chatServiceRegenerateWebhookSecretHandler.ServeHTTP(w, r)
+		case ChatServiceRemoveWebhookSecretProcedure:
+			chatServiceRemoveWebhookSecretHandler.ServeHTTP(w, r)
 		case ChatServiceReportMessageProcedure:
 			chatServiceReportMessageHandler.ServeHTTP(w, r)
 		case ChatServiceReportUserProcedure:
@@ -3326,6 +3376,14 @@ func (UnimplementedChatServiceHandler) RegenerateWebhookToken(context.Context, *
 
 func (UnimplementedChatServiceHandler) ListWebhookDeliveries(context.Context, *connect.Request[v1.ListWebhookDeliveriesRequest]) (*connect.Response[v1.ListWebhookDeliveriesResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("meza.v1.ChatService.ListWebhookDeliveries is not implemented"))
+}
+
+func (UnimplementedChatServiceHandler) RegenerateWebhookSecret(context.Context, *connect.Request[v1.RegenerateWebhookSecretRequest]) (*connect.Response[v1.RegenerateWebhookSecretResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("meza.v1.ChatService.RegenerateWebhookSecret is not implemented"))
+}
+
+func (UnimplementedChatServiceHandler) RemoveWebhookSecret(context.Context, *connect.Request[v1.RemoveWebhookSecretRequest]) (*connect.Response[v1.RemoveWebhookSecretResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("meza.v1.ChatService.RemoveWebhookSecret is not implemented"))
 }
 
 func (UnimplementedChatServiceHandler) ReportMessage(context.Context, *connect.Request[v1.ReportMessageRequest]) (*connect.Response[v1.ReportMessageResponse], error) {

@@ -15,6 +15,7 @@ import (
 
 const (
 	webhookTokenLength  = 48
+	webhookSecretLength = 40
 	webhookTokenCharset = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
 )
 
@@ -31,23 +32,39 @@ func NewWebhookStore(pool *pgxpool.Pool) *WebhookStore {
 // GenerateWebhookToken generates a cryptographically random token and its SHA-256 hash.
 // Returns (rawToken, hash, error). The raw token is returned to the caller once; only the hash is stored.
 func GenerateWebhookToken() (string, []byte, error) {
+	token, err := randomWebhookString(webhookTokenLength)
+	if err != nil {
+		return "", nil, err
+	}
+	hash := sha256.Sum256([]byte(token))
+	return token, hash[:], nil
+}
+
+// GenerateWebhookSecret generates a random signing secret for the
+// GitHub-compatible path. Unlike the token it is stored as is: verifying an
+// HMAC signature needs the key.
+func GenerateWebhookSecret() (string, error) {
+	return randomWebhookString(webhookSecretLength)
+}
+
+// randomWebhookString returns n characters drawn uniformly from
+// webhookTokenCharset, rejecting bytes that would bias the modulo.
+func randomWebhookString(n int) (string, error) {
 	const charsetLen = byte(len(webhookTokenCharset))
 	const maxValid = 256 - (256 % int(charsetLen))
 
-	token := make([]byte, webhookTokenLength)
+	out := make([]byte, n)
 	var b [1]byte
-	for i := 0; i < webhookTokenLength; {
+	for i := 0; i < n; {
 		if _, err := io.ReadFull(rand.Reader, b[:]); err != nil {
-			return "", nil, err
+			return "", err
 		}
 		if int(b[0]) < maxValid {
-			token[i] = webhookTokenCharset[b[0]%charsetLen]
+			out[i] = webhookTokenCharset[b[0]%charsetLen]
 			i++
 		}
 	}
-
-	hash := sha256.Sum256(token)
-	return string(token), hash[:], nil
+	return string(out), nil
 }
 
 // HashWebhookToken returns the SHA-256 hash of a raw token string.
@@ -61,10 +78,12 @@ func (s *WebhookStore) CreateWebhook(ctx context.Context, webhook *models.Webhoo
 	defer cancel()
 
 	_, err := s.pool.Exec(ctx,
-		`INSERT INTO webhooks (id, channel_id, server_id, name, avatar_url, token_hash, created_by, created_at, updated_at)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+		`INSERT INTO webhooks (id, channel_id, server_id, name, avatar_url, token_hash, signing_secret,
+		                       include_excerpts, created_by, created_at, updated_at)
+		 VALUES ($1, $2, $3, $4, $5, $6, NULLIF($7, ''), $8, $9, $10, $11)`,
 		webhook.ID, webhook.ChannelID, webhook.ServerID, webhook.Name, webhook.AvatarURL,
-		webhook.TokenHash, webhook.CreatedBy, webhook.CreatedAt, webhook.UpdatedAt,
+		webhook.TokenHash, webhook.SigningSecret, webhook.IncludeExcerpts,
+		webhook.CreatedBy, webhook.CreatedAt, webhook.UpdatedAt,
 	)
 	if err != nil {
 		return fmt.Errorf("insert webhook: %w", err)
@@ -78,9 +97,9 @@ func (s *WebhookStore) GetWebhook(ctx context.Context, webhookID string) (*model
 
 	var w models.Webhook
 	err := s.pool.QueryRow(ctx,
-		`SELECT id, channel_id, server_id, name, avatar_url, created_by, created_at, updated_at
+		`SELECT id, channel_id, server_id, name, avatar_url, signing_secret IS NOT NULL, include_excerpts, created_by, created_at, updated_at
 		 FROM webhooks WHERE id = $1`, webhookID,
-	).Scan(&w.ID, &w.ChannelID, &w.ServerID, &w.Name, &w.AvatarURL, &w.CreatedBy, &w.CreatedAt, &w.UpdatedAt)
+	).Scan(&w.ID, &w.ChannelID, &w.ServerID, &w.Name, &w.AvatarURL, &w.HasSigningSecret, &w.IncludeExcerpts, &w.CreatedBy, &w.CreatedAt, &w.UpdatedAt)
 	if err != nil {
 		if err == pgx.ErrNoRows {
 			return nil, ErrNotFound
@@ -97,9 +116,12 @@ func (s *WebhookStore) GetWebhookWithToken(ctx context.Context, webhookID string
 
 	var w models.Webhook
 	err := s.pool.QueryRow(ctx,
-		`SELECT id, channel_id, server_id, name, avatar_url, token_hash, created_by, created_at, updated_at
+		`SELECT id, channel_id, server_id, name, avatar_url, token_hash, COALESCE(signing_secret, ''),
+		        include_excerpts, created_by, created_at, updated_at
 		 FROM webhooks WHERE id = $1`, webhookID,
-	).Scan(&w.ID, &w.ChannelID, &w.ServerID, &w.Name, &w.AvatarURL, &w.TokenHash, &w.CreatedBy, &w.CreatedAt, &w.UpdatedAt)
+	).Scan(&w.ID, &w.ChannelID, &w.ServerID, &w.Name, &w.AvatarURL, &w.TokenHash, &w.SigningSecret,
+		&w.IncludeExcerpts, &w.CreatedBy, &w.CreatedAt, &w.UpdatedAt)
+	w.HasSigningSecret = w.SigningSecret != ""
 	if err != nil {
 		if err == pgx.ErrNoRows {
 			return nil, ErrNotFound
@@ -109,7 +131,7 @@ func (s *WebhookStore) GetWebhookWithToken(ctx context.Context, webhookID string
 	return &w, nil
 }
 
-func (s *WebhookStore) UpdateWebhook(ctx context.Context, webhookID string, name, avatarURL *string) (*models.Webhook, error) {
+func (s *WebhookStore) UpdateWebhook(ctx context.Context, webhookID string, name, avatarURL *string, includeExcerpts *bool) (*models.Webhook, error) {
 	ctx, cancel := context.WithTimeout(ctx, defaultQueryTimeout)
 	defer cancel()
 
@@ -118,11 +140,12 @@ func (s *WebhookStore) UpdateWebhook(ctx context.Context, webhookID string, name
 		`UPDATE webhooks SET
 			name = COALESCE($2, name),
 			avatar_url = COALESCE($3, avatar_url),
+			include_excerpts = COALESCE($4, include_excerpts),
 			updated_at = now()
 		 WHERE id = $1
-		 RETURNING id, channel_id, server_id, name, avatar_url, created_by, created_at, updated_at`,
-		webhookID, name, avatarURL,
-	).Scan(&w.ID, &w.ChannelID, &w.ServerID, &w.Name, &w.AvatarURL, &w.CreatedBy, &w.CreatedAt, &w.UpdatedAt)
+		 RETURNING id, channel_id, server_id, name, avatar_url, signing_secret IS NOT NULL, include_excerpts, created_by, created_at, updated_at`,
+		webhookID, name, avatarURL, includeExcerpts,
+	).Scan(&w.ID, &w.ChannelID, &w.ServerID, &w.Name, &w.AvatarURL, &w.HasSigningSecret, &w.IncludeExcerpts, &w.CreatedBy, &w.CreatedAt, &w.UpdatedAt)
 	if err != nil {
 		if err == pgx.ErrNoRows {
 			return nil, ErrNotFound
@@ -151,7 +174,7 @@ func (s *WebhookStore) ListByChannel(ctx context.Context, channelID string) ([]*
 	defer cancel()
 
 	rows, err := s.pool.Query(ctx,
-		`SELECT id, channel_id, server_id, name, avatar_url, created_by, created_at, updated_at
+		`SELECT id, channel_id, server_id, name, avatar_url, signing_secret IS NOT NULL, include_excerpts, created_by, created_at, updated_at
 		 FROM webhooks WHERE channel_id = $1 ORDER BY created_at`, channelID,
 	)
 	if err != nil {
@@ -167,7 +190,7 @@ func (s *WebhookStore) ListByServer(ctx context.Context, serverID string) ([]*mo
 	defer cancel()
 
 	rows, err := s.pool.Query(ctx,
-		`SELECT id, channel_id, server_id, name, avatar_url, created_by, created_at, updated_at
+		`SELECT id, channel_id, server_id, name, avatar_url, signing_secret IS NOT NULL, include_excerpts, created_by, created_at, updated_at
 		 FROM webhooks WHERE server_id = $1 ORDER BY created_at`, serverID,
 	)
 	if err != nil {
@@ -188,6 +211,24 @@ func (s *WebhookStore) UpdateTokenHash(ctx context.Context, webhookID string, ne
 	)
 	if err != nil {
 		return fmt.Errorf("update token hash: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// SetSigningSecret sets the signing secret, or clears it when secret is "".
+func (s *WebhookStore) SetSigningSecret(ctx context.Context, webhookID, secret string) error {
+	ctx, cancel := context.WithTimeout(ctx, defaultQueryTimeout)
+	defer cancel()
+
+	tag, err := s.pool.Exec(ctx,
+		`UPDATE webhooks SET signing_secret = NULLIF($2, ''), updated_at = now() WHERE id = $1`,
+		webhookID, secret,
+	)
+	if err != nil {
+		return fmt.Errorf("set signing secret: %w", err)
 	}
 	if tag.RowsAffected() == 0 {
 		return ErrNotFound
@@ -291,7 +332,7 @@ func scanWebhooks(rows pgx.Rows) ([]*models.Webhook, error) {
 	for rows.Next() {
 		var w models.Webhook
 		if err := rows.Scan(&w.ID, &w.ChannelID, &w.ServerID, &w.Name, &w.AvatarURL,
-			&w.CreatedBy, &w.CreatedAt, &w.UpdatedAt); err != nil {
+			&w.HasSigningSecret, &w.IncludeExcerpts, &w.CreatedBy, &w.CreatedAt, &w.UpdatedAt); err != nil {
 			return nil, fmt.Errorf("scan webhook: %w", err)
 		}
 		webhooks = append(webhooks, &w)

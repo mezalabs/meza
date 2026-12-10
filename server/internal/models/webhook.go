@@ -10,9 +10,15 @@ type Webhook struct {
 	Name      string
 	AvatarURL string
 	TokenHash []byte // SHA-256
-	CreatedBy string
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	// SigningSecret is the HMAC key for the GitHub-compatible path. Only
+	// GetWebhookWithToken loads it; elsewhere it is empty and HasSigningSecret
+	// says whether one is set.
+	SigningSecret    string
+	HasSigningSecret bool
+	IncludeExcerpts  bool
+	CreatedBy        string
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
 }
 
 // WebhookDelivery records a single webhook POST attempt for debugging.

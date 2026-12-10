@@ -1,0 +1,15 @@
+{
+  "content": "",
+  "embeds": [
+    {
+      "title": "[Hello-World:master] Force-pushed 2 commits",
+      "description": "[`0000000`](https://github.com/Codertocat/Hello-World/commit/0000000000000000000000000000000000000000) Fix login redirect loop on expired sessions — Codertocat\n[`1111111`](https://github.com/Codertocat/Hello-World/commit/1111111111111111111111111111111111111111) Add retry with backoff to the upload client — Mona Lisa",
+      "url": "https://github.com/Codertocat/Hello-World/compare/a10867b14bb7...6113728f27ae",
+      "color": 616922,
+      "author": {
+        "name": "Codertocat",
+        "url": "https://github.com/Codertocat"
+      }
+    }
+  ]
+}

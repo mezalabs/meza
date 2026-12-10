@@ -173,10 +173,7 @@ func main() {
 	}
 	defer keyRotSub.Drain()
 
-	// Webhook execution endpoint — plain HTTP, not ConnectRPC, no JWT auth.
-	// Uses token-in-URL authentication. Per-IP rate limit: 5 req/s burst 10.
-	webhookLimiter := ratelimit.New(5, 10)
-	mux.Handle("/webhooks/", webhookLimiter.Wrap(http.HandlerFunc(svc.handleWebhookExecute)))
+	registerWebhookRoutes(mux, svc)
 
 	mux.HandleFunc("/health", healthHandler)
 	mux.HandleFunc("/readyz", readinessHandler(scyllaMonitor))
@@ -252,4 +249,18 @@ func readinessHandler(scylla *database.ScyllaMonitor) http.HandlerFunc {
 		}
 		json.NewEncoder(w).Encode(map[string]string{"status": "ready"})
 	}
+}
+
+// registerWebhookRoutes mounts the webhook execution endpoints: plain HTTP,
+// not ConnectRPC, no JWT auth. They authenticate with the token in the URL.
+func registerWebhookRoutes(mux *http.ServeMux, svc *chatService) {
+	// Generic Discord-style JSON. Per-IP rate limit: 5 req/s burst 10.
+	webhookLimiter := ratelimit.New(5, 10)
+	mux.Handle("/webhooks/", webhookLimiter.Wrap(http.HandlerFunc(svc.handleWebhookExecute)))
+
+	// GitHub-compatible path. Every GitHub delivery to this instance comes
+	// from GitHub's hook IP ranges, whichever repository sent it, so it gets a
+	// separate, looser per-IP budget; per-webhook limits apply inside.
+	githubWebhookLimiter := ratelimit.New(20, 200)
+	mux.Handle("/webhooks/{webhookID}/{token}/github", githubWebhookLimiter.Wrap(http.HandlerFunc(svc.handleGitHubWebhook)))
 }

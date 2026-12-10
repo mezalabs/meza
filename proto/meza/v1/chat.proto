@@ -108,6 +108,8 @@ service ChatService {
   rpc ListServerWebhooks(ListServerWebhooksRequest) returns (ListServerWebhooksResponse);
   rpc RegenerateWebhookToken(RegenerateWebhookTokenRequest) returns (RegenerateWebhookTokenResponse);
   rpc ListWebhookDeliveries(ListWebhookDeliveriesRequest) returns (ListWebhookDeliveriesResponse);
+  rpc RegenerateWebhookSecret(RegenerateWebhookSecretRequest) returns (RegenerateWebhookSecretResponse);
+  rpc RemoveWebhookSecret(RemoveWebhookSecretRequest) returns (RemoveWebhookSecretResponse);
   // Reports — in-app content reporting (Google Play UGC compliance).
   rpc ReportMessage(ReportMessageRequest) returns (ReportMessageResponse);
   rpc ReportUser(ReportUserRequest) returns (ReportUserResponse);
@@ -1368,6 +1370,9 @@ message CreateWebhookResponse {
   Webhook webhook = 1;
   string token = 2;  // shown once, never retrievable again
   string url = 3;    // full webhook execution URL
+  // Signing secret for the GitHub-compatible path ({url}/github), shown once.
+  // GitHub signs each delivery with it (X-Hub-Signature-256).
+  string secret = 4;
 }
 
 message GetWebhookRequest {
@@ -1382,6 +1387,9 @@ message UpdateWebhookRequest {
   string webhook_id = 1;
   optional string name = 2;
   optional string avatar_url = 3;
+  // Let GitHub messages include issue, pull request, comment, review and
+  // release body excerpts. Webhook messages are not end-to-end encrypted.
+  optional bool include_excerpts = 4;
 }
 
 message UpdateWebhookResponse {
@@ -1427,6 +1435,24 @@ message ListWebhookDeliveriesRequest {
 message ListWebhookDeliveriesResponse {
   repeated WebhookDelivery deliveries = 1;
 }
+
+// Generates a new signing secret for the GitHub-compatible path, replacing any
+// existing one. Deliveries signed with the old secret fail from then on.
+message RegenerateWebhookSecretRequest {
+  string webhook_id = 1;
+}
+
+message RegenerateWebhookSecretResponse {
+  string secret = 1;  // shown once, never retrievable again
+}
+
+// Removes the signing secret: the GitHub-compatible path then accepts
+// unsigned deliveries, authenticated by the URL token alone.
+message RemoveWebhookSecretRequest {
+  string webhook_id = 1;
+}
+
+message RemoveWebhookSecretResponse {}
 
 // Reports
 
