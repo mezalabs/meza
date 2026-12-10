@@ -128,30 +128,9 @@ func (s *chatService) CreateWebhook(ctx context.Context, req *connect.Request[v1
 }
 
 func (s *chatService) GetWebhook(ctx context.Context, req *connect.Request[v1.GetWebhookRequest]) (*connect.Response[v1.GetWebhookResponse], error) {
-	userID, ok := auth.UserIDFromContext(ctx)
-	if !ok {
-		return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("missing user"))
-	}
-
-	webhook, err := s.webhookStore.GetWebhook(ctx, req.Msg.WebhookId)
+	webhook, err := s.requireManagedWebhook(ctx, req.Msg.WebhookId)
 	if err != nil {
-		if errors.Is(err, store.ErrNotFound) {
-			return nil, connect.NewError(connect.CodeNotFound, errors.New("webhook not found"))
-		}
-		slog.Error("get webhook", "err", err)
-		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
-	}
-
-	if err := s.requireMembership(ctx, userID, webhook.ServerID); err != nil {
 		return nil, err
-	}
-
-	perms, permErr := s.resolvePermissions(ctx, userID, webhook.ServerID, webhook.ChannelID)
-	if permErr != nil {
-		return nil, permErr
-	}
-	if !permissions.Has(perms, permissions.ManageWebhooks) {
-		return nil, connect.NewError(connect.CodePermissionDenied, errors.New("missing ManageWebhooks permission"))
 	}
 
 	return connect.NewResponse(&v1.GetWebhookResponse{
@@ -160,30 +139,8 @@ func (s *chatService) GetWebhook(ctx context.Context, req *connect.Request[v1.Ge
 }
 
 func (s *chatService) UpdateWebhook(ctx context.Context, req *connect.Request[v1.UpdateWebhookRequest]) (*connect.Response[v1.UpdateWebhookResponse], error) {
-	userID, ok := auth.UserIDFromContext(ctx)
-	if !ok {
-		return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("missing user"))
-	}
-
-	webhook, err := s.webhookStore.GetWebhook(ctx, req.Msg.WebhookId)
-	if err != nil {
-		if errors.Is(err, store.ErrNotFound) {
-			return nil, connect.NewError(connect.CodeNotFound, errors.New("webhook not found"))
-		}
-		slog.Error("get webhook for update", "err", err)
-		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
-	}
-
-	if err := s.requireMembership(ctx, userID, webhook.ServerID); err != nil {
+	if _, err := s.requireManagedWebhook(ctx, req.Msg.WebhookId); err != nil {
 		return nil, err
-	}
-
-	perms, permErr := s.resolvePermissions(ctx, userID, webhook.ServerID, webhook.ChannelID)
-	if permErr != nil {
-		return nil, permErr
-	}
-	if !permissions.Has(perms, permissions.ManageWebhooks) {
-		return nil, connect.NewError(connect.CodePermissionDenied, errors.New("missing ManageWebhooks permission"))
 	}
 
 	if req.Msg.Name != nil {
@@ -212,30 +169,8 @@ func (s *chatService) UpdateWebhook(ctx context.Context, req *connect.Request[v1
 }
 
 func (s *chatService) DeleteWebhook(ctx context.Context, req *connect.Request[v1.DeleteWebhookRequest]) (*connect.Response[v1.DeleteWebhookResponse], error) {
-	userID, ok := auth.UserIDFromContext(ctx)
-	if !ok {
-		return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("missing user"))
-	}
-
-	webhook, err := s.webhookStore.GetWebhook(ctx, req.Msg.WebhookId)
-	if err != nil {
-		if errors.Is(err, store.ErrNotFound) {
-			return nil, connect.NewError(connect.CodeNotFound, errors.New("webhook not found"))
-		}
-		slog.Error("get webhook for delete", "err", err)
-		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
-	}
-
-	if err := s.requireMembership(ctx, userID, webhook.ServerID); err != nil {
+	if _, err := s.requireManagedWebhook(ctx, req.Msg.WebhookId); err != nil {
 		return nil, err
-	}
-
-	perms, permErr := s.resolvePermissions(ctx, userID, webhook.ServerID, webhook.ChannelID)
-	if permErr != nil {
-		return nil, permErr
-	}
-	if !permissions.Has(perms, permissions.ManageWebhooks) {
-		return nil, connect.NewError(connect.CodePermissionDenied, errors.New("missing ManageWebhooks permission"))
 	}
 
 	if err := s.webhookStore.DeleteWebhook(ctx, req.Msg.WebhookId); err != nil {
@@ -319,30 +254,9 @@ func (s *chatService) ListServerWebhooks(ctx context.Context, req *connect.Reque
 }
 
 func (s *chatService) RegenerateWebhookToken(ctx context.Context, req *connect.Request[v1.RegenerateWebhookTokenRequest]) (*connect.Response[v1.RegenerateWebhookTokenResponse], error) {
-	userID, ok := auth.UserIDFromContext(ctx)
-	if !ok {
-		return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("missing user"))
-	}
-
-	webhook, err := s.webhookStore.GetWebhook(ctx, req.Msg.WebhookId)
+	webhook, err := s.requireManagedWebhook(ctx, req.Msg.WebhookId)
 	if err != nil {
-		if errors.Is(err, store.ErrNotFound) {
-			return nil, connect.NewError(connect.CodeNotFound, errors.New("webhook not found"))
-		}
-		slog.Error("get webhook for token regen", "err", err)
-		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
-	}
-
-	if err := s.requireMembership(ctx, userID, webhook.ServerID); err != nil {
 		return nil, err
-	}
-
-	perms, permErr := s.resolvePermissions(ctx, userID, webhook.ServerID, webhook.ChannelID)
-	if permErr != nil {
-		return nil, permErr
-	}
-	if !permissions.Has(perms, permissions.ManageWebhooks) {
-		return nil, connect.NewError(connect.CodePermissionDenied, errors.New("missing ManageWebhooks permission"))
 	}
 
 	rawToken, tokenHash, err := store.GenerateWebhookToken()
@@ -363,30 +277,9 @@ func (s *chatService) RegenerateWebhookToken(ctx context.Context, req *connect.R
 }
 
 func (s *chatService) ListWebhookDeliveries(ctx context.Context, req *connect.Request[v1.ListWebhookDeliveriesRequest]) (*connect.Response[v1.ListWebhookDeliveriesResponse], error) {
-	userID, ok := auth.UserIDFromContext(ctx)
-	if !ok {
-		return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("missing user"))
-	}
-
-	webhook, err := s.webhookStore.GetWebhook(ctx, req.Msg.WebhookId)
+	webhook, err := s.requireManagedWebhook(ctx, req.Msg.WebhookId)
 	if err != nil {
-		if errors.Is(err, store.ErrNotFound) {
-			return nil, connect.NewError(connect.CodeNotFound, errors.New("webhook not found"))
-		}
-		slog.Error("get webhook for deliveries", "err", err)
-		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
-	}
-
-	if err := s.requireMembership(ctx, userID, webhook.ServerID); err != nil {
 		return nil, err
-	}
-
-	perms, permErr := s.resolvePermissions(ctx, userID, webhook.ServerID, webhook.ChannelID)
-	if permErr != nil {
-		return nil, permErr
-	}
-	if !permissions.Has(perms, permissions.ManageWebhooks) {
-		return nil, connect.NewError(connect.CodePermissionDenied, errors.New("missing ManageWebhooks permission"))
 	}
 
 	limit := int(req.Msg.Limit)
@@ -432,6 +325,9 @@ func (s *chatService) RegenerateWebhookSecret(ctx context.Context, req *connect.
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
 	if err := s.webhookStore.SetSigningSecret(ctx, webhook.ID, secret); err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return nil, connect.NewError(connect.CodeNotFound, errors.New("webhook not found"))
+		}
 		slog.Error("set webhook secret", "err", err)
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
@@ -446,6 +342,9 @@ func (s *chatService) RemoveWebhookSecret(ctx context.Context, req *connect.Requ
 	}
 
 	if err := s.webhookStore.SetSigningSecret(ctx, webhook.ID, ""); err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return nil, connect.NewError(connect.CodeNotFound, errors.New("webhook not found"))
+		}
 		slog.Error("remove webhook secret", "err", err)
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}

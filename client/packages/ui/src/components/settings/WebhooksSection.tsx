@@ -32,6 +32,8 @@ export function WebhooksSection({ channelId }: WebhooksSectionProps) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [showCreate, setShowCreate] = useState(false);
+  // The webhook the open create form shows a URL and secret for.
+  const [createdId, setCreatedId] = useState<string | null>(null);
 
   const loadWebhooks = useCallback(async () => {
     setLoading(true);
@@ -49,6 +51,22 @@ export function WebhooksSection({ channelId }: WebhooksSectionProps) {
   useEffect(() => {
     loadWebhooks();
   }, [loadWebhooks]);
+
+  // Card and create-form actions patch the list from what the RPC returned
+  // rather than refetching it, so expanded cards (and a secret one is
+  // showing once) stay mounted. A patch merges into the current entry, so two
+  // actions in flight on one webhook don't undo each other.
+  const patchWebhook = (id: string, patch: Partial<WebhookItem>) =>
+    setWebhooks((ws) => ws.map((w) => (w.id === id ? { ...w, ...patch } : w)));
+
+  // A card that rotates, removes or deletes the secret the create form is
+  // still showing closes the form, so nobody copies a dead secret.
+  const closeCreateFor = (id: string) => {
+    if (id === createdId) {
+      setShowCreate(false);
+      setCreatedId(null);
+    }
+  };
 
   return (
     <div className="max-w-lg space-y-6">
@@ -71,17 +89,21 @@ export function WebhooksSection({ channelId }: WebhooksSectionProps) {
       {showCreate && (
         <CreateWebhookForm
           channelId={channelId}
-          onCreated={loadWebhooks}
-          onClose={() => setShowCreate(false)}
+          onCreated={(created) => {
+            setWebhooks((ws) => [...ws, created]);
+            setCreatedId(created.id);
+          }}
+          onWebhookChange={(w) => patchWebhook(w.id, w)}
+          onClose={() => {
+            setShowCreate(false);
+            setCreatedId(null);
+          }}
         />
       )}
 
       {error && <p className="text-sm text-error">{error}</p>}
 
-      {/* Skeleton on the first load only: a refresh after a card action
-          keeps the cards mounted, so an expanded card and a secret it is
-          showing once survive. */}
-      {loading && webhooks.length === 0 ? (
+      {loading ? (
         <div className="space-y-3">
           {[1, 2].map((i) => (
             <div
@@ -101,7 +123,12 @@ export function WebhooksSection({ channelId }: WebhooksSectionProps) {
             <WebhookCard
               key={webhook.id}
               webhook={webhook}
-              onUpdate={loadWebhooks}
+              onChange={(patch) => patchWebhook(webhook.id, patch)}
+              onSecretChange={() => closeCreateFor(webhook.id)}
+              onDelete={() => {
+                setWebhooks((ws) => ws.filter((w) => w.id !== webhook.id));
+                closeCreateFor(webhook.id);
+              }}
             />
           ))}
         </div>
@@ -113,20 +140,19 @@ export function WebhooksSection({ channelId }: WebhooksSectionProps) {
 function CreateWebhookForm({
   channelId,
   onCreated,
+  onWebhookChange,
   onClose,
 }: {
   channelId: string;
-  onCreated: () => void;
+  onCreated: (webhook: WebhookItem) => void;
+  onWebhookChange: (webhook: WebhookItem) => void;
   onClose: () => void;
 }) {
   const [name, setName] = useState('');
   const [creating, setCreating] = useState(false);
-  const [result, setResult] = useState<{
-    webhookId: string;
-    url: string;
-    secret: string;
-    includeExcerpts: boolean;
-  } | null>(null);
+  const [result, setResult] = useState<Awaited<
+    ReturnType<typeof createWebhook>
+  > | null>(null);
   const [tab, setTab] = useState<'github' | 'generic'>('github');
   const [error, setError] = useState('');
 
@@ -135,13 +161,8 @@ function CreateWebhookForm({
     setError('');
     try {
       const res = await createWebhook(channelId, name);
-      setResult({
-        webhookId: res.webhook.id,
-        url: res.url,
-        secret: res.secret,
-        includeExcerpts: res.webhook.includeExcerpts,
-      });
-      onCreated();
+      setResult(res);
+      onCreated(res.webhook);
     } catch {
       setError('Failed to create webhook');
     } finally {
@@ -159,11 +180,10 @@ function CreateWebhookForm({
             <GitHubSetup
               url={result.url}
               secret={result.secret}
-              webhookId={result.webhookId}
-              includeExcerpts={result.includeExcerpts}
-              onIncludeExcerptsChange={(includeExcerpts) => {
-                setResult({ ...result, includeExcerpts });
-                onCreated();
+              webhook={result.webhook}
+              onWebhookChange={(webhook) => {
+                setResult({ ...result, webhook });
+                onWebhookChange(webhook);
               }}
             />
           ) : (
@@ -278,10 +298,14 @@ function CreateWebhookForm({
 
 function WebhookCard({
   webhook,
-  onUpdate,
+  onChange,
+  onSecretChange,
+  onDelete,
 }: {
   webhook: WebhookItem;
-  onUpdate: () => void;
+  onChange: (patch: Partial<WebhookItem>) => void;
+  onSecretChange: () => void;
+  onDelete: () => void;
 }) {
   const [expanded, setExpanded] = useState(false);
   const [showToken, setShowToken] = useState<{
@@ -300,45 +324,44 @@ function WebhookCard({
   const [newSecret, setNewSecret] = useState<string | null>(null);
   const [secretBusy, setSecretBusy] = useState(false);
 
-  const handleRegenerateSecret = async () => {
-    if (
-      webhook.hasSigningSecret &&
-      !window.confirm(
-        'Regenerate the GitHub secret? Deliveries signed with the current secret will fail until you paste the new one into GitHub.',
-      )
-    )
-      return;
+  const runSecretAction = async (
+    confirmText: string | null,
+    action: () => Promise<string | null>,
+    failMessage: string,
+  ) => {
+    if (confirmText && !window.confirm(confirmText)) return;
     setSecretBusy(true);
     setError('');
     try {
-      setNewSecret(await regenerateWebhookSecret(webhook.id));
-      onUpdate();
+      const secret = await action();
+      setNewSecret(secret);
+      onChange({ hasSigningSecret: secret !== null });
+      onSecretChange();
     } catch {
-      setError('Failed to generate secret');
+      setError(failMessage);
     } finally {
       setSecretBusy(false);
     }
   };
 
-  const handleRemoveSecret = async () => {
-    if (
-      !window.confirm(
-        'Remove the GitHub secret? The GitHub URL will then accept unsigned deliveries from anyone who has it.',
-      )
-    )
-      return;
-    setSecretBusy(true);
-    setError('');
-    try {
-      await removeWebhookSecret(webhook.id);
-      setNewSecret(null);
-      onUpdate();
-    } catch {
-      setError('Failed to remove secret');
-    } finally {
-      setSecretBusy(false);
-    }
-  };
+  const handleRegenerateSecret = () =>
+    runSecretAction(
+      webhook.hasSigningSecret
+        ? 'Regenerate the GitHub secret? Deliveries signed with the current secret will fail until you paste the new one into GitHub.'
+        : null,
+      () => regenerateWebhookSecret(webhook.id),
+      'Failed to generate secret',
+    );
+
+  const handleRemoveSecret = () =>
+    runSecretAction(
+      'Remove the GitHub secret? The GitHub URL will then accept unsigned deliveries from anyone who has it.',
+      async () => {
+        await removeWebhookSecret(webhook.id);
+        return null;
+      },
+      'Failed to remove secret',
+    );
 
   const handleDelete = async () => {
     if (!window.confirm('Delete this webhook? This cannot be undone.')) return;
@@ -346,7 +369,7 @@ function WebhookCard({
     setError('');
     try {
       await deleteWebhook(webhook.id);
-      onUpdate();
+      onDelete();
     } catch {
       setError('Failed to delete webhook');
       setDeleting(false);
@@ -376,8 +399,7 @@ function WebhookCard({
     setSaving(true);
     setError('');
     try {
-      await updateWebhook(webhook.id, editName);
-      onUpdate();
+      onChange(await updateWebhook(webhook.id, editName));
       setEditing(false);
     } catch {
       setError('Failed to save webhook');
@@ -548,11 +570,7 @@ function WebhookCard({
                 </button>
               )}
             </div>
-            <ExcerptsSetting
-              webhookId={webhook.id}
-              value={webhook.includeExcerpts}
-              onChange={onUpdate}
-            />
+            <ExcerptsSetting webhook={webhook} onChange={onChange} />
           </div>
 
           {/* Actions */}
@@ -680,15 +698,13 @@ function WebhookTabs({
 function GitHubSetup({
   url,
   secret,
-  webhookId,
-  includeExcerpts,
-  onIncludeExcerptsChange,
+  webhook,
+  onWebhookChange,
 }: {
   url: string;
   secret: string;
-  webhookId: string;
-  includeExcerpts: boolean;
-  onIncludeExcerptsChange: (value: boolean) => void;
+  webhook: WebhookItem;
+  onWebhookChange: (webhook: WebhookItem) => void;
 }) {
   return (
     <>
@@ -727,11 +743,7 @@ function GitHubSetup({
             events are accepted and ignored.
           </li>
         </ol>
-        <ExcerptsSetting
-          webhookId={webhookId}
-          value={includeExcerpts}
-          onChange={onIncludeExcerptsChange}
-        />
+        <ExcerptsSetting webhook={webhook} onChange={onWebhookChange} />
       </div>
     </>
   );
@@ -743,14 +755,14 @@ function GitHubSetup({
  * encrypted.
  */
 function ExcerptsSetting({
-  webhookId,
-  value,
+  webhook,
   onChange,
 }: {
-  webhookId: string;
-  value: boolean;
-  onChange: (value: boolean) => void;
+  webhook: WebhookItem;
+  onChange: (webhook: WebhookItem) => void;
 }) {
+  const value = webhook.includeExcerpts;
+  const labelId = `excerpts-${webhook.id}`;
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
@@ -758,8 +770,7 @@ function ExcerptsSetting({
     setSaving(true);
     setError('');
     try {
-      const updated = await setWebhookIncludeExcerpts(webhookId, !value);
-      onChange(updated.includeExcerpts);
+      onChange(await setWebhookIncludeExcerpts(webhook.id, !value));
     } catch {
       setError('Failed to save');
     } finally {
@@ -774,7 +785,7 @@ function ExcerptsSetting({
         readable.
       </p>
       <div className="flex items-center justify-between gap-3">
-        <span id={`excerpts-${webhookId}`} className="text-text">
+        <span id={labelId} className="text-text">
           Include issue and pull request text
           <span className="block text-text-muted">
             Excerpts of descriptions, comments, reviews and release notes. Off
@@ -786,7 +797,7 @@ function ExcerptsSetting({
           type="button"
           role="switch"
           aria-checked={value}
-          aria-labelledby={`excerpts-${webhookId}`}
+          aria-labelledby={labelId}
           disabled={saving}
           onClick={toggle}
           className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full transition-colors disabled:opacity-50 ${

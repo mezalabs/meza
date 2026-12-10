@@ -121,13 +121,13 @@ func (s *WebhookStore) GetWebhookWithToken(ctx context.Context, webhookID string
 		 FROM webhooks WHERE id = $1`, webhookID,
 	).Scan(&w.ID, &w.ChannelID, &w.ServerID, &w.Name, &w.AvatarURL, &w.TokenHash, &w.SigningSecret,
 		&w.IncludeExcerpts, &w.CreatedBy, &w.CreatedAt, &w.UpdatedAt)
-	w.HasSigningSecret = w.SigningSecret != ""
 	if err != nil {
 		if err == pgx.ErrNoRows {
 			return nil, ErrNotFound
 		}
 		return nil, fmt.Errorf("get webhook with token: %w", err)
 	}
+	w.HasSigningSecret = w.SigningSecret != ""
 	return &w, nil
 }
 

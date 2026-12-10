@@ -6,11 +6,13 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"mime"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -26,7 +28,19 @@ const (
 	// count. GitHub doesn't retry failed deliveries, so a 429 loses the event:
 	// the limit sits well above a busy repository's alert rate.
 	githubRateLimitPerMinute = 120
+
+	// githubMaxSummaryRunes caps the delivery-log line built from sender
+	// input (the event header and the payload's action).
+	githubMaxSummaryRunes = 200
 )
+
+// githubBodySlots bounds how many GitHub bodies are read and decoded at once,
+// so concurrent large deliveries hold at most cap × githubMaxBodySize in
+// memory. Later requests wait for a slot (GitHub allows 10 s per delivery).
+var githubBodySlots = make(chan struct{}, 8)
+
+// githubEventPattern matches X-GitHub-Event values ("pull_request_review").
+var githubEventPattern = regexp.MustCompile(`^[a-z_]{1,64}$`)
 
 // handleGitHubWebhook handles POST /webhooks/{webhookID}/{token}/github: a
 // GitHub repository or organization webhook, converted into a webhook message.
@@ -53,16 +67,41 @@ func (s *chatService) handleGitHubWebhook(w http.ResponseWriter, r *http.Request
 
 	event := r.Header.Get("X-GitHub-Event")
 	delivery := r.Header.Get("X-GitHub-Delivery")
-	logFail := func(code, summary string) {
-		s.logDelivery(r.Context(), webhookID, false, code, summary, sourceIP, "", time.Since(start))
+	logResult := func(success bool, code, summary, messageID string) {
+		summary = ellipsize(strings.ToValidUTF8(summary, "\uFFFD"), githubMaxSummaryRunes)
+		s.logDelivery(r.Context(), webhookID, success, code, summary, sourceIP, messageID, time.Since(start))
+	}
+	logFail := func(code, summary string) { logResult(false, code, summary, "") }
+
+	if !githubEventPattern.MatchString(event) {
+		logFail("invalid_payload", "missing or malformed X-GitHub-Event header")
+		writeWebhookError(w, http.StatusBadRequest, "invalid_payload", "missing or malformed X-GitHub-Event header")
+		return
+	}
+
+	// Events that never post are acknowledged without reading the body. ping
+	// goes on, so GitHub's test delivery checks the signature.
+	if _, formatted := githubFormatters[event]; !formatted && event != "ping" {
+		summary := ignored(event, "", "").Summary
+		logResult(true, "", summary, "")
+		writeJSON(w, http.StatusOK, map[string]any{"ignored": true, "summary": summary})
+		return
+	}
+
+	select {
+	case githubBodySlots <- struct{}{}:
+		defer func() { <-githubBodySlots }()
+	case <-r.Context().Done():
+		return
 	}
 
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, githubMaxBodySize))
 	if err != nil {
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
-			logFail("payload_too_large", githubSummaryPrefix(event)+"body over 5 MB")
-			writeWebhookError(w, http.StatusRequestEntityTooLarge, "payload_too_large", "request body exceeds 5MB")
+			logFail("payload_too_large", event+" · "+fmt.Sprintf("body over %d MB", githubMaxBodySize>>20))
+			writeWebhookError(w, http.StatusRequestEntityTooLarge, "payload_too_large",
+				fmt.Sprintf("request body exceeds %dMB", githubMaxBodySize>>20))
 			return
 		}
 		slog.Warn("github webhook: read body", "err", err, "webhook_id", webhookID)
@@ -72,27 +111,21 @@ func (s *chatService) handleGitHubWebhook(w http.ResponseWriter, r *http.Request
 
 	if webhook.SigningSecret != "" &&
 		!validGitHubSignature(webhook.SigningSecret, body, r.Header.Get("X-Hub-Signature-256")) {
-		logFail("invalid_signature", githubSummaryPrefix(event)+"signature missing or wrong")
+		logFail("invalid_signature", event+" · "+"signature missing or wrong")
 		writeWebhookError(w, http.StatusUnauthorized, "invalid_signature", "X-Hub-Signature-256 is missing or does not match the webhook secret")
-		return
-	}
-
-	if event == "" {
-		logFail("invalid_payload", "missing X-GitHub-Event header")
-		writeWebhookError(w, http.StatusBadRequest, "invalid_payload", "missing X-GitHub-Event header")
 		return
 	}
 
 	payload, err := decodeGitHubPayload(r.Header.Get("Content-Type"), body)
 	if err != nil {
-		logFail("invalid_payload", githubSummaryPrefix(event)+err.Error())
+		logFail("invalid_payload", event+" · "+err.Error())
 		writeWebhookError(w, http.StatusBadRequest, "invalid_payload", err.Error())
 		return
 	}
 
 	out := formatGitHubEvent(event, payload, githubFormatOptions{IncludeExcerpts: webhook.IncludeExcerpts})
 	if !out.Post {
-		s.logDelivery(r.Context(), webhookID, true, "", out.Summary, sourceIP, "", time.Since(start))
+		logResult(true, "", out.Summary, "")
 		writeJSON(w, http.StatusOK, map[string]any{"ignored": true, "summary": out.Summary})
 		return
 	}
@@ -105,10 +138,11 @@ func (s *chatService) handleGitHubWebhook(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	if !s.allowWebhookMessage(r.Context(), "webhook_rate:github:"+webhookID, githubRateLimitPerMinute) {
+	if s.checkRateLimit(r.Context(), "webhook_rate:github", webhookID, 60, githubRateLimitPerMinute) != nil {
 		logFail("rate_limited", out.Summary)
 		w.Header().Set("Retry-After", "60")
-		writeWebhookError(w, http.StatusTooManyRequests, "rate_limited", "rate limit exceeded (120 messages per minute)")
+		writeWebhookError(w, http.StatusTooManyRequests, "rate_limited",
+			fmt.Sprintf("rate limit exceeded (%d messages per minute)", githubRateLimitPerMinute))
 		return
 	}
 
@@ -120,11 +154,8 @@ func (s *chatService) handleGitHubWebhook(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	s.logDelivery(r.Context(), webhookID, true, "", out.Summary, sourceIP, msg.MessageID, time.Since(start))
-	writeJSON(w, http.StatusOK, map[string]string{
-		"message_id": msg.MessageID,
-		"created_at": msg.CreatedAt.Format(time.RFC3339Nano),
-	})
+	logResult(true, "", out.Summary, msg.MessageID)
+	writeWebhookPosted(w, msg)
 }
 
 // validGitHubSignature checks X-Hub-Signature-256 ("sha256=<hex HMAC>") over
@@ -163,17 +194,4 @@ func decodeGitHubPayload(contentType string, body []byte) (*ghPayload, error) {
 		return nil, errors.New("invalid JSON body")
 	}
 	return &p, nil
-}
-
-func githubSummaryPrefix(event string) string {
-	if event == "" {
-		return ""
-	}
-	return event + " · "
-}
-
-func writeJSON(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(v)
 }

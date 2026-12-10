@@ -33,6 +33,8 @@ const (
 const (
 	ghMaxPushCommits     = 10  // commits listed in a push message
 	ghMaxCommitLineRunes = 100 // first line of a commit message
+	ghMaxCommitAuthor    = 64  // commit author name or username
+	ghPushMoreReserve    = 32  // room for a push's "…and N more" line
 	ghMaxExcerptRunes    = 500 // issue/PR/comment/review/release body excerpt
 )
 
@@ -57,22 +59,18 @@ type githubFormatted struct {
 // ghPayload is the subset of GitHub's webhook payloads the formatter reads.
 // Every event decodes into it; fields an event lacks stay zero.
 type ghPayload struct {
-	Action       string        `json:"action"`
-	Sender       *ghUser       `json:"sender"`
-	Repository   *ghRepository `json:"repository"`
-	Organization *ghUser       `json:"organization"`
+	Action     string        `json:"action"`
+	Sender     *ghUser       `json:"sender"`
+	Repository *ghRepository `json:"repository"`
 
 	// push; create and delete reuse Ref (as a short name) and RefType.
-	Ref        string     `json:"ref"`
-	RefType    string     `json:"ref_type"`
-	Before     string     `json:"before"`
-	After      string     `json:"after"`
-	Compare    string     `json:"compare"`
-	Created    bool       `json:"created"`
-	Deleted    bool       `json:"deleted"`
-	Forced     bool       `json:"forced"`
-	Commits    []ghCommit `json:"commits"`
-	HeadCommit *ghCommit  `json:"head_commit"`
+	Ref     string     `json:"ref"`
+	RefType string     `json:"ref_type"`
+	After   string     `json:"after"`
+	Compare string     `json:"compare"`
+	Deleted bool       `json:"deleted"`
+	Forced  bool       `json:"forced"`
+	Commits []ghCommit `json:"commits"`
 
 	PullRequest *ghPullRequest `json:"pull_request"`
 	Issue       *ghIssue       `json:"issue"`
@@ -80,12 +78,10 @@ type ghPayload struct {
 	Review      *ghReview      `json:"review"`
 	Release     *ghRelease     `json:"release"`
 	WorkflowRun *ghWorkflowRun `json:"workflow_run"`
-	Workflow    *ghWorkflow    `json:"workflow"`
-	CheckSuite  *ghCheckSuite  `json:"check_suite"`
-
-	// ping
-	Zen  string  `json:"zen"`
-	Hook *ghHook `json:"hook"`
+	// An object on workflow_run; workflow_dispatch sends a string here, but
+	// the handler never decodes events missing from githubFormatters.
+	Workflow   *ghWorkflow   `json:"workflow"`
+	CheckSuite *ghCheckSuite `json:"check_suite"`
 }
 
 type ghUser struct {
@@ -113,8 +109,7 @@ type ghCommitAuthor struct {
 }
 
 type ghRef struct {
-	Ref   string `json:"ref"`
-	Label string `json:"label"`
+	Ref string `json:"ref"`
 }
 
 type ghPullRequest struct {
@@ -189,10 +184,6 @@ type ghApp struct {
 	Name string `json:"name"`
 }
 
-type ghHook struct {
-	Type string `json:"type"`
-}
-
 // formatGitHubEvent turns one GitHub delivery into a message, or explains in
 // Summary why it produces none.
 func formatGitHubEvent(event string, p *ghPayload, opts githubFormatOptions) githubFormatted {
@@ -203,29 +194,28 @@ func formatGitHubEvent(event string, p *ghPayload, opts githubFormatOptions) git
 		return ignored(event, p.Action, "no repository")
 	}
 
-	switch event {
-	case "push":
-		return formatPush(p)
-	case "pull_request":
-		return formatPullRequest(p, opts)
-	case "issues":
-		return formatIssues(p, opts)
-	case "issue_comment":
-		return formatIssueComment(p, opts)
-	case "pull_request_review":
-		return formatPullRequestReview(p, opts)
-	case "release":
-		return formatRelease(p, opts)
-	case "workflow_run":
-		return formatWorkflowRun(p)
-	case "check_suite":
-		return formatCheckSuite(p)
-	case "create", "delete":
-		return formatRefChange(event, p)
-	case "star":
-		return formatStar(p)
+	if f, ok := githubFormatters[event]; ok {
+		return f(event, p, opts)
 	}
 	return ignored(event, p.Action, "")
+}
+
+// githubFormatters lists the events that can post. The handler ignores any
+// other event before decoding it: payloads of events not listed here may give
+// shared keys another JSON type (workflow_dispatch sends "workflow" as a
+// string), which ghPayload would fail to decode.
+var githubFormatters = map[string]func(event string, p *ghPayload, opts githubFormatOptions) githubFormatted{
+	"push":                formatPush,
+	"pull_request":        formatPullRequest,
+	"issues":              formatIssues,
+	"issue_comment":       formatIssueComment,
+	"pull_request_review": formatPullRequestReview,
+	"release":             formatRelease,
+	"workflow_run":        formatWorkflowRun,
+	"check_suite":         formatCheckSuite,
+	"create":              formatRefChange,
+	"delete":              formatRefChange,
+	"star":                formatStar,
 }
 
 func ignored(event, action, why string) githubFormatted {
@@ -244,6 +234,7 @@ func eventName(event, action string) string {
 }
 
 func posted(summary string, embed webhookEmbed) githubFormatted {
+	clampEmbed(&embed)
 	return githubFormatted{
 		Post:    true,
 		Summary: summary,
@@ -252,6 +243,22 @@ func posted(summary string, embed webhookEmbed) githubFormatted {
 }
 
 func color(c uint32) *uint32 { return &c }
+
+// clampEmbed fits every text field to the limits validateWebhookPayload
+// enforces, so a payload with unusually long names or messages is shortened
+// rather than rejected. Formatters keep within them for ordinary payloads;
+// this is the backstop.
+func clampEmbed(e *webhookEmbed) {
+	e.Title = ellipsize(e.Title, webhookMaxTitleLen)
+	e.Description = ellipsize(e.Description, webhookMaxDescriptionLen)
+	if e.Author != nil {
+		e.Author.Name = ellipsize(e.Author.Name, webhookMaxAuthorNameLen)
+	}
+	for i := range e.Fields {
+		e.Fields[i].Name = ellipsize(e.Fields[i].Name, webhookMaxFieldNameLen)
+		e.Fields[i].Value = ellipsize(e.Fields[i].Value, webhookMaxFieldValueLen)
+	}
+}
 
 // newEmbed builds the embed shared by every event: "[repo] title" linking to
 // url, with the sender as author.
@@ -272,7 +279,7 @@ func newEmbed(repo string, title, link string, c uint32, sender *ghUser) webhook
 
 // --- push ---
 
-func formatPush(p *ghPayload) githubFormatted {
+func formatPush(_ string, p *ghPayload, _ githubFormatOptions) githubFormatted {
 	repo := p.Repository.Name
 	if strings.HasPrefix(p.Ref, "refs/tags/") {
 		return ignored("push", "", "tag; use the create or release event")
@@ -298,15 +305,19 @@ func formatPush(p *ghPayload) githubFormatted {
 
 	e := newEmbed(repo+":"+branch, title, p.Compare, ghColorBlue, p.Sender)
 
-	var lines []string
+	// List up to ghMaxPushCommits commits, stopping early if the next line
+	// would leave no room for the "…and N more" line under the limit.
+	lines := make([]string, 0, min(n, ghMaxPushCommits+1))
+	used := 0
 	for i, c := range p.Commits {
-		if i == ghMaxPushCommits {
-			lines = append(lines, fmt.Sprintf("…and %d more", n-ghMaxPushCommits))
+		line := commitLine(c)
+		used += utf8.RuneCountInString(line) + 1
+		if i == ghMaxPushCommits || used+ghPushMoreReserve > webhookMaxDescriptionLen {
+			lines = append(lines, fmt.Sprintf("…and %d more", n-i))
 			break
 		}
-		lines = append(lines, commitLine(c))
+		lines = append(lines, line)
 	}
-	// At most 11 lines of escaped, truncated text: under the 4096 limit.
 	e.Description = strings.Join(lines, "\n")
 
 	summary := fmt.Sprintf("push · %s · %d %s", branch, n, plural(n, "commit", "commits"))
@@ -327,15 +338,16 @@ func commitLine(c ghCommit) string {
 }
 
 func commitAuthor(c ghCommit) string {
-	if c.Author.Username != "" {
-		return c.Author.Username
+	who := c.Author.Username
+	if who == "" {
+		who = c.Author.Name
 	}
-	return c.Author.Name
+	return ellipsize(who, ghMaxCommitAuthor)
 }
 
 // --- pull_request ---
 
-func formatPullRequest(p *ghPayload, opts githubFormatOptions) githubFormatted {
+func formatPullRequest(_ string, p *ghPayload, opts githubFormatOptions) githubFormatted {
 	pr := p.PullRequest
 	if pr == nil {
 		return ignored("pull_request", p.Action, "no pull request")
@@ -391,7 +403,7 @@ func formatPullRequest(p *ghPayload, opts githubFormatOptions) githubFormatted {
 
 // --- issues ---
 
-func formatIssues(p *ghPayload, opts githubFormatOptions) githubFormatted {
+func formatIssues(_ string, p *ghPayload, opts githubFormatOptions) githubFormatted {
 	is := p.Issue
 	if is == nil {
 		return ignored("issues", p.Action, "no issue")
@@ -422,7 +434,7 @@ func formatIssues(p *ghPayload, opts githubFormatOptions) githubFormatted {
 
 // --- issue_comment ---
 
-func formatIssueComment(p *ghPayload, opts githubFormatOptions) githubFormatted {
+func formatIssueComment(_ string, p *ghPayload, opts githubFormatOptions) githubFormatted {
 	if p.Action != "created" {
 		return ignored("issue_comment", p.Action, "")
 	}
@@ -444,7 +456,7 @@ func formatIssueComment(p *ghPayload, opts githubFormatOptions) githubFormatted 
 
 // --- pull_request_review ---
 
-func formatPullRequestReview(p *ghPayload, opts githubFormatOptions) githubFormatted {
+func formatPullRequestReview(_ string, p *ghPayload, opts githubFormatOptions) githubFormatted {
 	if p.Action != "submitted" {
 		return ignored("pull_request_review", p.Action, "")
 	}
@@ -478,7 +490,7 @@ func formatPullRequestReview(p *ghPayload, opts githubFormatOptions) githubForma
 
 // --- release ---
 
-func formatRelease(p *ghPayload, opts githubFormatOptions) githubFormatted {
+func formatRelease(_ string, p *ghPayload, opts githubFormatOptions) githubFormatted {
 	// "published" is the one action every public release goes through;
 	// created/released/prereleased would duplicate it.
 	if p.Action != "published" {
@@ -521,7 +533,7 @@ func ciFailure(conclusion string) (string, bool) {
 	return "", false
 }
 
-func formatWorkflowRun(p *ghPayload) githubFormatted {
+func formatWorkflowRun(_ string, p *ghPayload, _ githubFormatOptions) githubFormatted {
 	run := p.WorkflowRun
 	if p.Action != "completed" || run == nil {
 		return ignored("workflow_run", p.Action, "")
@@ -551,7 +563,7 @@ func formatWorkflowRun(p *ghPayload) githubFormatted {
 	return posted(fmt.Sprintf("workflow_run.completed · %s · %s", cleanText(run.HeadBranch), run.Conclusion), e)
 }
 
-func formatCheckSuite(p *ghPayload) githubFormatted {
+func formatCheckSuite(_ string, p *ghPayload, _ githubFormatOptions) githubFormatted {
 	cs := p.CheckSuite
 	if p.Action != "completed" || cs == nil {
 		return ignored("check_suite", p.Action, "")
@@ -597,24 +609,19 @@ func headCommitLine(repo *ghRepository, c *ghCommit, sha string) string {
 
 // --- create / delete ---
 
-func formatRefChange(event string, p *ghPayload) githubFormatted {
-	var kind string
-	switch p.RefType {
-	case "branch":
-		kind = "Branch"
-	case "tag":
-		kind = "Tag"
-	default:
-		return ignored(event, "", "ref type "+p.RefType)
+func formatRefChange(event string, p *ghPayload, _ githubFormatOptions) githubFormatted {
+	kind := p.RefType // "branch" or "tag"
+	if kind != "branch" && kind != "tag" {
+		return ignored(event, "", "ref type "+kind)
 	}
-	ref := p.Ref
+	summary := fmt.Sprintf("%s · %s %s", event, kind, cleanText(p.Ref))
 	if event == "create" {
-		e := newEmbed(p.Repository.Name, fmt.Sprintf("New %s created: %s", strings.ToLower(kind), ref),
-			treeURL(p.Repository.HTMLURL, ref), ghColorBlue, p.Sender)
-		return posted(fmt.Sprintf("create · %s %s", p.RefType, cleanText(ref)), e)
+		e := newEmbed(p.Repository.Name, fmt.Sprintf("New %s created: %s", kind, p.Ref),
+			treeURL(p.Repository.HTMLURL, p.Ref), ghColorBlue, p.Sender)
+		return posted(summary, e)
 	}
-	e := newEmbed(p.Repository.Name, fmt.Sprintf("%s deleted: %s", kind, ref), "", ghColorRed, p.Sender)
-	return posted(fmt.Sprintf("delete · %s %s", p.RefType, cleanText(ref)), e)
+	title := strings.ToUpper(kind[:1]) + kind[1:] + " deleted: " + p.Ref
+	return posted(summary, newEmbed(p.Repository.Name, title, "", ghColorRed, p.Sender))
 }
 
 func treeURL(repoURL, ref string) string {
@@ -630,7 +637,7 @@ func treeURL(repoURL, ref string) string {
 
 // --- star ---
 
-func formatStar(p *ghPayload) githubFormatted {
+func formatStar(_ string, p *ghPayload, _ githubFormatOptions) githubFormatted {
 	if p.Action != "created" {
 		return ignored("star", p.Action, "")
 	}
@@ -729,8 +736,7 @@ func ellipsize(s string, n int) string {
 	if utf8.RuneCountInString(s) <= n {
 		return s
 	}
-	r := []rune(s)
-	return strings.TrimRightFunc(string(r[:n-1]), unicode.IsSpace) + "…"
+	return strings.TrimRightFunc(truncateRunes(s, n-1), unicode.IsSpace) + "…"
 }
 
 func shortSHA(sha string) string {

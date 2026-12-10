@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/alicebob/miniredis/v2"
 	"github.com/redis/go-redis/v9"
@@ -26,30 +27,20 @@ import (
 	"github.com/mezalabs/meza/internal/testutil"
 )
 
-// mockWebhookStore keeps webhooks and deliveries in memory. Only the methods
-// the execute paths use do anything.
+// mockWebhookStore keeps webhooks and deliveries in memory. It implements
+// only what the execute paths call; the embedded nil interface panics on
+// anything else, which would show a test reaching further than intended.
 type mockWebhookStore struct {
+	store.WebhookStorer
 	mu         sync.Mutex
 	webhooks   map[string]*models.Webhook
 	deliveries []*models.WebhookDelivery
 }
 
-func (m *mockWebhookStore) CreateWebhook(_ context.Context, w *models.Webhook) error {
+func (m *mockWebhookStore) add(w *models.Webhook) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	cp := *w
-	cp.HasSigningSecret = cp.SigningSecret != ""
-	m.webhooks[w.ID] = &cp
-	return nil
-}
-
-func (m *mockWebhookStore) GetWebhook(ctx context.Context, id string) (*models.Webhook, error) {
-	w, err := m.GetWebhookWithToken(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-	w.SigningSecret, w.TokenHash = "", nil
-	return w, nil
+	m.webhooks[w.ID] = w
 }
 
 func (m *mockWebhookStore) GetWebhookWithToken(_ context.Context, id string) (*models.Webhook, error) {
@@ -63,38 +54,13 @@ func (m *mockWebhookStore) GetWebhookWithToken(_ context.Context, id string) (*m
 	return &cp, nil
 }
 
-func (m *mockWebhookStore) UpdateWebhook(context.Context, string, *string, *string, *bool) (*models.Webhook, error) {
-	return nil, store.ErrNotFound
-}
-func (m *mockWebhookStore) DeleteWebhook(context.Context, string) error { return nil }
-func (m *mockWebhookStore) ListByChannel(context.Context, string) ([]*models.Webhook, error) {
-	return nil, nil
-}
-func (m *mockWebhookStore) ListByServer(context.Context, string) ([]*models.Webhook, error) {
-	return nil, nil
-}
-func (m *mockWebhookStore) UpdateTokenHash(context.Context, string, []byte) error { return nil }
-func (m *mockWebhookStore) SetSigningSecret(_ context.Context, id, secret string) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	w, ok := m.webhooks[id]
-	if !ok {
-		return store.ErrNotFound
-	}
-	w.SigningSecret, w.HasSigningSecret = secret, secret != ""
-	return nil
-}
-func (m *mockWebhookStore) CountByChannel(context.Context, string) (int, error) { return 0, nil }
-func (m *mockWebhookStore) CountByServer(context.Context, string) (int, error)  { return 0, nil }
 func (m *mockWebhookStore) InsertDelivery(_ context.Context, d *models.WebhookDelivery) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.deliveries = append(m.deliveries, d)
 	return nil
 }
-func (m *mockWebhookStore) ListDeliveries(context.Context, string, int) ([]*models.WebhookDelivery, error) {
-	return nil, nil
-}
+
 func (m *mockWebhookStore) CleanupOldDeliveries(context.Context, string, int) error { return nil }
 
 func (m *mockWebhookStore) lastDelivery(t *testing.T) *models.WebhookDelivery {
@@ -149,12 +115,10 @@ func setupGitHubWebhookTest(t *testing.T, secret string) *githubTestEnv {
 		t.Fatal(err)
 	}
 	id := models.NewID()
-	if err := hooks.CreateWebhook(context.Background(), &models.Webhook{
+	hooks.add(&models.Webhook{
 		ID: id, ChannelID: testChannelID, ServerID: "01TESTSERVER00000000000000",
 		Name: "GitHub", TokenHash: hash, SigningSecret: secret,
-	}); err != nil {
-		t.Fatal(err)
-	}
+	})
 
 	mux := http.NewServeMux()
 	registerWebhookRoutes(mux, svc)
@@ -312,7 +276,7 @@ func TestGitHubWebhookPingAndIgnoredEvents(t *testing.T) {
 	}{
 		{"ping", "ping.json", "ping · ok"},
 		{"workflow_run", "workflow_run.completed.json", "workflow_run.completed · ignored (success)"},
-		{"fork", "star.created.json", "fork.created · ignored"},
+		{"fork", "star.created.json", "fork · ignored"},
 	} {
 		resp, out := env.deliver(t, tc.event, fixture(t, tc.fixture), true)
 		if resp.StatusCode != http.StatusOK || out["ignored"] != true {
@@ -464,5 +428,37 @@ func TestValidGitHubSignature(t *testing.T) {
 	}
 	if validGitHubSignature(secret, []byte(body+" "), sig) {
 		t.Error("signature verified for a different body")
+	}
+}
+
+// TestGitHubWebhookUnformattedEventsSkipDecoding: events that never post are
+// acknowledged without decoding, so payloads whose shape ghPayload doesn't
+// fit (workflow_dispatch's "workflow" is a string) still get a 2xx.
+func TestGitHubWebhookUnformattedEventsSkipDecoding(t *testing.T) {
+	env := setupGitHubWebhookTest(t, "s3cret-test-secret")
+	body := []byte(`{"workflow": ".github/workflows/ci.yml", "ref": "refs/heads/main", "repository": {"full_name": "o/r"}}`)
+	resp, out := env.deliver(t, "workflow_dispatch", body, true)
+	if resp.StatusCode != http.StatusOK || out["ignored"] != true {
+		t.Errorf("status %d, body %v; want 200 ignored", resp.StatusCode, out)
+	}
+}
+
+// TestGitHubWebhookDeliveryLogIsBounded: the event header and the payload's
+// action reach the delivery log, so both are checked or capped.
+func TestGitHubWebhookDeliveryLogIsBounded(t *testing.T) {
+	env := setupGitHubWebhookTest(t, "")
+
+	resp, out := env.deliver(t, strings.Repeat("x", 10_000), []byte("{}"), false)
+	if resp.StatusCode != http.StatusBadRequest || out["code"] != "invalid_payload" {
+		t.Errorf("long event header: status %d, body %v", resp.StatusCode, out)
+	}
+
+	body := []byte(`{"action": "` + strings.Repeat("a", 100_000) + `", "repository": {"full_name": "o/r"}}`)
+	resp, _ = env.deliver(t, "issues", body, false)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("long action: status %d", resp.StatusCode)
+	}
+	if got := utf8.RuneCountInString(env.hooks.lastDelivery(t).RequestBodyPreview); got > githubMaxSummaryRunes {
+		t.Errorf("summary is %d runes, want at most %d", got, githubMaxSummaryRunes)
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"net/url"
@@ -34,6 +35,8 @@ const (
 	webhookMaxBodySize        = maxEncryptedContentSize // 64KB, same as messages
 	webhookDeliveryKeepCount  = 25
 	webhookMaxAuthorNameLen   = 256
+	// Trim a webhook's delivery log on about one delivery in this many.
+	webhookDeliveryCleanupEvery = 10
 )
 
 // webhookExecuteRequest is the JSON body of a webhook POST.
@@ -99,7 +102,7 @@ func (s *chatService) handleWebhookExecute(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	if !s.allowWebhookMessage(r.Context(), "webhook_rate:"+webhookID, webhookRateLimitPerMinute) {
+	if s.checkRateLimit(r.Context(), "webhook_rate", webhookID, 60, webhookRateLimitPerMinute) != nil {
 		s.logDelivery(r.Context(), webhookID, false, "rate_limited", "", sourceIP, "", time.Since(start))
 		w.Header().Set("Retry-After", "60")
 		writeWebhookError(w, http.StatusTooManyRequests, "rate_limited", "rate limit exceeded (30 per minute)")
@@ -150,13 +153,7 @@ func (s *chatService) handleWebhookExecute(w http.ResponseWriter, r *http.Reques
 	// Log successful delivery.
 	s.logDelivery(r.Context(), webhookID, true, "", truncateString(string(body), 500), sourceIP, msg.MessageID, time.Since(start))
 
-	// Return success.
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusOK)
-	json.NewEncoder(w).Encode(map[string]string{
-		"message_id": msg.MessageID,
-		"created_at": msg.CreatedAt.Format(time.RFC3339Nano),
-	})
+	writeWebhookPosted(w, msg)
 }
 
 // authenticateWebhook looks up a webhook and checks the URL token in constant
@@ -179,20 +176,6 @@ func (s *chatService) authenticateWebhook(w http.ResponseWriter, r *http.Request
 		return nil, false
 	}
 	return webhook, true
-}
-
-// allowWebhookMessage counts one message against a fixed one-minute window in
-// Redis and reports whether it is within limit. A Redis failure allows it.
-func (s *chatService) allowWebhookMessage(ctx context.Context, key string, limit int64) bool {
-	const script = `local count = redis.call('INCR', KEYS[1])
-if count == 1 then redis.call('EXPIRE', KEYS[1], ARGV[1]) end
-return count`
-	count, err := s.rdb.Eval(ctx, script, []string{key}, 60).Int64()
-	if err != nil {
-		slog.Warn("webhook rate limit check failed, allowing", "key", key, "err", err)
-		return true
-	}
-	return count <= limit
 }
 
 // postWebhookMessage stores a validated webhook request as an unencrypted
@@ -264,7 +247,12 @@ func (s *chatService) logDelivery(ctx context.Context, webhookID string, success
 		slog.Warn("failed to log webhook delivery", "err", err, "webhook_id", webhookID)
 	}
 
-	// Best-effort cleanup of old deliveries.
+	// Best-effort cleanup of old deliveries. Busy GitHub webhooks log every
+	// delivery, ignored ones included, so trim on a sample rather than after
+	// each insert; ListDeliveries returns the newest 25 either way.
+	if rand.IntN(webhookDeliveryCleanupEvery) != 0 {
+		return
+	}
 	go func() {
 		cleanCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
@@ -423,12 +411,21 @@ func validateWebhookPayload(req *webhookExecuteRequest) error {
 }
 
 func writeWebhookError(w http.ResponseWriter, status int, code, message string) {
+	writeJSON(w, status, map[string]string{"code": code, "message": message})
+}
+
+// writeWebhookPosted writes the success response of both execute paths.
+func writeWebhookPosted(w http.ResponseWriter, msg *models.Message) {
+	writeJSON(w, http.StatusOK, map[string]string{
+		"message_id": msg.MessageID,
+		"created_at": msg.CreatedAt.Format(time.RFC3339Nano),
+	})
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	json.NewEncoder(w).Encode(map[string]string{
-		"code":    code,
-		"message": message,
-	})
+	_ = json.NewEncoder(w).Encode(v)
 }
 
 func webhookClientIP(r *http.Request) string {

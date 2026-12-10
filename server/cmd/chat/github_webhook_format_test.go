@@ -317,16 +317,14 @@ func TestEllipsize(t *testing.T) {
 
 func loadGitHubFixture(t *testing.T, name string, mutate func(map[string]any)) *ghPayload {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join("testdata", "github", name))
-	if err != nil {
-		t.Fatal(err)
-	}
+	raw := fixture(t, name)
 	if mutate != nil {
 		var m map[string]any
 		if err := json.Unmarshal(raw, &m); err != nil {
 			t.Fatal(err)
 		}
 		mutate(m)
+		var err error
 		if raw, err = json.Marshal(m); err != nil {
 			t.Fatal(err)
 		}
@@ -404,5 +402,45 @@ func checkGolden(t *testing.T, name string, got githubFormatted) {
 	}
 	if !bytes.Equal(gotJSON, want) {
 		t.Errorf("message differs from %s (run with -update to accept):\n got: %s\nwant: %s", path, gotJSON, want)
+	}
+}
+
+// TestGitHubOversizedPayloadsStayValid feeds the formatters inputs at the
+// edge of what GitHub sends: long repository names, punctuation-heavy commit
+// subjects that escaping doubles, and enormous author names. Each must still
+// produce a message validateWebhookPayload accepts, never a 500.
+func TestGitHubOversizedPayloadsStayValid(t *testing.T) {
+	longName := strings.Repeat("r", 100)
+	subject := strings.Repeat("[x]`*", 40) // 200 runes, every one escaped
+	hugeAuthor := strings.Repeat("A", 5000)
+
+	push := loadGitHubFixture(t, "push.with-new-branch.json", func(p map[string]any) {
+		pushCommits(12)(p)
+		for _, c := range p["commits"].([]any) {
+			c := c.(map[string]any)
+			c["message"] = subject
+			c["url"] = "https://github.com/" + longName + "/" + longName + "/commit/" + c["id"].(string)
+			c["author"] = map[string]any{"name": hugeAuthor}
+		}
+	})
+	out := formatGitHubEvent("push", push, githubFormatOptions{})
+	if !out.Post {
+		t.Fatalf("push not posted: %s", out.Summary)
+	}
+	if err := validateWebhookPayload(&out.Message); err != nil {
+		t.Fatalf("push: %v", err)
+	}
+	if d := out.Message.Embeds[0].Description; !strings.Contains(d, "more") {
+		t.Errorf("push description lists every commit; want a trailing \"…and N more\":\n%s", d)
+	}
+
+	run := loadGitHubFixture(t, "workflow_run.completed.with-pull-requests.json", func(p map[string]any) {
+		r := obj(p, "workflow_run")
+		r["conclusion"], r["event"], r["name"] = "failure", strings.Repeat("e", 5000), strings.Repeat("n", 5000)
+		obj(r, "head_commit")["author"] = map[string]any{"name": hugeAuthor}
+	})
+	out = formatGitHubEvent("workflow_run", run, githubFormatOptions{})
+	if err := validateWebhookPayload(&out.Message); err != nil {
+		t.Fatalf("workflow_run: %v", err)
 	}
 }
