@@ -27,6 +27,13 @@ INFRA_SERVICES=(postgres redis nats scylla minio livekit)
 # If this stack's containers already run, `up -d` is a no-op for them.
 # Otherwise check the ports first: Compose would fail on a taken port anyway,
 # but this names all of them at once.
+# A dev volume made before the stack's Postgres major (16, before #311) can't
+# be opened by the new image. Stop here with the way out rather than wait on
+# a container that won't start. E2E data is tmpfs, so always fresh.
+if [[ "$mode" == "dev" ]]; then
+  bash "$SCRIPT_DIR/pg-volume.sh" check || exit 1
+fi
+
 if compose ps --status running -q 2>/dev/null | grep -q .; then
   echo "Docker infrastructure already running for $project"
 else

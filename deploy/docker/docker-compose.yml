@@ -13,8 +13,14 @@ services:
       POSTGRES_DB: meza
       POSTGRES_USER: meza
       POSTGRES_PASSWORD: meza
+    # Postgres 18+ images keep the cluster in /var/lib/postgresql/<major>/docker
+    # (PGDATA) and refuse a mount at /var/lib/postgresql/data, so the volume
+    # goes on the parent. A volume from before 19 holds a 16 cluster:
+    # scripts/infra-up.sh stops on it and points at `task db:upgrade` or
+    # `task db:wipe`. Keep the CI service image (.github/workflows/ci.yml,
+    # seed-db-test) on the same major.
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      - postgres_data:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U meza"]
       interval: 5s
