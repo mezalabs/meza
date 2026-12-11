@@ -207,6 +207,9 @@ func (m *mockChatStore) ListChannelParticipantIDs(_ context.Context, _ string) (
 func (m *mockChatStore) UpdateChannelPrivacy(context.Context, string, *string, *string, *int, *bool, *int, *bool, *string, *string, bool, string, int64) (*models.Channel, error) {
 	panic("not implemented")
 }
+func (m *mockChatStore) MoveChannel(context.Context, string, string, string, string, bool) ([]*models.Channel, error) {
+	panic("not implemented")
+}
 func (m *mockChatStore) CreateVoiceChannelWithCompanion(_ context.Context, _, _ string, _ bool, _ string) (*models.Channel, *models.Channel, error) {
 	return nil, nil, nil
 }

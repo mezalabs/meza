@@ -117,6 +117,7 @@ export {
   listUserEmojis,
   listUserSounds,
   listWebhookDeliveries,
+  moveChannel,
   pinMessage,
   type ReportCategoryKey,
   regenerateWebhookSecret,
@@ -586,6 +587,19 @@ export type {
   UpdateUrgency,
 } from './types/electron.d.ts';
 export { base64UrlToBytes, bytesToBase64Url } from './utils/base64url.ts';
+export type {
+  DropOver,
+  MovableChannel,
+  MoveTarget,
+  SidebarSection,
+} from './utils/channel-move.ts';
+export {
+  dropTarget,
+  isNoopMove,
+  keyboardMoveTarget,
+  planChannelMove,
+  sidebarSections,
+} from './utils/channel-move.ts';
 // Utils
 export type { DeepLinkInvite } from './utils/deep-link.ts';
 export {

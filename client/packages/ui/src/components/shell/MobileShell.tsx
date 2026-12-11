@@ -32,6 +32,7 @@ import { MobileVoiceBar } from '../voice/MobileVoiceBar.tsx';
 import { PersistentVoiceConnection } from '../voice/PersistentVoiceConnection.tsx';
 import { ScreenSharePane } from '../voice/ScreenSharePane.tsx';
 import { VoicePanel } from '../voice/VoicePanel.tsx';
+import { MobileChannelDnd } from './ChannelReorder.tsx';
 import { GatewayConnectionBanner } from './GatewayConnectionBanner.tsx';
 import { MobileOverlay } from './MobileOverlay.tsx';
 import { MobileSlideOver } from './MobileSlideOver.tsx';
@@ -133,7 +134,9 @@ export function MobileShell() {
         <PersistentVoiceConnection>
           <div className="relative flex min-h-0 flex-1">
             {/* Base layer: sidebar (server rail + channel list) */}
-            <Sidebar style={{ width: '100%' }} />
+            <MobileChannelDnd>
+              <Sidebar style={{ width: '100%' }} />
+            </MobileChannelDnd>
 
             {/* Slide-over layer: channel / DM content */}
             <MobileSlideOver open={!!mobileActiveChannel} onClose={handleBack}>

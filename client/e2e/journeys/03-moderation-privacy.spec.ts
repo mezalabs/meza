@@ -1,8 +1,9 @@
 /**
  * Journey 3: Moderation & Privacy
  *
- * Tests role management, private channels, moderation (delete others' messages),
- * DMs, message requests (via charlie), and user blocking.
+ * Tests role management, private channels, moving channels between and within
+ * categories, moderation (delete others' messages), DMs, message requests (via
+ * charlie), and user blocking.
  *
  * Depends on the actors setup project (setup/actors.setup.ts: alice, bob, charlie registered; server exists).
  */
@@ -11,7 +12,7 @@ import { expect, test } from '../fixtures';
 import { TEST_SERVER } from '../helpers/auth';
 import { ChannelPage } from '../pages/ChannelPage';
 import { DMPage } from '../pages/DMPage';
-import { openApp } from '../pages/Shell';
+import { channelItem, channelNav, openApp } from '../pages/Shell';
 import { chapter, createContext, reportFailures, softStep } from './helpers';
 
 const SERVER = TEST_SERVER;
@@ -71,6 +72,115 @@ test('Journey 3: Moderation & Privacy', async ({ browser }, testInfo) => {
         .locator('[data-channel-type="private"]')
         .filter({ hasText: 'private' }),
     ).toBeVisible();
+  });
+
+  // ---- Chapter: Channel Categories ----
+  await chapter(alicePage, testInfo, 'Channel Categories', async () => {
+    const t = ts();
+    const alpha = `Alpha ${t}`;
+    const beta = `Beta ${t}`;
+    const one = `alpha-one-${t}`;
+    const two = `alpha-two-${t}`;
+    const loose = `loose-${t}`;
+    const nav = channelNav(alicePage);
+    const category = (page: typeof alicePage, name: string) =>
+      channelNav(page).locator('[data-group-id]').filter({ hasText: name });
+    const rowsIn = (page: typeof alicePage, name: string) =>
+      category(page, name).locator('[data-channel-row]');
+    const createChannel = async (name: string, inCategory?: string) => {
+      await alicePage
+        .getByLabel(
+          inCategory
+            ? `Create channel in ${inCategory}`
+            : 'Create text channel',
+        )
+        .click();
+      const dialog = alicePage.getByRole('dialog');
+      await dialog.getByPlaceholder('new-channel').fill(name);
+      await dialog.getByRole('button', { name: 'Create', exact: true }).click();
+      await expect(dialog).toHaveCount(0);
+      await expect(channelItem(alicePage, name)).toBeVisible();
+    };
+    // dnd-kit starts a drag after the pointer moves 8px; move in steps.
+    const drag = async (
+      from: string,
+      to: { channel?: string; category?: string },
+      half: 'upper' | 'lower' = 'upper',
+    ) => {
+      const src = await channelItem(alicePage, from).boundingBox();
+      const target = to.channel
+        ? channelItem(alicePage, to.channel)
+        : category(alicePage, to.category ?? '').getByText(to.category ?? '', {
+            exact: true,
+          });
+      const dst = await target.boundingBox();
+      if (!src || !dst) throw new Error('drag: element not laid out');
+      await alicePage.mouse.move(src.x + 20, src.y + src.height / 2);
+      await alicePage.mouse.down();
+      await alicePage.mouse.move(src.x + 20, src.y + src.height / 2 + 12, {
+        steps: 4,
+      });
+      const y = dst.y + dst.height * (half === 'upper' ? 0.25 : 0.75);
+      await alicePage.mouse.move(dst.x + 20, y, { steps: 12 });
+      await alicePage.mouse.up();
+    };
+
+    await openApp(alicePage);
+    await alice.selectServer(SERVER);
+    for (const name of [alpha, beta]) {
+      await alicePage.getByRole('button', { name: 'Create category' }).click();
+      await alicePage.getByPlaceholder('New category name').fill(name);
+      await alicePage.keyboard.press('Enter');
+      await expect(category(alicePage, name)).toBeVisible();
+    }
+    await createChannel(one, alpha);
+    await createChannel(two, alpha);
+    await createChannel(loose);
+    await expect(rowsIn(alicePage, alpha)).toHaveText([one, two]);
+
+    // Drag an uncategorised channel onto a category's header.
+    await drag(loose, { category: beta });
+    await expect(rowsIn(alicePage, beta)).toHaveText([loose]);
+
+    // Reorder within a category: drop on the upper half of a row.
+    await drag(two, { channel: one }, 'upper');
+    await expect(rowsIn(alicePage, alpha)).toHaveText([two, one]);
+
+    // Keyboard: Alt+Down past the end of Alpha moves into the top of Beta,
+    // and focus stays on the moved row.
+    const oneRow = nav.locator('[data-channel-row]').filter({ hasText: one });
+    await oneRow.focus();
+    await alicePage.keyboard.press('Alt+ArrowDown');
+    await expect(rowsIn(alicePage, beta)).toHaveText([one, loose]);
+    await expect(rowsIn(alicePage, alpha)).toHaveText([two]);
+    await expect(
+      nav.locator('[data-channel-row]').filter({ hasText: one }),
+    ).toBeFocused();
+    await alicePage.keyboard.press('Alt+ArrowUp');
+    await expect(rowsIn(alicePage, alpha)).toHaveText([two, one]);
+    await expect(
+      nav.locator('[data-channel-row]').filter({ hasText: one }),
+    ).toBeFocused();
+    await alicePage.keyboard.press('Alt+ArrowDown');
+    await expect(rowsIn(alicePage, beta)).toHaveText([one, loose]);
+
+    // The server kept it: a reload shows the same order.
+    await alicePage.reload();
+    await alice.selectServer(SERVER);
+    await expect(rowsIn(alicePage, alpha)).toHaveText([two]);
+    await expect(rowsIn(alicePage, beta)).toHaveText([one, loose]);
+
+    // Bob sees the moves, and without Manage Channels can't make any.
+    await openApp(bobPage);
+    await bob.selectServer(SERVER);
+    await expect(rowsIn(bobPage, beta)).toHaveText([one, loose]);
+    const bobLoose = channelNav(bobPage)
+      .locator('[data-channel-row]')
+      .filter({ hasText: loose });
+    await expect(bobLoose).not.toHaveAttribute('aria-keyshortcuts', /.+/);
+    await bobLoose.focus();
+    await bobPage.keyboard.press('Alt+ArrowUp');
+    await expect(rowsIn(bobPage, beta)).toHaveText([one, loose]);
   });
 
   // ---- Chapter: Moderation Actions ----

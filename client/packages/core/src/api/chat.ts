@@ -44,6 +44,7 @@ import { useServerStore } from '../store/servers.ts';
 import { useSoundStore } from '../store/sounds.ts';
 import { useUsersStore } from '../store/users.ts';
 import { base64UrlToBytes, bytesToBase64Url } from '../utils/base64url.ts';
+import { type MoveTarget, planChannelMove } from '../utils/channel-move.ts';
 import { getAppOrigin } from '../utils/platform.ts';
 import { publicUserToStored, toStoredUser } from './auth.ts';
 import { transport } from './client.ts';
@@ -345,6 +346,55 @@ export async function deleteMessage(channelId: string, messageId: string) {
     await chatClient.deleteMessage({ channelId, messageId });
     // Store update handled by gateway messageDelete event to avoid double-remove race.
   } catch (err) {
+    throw new Error(mapChatError(err), { cause: err });
+  }
+}
+
+/**
+ * Move a channel into a category ('' for none), before another channel in it
+ * or last. The sidebar shows the new order at once; if the server refuses,
+ * the old order comes back and the error is thrown. Needs ManageChannels, and
+ * ManageRoles to take a channel synced to its category out to no category.
+ */
+let channelMoveSeq = 0;
+
+export async function moveChannel(
+  serverId: string,
+  channelId: string,
+  target: MoveTarget,
+): Promise<void> {
+  const store = useChannelStore.getState();
+  const before = store.byServer[serverId];
+  if (!before) return;
+  const planned = planChannelMove(before, channelId, target);
+  if (!planned) throw new Error('That channel cannot go there.');
+  store.setChannels(serverId, planned);
+  const seq = ++channelMoveSeq;
+  try {
+    const res = await chatClient.moveChannel({
+      channelId,
+      channelGroupId: target.groupId,
+      beforeChannelId: target.beforeChannelId,
+    });
+    for (const ch of res.channels) {
+      useChannelStore.getState().updateChannel(ch);
+    }
+  } catch (err) {
+    if (seq === channelMoveSeq) {
+      useChannelStore.getState().setChannels(serverId, before);
+    } else {
+      // A later move went out on top of this one; the snapshot would undo
+      // it too, so ask the server for the order instead.
+      listChannels(serverId).catch(() => {});
+    }
+    if (err instanceof ConnectError && err.code === Code.PermissionDenied) {
+      throw new Error(
+        target.groupId === ''
+          ? 'Moving this channel out of its category needs Manage Roles, since it keeps the category’s permissions.'
+          : 'You need Manage Channels to move channels.',
+        { cause: err },
+      );
+    }
     throw new Error(mapChatError(err), { cause: err });
   }
 }

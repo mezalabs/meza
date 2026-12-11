@@ -7,6 +7,7 @@ import {
   getBulkPresence,
   getDMDisplayName,
   getNotificationPreferences,
+  hasPermission,
   isGroupDM,
   isSelfDM,
   listChannelGroups,
@@ -91,6 +92,14 @@ import {
   StreamPreviewTrigger,
 } from '../voice/StreamPreviewHoverCard.tsx';
 import { VoiceConnectionBar } from '../voice/VoiceConnectionBar.tsx';
+import {
+  ChannelDropLine,
+  ChannelReorderProvider,
+  useCategoryDropSlot,
+  useChannelDropSlot,
+  useChannelReorder,
+  useKeepFocusAfterMove,
+} from './ChannelReorder.tsx';
 import { CreateChannelDialog } from './CreateChannelDialog.tsx';
 import { CreateServerDialog } from './CreateServerDialog.tsx';
 import { InviteDialog } from './InviteDialog.tsx';
@@ -435,6 +444,27 @@ export function Sidebar({ style }: { style?: React.CSSProperties }) {
   }, [
     selectedServerId,
     currentUserId,
+    selectedServer?.ownerId,
+    currentMember,
+    serverRoles,
+  ]);
+
+  // Moving channels between and within categories needs ManageChannels (the
+  // server also wants ManageRoles to take a synced channel out of its
+  // category). Federated servers' channels are managed on their origin.
+  const canMoveChannels = useMemo(() => {
+    if (!selectedServerId || !currentUserId || isFederatedServer) return false;
+    if (selectedServer?.ownerId === currentUserId) return true;
+    if (!currentMember) return false;
+    let combined = 0n;
+    for (const role of serverRoles ?? []) {
+      if (currentMember.roleIds.includes(role.id)) combined |= role.permissions;
+    }
+    return hasPermission(combined, Permissions.MANAGE_CHANNELS);
+  }, [
+    selectedServerId,
+    currentUserId,
+    isFederatedServer,
     selectedServer?.ownerId,
     currentMember,
     serverRoles,
@@ -852,89 +882,94 @@ export function Sidebar({ style }: { style?: React.CSSProperties }) {
                     </div>
                   )}
 
-                  {/* Text channels */}
-                  <div className="mb-2 flex items-center justify-between pl-2">
-                    <h2 className="text-sm font-semibold text-text-subtle">
-                      Text
-                    </h2>
-                    {selectedServerId && (
-                      <button
-                        type="button"
-                        className="flex h-7 w-7 items-center justify-center rounded text-xl text-text-subtle transition-colors hover:bg-bg-surface hover:text-text"
-                        aria-label="Create text channel"
-                        onClick={() => setCreateChannelOpen(true)}
-                      >
-                        +
-                      </button>
+                  <ChannelReorderProvider
+                    serverId={selectedServerId}
+                    enabled={canMoveChannels}
+                  >
+                    {/* Text channels */}
+                    <UngroupedHeader slotId="text">
+                      <h2 className="text-sm font-semibold text-text-subtle">
+                        Text
+                      </h2>
+                      {selectedServerId && (
+                        <button
+                          type="button"
+                          className="flex h-7 w-7 items-center justify-center rounded text-xl text-text-subtle transition-colors hover:bg-bg-surface hover:text-text"
+                          aria-label="Create text channel"
+                          onClick={() => setCreateChannelOpen(true)}
+                        >
+                          +
+                        </button>
+                      )}
+                    </UngroupedHeader>
+                    {ungroupedText.map((channel) => (
+                      <SidebarChannelItem
+                        key={channel.id}
+                        channelId={channel.id}
+                        channelName={channel.name}
+                        channelType={channel.type}
+                        isPrivate={channel.isPrivate}
+                        serverId={selectedServerId ?? undefined}
+                      />
+                    ))}
+
+                    {/* Voice channels */}
+                    {ungroupedVoice.length > 0 && (
+                      <>
+                        <UngroupedHeader slotId="voice" className="mt-4">
+                          <h2 className="text-sm font-semibold text-text-subtle">
+                            Voice
+                          </h2>
+                          {selectedServerId && (
+                            <button
+                              type="button"
+                              className="flex h-7 w-7 items-center justify-center rounded text-xl text-text-subtle transition-colors hover:bg-bg-surface hover:text-text"
+                              aria-label="Create voice channel"
+                              onClick={() => setCreateChannelOpen(true)}
+                            >
+                              +
+                            </button>
+                          )}
+                        </UngroupedHeader>
+                        {ungroupedVoice.map((channel) => (
+                          <SidebarChannelItem
+                            key={channel.id}
+                            channelId={channel.id}
+                            channelName={channel.name}
+                            channelType={channel.type}
+                            isPrivate={channel.isPrivate}
+                            serverId={selectedServerId ?? undefined}
+                            voiceTextChannelId={channel.voiceTextChannelId}
+                          />
+                        ))}
+                      </>
                     )}
-                  </div>
-                  {ungroupedText.map((channel) => (
-                    <SidebarChannelItem
-                      key={channel.id}
-                      channelId={channel.id}
-                      channelName={channel.name}
-                      channelType={channel.type}
-                      isPrivate={channel.isPrivate}
-                      serverId={selectedServerId ?? undefined}
-                    />
-                  ))}
 
-                  {/* Voice channels */}
-                  {ungroupedVoice.length > 0 && (
-                    <>
-                      <div className="mt-4 mb-2 flex items-center justify-between pl-2">
-                        <h2 className="text-sm font-semibold text-text-subtle">
-                          Voice
-                        </h2>
-                        {selectedServerId && (
-                          <button
-                            type="button"
-                            className="flex h-7 w-7 items-center justify-center rounded text-xl text-text-subtle transition-colors hover:bg-bg-surface hover:text-text"
-                            aria-label="Create voice channel"
-                            onClick={() => setCreateChannelOpen(true)}
-                          >
-                            +
-                          </button>
-                        )}
-                      </div>
-                      {ungroupedVoice.map((channel) => (
-                        <SidebarChannelItem
-                          key={channel.id}
-                          channelId={channel.id}
-                          channelName={channel.name}
-                          channelType={channel.type}
-                          isPrivate={channel.isPrivate}
-                          serverId={selectedServerId ?? undefined}
-                          voiceTextChannelId={channel.voiceTextChannelId}
-                        />
-                      ))}
-                    </>
-                  )}
-
-                  {/* Grouped channels */}
-                  {channelGroups.map((group) => (
-                    <SidebarChannelGroup
-                      key={group.id}
-                      groupId={group.id}
-                      groupName={group.name}
-                      channels={groupedChannels.get(group.id) ?? []}
-                      serverId={selectedServerId ?? undefined}
-                      onCreateChannel={() => {
-                        setCreateChannelGroupId(group.id);
-                        setCreateChannelOpen(true);
-                      }}
-                      onEditSettings={
-                        showSyncIndicators && selectedServerId
-                          ? () =>
-                              openCategorySettingsPane(
-                                selectedServerId,
-                                group.id,
-                              )
-                          : undefined
-                      }
-                      showSyncIndicators={showSyncIndicators}
-                    />
-                  ))}
+                    {/* Grouped channels */}
+                    {channelGroups.map((group) => (
+                      <SidebarChannelGroup
+                        key={group.id}
+                        groupId={group.id}
+                        groupName={group.name}
+                        channels={groupedChannels.get(group.id) ?? []}
+                        serverId={selectedServerId ?? undefined}
+                        onCreateChannel={() => {
+                          setCreateChannelGroupId(group.id);
+                          setCreateChannelOpen(true);
+                        }}
+                        onEditSettings={
+                          showSyncIndicators && selectedServerId
+                            ? () =>
+                                openCategorySettingsPane(
+                                  selectedServerId,
+                                  group.id,
+                                )
+                            : undefined
+                        }
+                        showSyncIndicators={showSyncIndicators}
+                      />
+                    ))}
+                  </ChannelReorderProvider>
 
                   {/* Create category — pinned to bottom */}
                   {selectedServerId && (
@@ -1329,6 +1364,29 @@ function ServerIcon({
   );
 }
 
+/** The Text / Voice header over the ungrouped channels; a drop target. */
+function UngroupedHeader({
+  slotId,
+  className = '',
+  children,
+}: {
+  slotId: 'text' | 'voice';
+  className?: string;
+  children: ReactNode;
+}) {
+  const { setNodeRef, isTarget } = useCategoryDropSlot('', slotId);
+  return (
+    <div
+      ref={setNodeRef}
+      className={`mb-2 flex items-center justify-between rounded-md pl-2 ${
+        isTarget ? 'bg-accent/15 ring-1 ring-accent' : ''
+      } ${className}`}
+    >
+      {children}
+    </div>
+  );
+}
+
 function SidebarChannelGroup({
   groupId,
   groupName,
@@ -1353,10 +1411,24 @@ function SidebarChannelGroup({
   showSyncIndicators?: boolean;
 }) {
   const [collapsed, setCollapsed] = useState(false);
+  const { reveal } = useChannelReorder();
+  const { setNodeRef: setHeaderDropRef, isTarget } =
+    useCategoryDropSlot(groupId);
+
+  // Open a collapsed category when a channel is moved into it, so the moved
+  // row (and keyboard focus) can be seen.
+  useEffect(() => {
+    if (reveal?.groupId === groupId) setCollapsed(false);
+  }, [reveal, groupId]);
 
   return (
     <div className="mt-4" data-group-id={groupId}>
-      <div className="group flex items-center">
+      <div
+        ref={setHeaderDropRef}
+        className={`group flex items-center rounded-md ${
+          isTarget ? 'bg-accent/15 ring-1 ring-accent' : ''
+        }`}
+      >
         <button
           type="button"
           onClick={() => setCollapsed(!collapsed)}
@@ -1490,6 +1562,25 @@ function SidebarChannelItem({
     id: `sidebar-channel-${channelId}`,
     data: { type: 'sidebar' as const, content, label: channelName },
   });
+  const { setNodeRef: setDropRef, edge: dropEdge } = useChannelDropSlot(
+    channelId,
+    channelGroupId ?? '',
+  );
+  const rowRef = useRef<HTMLElement | null>(null);
+  const setRowRef = useCallback(
+    (node: HTMLElement | null) => {
+      rowRef.current = node;
+      setDragRef(node);
+      setDropRef(node);
+    },
+    [setDragRef, setDropRef],
+  );
+  useKeepFocusAfterMove(channelId, rowRef);
+  const {
+    enabled: canMove,
+    hintId: moveHintId,
+    moveByKeyboard,
+  } = useChannelReorder();
 
   const baseIcon = isVoice ? (
     <SpeakerHighIcon
@@ -1520,22 +1611,29 @@ function SidebarChannelItem({
   );
 
   return (
-    <div>
+    <div className="relative">
+      <ChannelDropLine edge={dropEdge} />
       <SidebarContextMenu
         content={content}
         channelId={channelId}
         channelName={channelName}
         serverId={serverId}
         isPrivate={isPrivate}
+        disabled={isDragging}
       >
         {/* biome-ignore lint/a11y/useSemanticElements: div required to avoid nested <button> (inner gear icon is a real button) */}
         <div
-          ref={setDragRef}
+          ref={setRowRef}
           {...dragAttributes}
           {...dragListeners}
           role="button"
           tabIndex={0}
-          className={`group flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-2.5 md:py-1.5 text-base transition-colors ${
+          data-channel-row={channelId}
+          {...(canMove && {
+            'aria-describedby': moveHintId,
+            'aria-keyshortcuts': 'Alt+ArrowUp Alt+ArrowDown',
+          })}
+          className={`group flex w-full cursor-pointer touch-manipulation select-none items-center gap-2 rounded-md px-2 py-2.5 md:py-1.5 text-base transition-colors [-webkit-touch-callout:none] ${
             isDragging ? 'opacity-40' : ''
           } ${
             active
@@ -1550,6 +1648,18 @@ function SidebarChannelItem({
               voiceConnect(channelId, channelName);
           }}
           onKeyDown={(e) => {
+            if (
+              canMove &&
+              e.altKey &&
+              !e.ctrlKey &&
+              !e.metaKey &&
+              !e.shiftKey &&
+              (e.key === 'ArrowUp' || e.key === 'ArrowDown')
+            ) {
+              e.preventDefault();
+              moveByKeyboard(channelId, e.key === 'ArrowUp' ? -1 : 1);
+              return;
+            }
             if (e.key === 'Enter' || e.key === ' ') {
               e.preventDefault();
               setPaneContent(focusedPaneId, content);
