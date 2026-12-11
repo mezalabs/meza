@@ -2,12 +2,15 @@
   "content": "",
   "embeds": [
     {
-      "title": "[Hello-World] Tag deleted: simple-tag",
+      "title": "Tag deleted: simple-tag",
       "color": 13574702,
       "author": {
         "name": "Codertocat",
-        "url": "https://github.com/Codertocat"
-      }
+        "url": "https://github.com/Codertocat",
+        "github_user_id": 21031067
+      },
+      "icon": "deleted",
+      "footer": "Codertocat/Hello-World"
     }
   ]
 }

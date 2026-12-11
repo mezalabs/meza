@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 var updateGolden = flag.Bool("update", false, "rewrite testdata/github/golden from the formatter's output")
@@ -442,5 +443,106 @@ func TestGitHubOversizedPayloadsStayValid(t *testing.T) {
 	out = formatGitHubEvent("workflow_run", run, githubFormatOptions{})
 	if err := validateWebhookPayload(&out.Message); err != nil {
 		t.Fatalf("workflow_run: %v", err)
+	}
+}
+
+func TestExcerptMarkdown(t *testing.T) {
+	const wj = "⁠"
+	cases := []struct {
+		name, in, want string
+	}{
+		{"plain", "plain words", "plain words"},
+		{"headings", "# One\n## Two\n###### Six\n####### seven", "# One\n## Two\n###### Six\n\\#\\#\\#\\#\\#\\#\\# seven"},
+		{"hash without space", "#123 is fixed", "\\#123 is fixed"},
+		{"lists", "- a\n* b\n+ c\n1. d\n2) e", "- a\n* b\n+ c\n1. d\n2) e"},
+		{"nested list", "- a\n  - b\n    - c", "- a\n  - b\n    - c"},
+		{"task boxes", "- [ ] todo\n- [x] done\n- [X] Done", "- [ ] todo\n- [x] done\n- [X] Done"},
+		{"quote", "> quoted *text*\n> > nested", "> quoted *text*\n> > nested"},
+		{"heading in quote", "> ## Title", "> ## Title"},
+		{"emphasis", "*bold* _em_ **strong** ~~gone~~", "*bold* _em_ **strong** ~~gone~~"},
+		{"thematic break", "a\n\n---\n\nb", "a\n\n---\n\nb"},
+		{"code span kept", "run `go test ./...` now", "run `go test ./...` now"},
+		{"code span with link and mention", "`[x](https://e.com) @everyone <b>`", "`[x](https://e.com) @everyone <b>`"},
+		{"double backtick span", "``a ` b``", "``a ` b``"},
+		{"unmatched backtick", "it`s", "it\\`s"},
+		{"fenced code kept", "```go\nfmt.Println(\"<@x>\")\n```\nafter [x](y)", "```go\nfmt.Println(\"<@x>\")\n```\nafter \\[x\\]\\(y\\)"},
+		{"fence cut short is closed", "```\nopen code", "```\nopen code\n```"},
+		{"fence info sanitised", "```js onload=alert(1)\nx\n```", "```js\nx\n```"},
+		{"fence info dropped", "```<script>\nx\n```", "```\nx\n```"},
+		{"tilde fence", "~~~\n[x](y)\n~~~", "~~~\n[x](y)\n~~~"},
+		{"link", "[click](javascript:alert(1))", "\\[click\\]\\(javascript\\:alert\\(1\\)\\)"},
+		{"image", "![pixel](https://t.example/p.gif)", "\\!\\[pixel\\]\\(https\\:\\/\\/t\\.example\\/p\\.gif\\)"},
+		{"autolink", "<https://e.com>", "\\<https\\:\\/\\/e\\.com\\>"},
+		{"bare url", "see https://e.com and www.e.com", "see https\\:\\/\\/e\\.com and www\\.e\\.com"},
+		{"html", "<img src=x onerror=alert(1)>", "\\<img src\\=x onerror\\=alert\\(1\\)\\>"},
+		{"entity", "&lt;b&gt; &#x40;", `\&lt\;b\&gt\; \&\#x40\;`},
+		{"mention", "ping @everyone and <@01ABC>", "ping @" + wj + "everyone and \\<@" + wj + "01ABC\\>"},
+		{"mention in heading", "# @here", "# @" + wj + "here"},
+		{"reference link", "[a]: https://e.com", "\\[a\\]\\: https\\:\\/\\/e\\.com"},
+		{"footnote", "[^1]", `\[\^1\]`},
+		{"table pipes", "| a | b |", "\\| a \\| b \\|"},
+		{"setext h1 neutral", "Title\n===", "Title\n\\=\\=\\="},
+		{"indented code becomes text", "    not code [x](y)", "not code \\[x\\]\\(y\\)"},
+		{"backslash", `a\[b`, `a\\\[b`},
+		{"unicode", "naïve — ✓", "naïve — ✓"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := excerptMarkdown(tc.in); got != tc.want {
+				t.Errorf("excerptMarkdown(%q)\n got %q\nwant %q", tc.in, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestExcerptTruncatesBeforeEscaping(t *testing.T) {
+	body := strings.Repeat("[x](y) ", 200)
+	got := excerpt(body)
+	if n := utf8.RuneCountInString(got); n > webhookMaxDescriptionLen {
+		t.Fatalf("excerpt is %d runes, over %d", n, webhookMaxDescriptionLen)
+	}
+	if strings.Contains(got, "](") {
+		t.Fatalf("excerpt kept a link: %q", got)
+	}
+}
+
+func TestWebhookEmbedIconAndFooterValidation(t *testing.T) {
+	valid := func(e webhookEmbed) error {
+		return validateWebhookPayload(&webhookExecuteRequest{Embeds: []webhookEmbed{e}})
+	}
+	for icon := range webhookEmbedIcons {
+		if err := valid(webhookEmbed{Title: "t", Icon: icon}); err != nil {
+			t.Errorf("icon %q: %v", icon, err)
+		}
+	}
+	for _, icon := range []string{"rocket", "COMMIT", "commit ", "https://e.com/i.png", "../x"} {
+		if err := valid(webhookEmbed{Title: "t", Icon: icon}); err == nil {
+			t.Errorf("icon %q accepted", icon)
+		}
+	}
+	if err := valid(webhookEmbed{Title: "t", Footer: strings.Repeat("é", webhookMaxFooterLen)}); err != nil {
+		t.Errorf("footer at the limit: %v", err)
+	}
+	if err := valid(webhookEmbed{Title: "t", Footer: strings.Repeat("é", webhookMaxFooterLen+1)}); err == nil {
+		t.Error("footer over the limit accepted")
+	}
+	if err := valid(webhookEmbed{Title: "t", Footer: "a\x00b"}); err == nil {
+		t.Error("footer with NUL accepted")
+	}
+}
+
+// Every icon the GitHub formatter uses must be in the vocabulary the
+// validator accepts; TestFormatGitHubEvent validates each golden message, and
+// this checks the footer never carries a newline.
+func TestGitHubFooterIsOneLine(t *testing.T) {
+	p := &ghPayload{
+		Action:     "opened",
+		Repository: &ghRepository{Name: "r", FullName: "o/r\nspoof"},
+		Issue:      &ghIssue{Number: 1, Title: "t"},
+		Sender:     &ghUser{ID: 1, Login: "u"},
+	}
+	got := formatGitHubEvent("issues", p, githubFormatOptions{})
+	if f := got.Message.Embeds[0].Footer; strings.ContainsAny(f, "\n\r") {
+		t.Fatalf("footer %q has a line break", f)
 	}
 }

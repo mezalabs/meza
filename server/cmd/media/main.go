@@ -148,6 +148,12 @@ func main() {
 	authMiddleware := auth.RequireHTTPAuth(ed25519PubKey, auth.WithHTTPTokenBlocklist(tokenBlocklist))
 	mux.Handle("/media/", redirectLimiter.Wrap(authMiddleware(mediaRedirectHandler(mediaStore, accessChk, s3Public))))
 
+	// GitHub webhook authors' avatars, fetched once by the server so readers
+	// never load them from GitHub (see github_avatar.go). Same auth and
+	// per-IP budget as other media.
+	ghAvatars := newGitHubAvatarProxy(s3Client, s3Public, redisAvatarCache{c: redisClient})
+	mux.Handle(githubAvatarPrefix, redirectLimiter.Wrap(authMiddleware(ghAvatars)))
+
 	mux.HandleFunc("/health", healthHandler)
 	mux.Handle("/metrics", observability.MetricsHandler())
 

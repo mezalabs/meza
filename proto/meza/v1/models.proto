@@ -329,6 +329,13 @@ message WebhookEmbed {
   uint32 color = 4;        // 24-bit RGB. 0 = black, absent = no color.
   repeated WebhookEmbedField fields = 5;
   EmbedAuthor author = 6;  // optional author displayed at top of embed
+  // Status glyph drawn in the embed's color. One of: commit, branch, tag,
+  // deleted, pull_request, pull_request_draft, pull_request_closed, merged,
+  // issue, issue_closed, issue_not_planned, comment, approved,
+  // changes_requested, review, release, star, success, failure, warning,
+  // info. Anything else is rejected.
+  string icon = 7;
+  string footer = 8;  // plain text (not markdown), at most 256 characters
 }
 
 message WebhookEmbedField {
@@ -342,6 +349,11 @@ message EmbedAuthor {
   string name = 1;
   string icon_url = 2;
   string url = 3;
+  // The author's numeric GitHub user ID, set only on messages formatted from
+  // GitHub events (ignored when a generic webhook sends it). Clients load the
+  // avatar from the media service at /media/ext/github-avatar/{id}, never
+  // from GitHub.
+  uint64 github_user_id = 4;
 }
 
 message WebhookDelivery {
