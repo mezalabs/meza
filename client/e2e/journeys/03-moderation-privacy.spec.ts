@@ -158,6 +158,9 @@ test('Journey 3: Moderation & Privacy', async ({ browser }, testInfo) => {
     ).toBeFocused();
     await alicePage.keyboard.press('Alt+ArrowUp');
     await expect(rowsIn(alicePage, alpha)).toHaveText([two, one]);
+    await expect(
+      nav.locator('[data-channel-row]').filter({ hasText: one }),
+    ).toBeFocused();
     await alicePage.keyboard.press('Alt+ArrowDown');
     await expect(rowsIn(alicePage, beta)).toHaveText([one, loose]);
 

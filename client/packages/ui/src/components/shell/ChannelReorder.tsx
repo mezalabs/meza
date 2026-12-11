@@ -26,6 +26,7 @@ import {
   type ReactNode,
   useCallback,
   useContext,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -66,6 +67,10 @@ interface ChannelReorderValue {
    * repeated moves into the same one apart. */
   reveal: { groupId: string; seq: number } | null;
   moveByKeyboard: (channelId: string, direction: -1 | 1) => void;
+  /** The row a keyboard move asked to keep focused, once rendered. */
+  focusRequest: { channelId: string; seq: number } | null;
+  /** True the first time it's called for a request: that row takes focus. */
+  claimFocus: (seq: number) => boolean;
 }
 
 const ChannelReorderContext = createContext<ChannelReorderValue>({
@@ -74,6 +79,8 @@ const ChannelReorderContext = createContext<ChannelReorderValue>({
   hintId: '',
   reveal: null,
   moveByKeyboard: () => {},
+  focusRequest: null,
+  claimFocus: () => false,
 });
 
 export function useChannelReorder(): ChannelReorderValue {
@@ -139,6 +146,16 @@ export function ChannelReorderProvider({
     seq: number;
   } | null>(null);
   const indicatorKey = useRef('');
+  const [focusRequest, setFocusRequest] = useState<{
+    channelId: string;
+    seq: number;
+  } | null>(null);
+  const claimedFocus = useRef(0);
+  const claimFocus = useCallback((seq: number) => {
+    if (seq <= claimedFocus.current) return false;
+    claimedFocus.current = seq;
+    return true;
+  }, []);
 
   const showIndicator = useCallback((next: DropIndicator | null) => {
     const key = next
@@ -261,13 +278,11 @@ export function ChannelReorderProvider({
         );
         return;
       }
+      // A move takes the row out of the DOM (and remounts it across
+      // categories), which drops focus; the row takes it back once React
+      // has committed it (useKeepFocusAfterMove).
       commit(channelId, target);
-      // A move across categories remounts the row; keep focus on it.
-      requestAnimationFrame(() => {
-        document
-          .querySelector<HTMLElement>(`[data-channel-row="${channelId}"]`)
-          ?.focus();
-      });
+      setFocusRequest((r) => ({ channelId, seq: (r?.seq ?? 0) + 1 }));
     },
     [enabled, serverId, commit],
   );
@@ -279,8 +294,10 @@ export function ChannelReorderProvider({
       hintId: HINT_ID,
       reveal,
       moveByKeyboard,
+      focusRequest,
+      claimFocus,
     }),
-    [enabled, indicator, reveal, moveByKeyboard],
+    [enabled, indicator, reveal, moveByKeyboard, focusRequest, claimFocus],
   );
 
   return (
@@ -297,6 +314,26 @@ export function ChannelReorderProvider({
       </output>
     </ChannelReorderContext.Provider>
   );
+}
+
+/**
+ * Focuses a channel row after a keyboard move, from a layout effect so it
+ * runs once the moved or remounted row is in the DOM.
+ */
+export function useKeepFocusAfterMove(
+  channelId: string,
+  row: React.RefObject<HTMLElement | null>,
+) {
+  const { focusRequest, claimFocus } = useChannelReorder();
+  useLayoutEffect(() => {
+    if (
+      focusRequest?.channelId === channelId &&
+      row.current &&
+      claimFocus(focusRequest.seq)
+    ) {
+      row.current.focus();
+    }
+  }, [focusRequest, channelId, row, claimFocus]);
 }
 
 /** Makes a channel row a drop target; returns where its drop line shows. */

@@ -98,6 +98,7 @@ import {
   useCategoryDropSlot,
   useChannelDropSlot,
   useChannelReorder,
+  useKeepFocusAfterMove,
 } from './ChannelReorder.tsx';
 import { CreateChannelDialog } from './CreateChannelDialog.tsx';
 import { CreateServerDialog } from './CreateServerDialog.tsx';
@@ -1565,13 +1566,16 @@ function SidebarChannelItem({
     channelId,
     channelGroupId ?? '',
   );
+  const rowRef = useRef<HTMLElement | null>(null);
   const setRowRef = useCallback(
     (node: HTMLElement | null) => {
+      rowRef.current = node;
       setDragRef(node);
       setDropRef(node);
     },
     [setDragRef, setDropRef],
   );
+  useKeepFocusAfterMove(channelId, rowRef);
   const {
     enabled: canMove,
     hintId: moveHintId,
