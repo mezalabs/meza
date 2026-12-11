@@ -2,13 +2,16 @@
   "content": "",
   "embeds": [
     {
-      "title": "[Hello-World] New branch created: feature/login-fix",
+      "title": "New branch created: feature/login-fix",
       "url": "https://github.com/Codertocat/Hello-World/tree/feature/login-fix",
       "color": 616922,
       "author": {
         "name": "Codertocat",
-        "url": "https://github.com/Codertocat"
-      }
+        "url": "https://github.com/Codertocat",
+        "github_user_id": 21031067
+      },
+      "icon": "branch",
+      "footer": "Codertocat/Hello-World"
     }
   ]
 }

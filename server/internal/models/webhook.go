@@ -16,10 +16,21 @@ type Webhook struct {
 	SigningSecret    string
 	HasSigningSecret bool
 	IncludeExcerpts  bool
-	CreatedBy        string
-	CreatedAt        time.Time
-	UpdatedAt        time.Time
+	// Source is "generic" or "github": the kind of sender it was set up for.
+	Source    string
+	CreatedBy string
+	CreatedAt time.Time
+	UpdatedAt time.Time
+	// RecentDeliveries holds the newest deliveries, newest first. Only list
+	// queries that ask for them fill it.
+	RecentDeliveries []*WebhookDelivery
 }
+
+// Webhook sources.
+const (
+	WebhookSourceGeneric = "generic"
+	WebhookSourceGitHub  = "github"
+)
 
 // WebhookDelivery records a single webhook POST attempt for debugging.
 type WebhookDelivery struct {

@@ -16,7 +16,7 @@ import { SpaceSettingsSection } from '../spaces/SpaceSettingsSection.tsx';
 import { ChannelOverrideEditor } from './ChannelOverrideEditor.tsx';
 import { ChannelOverviewSection } from './ChannelOverviewSection.tsx';
 import { EffectivePermissionsViewer } from './EffectivePermissionsViewer.tsx';
-import { WebhooksSection } from './WebhooksSection.tsx';
+import { WebhooksSection } from './webhooks/WebhooksSection.tsx';
 
 interface SectionDef {
   id: string;

@@ -79,10 +79,10 @@ func (s *WebhookStore) CreateWebhook(ctx context.Context, webhook *models.Webhoo
 
 	_, err := s.pool.Exec(ctx,
 		`INSERT INTO webhooks (id, channel_id, server_id, name, avatar_url, token_hash, signing_secret,
-		                       include_excerpts, created_by, created_at, updated_at)
-		 VALUES ($1, $2, $3, $4, $5, $6, NULLIF($7, ''), $8, $9, $10, $11)`,
+		                       include_excerpts, source, created_by, created_at, updated_at)
+		 VALUES ($1, $2, $3, $4, $5, $6, NULLIF($7, ''), $8, COALESCE(NULLIF($9, ''), 'generic'), $10, $11, $12)`,
 		webhook.ID, webhook.ChannelID, webhook.ServerID, webhook.Name, webhook.AvatarURL,
-		webhook.TokenHash, webhook.SigningSecret, webhook.IncludeExcerpts,
+		webhook.TokenHash, webhook.SigningSecret, webhook.IncludeExcerpts, webhook.Source,
 		webhook.CreatedBy, webhook.CreatedAt, webhook.UpdatedAt,
 	)
 	if err != nil {
@@ -97,9 +97,9 @@ func (s *WebhookStore) GetWebhook(ctx context.Context, webhookID string) (*model
 
 	var w models.Webhook
 	err := s.pool.QueryRow(ctx,
-		`SELECT id, channel_id, server_id, name, avatar_url, signing_secret IS NOT NULL, include_excerpts, created_by, created_at, updated_at
+		`SELECT id, channel_id, server_id, name, avatar_url, signing_secret IS NOT NULL, include_excerpts, source, created_by, created_at, updated_at
 		 FROM webhooks WHERE id = $1`, webhookID,
-	).Scan(&w.ID, &w.ChannelID, &w.ServerID, &w.Name, &w.AvatarURL, &w.HasSigningSecret, &w.IncludeExcerpts, &w.CreatedBy, &w.CreatedAt, &w.UpdatedAt)
+	).Scan(&w.ID, &w.ChannelID, &w.ServerID, &w.Name, &w.AvatarURL, &w.HasSigningSecret, &w.IncludeExcerpts, &w.Source, &w.CreatedBy, &w.CreatedAt, &w.UpdatedAt)
 	if err != nil {
 		if err == pgx.ErrNoRows {
 			return nil, ErrNotFound
@@ -117,10 +117,10 @@ func (s *WebhookStore) GetWebhookWithToken(ctx context.Context, webhookID string
 	var w models.Webhook
 	err := s.pool.QueryRow(ctx,
 		`SELECT id, channel_id, server_id, name, avatar_url, token_hash, COALESCE(signing_secret, ''),
-		        include_excerpts, created_by, created_at, updated_at
+		        include_excerpts, source, created_by, created_at, updated_at
 		 FROM webhooks WHERE id = $1`, webhookID,
 	).Scan(&w.ID, &w.ChannelID, &w.ServerID, &w.Name, &w.AvatarURL, &w.TokenHash, &w.SigningSecret,
-		&w.IncludeExcerpts, &w.CreatedBy, &w.CreatedAt, &w.UpdatedAt)
+		&w.IncludeExcerpts, &w.Source, &w.CreatedBy, &w.CreatedAt, &w.UpdatedAt)
 	if err != nil {
 		if err == pgx.ErrNoRows {
 			return nil, ErrNotFound
@@ -143,9 +143,9 @@ func (s *WebhookStore) UpdateWebhook(ctx context.Context, webhookID string, name
 			include_excerpts = COALESCE($4, include_excerpts),
 			updated_at = now()
 		 WHERE id = $1
-		 RETURNING id, channel_id, server_id, name, avatar_url, signing_secret IS NOT NULL, include_excerpts, created_by, created_at, updated_at`,
+		 RETURNING id, channel_id, server_id, name, avatar_url, signing_secret IS NOT NULL, include_excerpts, source, created_by, created_at, updated_at`,
 		webhookID, name, avatarURL, includeExcerpts,
-	).Scan(&w.ID, &w.ChannelID, &w.ServerID, &w.Name, &w.AvatarURL, &w.HasSigningSecret, &w.IncludeExcerpts, &w.CreatedBy, &w.CreatedAt, &w.UpdatedAt)
+	).Scan(&w.ID, &w.ChannelID, &w.ServerID, &w.Name, &w.AvatarURL, &w.HasSigningSecret, &w.IncludeExcerpts, &w.Source, &w.CreatedBy, &w.CreatedAt, &w.UpdatedAt)
 	if err != nil {
 		if err == pgx.ErrNoRows {
 			return nil, ErrNotFound
@@ -174,7 +174,7 @@ func (s *WebhookStore) ListByChannel(ctx context.Context, channelID string) ([]*
 	defer cancel()
 
 	rows, err := s.pool.Query(ctx,
-		`SELECT id, channel_id, server_id, name, avatar_url, signing_secret IS NOT NULL, include_excerpts, created_by, created_at, updated_at
+		`SELECT id, channel_id, server_id, name, avatar_url, signing_secret IS NOT NULL, include_excerpts, source, created_by, created_at, updated_at
 		 FROM webhooks WHERE channel_id = $1 ORDER BY created_at`, channelID,
 	)
 	if err != nil {
@@ -190,7 +190,7 @@ func (s *WebhookStore) ListByServer(ctx context.Context, serverID string) ([]*mo
 	defer cancel()
 
 	rows, err := s.pool.Query(ctx,
-		`SELECT id, channel_id, server_id, name, avatar_url, signing_secret IS NOT NULL, include_excerpts, created_by, created_at, updated_at
+		`SELECT id, channel_id, server_id, name, avatar_url, signing_secret IS NOT NULL, include_excerpts, source, created_by, created_at, updated_at
 		 FROM webhooks WHERE server_id = $1 ORDER BY created_at`, serverID,
 	)
 	if err != nil {
@@ -306,6 +306,45 @@ func (s *WebhookStore) ListDeliveries(ctx context.Context, webhookID string, lim
 	return deliveries, rows.Err()
 }
 
+// RecentDeliveries returns up to perWebhook of the newest deliveries for each
+// webhook, newest first, in one query.
+func (s *WebhookStore) RecentDeliveries(ctx context.Context, webhookIDs []string, perWebhook int) (map[string][]*models.WebhookDelivery, error) {
+	out := make(map[string][]*models.WebhookDelivery, len(webhookIDs))
+	if len(webhookIDs) == 0 || perWebhook <= 0 {
+		return out, nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, defaultQueryTimeout)
+	defer cancel()
+
+	rows, err := s.pool.Query(ctx,
+		`SELECT d.id, d.webhook_id, d.success, d.error_code, d.request_body_preview, d.message_id,
+		        d.source_ip, d.latency_ms, d.created_at
+		 FROM unnest($1::text[]) AS w(id)
+		 CROSS JOIN LATERAL (
+		     SELECT * FROM webhook_deliveries
+		     WHERE webhook_id = w.id
+		     ORDER BY created_at DESC
+		     LIMIT $2
+		 ) d
+		 ORDER BY d.webhook_id, d.created_at DESC`,
+		webhookIDs, perWebhook,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("recent webhook deliveries: %w", err)
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var d models.WebhookDelivery
+		if err := rows.Scan(&d.ID, &d.WebhookID, &d.Success, &d.ErrorCode, &d.RequestBodyPreview,
+			&d.MessageID, &d.SourceIP, &d.LatencyMs, &d.CreatedAt); err != nil {
+			return nil, fmt.Errorf("scan webhook delivery: %w", err)
+		}
+		out[d.WebhookID] = append(out[d.WebhookID], &d)
+	}
+	return out, rows.Err()
+}
+
 func (s *WebhookStore) CleanupOldDeliveries(ctx context.Context, webhookID string, keepCount int) error {
 	ctx, cancel := context.WithTimeout(ctx, defaultQueryTimeout)
 	defer cancel()
@@ -332,7 +371,7 @@ func scanWebhooks(rows pgx.Rows) ([]*models.Webhook, error) {
 	for rows.Next() {
 		var w models.Webhook
 		if err := rows.Scan(&w.ID, &w.ChannelID, &w.ServerID, &w.Name, &w.AvatarURL,
-			&w.HasSigningSecret, &w.IncludeExcerpts, &w.CreatedBy, &w.CreatedAt, &w.UpdatedAt); err != nil {
+			&w.HasSigningSecret, &w.IncludeExcerpts, &w.Source, &w.CreatedBy, &w.CreatedAt, &w.UpdatedAt); err != nil {
 			return nil, fmt.Errorf("scan webhook: %w", err)
 		}
 		webhooks = append(webhooks, &w)

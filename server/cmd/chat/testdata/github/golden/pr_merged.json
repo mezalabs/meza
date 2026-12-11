@@ -2,13 +2,14 @@
   "content": "",
   "embeds": [
     {
-      "title": "[Hello-World] Pull request merged: #2 Update the README with new information.",
+      "title": "Pull request merged: #2 Update the README with new information.",
       "description": "Merged by Codertocat",
       "url": "https://github.com/Codertocat/Hello-World/pull/2",
       "color": 8540383,
       "author": {
         "name": "Codertocat",
-        "url": "https://github.com/Codertocat"
+        "url": "https://github.com/Codertocat",
+        "github_user_id": 21031067
       },
       "fields": [
         {
@@ -16,7 +17,9 @@
           "value": "changes → master",
           "inline": true
         }
-      ]
+      ],
+      "icon": "merged",
+      "footer": "Codertocat/Hello-World"
     }
   ]
 }

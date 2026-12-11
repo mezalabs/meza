@@ -2,14 +2,17 @@
   "content": "",
   "embeds": [
     {
-      "title": "[Hello-World] New comment on issue #1: Spelling error in the README file",
+      "title": "New comment on issue #1: Spelling error in the README file",
       "description": "You are totally right\\! I\\'ll get this fixed right away\\.",
       "url": "https://github.com/Codertocat/Hello-World/issues/1#issuecomment-492700400",
       "color": 7239553,
       "author": {
         "name": "Codertocat",
-        "url": "https://github.com/Codertocat"
-      }
+        "url": "https://github.com/Codertocat",
+        "github_user_id": 21031067
+      },
+      "icon": "comment",
+      "footer": "Codertocat/Hello-World"
     }
   ]
 }

@@ -208,7 +208,9 @@ func TestGitHubWebhookPostsSignedPush(t *testing.T) {
 	if err := json.Unmarshal(stored.EncryptedContent, &content); err != nil {
 		t.Fatal(err)
 	}
-	if content.WebhookID != env.id || len(content.Embeds) != 1 || content.Embeds[0].Title != "[Hello-World:master] 1 new commit" {
+	if content.WebhookID != env.id || len(content.Embeds) != 1 || content.Embeds[0].Title != "1 new commit" ||
+		content.Embeds[0].Footer != "Codertocat/Hello-World · master" || content.Embeds[0].Icon != "commit" ||
+		content.Embeds[0].Author == nil || content.Embeds[0].Author.GitHubUserID != 21031067 || content.Source != "github" {
 		t.Errorf("unexpected content: %+v", content)
 	}
 
@@ -274,7 +276,7 @@ func TestGitHubWebhookPingAndIgnoredEvents(t *testing.T) {
 	for _, tc := range []struct {
 		event, fixture, summary string
 	}{
-		{"ping", "ping.json", "ping · ok"},
+		{"ping", "ping.json", "ping · ok · Octocoders/Hello-World"},
 		{"workflow_run", "workflow_run.completed.json", "workflow_run.completed · ignored (success)"},
 		{"fork", "star.created.json", "fork · ignored"},
 	} {
@@ -460,5 +462,42 @@ func TestGitHubWebhookDeliveryLogIsBounded(t *testing.T) {
 	}
 	if got := utf8.RuneCountInString(env.hooks.lastDelivery(t).RequestBodyPreview); got > githubMaxSummaryRunes {
 		t.Errorf("summary is %d runes, want at most %d", got, githubMaxSummaryRunes)
+	}
+}
+
+// A generic webhook can set an embed's icon and footer, but not a GitHub
+// avatar ID or the GitHub source: those are the GitHub path's.
+func TestGenericWebhookCannotClaimGitHubAvatar(t *testing.T) {
+	env := setupGitHubWebhookTest(t, "")
+	body := []byte(`{"embeds":[{"title":"Deploy","icon":"success","footer":"api · prod",
+		"author":{"name":"octocat","github_user_id":583231}}],"source":"github"}`)
+	resp, err := http.Post(fmt.Sprintf("%s/webhooks/%s/%s", env.srv.URL, env.id, env.token), "application/json", bytes.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status %d", resp.StatusCode)
+	}
+	var content webhookMessageContent
+	if err := json.Unmarshal(env.messages.messages[testChannelID][0].EncryptedContent, &content); err != nil {
+		t.Fatal(err)
+	}
+	e := content.Embeds[0]
+	if e.Icon != "success" || e.Footer != "api · prod" {
+		t.Errorf("icon %q footer %q, want them kept", e.Icon, e.Footer)
+	}
+	if e.Author == nil || e.Author.GitHubUserID != 0 || content.Source != "" {
+		t.Errorf("generic webhook set author %+v source %q", e.Author, content.Source)
+	}
+
+	bad := []byte(`{"embeds":[{"title":"x","icon":"https://e.com/a.png"}]}`)
+	resp, err = http.Post(fmt.Sprintf("%s/webhooks/%s/%s", env.srv.URL, env.id, env.token), "application/json", bytes.NewReader(bad))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("unknown icon: status %d, want 400", resp.StatusCode)
 	}
 }

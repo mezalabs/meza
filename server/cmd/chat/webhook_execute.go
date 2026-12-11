@@ -35,6 +35,7 @@ const (
 	webhookMaxBodySize        = maxEncryptedContentSize // 64KB, same as messages
 	webhookDeliveryKeepCount  = 25
 	webhookMaxAuthorNameLen   = 256
+	webhookMaxFooterLen       = 256
 	// Trim a webhook's delivery log on about one delivery in this many.
 	webhookDeliveryCleanupEvery = 10
 )
@@ -45,6 +46,9 @@ type webhookExecuteRequest struct {
 	Username  string         `json:"username,omitempty"`
 	AvatarURL string         `json:"avatar_url,omitempty"`
 	Embeds    []webhookEmbed `json:"embeds,omitempty"`
+
+	// source is set by the GitHub path ("github"); senders can't set it.
+	source string
 }
 
 type webhookEmbed struct {
@@ -54,12 +58,34 @@ type webhookEmbed struct {
 	Color       *uint32             `json:"color,omitempty"` // nil = no color, 0 = black
 	Author      *webhookEmbedAuthor `json:"author,omitempty"`
 	Fields      []webhookEmbedField `json:"fields,omitempty"`
+	// Icon names a status glyph from webhookEmbedIcons; the client draws it
+	// in the embed's color.
+	Icon string `json:"icon,omitempty"`
+	// Footer is plain text shown small under the embed (not markdown).
+	Footer string `json:"footer,omitempty"`
 }
 
 type webhookEmbedAuthor struct {
 	Name    string `json:"name"`
 	IconURL string `json:"icon_url,omitempty"`
 	URL     string `json:"url,omitempty"`
+	// GitHubUserID is the author's numeric GitHub user ID. Readers' clients
+	// load the avatar from Meza's media service
+	// (/media/ext/github-avatar/{id}), never from GitHub. Only the GitHub
+	// path sets it; it is cleared from generic requests.
+	GitHubUserID uint64 `json:"github_user_id,omitempty"`
+}
+
+// webhookEmbedIcons is the fixed vocabulary of embed icons.
+var webhookEmbedIcons = map[string]bool{
+	// GitHub events
+	"commit": true, "branch": true, "tag": true, "deleted": true,
+	"pull_request": true, "pull_request_draft": true, "pull_request_closed": true, "merged": true,
+	"issue": true, "issue_closed": true, "issue_not_planned": true,
+	"comment": true, "approved": true, "changes_requested": true, "review": true,
+	"release": true, "star": true,
+	// General status
+	"success": true, "failure": true, "warning": true, "info": true,
 }
 
 type webhookEmbedField struct {
@@ -76,7 +102,13 @@ type webhookMessageContent struct {
 	AvatarURL   string         `json:"avatar_url,omitempty"`
 	Content     string         `json:"content,omitempty"`
 	Embeds      []webhookEmbed `json:"embeds,omitempty"`
+	// Source is "github" for messages formatted from GitHub events.
+	Source string `json:"source,omitempty"`
 }
+
+// webhookBadTokenLogPerMinute caps how many wrong-token requests are logged
+// per webhook per minute.
+const webhookBadTokenLogPerMinute = 10
 
 // handleWebhookExecute handles POST /webhooks/{webhookID}/{token}.
 func (s *chatService) handleWebhookExecute(w http.ResponseWriter, r *http.Request) {
@@ -136,6 +168,13 @@ func (s *chatService) handleWebhookExecute(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
+	// Avatars by GitHub user ID are for GitHub's own events.
+	for i := range req.Embeds {
+		if req.Embeds[i].Author != nil {
+			req.Embeds[i].Author.GitHubUserID = 0
+		}
+	}
+
 	if err := validateWebhookPayload(&req); err != nil {
 		s.logDelivery(r.Context(), webhookID, false, "invalid_payload", truncateString(string(body), 500), sourceIP, "", time.Since(start))
 		writeWebhookError(w, http.StatusBadRequest, "invalid_payload", err.Error())
@@ -159,6 +198,7 @@ func (s *chatService) handleWebhookExecute(w http.ResponseWriter, r *http.Reques
 // authenticateWebhook looks up a webhook and checks the URL token in constant
 // time. On failure it has already written the error response.
 func (s *chatService) authenticateWebhook(w http.ResponseWriter, r *http.Request, webhookID, submittedToken string) (*models.Webhook, bool) {
+	start := time.Now()
 	webhook, err := s.webhookStore.GetWebhookWithToken(r.Context(), webhookID)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
@@ -172,6 +212,12 @@ func (s *chatService) authenticateWebhook(w http.ResponseWriter, r *http.Request
 
 	submittedHash := store.HashWebhookToken(submittedToken)
 	if subtle.ConstantTimeCompare(submittedHash, webhook.TokenHash) != 1 {
+		// Logged so settings can say an old or wrong URL is in use. Capped
+		// per webhook, so someone who knows only the webhook ID can't flush
+		// its real deliveries out of the log.
+		if s.checkRateLimit(r.Context(), "webhook_badtoken", webhookID, 60, webhookBadTokenLogPerMinute) == nil {
+			s.logDelivery(r.Context(), webhookID, false, "invalid_token", "", webhookClientIP(r), "", time.Since(start))
+		}
 		writeWebhookError(w, http.StatusUnauthorized, "invalid_token", "invalid webhook token")
 		return nil, false
 	}
@@ -197,6 +243,7 @@ func (s *chatService) postWebhookMessage(ctx context.Context, webhook *models.We
 		AvatarURL:   avatarURL,
 		Content:     req.Content,
 		Embeds:      req.Embeds,
+		Source:      req.source,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("marshal content: %w", err)
@@ -231,7 +278,7 @@ func (s *chatService) postWebhookMessage(ctx context.Context, webhook *models.We
 	return msg, nil
 }
 
-func (s *chatService) logDelivery(ctx context.Context, webhookID string, success bool, errorCode, bodyPreview, sourceIP, messageID string, latency time.Duration) {
+func (s *chatService) logDelivery(ctx context.Context, webhookID string, success bool, errorCode, bodyPreview, sourceIP, messageID string, latency time.Duration) *models.WebhookDelivery {
 	delivery := &models.WebhookDelivery{
 		ID:                 models.NewID(),
 		WebhookID:          webhookID,
@@ -251,7 +298,7 @@ func (s *chatService) logDelivery(ctx context.Context, webhookID string, success
 	// delivery, ignored ones included, so trim on a sample rather than after
 	// each insert; ListDeliveries returns the newest 25 either way.
 	if rand.IntN(webhookDeliveryCleanupEvery) != 0 {
-		return
+		return delivery
 	}
 	go func() {
 		cleanCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -260,6 +307,7 @@ func (s *chatService) logDelivery(ctx context.Context, webhookID string, success
 			slog.Warn("cleanup old deliveries", "err", err, "webhook_id", webhookID)
 		}
 	}()
+	return delivery
 }
 
 // validateExternalURL validates that a URL is a well-formed HTTPS URL.
@@ -348,6 +396,15 @@ func validateWebhookPayload(req *webhookExecuteRequest) error {
 		}
 		if embed.Color != nil && *embed.Color > 0xFFFFFF {
 			return fmt.Errorf("embed[%d].color must be a 24-bit RGB value", i)
+		}
+		if embed.Icon != "" && !webhookEmbedIcons[embed.Icon] {
+			return fmt.Errorf("embed[%d].icon %q is not a known icon", i, truncateString(embed.Icon, 32))
+		}
+		if utf8.RuneCountInString(embed.Footer) > webhookMaxFooterLen {
+			return fmt.Errorf("embed[%d].footer exceeds %d characters", i, webhookMaxFooterLen)
+		}
+		if strings.ContainsRune(embed.Footer, 0) {
+			return fmt.Errorf("embed[%d].footer contains invalid characters", i)
 		}
 
 		// Author validation.

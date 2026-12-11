@@ -143,6 +143,66 @@ func (MessageType) EnumDescriptor() ([]byte, []int) {
 	return file_meza_v1_models_proto_rawDescGZIP(), []int{1}
 }
 
+// What became of a delivery.
+type WebhookDeliveryOutcome int32
+
+const (
+	WebhookDeliveryOutcome_WEBHOOK_DELIVERY_OUTCOME_UNSPECIFIED WebhookDeliveryOutcome = 0
+	// Accepted and posted to the channel.
+	WebhookDeliveryOutcome_WEBHOOK_DELIVERY_OUTCOME_POSTED WebhookDeliveryOutcome = 1
+	// Accepted, but Meza doesn't post this event.
+	WebhookDeliveryOutcome_WEBHOOK_DELIVERY_OUTCOME_IGNORED WebhookDeliveryOutcome = 2
+	// Rejected: error_code says why.
+	WebhookDeliveryOutcome_WEBHOOK_DELIVERY_OUTCOME_FAILED WebhookDeliveryOutcome = 3
+	// A connection check: GitHub's ping or a test sent from settings.
+	WebhookDeliveryOutcome_WEBHOOK_DELIVERY_OUTCOME_TEST WebhookDeliveryOutcome = 4
+)
+
+// Enum value maps for WebhookDeliveryOutcome.
+var (
+	WebhookDeliveryOutcome_name = map[int32]string{
+		0: "WEBHOOK_DELIVERY_OUTCOME_UNSPECIFIED",
+		1: "WEBHOOK_DELIVERY_OUTCOME_POSTED",
+		2: "WEBHOOK_DELIVERY_OUTCOME_IGNORED",
+		3: "WEBHOOK_DELIVERY_OUTCOME_FAILED",
+		4: "WEBHOOK_DELIVERY_OUTCOME_TEST",
+	}
+	WebhookDeliveryOutcome_value = map[string]int32{
+		"WEBHOOK_DELIVERY_OUTCOME_UNSPECIFIED": 0,
+		"WEBHOOK_DELIVERY_OUTCOME_POSTED":      1,
+		"WEBHOOK_DELIVERY_OUTCOME_IGNORED":     2,
+		"WEBHOOK_DELIVERY_OUTCOME_FAILED":      3,
+		"WEBHOOK_DELIVERY_OUTCOME_TEST":        4,
+	}
+)
+
+func (x WebhookDeliveryOutcome) Enum() *WebhookDeliveryOutcome {
+	p := new(WebhookDeliveryOutcome)
+	*p = x
+	return p
+}
+
+func (x WebhookDeliveryOutcome) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (WebhookDeliveryOutcome) Descriptor() protoreflect.EnumDescriptor {
+	return file_meza_v1_models_proto_enumTypes[2].Descriptor()
+}
+
+func (WebhookDeliveryOutcome) Type() protoreflect.EnumType {
+	return &file_meza_v1_models_proto_enumTypes[2]
+}
+
+func (x WebhookDeliveryOutcome) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use WebhookDeliveryOutcome.Descriptor instead.
+func (WebhookDeliveryOutcome) EnumDescriptor() ([]byte, []int) {
+	return file_meza_v1_models_proto_rawDescGZIP(), []int{2}
+}
+
 type User struct {
 	state       protoimpl.MessageState `protogen:"open.v1"`
 	Id          string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -2433,8 +2493,13 @@ type Webhook struct {
 	// GitHub messages may include issue, pull request, comment, review and
 	// release body excerpts.
 	IncludeExcerpts bool `protobuf:"varint,10,opt,name=include_excerpts,json=includeExcerpts,proto3" json:"include_excerpts,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// The sender it was set up for: "generic" or "github".
+	Source string `protobuf:"bytes,11,opt,name=source,proto3" json:"source,omitempty"`
+	// The newest deliveries, newest first (at most 24). Only
+	// ListChannelWebhooks fills it.
+	RecentDeliveries []*WebhookDelivery `protobuf:"bytes,12,rep,name=recent_deliveries,json=recentDeliveries,proto3" json:"recent_deliveries,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *Webhook) Reset() {
@@ -2537,14 +2602,35 @@ func (x *Webhook) GetIncludeExcerpts() bool {
 	return false
 }
 
+func (x *Webhook) GetSource() string {
+	if x != nil {
+		return x.Source
+	}
+	return ""
+}
+
+func (x *Webhook) GetRecentDeliveries() []*WebhookDelivery {
+	if x != nil {
+		return x.RecentDeliveries
+	}
+	return nil
+}
+
 type WebhookEmbed struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Title         string                 `protobuf:"bytes,1,opt,name=title,proto3" json:"title,omitempty"`
-	Description   string                 `protobuf:"bytes,2,opt,name=description,proto3" json:"description,omitempty"` // supports markdown
-	Url           string                 `protobuf:"bytes,3,opt,name=url,proto3" json:"url,omitempty"`
-	Color         uint32                 `protobuf:"varint,4,opt,name=color,proto3" json:"color,omitempty"` // 24-bit RGB. 0 = black, absent = no color.
-	Fields        []*WebhookEmbedField   `protobuf:"bytes,5,rep,name=fields,proto3" json:"fields,omitempty"`
-	Author        *EmbedAuthor           `protobuf:"bytes,6,opt,name=author,proto3" json:"author,omitempty"` // optional author displayed at top of embed
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	Title       string                 `protobuf:"bytes,1,opt,name=title,proto3" json:"title,omitempty"`
+	Description string                 `protobuf:"bytes,2,opt,name=description,proto3" json:"description,omitempty"` // supports markdown
+	Url         string                 `protobuf:"bytes,3,opt,name=url,proto3" json:"url,omitempty"`
+	Color       uint32                 `protobuf:"varint,4,opt,name=color,proto3" json:"color,omitempty"` // 24-bit RGB. 0 = black, absent = no color.
+	Fields      []*WebhookEmbedField   `protobuf:"bytes,5,rep,name=fields,proto3" json:"fields,omitempty"`
+	Author      *EmbedAuthor           `protobuf:"bytes,6,opt,name=author,proto3" json:"author,omitempty"` // optional author displayed at top of embed
+	// Status glyph drawn in the embed's color. One of: commit, branch, tag,
+	// deleted, pull_request, pull_request_draft, pull_request_closed, merged,
+	// issue, issue_closed, issue_not_planned, comment, approved,
+	// changes_requested, review, release, star, success, failure, warning,
+	// info. Anything else is rejected.
+	Icon          string `protobuf:"bytes,7,opt,name=icon,proto3" json:"icon,omitempty"`
+	Footer        string `protobuf:"bytes,8,opt,name=footer,proto3" json:"footer,omitempty"` // plain text (not markdown), at most 256 characters
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2621,6 +2707,20 @@ func (x *WebhookEmbed) GetAuthor() *EmbedAuthor {
 	return nil
 }
 
+func (x *WebhookEmbed) GetIcon() string {
+	if x != nil {
+		return x.Icon
+	}
+	return ""
+}
+
+func (x *WebhookEmbed) GetFooter() string {
+	if x != nil {
+		return x.Footer
+	}
+	return ""
+}
+
 type WebhookEmbedField struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
@@ -2683,10 +2783,15 @@ func (x *WebhookEmbedField) GetInline() bool {
 
 // Author information displayed at the top of an embed.
 type EmbedAuthor struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	IconUrl       string                 `protobuf:"bytes,2,opt,name=icon_url,json=iconUrl,proto3" json:"icon_url,omitempty"`
-	Url           string                 `protobuf:"bytes,3,opt,name=url,proto3" json:"url,omitempty"`
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Name    string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	IconUrl string                 `protobuf:"bytes,2,opt,name=icon_url,json=iconUrl,proto3" json:"icon_url,omitempty"`
+	Url     string                 `protobuf:"bytes,3,opt,name=url,proto3" json:"url,omitempty"`
+	// The author's numeric GitHub user ID, set only on messages formatted from
+	// GitHub events (ignored when a generic webhook sends it). Clients load the
+	// avatar from the media service at /media/ext/github-avatar/{id}, never
+	// from GitHub.
+	GithubUserId  uint64 `protobuf:"varint,4,opt,name=github_user_id,json=githubUserId,proto3" json:"github_user_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2742,6 +2847,13 @@ func (x *EmbedAuthor) GetUrl() string {
 	return ""
 }
 
+func (x *EmbedAuthor) GetGithubUserId() uint64 {
+	if x != nil {
+		return x.GithubUserId
+	}
+	return 0
+}
+
 type WebhookDelivery struct {
 	state              protoimpl.MessageState `protogen:"open.v1"`
 	Id                 string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -2753,6 +2865,7 @@ type WebhookDelivery struct {
 	SourceIp           string                 `protobuf:"bytes,7,opt,name=source_ip,json=sourceIp,proto3" json:"source_ip,omitempty"`
 	LatencyMs          int32                  `protobuf:"varint,8,opt,name=latency_ms,json=latencyMs,proto3" json:"latency_ms,omitempty"`
 	CreatedAt          *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	Outcome            WebhookDeliveryOutcome `protobuf:"varint,10,opt,name=outcome,proto3,enum=meza.v1.WebhookDeliveryOutcome" json:"outcome,omitempty"`
 	unknownFields      protoimpl.UnknownFields
 	sizeCache          protoimpl.SizeCache
 }
@@ -2848,6 +2961,13 @@ func (x *WebhookDelivery) GetCreatedAt() *timestamppb.Timestamp {
 		return x.CreatedAt
 	}
 	return nil
+}
+
+func (x *WebhookDelivery) GetOutcome() WebhookDeliveryOutcome {
+	if x != nil {
+		return x.Outcome
+	}
+	return WebhookDeliveryOutcome_WEBHOOK_DELIVERY_OUTCOME_UNSPECIFIED
 }
 
 // PublicUser is a safe subset of User for broadcasting to other users.
@@ -3229,7 +3349,7 @@ const file_meza_v1_models_proto_rawDesc = "" +
 	"\x0f_leave_templateB\x10\n" +
 	"\x0e_kick_templateB\x0f\n" +
 	"\r_ban_templateB\x13\n" +
-	"\x11_timeout_template\"\xf6\x02\n" +
+	"\x11_timeout_template\"\xd5\x03\n" +
 	"\aWebhook\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
 	"\n" +
@@ -3246,22 +3366,27 @@ const file_meza_v1_models_proto_rawDesc = "" +
 	"updated_at\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\x12,\n" +
 	"\x12has_signing_secret\x18\t \x01(\bR\x10hasSigningSecret\x12)\n" +
 	"\x10include_excerpts\x18\n" +
-	" \x01(\bR\x0fincludeExcerpts\"\xd0\x01\n" +
+	" \x01(\bR\x0fincludeExcerpts\x12\x16\n" +
+	"\x06source\x18\v \x01(\tR\x06source\x12E\n" +
+	"\x11recent_deliveries\x18\f \x03(\v2\x18.meza.v1.WebhookDeliveryR\x10recentDeliveries\"\xfc\x01\n" +
 	"\fWebhookEmbed\x12\x14\n" +
 	"\x05title\x18\x01 \x01(\tR\x05title\x12 \n" +
 	"\vdescription\x18\x02 \x01(\tR\vdescription\x12\x10\n" +
 	"\x03url\x18\x03 \x01(\tR\x03url\x12\x14\n" +
 	"\x05color\x18\x04 \x01(\rR\x05color\x122\n" +
 	"\x06fields\x18\x05 \x03(\v2\x1a.meza.v1.WebhookEmbedFieldR\x06fields\x12,\n" +
-	"\x06author\x18\x06 \x01(\v2\x14.meza.v1.EmbedAuthorR\x06author\"U\n" +
+	"\x06author\x18\x06 \x01(\v2\x14.meza.v1.EmbedAuthorR\x06author\x12\x12\n" +
+	"\x04icon\x18\a \x01(\tR\x04icon\x12\x16\n" +
+	"\x06footer\x18\b \x01(\tR\x06footer\"U\n" +
 	"\x11WebhookEmbedField\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value\x12\x16\n" +
-	"\x06inline\x18\x03 \x01(\bR\x06inline\"N\n" +
+	"\x06inline\x18\x03 \x01(\bR\x06inline\"t\n" +
 	"\vEmbedAuthor\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x19\n" +
 	"\bicon_url\x18\x02 \x01(\tR\aiconUrl\x12\x10\n" +
-	"\x03url\x18\x03 \x01(\tR\x03url\"\xc1\x02\n" +
+	"\x03url\x18\x03 \x01(\tR\x03url\x12$\n" +
+	"\x0egithub_user_id\x18\x04 \x01(\x04R\fgithubUserId\"\xfc\x02\n" +
 	"\x0fWebhookDelivery\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
 	"\n" +
@@ -3276,7 +3401,9 @@ const file_meza_v1_models_proto_rawDesc = "" +
 	"\n" +
 	"latency_ms\x18\b \x01(\x05R\tlatencyMs\x129\n" +
 	"\n" +
-	"created_at\x18\t \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\"\xab\x02\n" +
+	"created_at\x18\t \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x129\n" +
+	"\aoutcome\x18\n" +
+	" \x01(\x0e2\x1f.meza.v1.WebhookDeliveryOutcomeR\aoutcome\"\xab\x02\n" +
 	"\n" +
 	"PublicUser\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1a\n" +
@@ -3304,7 +3431,13 @@ const file_meza_v1_models_proto_rawDesc = "" +
 	"\x1bMESSAGE_TYPE_CHANNEL_UPDATE\x10\x04\x12\x1d\n" +
 	"\x19MESSAGE_TYPE_KEY_ROTATION\x10\x05\x12\x18\n" +
 	"\x14MESSAGE_TYPE_WEBHOOK\x10\x06\x12\x1d\n" +
-	"\x19MESSAGE_TYPE_REPORT_FILED\x10\aB\x84\x01\n" +
+	"\x19MESSAGE_TYPE_REPORT_FILED\x10\a*\xd5\x01\n" +
+	"\x16WebhookDeliveryOutcome\x12(\n" +
+	"$WEBHOOK_DELIVERY_OUTCOME_UNSPECIFIED\x10\x00\x12#\n" +
+	"\x1fWEBHOOK_DELIVERY_OUTCOME_POSTED\x10\x01\x12$\n" +
+	" WEBHOOK_DELIVERY_OUTCOME_IGNORED\x10\x02\x12#\n" +
+	"\x1fWEBHOOK_DELIVERY_OUTCOME_FAILED\x10\x03\x12!\n" +
+	"\x1dWEBHOOK_DELIVERY_OUTCOME_TEST\x10\x04B\x84\x01\n" +
 	"\vcom.meza.v1B\vModelsProtoP\x01Z+github.com/mezalabs/meza/gen/meza/v1;mezav1\xa2\x02\x03MXX\xaa\x02\aMeza.V1\xca\x02\aMeza\\V1\xe2\x02\x13Meza\\V1\\GPBMetadata\xea\x02\bMeza::V1b\x06proto3"
 
 var (
@@ -3319,81 +3452,84 @@ func file_meza_v1_models_proto_rawDescGZIP() []byte {
 	return file_meza_v1_models_proto_rawDescData
 }
 
-var file_meza_v1_models_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
+var file_meza_v1_models_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
 var file_meza_v1_models_proto_msgTypes = make([]protoimpl.MessageInfo, 29)
 var file_meza_v1_models_proto_goTypes = []any{
 	(ChannelType)(0),                  // 0: meza.v1.ChannelType
 	(MessageType)(0),                  // 1: meza.v1.MessageType
-	(*User)(nil),                      // 2: meza.v1.User
-	(*UserConnection)(nil),            // 3: meza.v1.UserConnection
-	(*Server)(nil),                    // 4: meza.v1.Server
-	(*Channel)(nil),                   // 5: meza.v1.Channel
-	(*ChannelGroup)(nil),              // 6: meza.v1.ChannelGroup
-	(*PermissionOverride)(nil),        // 7: meza.v1.PermissionOverride
-	(*DMChannel)(nil),                 // 8: meza.v1.DMChannel
-	(*Message)(nil),                   // 9: meza.v1.Message
-	(*LinkEmbed)(nil),                 // 10: meza.v1.LinkEmbed
-	(*Attachment)(nil),                // 11: meza.v1.Attachment
-	(*Member)(nil),                    // 12: meza.v1.Member
-	(*Role)(nil),                      // 13: meza.v1.Role
-	(*Ban)(nil),                       // 14: meza.v1.Ban
-	(*Invite)(nil),                    // 15: meza.v1.Invite
-	(*PinnedMessage)(nil),             // 16: meza.v1.PinnedMessage
-	(*CustomEmoji)(nil),               // 17: meza.v1.CustomEmoji
-	(*SoundboardSound)(nil),           // 18: meza.v1.SoundboardSound
-	(*AuditLogEntry)(nil),             // 19: meza.v1.AuditLogEntry
-	(*Reaction)(nil),                  // 20: meza.v1.Reaction
-	(*ReactionGroup)(nil),             // 21: meza.v1.ReactionGroup
-	(*ReadState)(nil),                 // 22: meza.v1.ReadState
-	(*AudioPreferences)(nil),          // 23: meza.v1.AudioPreferences
-	(*ServerSystemMessageConfig)(nil), // 24: meza.v1.ServerSystemMessageConfig
-	(*Webhook)(nil),                   // 25: meza.v1.Webhook
-	(*WebhookEmbed)(nil),              // 26: meza.v1.WebhookEmbed
-	(*WebhookEmbedField)(nil),         // 27: meza.v1.WebhookEmbedField
-	(*EmbedAuthor)(nil),               // 28: meza.v1.EmbedAuthor
-	(*WebhookDelivery)(nil),           // 29: meza.v1.WebhookDelivery
-	(*PublicUser)(nil),                // 30: meza.v1.PublicUser
-	(*timestamppb.Timestamp)(nil),     // 31: google.protobuf.Timestamp
+	(WebhookDeliveryOutcome)(0),       // 2: meza.v1.WebhookDeliveryOutcome
+	(*User)(nil),                      // 3: meza.v1.User
+	(*UserConnection)(nil),            // 4: meza.v1.UserConnection
+	(*Server)(nil),                    // 5: meza.v1.Server
+	(*Channel)(nil),                   // 6: meza.v1.Channel
+	(*ChannelGroup)(nil),              // 7: meza.v1.ChannelGroup
+	(*PermissionOverride)(nil),        // 8: meza.v1.PermissionOverride
+	(*DMChannel)(nil),                 // 9: meza.v1.DMChannel
+	(*Message)(nil),                   // 10: meza.v1.Message
+	(*LinkEmbed)(nil),                 // 11: meza.v1.LinkEmbed
+	(*Attachment)(nil),                // 12: meza.v1.Attachment
+	(*Member)(nil),                    // 13: meza.v1.Member
+	(*Role)(nil),                      // 14: meza.v1.Role
+	(*Ban)(nil),                       // 15: meza.v1.Ban
+	(*Invite)(nil),                    // 16: meza.v1.Invite
+	(*PinnedMessage)(nil),             // 17: meza.v1.PinnedMessage
+	(*CustomEmoji)(nil),               // 18: meza.v1.CustomEmoji
+	(*SoundboardSound)(nil),           // 19: meza.v1.SoundboardSound
+	(*AuditLogEntry)(nil),             // 20: meza.v1.AuditLogEntry
+	(*Reaction)(nil),                  // 21: meza.v1.Reaction
+	(*ReactionGroup)(nil),             // 22: meza.v1.ReactionGroup
+	(*ReadState)(nil),                 // 23: meza.v1.ReadState
+	(*AudioPreferences)(nil),          // 24: meza.v1.AudioPreferences
+	(*ServerSystemMessageConfig)(nil), // 25: meza.v1.ServerSystemMessageConfig
+	(*Webhook)(nil),                   // 26: meza.v1.Webhook
+	(*WebhookEmbed)(nil),              // 27: meza.v1.WebhookEmbed
+	(*WebhookEmbedField)(nil),         // 28: meza.v1.WebhookEmbedField
+	(*EmbedAuthor)(nil),               // 29: meza.v1.EmbedAuthor
+	(*WebhookDelivery)(nil),           // 30: meza.v1.WebhookDelivery
+	(*PublicUser)(nil),                // 31: meza.v1.PublicUser
+	(*timestamppb.Timestamp)(nil),     // 32: google.protobuf.Timestamp
 }
 var file_meza_v1_models_proto_depIdxs = []int32{
-	31, // 0: meza.v1.User.created_at:type_name -> google.protobuf.Timestamp
-	23, // 1: meza.v1.User.audio_preferences:type_name -> meza.v1.AudioPreferences
-	3,  // 2: meza.v1.User.connections:type_name -> meza.v1.UserConnection
-	31, // 3: meza.v1.Server.created_at:type_name -> google.protobuf.Timestamp
+	32, // 0: meza.v1.User.created_at:type_name -> google.protobuf.Timestamp
+	24, // 1: meza.v1.User.audio_preferences:type_name -> meza.v1.AudioPreferences
+	4,  // 2: meza.v1.User.connections:type_name -> meza.v1.UserConnection
+	32, // 3: meza.v1.Server.created_at:type_name -> google.protobuf.Timestamp
 	0,  // 4: meza.v1.Channel.type:type_name -> meza.v1.ChannelType
-	31, // 5: meza.v1.Channel.created_at:type_name -> google.protobuf.Timestamp
-	31, // 6: meza.v1.ChannelGroup.created_at:type_name -> google.protobuf.Timestamp
-	5,  // 7: meza.v1.DMChannel.channel:type_name -> meza.v1.Channel
-	2,  // 8: meza.v1.DMChannel.participants:type_name -> meza.v1.User
-	11, // 9: meza.v1.Message.attachments:type_name -> meza.v1.Attachment
-	31, // 10: meza.v1.Message.created_at:type_name -> google.protobuf.Timestamp
-	31, // 11: meza.v1.Message.edited_at:type_name -> google.protobuf.Timestamp
-	10, // 12: meza.v1.Message.embeds:type_name -> meza.v1.LinkEmbed
+	32, // 5: meza.v1.Channel.created_at:type_name -> google.protobuf.Timestamp
+	32, // 6: meza.v1.ChannelGroup.created_at:type_name -> google.protobuf.Timestamp
+	6,  // 7: meza.v1.DMChannel.channel:type_name -> meza.v1.Channel
+	3,  // 8: meza.v1.DMChannel.participants:type_name -> meza.v1.User
+	12, // 9: meza.v1.Message.attachments:type_name -> meza.v1.Attachment
+	32, // 10: meza.v1.Message.created_at:type_name -> google.protobuf.Timestamp
+	32, // 11: meza.v1.Message.edited_at:type_name -> google.protobuf.Timestamp
+	11, // 12: meza.v1.Message.embeds:type_name -> meza.v1.LinkEmbed
 	1,  // 13: meza.v1.Message.type:type_name -> meza.v1.MessageType
-	31, // 14: meza.v1.Member.joined_at:type_name -> google.protobuf.Timestamp
-	31, // 15: meza.v1.Member.timed_out_until:type_name -> google.protobuf.Timestamp
-	31, // 16: meza.v1.Member.onboarding_completed_at:type_name -> google.protobuf.Timestamp
-	31, // 17: meza.v1.Member.rules_acknowledged_at:type_name -> google.protobuf.Timestamp
-	31, // 18: meza.v1.Ban.created_at:type_name -> google.protobuf.Timestamp
-	31, // 19: meza.v1.Invite.expires_at:type_name -> google.protobuf.Timestamp
-	31, // 20: meza.v1.Invite.created_at:type_name -> google.protobuf.Timestamp
-	9,  // 21: meza.v1.PinnedMessage.message:type_name -> meza.v1.Message
-	31, // 22: meza.v1.PinnedMessage.pinned_at:type_name -> google.protobuf.Timestamp
-	31, // 23: meza.v1.CustomEmoji.created_at:type_name -> google.protobuf.Timestamp
-	31, // 24: meza.v1.SoundboardSound.created_at:type_name -> google.protobuf.Timestamp
-	31, // 25: meza.v1.AuditLogEntry.created_at:type_name -> google.protobuf.Timestamp
-	31, // 26: meza.v1.Reaction.created_at:type_name -> google.protobuf.Timestamp
-	17, // 27: meza.v1.Reaction.custom_emoji:type_name -> meza.v1.CustomEmoji
-	31, // 28: meza.v1.Webhook.created_at:type_name -> google.protobuf.Timestamp
-	31, // 29: meza.v1.Webhook.updated_at:type_name -> google.protobuf.Timestamp
-	27, // 30: meza.v1.WebhookEmbed.fields:type_name -> meza.v1.WebhookEmbedField
-	28, // 31: meza.v1.WebhookEmbed.author:type_name -> meza.v1.EmbedAuthor
-	31, // 32: meza.v1.WebhookDelivery.created_at:type_name -> google.protobuf.Timestamp
-	33, // [33:33] is the sub-list for method output_type
-	33, // [33:33] is the sub-list for method input_type
-	33, // [33:33] is the sub-list for extension type_name
-	33, // [33:33] is the sub-list for extension extendee
-	0,  // [0:33] is the sub-list for field type_name
+	32, // 14: meza.v1.Member.joined_at:type_name -> google.protobuf.Timestamp
+	32, // 15: meza.v1.Member.timed_out_until:type_name -> google.protobuf.Timestamp
+	32, // 16: meza.v1.Member.onboarding_completed_at:type_name -> google.protobuf.Timestamp
+	32, // 17: meza.v1.Member.rules_acknowledged_at:type_name -> google.protobuf.Timestamp
+	32, // 18: meza.v1.Ban.created_at:type_name -> google.protobuf.Timestamp
+	32, // 19: meza.v1.Invite.expires_at:type_name -> google.protobuf.Timestamp
+	32, // 20: meza.v1.Invite.created_at:type_name -> google.protobuf.Timestamp
+	10, // 21: meza.v1.PinnedMessage.message:type_name -> meza.v1.Message
+	32, // 22: meza.v1.PinnedMessage.pinned_at:type_name -> google.protobuf.Timestamp
+	32, // 23: meza.v1.CustomEmoji.created_at:type_name -> google.protobuf.Timestamp
+	32, // 24: meza.v1.SoundboardSound.created_at:type_name -> google.protobuf.Timestamp
+	32, // 25: meza.v1.AuditLogEntry.created_at:type_name -> google.protobuf.Timestamp
+	32, // 26: meza.v1.Reaction.created_at:type_name -> google.protobuf.Timestamp
+	18, // 27: meza.v1.Reaction.custom_emoji:type_name -> meza.v1.CustomEmoji
+	32, // 28: meza.v1.Webhook.created_at:type_name -> google.protobuf.Timestamp
+	32, // 29: meza.v1.Webhook.updated_at:type_name -> google.protobuf.Timestamp
+	30, // 30: meza.v1.Webhook.recent_deliveries:type_name -> meza.v1.WebhookDelivery
+	28, // 31: meza.v1.WebhookEmbed.fields:type_name -> meza.v1.WebhookEmbedField
+	29, // 32: meza.v1.WebhookEmbed.author:type_name -> meza.v1.EmbedAuthor
+	32, // 33: meza.v1.WebhookDelivery.created_at:type_name -> google.protobuf.Timestamp
+	2,  // 34: meza.v1.WebhookDelivery.outcome:type_name -> meza.v1.WebhookDeliveryOutcome
+	35, // [35:35] is the sub-list for method output_type
+	35, // [35:35] is the sub-list for method input_type
+	35, // [35:35] is the sub-list for extension type_name
+	35, // [35:35] is the sub-list for extension extendee
+	0,  // [0:35] is the sub-list for field type_name
 }
 
 func init() { file_meza_v1_models_proto_init() }
@@ -3411,7 +3547,7 @@ func file_meza_v1_models_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_meza_v1_models_proto_rawDesc), len(file_meza_v1_models_proto_rawDesc)),
-			NumEnums:      2,
+			NumEnums:      3,
 			NumMessages:   29,
 			NumExtensions: 0,
 			NumServices:   0,

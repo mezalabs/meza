@@ -107,3 +107,39 @@ describe('getMediaURL', () => {
     expect(getMediaURL('att1', true)).toBe('/media/att1/thumb');
   });
 });
+
+// ---------------------------------------------------------------------------
+// getGitHubAvatarURL (synchronous helper)
+// ---------------------------------------------------------------------------
+describe('getGitHubAvatarURL', () => {
+  it('builds the media path from a numeric ID', async () => {
+    const { getGitHubAvatarURL } = await import('./media.ts');
+    expect(getGitHubAvatarURL(583231)).toBe('/media/ext/github-avatar/583231');
+    expect(getGitHubAvatarURL('21031067')).toBe(
+      '/media/ext/github-avatar/21031067',
+    );
+  });
+
+  it('rejects anything that is not a positive decimal ID', async () => {
+    const { getGitHubAvatarURL } = await import('./media.ts');
+    for (const bad of [
+      undefined,
+      null,
+      0,
+      -1,
+      1.5,
+      Number.MAX_SAFE_INTEGER + 2,
+      '',
+      '0',
+      '01',
+      '1a',
+      '../1',
+      '1/2',
+      'https://avatars.githubusercontent.com/u/1',
+      '1234567890123',
+      {},
+    ]) {
+      expect(getGitHubAvatarURL(bad)).toBeUndefined();
+    }
+  });
+});

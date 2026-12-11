@@ -2,13 +2,16 @@
   "content": "",
   "embeds": [
     {
-      "title": "[Hello-World] New tag created: simple-tag",
+      "title": "New tag created: simple-tag",
       "url": "https://github.com/Codertocat/Hello-World/tree/simple-tag",
       "color": 616922,
       "author": {
         "name": "Codertocat",
-        "url": "https://github.com/Codertocat"
-      }
+        "url": "https://github.com/Codertocat",
+        "github_user_id": 21031067
+      },
+      "icon": "tag",
+      "footer": "Codertocat/Hello-World"
     }
   ]
 }

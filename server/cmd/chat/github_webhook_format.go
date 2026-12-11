@@ -18,7 +18,8 @@ import (
 // carries only what the alert needs. Issue, pull request, comment, review and
 // release bodies are left out unless the webhook opts in to excerpts. No image
 // URLs are set: GitHub-hosted avatars would make every reader's client fetch
-// from GitHub.
+// from GitHub. The author carries the sender's numeric user ID instead, and
+// readers load the avatar through Meza's media service.
 
 // Embed colors (GitHub's Primer palette).
 const (
@@ -62,6 +63,9 @@ type ghPayload struct {
 	Action     string        `json:"action"`
 	Sender     *ghUser       `json:"sender"`
 	Repository *ghRepository `json:"repository"`
+	// Organization is set on organization webhooks, which may carry no
+	// repository (ping).
+	Organization *ghUser `json:"organization"`
 
 	// push; create and delete reuse Ref (as a short name) and RefType.
 	Ref     string     `json:"ref"`
@@ -85,6 +89,7 @@ type ghPayload struct {
 }
 
 type ghUser struct {
+	ID      uint64 `json:"id"`
 	Login   string `json:"login"`
 	HTMLURL string `json:"html_url"`
 }
@@ -188,6 +193,14 @@ type ghApp struct {
 // Summary why it produces none.
 func formatGitHubEvent(event string, p *ghPayload, opts githubFormatOptions) githubFormatted {
 	if event == "ping" {
+		// Name what connected, so settings can say which repository or
+		// organization is sending.
+		switch {
+		case p.Repository != nil && p.Repository.FullName != "":
+			return githubFormatted{Summary: "ping · ok · " + cleanText(p.Repository.FullName)}
+		case p.Organization != nil && p.Organization.Login != "":
+			return githubFormatted{Summary: "ping · ok · " + cleanText(p.Organization.Login)}
+		}
 		return githubFormatted{Summary: "ping · ok"}
 	}
 	if p.Repository == nil || p.Repository.FullName == "" {
@@ -238,7 +251,7 @@ func posted(summary string, embed webhookEmbed) githubFormatted {
 	return githubFormatted{
 		Post:    true,
 		Summary: summary,
-		Message: webhookExecuteRequest{Embeds: []webhookEmbed{embed}},
+		Message: webhookExecuteRequest{Embeds: []webhookEmbed{embed}, source: "github"},
 	}
 }
 
@@ -251,6 +264,7 @@ func color(c uint32) *uint32 { return &c }
 func clampEmbed(e *webhookEmbed) {
 	e.Title = ellipsize(e.Title, webhookMaxTitleLen)
 	e.Description = ellipsize(e.Description, webhookMaxDescriptionLen)
+	e.Footer = ellipsize(e.Footer, webhookMaxFooterLen)
 	if e.Author != nil {
 		e.Author.Name = ellipsize(e.Author.Name, webhookMaxAuthorNameLen)
 	}
@@ -260,18 +274,29 @@ func clampEmbed(e *webhookEmbed) {
 	}
 }
 
-// newEmbed builds the embed shared by every event: "[repo] title" linking to
-// url, with the sender as author.
-func newEmbed(repo string, title, link string, c uint32, sender *ghUser) webhookEmbed {
+// newEmbed builds the embed shared by every event: title linking to url, an
+// icon in the event's color, the sender as author, and the repository (and
+// branch, when there is one) in the footer.
+func newEmbed(repo *ghRepository, branch, title, link string, c uint32, icon string, sender *ghUser) webhookEmbed {
+	footer := repo.FullName
+	if footer == "" {
+		footer = repo.Name
+	}
+	if branch != "" {
+		footer += " · " + branch
+	}
 	e := webhookEmbed{
-		Title: ellipsize(cleanText("["+repo+"] "+title), webhookMaxTitleLen),
-		URL:   safeURL(link),
-		Color: color(c),
+		Title:  ellipsize(cleanText(title), webhookMaxTitleLen),
+		URL:    safeURL(link),
+		Color:  color(c),
+		Icon:   icon,
+		Footer: ellipsize(singleLine(cleanText(footer)), webhookMaxFooterLen),
 	}
 	if sender != nil && sender.Login != "" {
 		e.Author = &webhookEmbedAuthor{
-			Name: ellipsize(cleanText(sender.Login), webhookMaxAuthorNameLen),
-			URL:  safeURL(sender.HTMLURL),
+			Name:         ellipsize(cleanText(sender.Login), webhookMaxAuthorNameLen),
+			URL:          safeURL(sender.HTMLURL),
+			GitHubUserID: sender.ID,
 		}
 	}
 	return e
@@ -280,7 +305,6 @@ func newEmbed(repo string, title, link string, c uint32, sender *ghUser) webhook
 // --- push ---
 
 func formatPush(_ string, p *ghPayload, _ githubFormatOptions) githubFormatted {
-	repo := p.Repository.Name
 	if strings.HasPrefix(p.Ref, "refs/tags/") {
 		return ignored("push", "", "tag; use the create or release event")
 	}
@@ -303,7 +327,7 @@ func formatPush(_ string, p *ghPayload, _ githubFormatOptions) githubFormatted {
 		title = fmt.Sprintf("%d new %s", n, plural(n, "commit", "commits"))
 	}
 
-	e := newEmbed(repo+":"+branch, title, p.Compare, ghColorBlue, p.Sender)
+	e := newEmbed(p.Repository, branch, title, p.Compare, ghColorBlue, "commit", p.Sender)
 
 	// List up to ghMaxPushCommits commits, stopping early if the next line
 	// would leave no room for the "…and N more" line under the limit.
@@ -352,29 +376,29 @@ func formatPullRequest(_ string, p *ghPayload, opts githubFormatOptions) githubF
 	if pr == nil {
 		return ignored("pull_request", p.Action, "no pull request")
 	}
-	var verb string
+	var verb, icon string
 	var c uint32
 	withBody := false
 	switch p.Action {
 	case "opened":
-		verb, c, withBody = "Pull request opened", ghColorGreen, true
+		verb, c, icon, withBody = "Pull request opened", ghColorGreen, "pull_request", true
 		if pr.Draft {
-			verb, c = "Draft pull request opened", ghColorGray
+			verb, c, icon = "Draft pull request opened", ghColorGray, "pull_request_draft"
 		}
 	case "ready_for_review":
-		verb, c, withBody = "Pull request ready for review", ghColorGreen, true
+		verb, c, icon, withBody = "Pull request ready for review", ghColorGreen, "pull_request", true
 	case "reopened":
-		verb, c = "Pull request reopened", ghColorGreen
+		verb, c, icon = "Pull request reopened", ghColorGreen, "pull_request"
 	case "closed":
-		verb, c = "Pull request closed", ghColorRed
+		verb, c, icon = "Pull request closed", ghColorRed, "pull_request_closed"
 		if pr.Merged {
-			verb, c = "Pull request merged", ghColorPurple
+			verb, c, icon = "Pull request merged", ghColorPurple, "merged"
 		}
 	default:
 		return ignored("pull_request", p.Action, "")
 	}
 
-	e := newEmbed(p.Repository.Name, fmt.Sprintf("%s: #%d %s", verb, pr.Number, pr.Title), pr.HTMLURL, c, p.Sender)
+	e := newEmbed(p.Repository, "", fmt.Sprintf("%s: #%d %s", verb, pr.Number, pr.Title), pr.HTMLURL, c, icon, p.Sender)
 
 	branches := cleanText(pr.Head.Ref + " → " + pr.Base.Ref)
 	if pr.Merged && pr.MergedBy != nil && pr.MergedBy.Login != "" {
@@ -408,24 +432,24 @@ func formatIssues(_ string, p *ghPayload, opts githubFormatOptions) githubFormat
 	if is == nil {
 		return ignored("issues", p.Action, "no issue")
 	}
-	var verb string
+	var verb, icon string
 	var c uint32
 	withBody := false
 	switch p.Action {
 	case "opened":
-		verb, c, withBody = "Issue opened", ghColorGreen, true
+		verb, c, icon, withBody = "Issue opened", ghColorGreen, "issue", true
 	case "reopened":
-		verb, c = "Issue reopened", ghColorGreen
+		verb, c, icon = "Issue reopened", ghColorGreen, "issue"
 	case "closed":
-		verb, c = "Issue closed", ghColorPurple
+		verb, c, icon = "Issue closed", ghColorPurple, "issue_closed"
 		if is.StateReason == "not_planned" {
-			verb, c = "Issue closed as not planned", ghColorGray
+			verb, c, icon = "Issue closed as not planned", ghColorGray, "issue_not_planned"
 		}
 	default:
 		return ignored("issues", p.Action, "")
 	}
 
-	e := newEmbed(p.Repository.Name, fmt.Sprintf("%s: #%d %s", verb, is.Number, is.Title), is.HTMLURL, c, p.Sender)
+	e := newEmbed(p.Repository, "", fmt.Sprintf("%s: #%d %s", verb, is.Number, is.Title), is.HTMLURL, c, icon, p.Sender)
 	if withBody && opts.IncludeExcerpts {
 		e.Description = excerpt(is.Body)
 	}
@@ -445,9 +469,9 @@ func formatIssueComment(_ string, p *ghPayload, opts githubFormatOptions) github
 	if p.Issue.PullRequest != nil {
 		kind = "pull request"
 	}
-	e := newEmbed(p.Repository.Name,
+	e := newEmbed(p.Repository, "",
 		fmt.Sprintf("New comment on %s #%d: %s", kind, p.Issue.Number, p.Issue.Title),
-		p.Comment.HTMLURL, ghColorGray, p.Sender)
+		p.Comment.HTMLURL, ghColorGray, "comment", p.Sender)
 	if opts.IncludeExcerpts {
 		e.Description = excerpt(p.Comment.Body)
 	}
@@ -464,24 +488,24 @@ func formatPullRequestReview(_ string, p *ghPayload, opts githubFormatOptions) g
 	if rv == nil || pr == nil {
 		return ignored("pull_request_review", p.Action, "no review or pull request")
 	}
-	var title string
+	var title, icon string
 	var c uint32
 	switch strings.ToLower(rv.State) {
 	case "approved":
-		title, c = fmt.Sprintf("✓ Pull request approved: #%d %s", pr.Number, pr.Title), ghColorGreen
+		title, c, icon = fmt.Sprintf("Pull request approved: #%d %s", pr.Number, pr.Title), ghColorGreen, "approved"
 	case "changes_requested":
-		title, c = fmt.Sprintf("✕ Changes requested: #%d %s", pr.Number, pr.Title), ghColorRed
+		title, c, icon = fmt.Sprintf("Changes requested: #%d %s", pr.Number, pr.Title), ghColorRed, "changes_requested"
 	case "commented":
 		// GitHub also sends a "commented" review for every batch of inline
 		// comments; only a review with a summary is worth a message.
 		if strings.TrimSpace(rv.Body) == "" {
 			return ignored("pull_request_review", p.Action, "comment-only review")
 		}
-		title, c = fmt.Sprintf("Review on #%d %s", pr.Number, pr.Title), ghColorGray
+		title, c, icon = fmt.Sprintf("Review on #%d %s", pr.Number, pr.Title), ghColorGray, "review"
 	default:
 		return ignored("pull_request_review", p.Action, "state "+rv.State)
 	}
-	e := newEmbed(p.Repository.Name, title, rv.HTMLURL, c, p.Sender)
+	e := newEmbed(p.Repository, "", title, rv.HTMLURL, c, icon, p.Sender)
 	if opts.IncludeExcerpts {
 		e.Description = excerpt(rv.Body)
 	}
@@ -508,7 +532,7 @@ func formatRelease(_ string, p *ghPayload, opts githubFormatOptions) githubForma
 	if r.Prerelease {
 		verb = "New pre-release published"
 	}
-	e := newEmbed(p.Repository.Name, verb+": "+name, r.HTMLURL, ghColorBlue, p.Sender)
+	e := newEmbed(p.Repository, "", verb+": "+name, r.HTMLURL, ghColorBlue, "release", p.Sender)
 	if opts.IncludeExcerpts {
 		e.Description = excerpt(r.Body)
 	}
@@ -550,9 +574,9 @@ func formatWorkflowRun(_ string, p *ghPayload, _ githubFormatOptions) githubForm
 		name = "Workflow"
 	}
 
-	e := newEmbed(p.Repository.Name,
-		fmt.Sprintf("✕ %s %s on %s", quoteName(name), what, run.HeadBranch),
-		run.HTMLURL, ghColorRed, p.Sender)
+	e := newEmbed(p.Repository, run.HeadBranch,
+		fmt.Sprintf("%s %s on %s", quoteName(name), what, run.HeadBranch),
+		run.HTMLURL, ghColorRed, "failure", p.Sender)
 	e.Description = headCommitLine(p.Repository, run.HeadCommit, run.HeadSHA)
 	if run.Event != "" {
 		e.Fields = append(e.Fields, webhookEmbedField{Name: "Event", Value: cleanText(run.Event), Inline: true})
@@ -585,9 +609,9 @@ func formatCheckSuite(_ string, p *ghPayload, _ githubFormatOptions) githubForma
 	if p.Repository.HTMLURL != "" && cs.HeadSHA != "" {
 		link = p.Repository.HTMLURL + "/commit/" + url.PathEscape(cs.HeadSHA) + "/checks"
 	}
-	e := newEmbed(p.Repository.Name,
-		fmt.Sprintf("✕ %s %s on %s", app, what, cs.HeadBranch),
-		link, ghColorRed, p.Sender)
+	e := newEmbed(p.Repository, cs.HeadBranch,
+		fmt.Sprintf("%s %s on %s", app, what, cs.HeadBranch),
+		link, ghColorRed, "failure", p.Sender)
 	e.Description = headCommitLine(p.Repository, cs.HeadCommit, cs.HeadSHA)
 	return posted(fmt.Sprintf("check_suite.completed · %s · %s", cleanText(cs.HeadBranch), cs.Conclusion), e)
 }
@@ -616,12 +640,12 @@ func formatRefChange(event string, p *ghPayload, _ githubFormatOptions) githubFo
 	}
 	summary := fmt.Sprintf("%s · %s %s", event, kind, cleanText(p.Ref))
 	if event == "create" {
-		e := newEmbed(p.Repository.Name, fmt.Sprintf("New %s created: %s", kind, p.Ref),
-			treeURL(p.Repository.HTMLURL, p.Ref), ghColorBlue, p.Sender)
+		e := newEmbed(p.Repository, "", fmt.Sprintf("New %s created: %s", kind, p.Ref),
+			treeURL(p.Repository.HTMLURL, p.Ref), ghColorBlue, kind, p.Sender)
 		return posted(summary, e)
 	}
 	title := strings.ToUpper(kind[:1]) + kind[1:] + " deleted: " + p.Ref
-	return posted(summary, newEmbed(p.Repository.Name, title, "", ghColorRed, p.Sender))
+	return posted(summary, newEmbed(p.Repository, "", title, "", ghColorRed, "deleted", p.Sender))
 }
 
 func treeURL(repoURL, ref string) string {
@@ -642,9 +666,9 @@ func formatStar(_ string, p *ghPayload, _ githubFormatOptions) githubFormatted {
 		return ignored("star", p.Action, "")
 	}
 	n := p.Repository.StargazersCount
-	e := newEmbed(p.Repository.Name,
+	e := newEmbed(p.Repository, "",
 		fmt.Sprintf("New star (%d %s)", n, plural(n, "star", "stars")),
-		p.Repository.HTMLURL, ghColorYellow, p.Sender)
+		p.Repository.HTMLURL, ghColorYellow, "star", p.Sender)
 	return posted("star.created", e)
 }
 
@@ -712,15 +736,274 @@ func safeURL(u string) string {
 	return u
 }
 
-// excerpt renders the first ghMaxExcerptRunes of a body as literal text. It
-// truncates before escaping, so a cut never splits an escape; escaping at most
-// doubles the length, well under webhookMaxDescriptionLen.
+// excerpt renders the first ghMaxExcerptRunes of a body as Markdown that keeps
+// its shape (see excerptMarkdown). It truncates before escaping, so a cut
+// never splits an escape; escaping at most doubles the length, well under
+// webhookMaxDescriptionLen.
 func excerpt(body string) string {
 	body = strings.TrimSpace(strings.ReplaceAll(body, "\r\n", "\n"))
 	if body == "" {
 		return ""
 	}
-	return md(ellipsize(body, ghMaxExcerptRunes))
+	return excerptMarkdown(cleanText(ellipsize(body, ghMaxExcerptRunes)))
+}
+
+// excerptMarkdown keeps the block structure of a GitHub body (headings,
+// lists, task boxes, quotes, thematic breaks and fenced code) and its
+// emphasis and code spans, and neutralises everything that could reach out
+// of the message: links, autolinks, images, raw HTML, entities and mentions.
+// Code is copied as is: markdown makes no links, HTML or mentions there.
+func excerptMarkdown(s string) string {
+	lines := strings.Split(s, "\n")
+	out := make([]string, 0, len(lines)+1)
+	fence := "" // the open fence's marker, while inside fenced code
+	for _, line := range lines {
+		if fence != "" {
+			out = append(out, line)
+			if closesFence(line, fence) {
+				fence = ""
+			}
+			continue
+		}
+		if marker, info, ok := opensFence(line); ok {
+			fence = marker
+			out = append(out, marker+info)
+			continue
+		}
+		if isThematicBreak(line) {
+			out = append(out, strings.TrimSpace(line))
+			continue
+		}
+		prefix, rest := blockPrefix(line)
+		out = append(out, prefix+inlineMarkdown(rest))
+	}
+	if fence != "" {
+		out = append(out, fence) // the cut fell inside a code block
+	}
+	return strings.Join(out, "\n")
+}
+
+// opensFence reports a fence opening of three or more backticks or tildes,
+// indented at most three spaces. The info string is kept only as a plain
+// language name.
+func opensFence(line string) (marker, info string, ok bool) {
+	t := strings.TrimLeft(line, " ")
+	if len(line)-len(t) > 3 || len(t) < 3 || (t[0] != '`' && t[0] != '~') {
+		return "", "", false
+	}
+	n := 0
+	for n < len(t) && t[n] == t[0] {
+		n++
+	}
+	if n < 3 {
+		return "", "", false
+	}
+	rest := strings.TrimSpace(t[n:])
+	if t[0] == '`' && strings.Contains(rest, "`") {
+		return "", "", false // an inline code span, not a fence
+	}
+	lang, _, _ := strings.Cut(rest, " ")
+	for _, r := range lang {
+		if !(r < utf8.RuneSelf && (unicode.IsLetter(r) || unicode.IsDigit(r) || r == '-' || r == '+' || r == '_' || r == '#')) {
+			lang = ""
+			break
+		}
+	}
+	return t[:n], lang, true
+}
+
+func closesFence(line, marker string) bool {
+	t := strings.TrimSpace(line)
+	if len(line)-len(strings.TrimLeft(line, " ")) > 3 || len(t) < len(marker) {
+		return false
+	}
+	for i := 0; i < len(t); i++ {
+		if t[i] != marker[0] {
+			return false
+		}
+	}
+	return true
+}
+
+// isThematicBreak matches "---", "***", "___" (three or more, spaces allowed).
+func isThematicBreak(line string) bool {
+	t := strings.TrimSpace(line)
+	if t == "" || (t[0] != '-' && t[0] != '*' && t[0] != '_') {
+		return false
+	}
+	n := 0
+	for i := 0; i < len(t); i++ {
+		switch t[i] {
+		case t[0]:
+			n++
+		case ' ', '\t':
+		default:
+			return false
+		}
+	}
+	return n >= 3
+}
+
+// blockPrefix splits a line into its block markers, kept as markdown
+// (indentation, "> " quotes, list bullets and numbers, task boxes, "#"
+// headings), and the inline text after them.
+func blockPrefix(line string) (prefix, rest string) {
+	i := 0
+	for i < len(line) && (line[i] == ' ' || line[i] == '\t') {
+		i++
+	}
+	indent := line[:i]
+	for {
+		if i < len(line) && line[i] == '>' {
+			i++
+			if i < len(line) && line[i] == ' ' {
+				i++
+			}
+			continue
+		}
+		if j := listMarkerEnd(line, i); j > 0 {
+			i = j
+			if k := taskBoxEnd(line, i); k > 0 {
+				i = k
+			}
+			continue
+		}
+		if j := headingEnd(line, i); j > 0 {
+			i = j
+		}
+		break
+	}
+	markers := line[len(indent):i]
+	// Four columns of indentation before plain text make an indented code
+	// block, which would show the escapes; keep it only before markers
+	// (nested lists).
+	if markers == "" && len(strings.ReplaceAll(indent, "\t", "    ")) >= 4 {
+		indent = ""
+	}
+	return indent + markers, line[i:]
+}
+
+// listMarkerEnd returns the index after a list marker ("- ", "* ", "+ ",
+// "1. ", "1) ") at i, or 0.
+func listMarkerEnd(line string, i int) int {
+	if i >= len(line) {
+		return 0
+	}
+	j := i
+	switch c := line[i]; {
+	case c == '-' || c == '*' || c == '+':
+		j++
+	case c >= '0' && c <= '9':
+		for j < len(line) && j-i < 9 && line[j] >= '0' && line[j] <= '9' {
+			j++
+		}
+		if j >= len(line) || (line[j] != '.' && line[j] != ')') {
+			return 0
+		}
+		j++
+	default:
+		return 0
+	}
+	if j < len(line) && (line[j] == ' ' || line[j] == '\t') {
+		return j + 1
+	}
+	return 0
+}
+
+// taskBoxEnd returns the index after a task box ("[ ] ", "[x] ") at i, or 0.
+func taskBoxEnd(line string, i int) int {
+	if i+4 <= len(line) && line[i] == '[' && strings.ContainsRune(" xX", rune(line[i+1])) && line[i+2] == ']' && line[i+3] == ' ' {
+		return i + 4
+	}
+	return 0
+}
+
+// headingEnd returns the index after an ATX heading marker ("# " to
+// "###### ") at i, or 0.
+func headingEnd(line string, i int) int {
+	j := i
+	for j < len(line) && line[j] == '#' {
+		j++
+	}
+	if n := j - i; n == 0 || n > 6 {
+		return 0
+	}
+	if j == len(line) {
+		return j
+	}
+	if line[j] == ' ' || line[j] == '\t' {
+		return j + 1
+	}
+	return 0
+}
+
+// inlineMarkdown escapes inline text so it renders literally, except for
+// emphasis (* _ ~) and code spans, which are copied as is. "@" is broken
+// with a word joiner (U+2060) so the client's mention parser never sees a
+// mention.
+func inlineMarkdown(s string) string {
+	var b strings.Builder
+	b.Grow(len(s) + len(s)/4)
+	for i := 0; i < len(s); {
+		c := s[i]
+		switch {
+		case c == '`':
+			n := runLength(s, i)
+			if end := closingTicks(s, i+n, n); end >= 0 {
+				b.WriteString(s[i : end+n])
+				i = end + n
+				continue
+			}
+			for range n {
+				b.WriteString("\\`")
+			}
+			i += n
+		case c == '@':
+			b.WriteString("@\u2060") // U+2060 WORD JOINER
+			i++
+		case c == '*' || c == '_' || c == '~':
+			b.WriteByte(c)
+			i++
+		case c < utf8.RuneSelf && (unicode.IsPunct(rune(c)) || unicode.IsSymbol(rune(c))):
+			b.WriteByte('\\')
+			b.WriteByte(c)
+			i++
+		default:
+			_, size := utf8.DecodeRuneInString(s[i:])
+			b.WriteString(s[i : i+size])
+			i += size
+		}
+	}
+	return b.String()
+}
+
+func runLength(s string, i int) int {
+	n := 0
+	for i+n < len(s) && s[i+n] == s[i] {
+		n++
+	}
+	return n
+}
+
+// closingTicks finds the next run of exactly n backticks from i, or -1.
+func closingTicks(s string, i, n int) int {
+	for i < len(s) {
+		if s[i] != '`' {
+			i++
+			continue
+		}
+		m := runLength(s, i)
+		if m == n {
+			return i
+		}
+		i += m
+	}
+	return -1
+}
+
+// singleLine joins lines with spaces, for one-line plain text.
+func singleLine(s string) string {
+	return strings.Join(strings.Fields(s), " ")
 }
 
 func firstLine(s string) string {

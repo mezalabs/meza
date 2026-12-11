@@ -486,6 +486,7 @@ type WebhookStorer interface {
 	// Delivery logs
 	InsertDelivery(ctx context.Context, delivery *models.WebhookDelivery) error
 	ListDeliveries(ctx context.Context, webhookID string, limit int) ([]*models.WebhookDelivery, error)
+	RecentDeliveries(ctx context.Context, webhookIDs []string, perWebhook int) (map[string][]*models.WebhookDelivery, error)
 	CleanupOldDeliveries(ctx context.Context, webhookID string, keepCount int) error
 }
 

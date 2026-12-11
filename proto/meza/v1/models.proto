@@ -315,6 +315,11 @@ message Webhook {
   // GitHub messages may include issue, pull request, comment, review and
   // release body excerpts.
   bool include_excerpts = 10;
+  // The sender it was set up for: "generic" or "github".
+  string source = 11;
+  // The newest deliveries, newest first (at most 24). Only
+  // ListChannelWebhooks fills it.
+  repeated WebhookDelivery recent_deliveries = 12;
 }
 
 message WebhookEmbed {
@@ -324,6 +329,13 @@ message WebhookEmbed {
   uint32 color = 4;        // 24-bit RGB. 0 = black, absent = no color.
   repeated WebhookEmbedField fields = 5;
   EmbedAuthor author = 6;  // optional author displayed at top of embed
+  // Status glyph drawn in the embed's color. One of: commit, branch, tag,
+  // deleted, pull_request, pull_request_draft, pull_request_closed, merged,
+  // issue, issue_closed, issue_not_planned, comment, approved,
+  // changes_requested, review, release, star, success, failure, warning,
+  // info. Anything else is rejected.
+  string icon = 7;
+  string footer = 8;  // plain text (not markdown), at most 256 characters
 }
 
 message WebhookEmbedField {
@@ -337,6 +349,11 @@ message EmbedAuthor {
   string name = 1;
   string icon_url = 2;
   string url = 3;
+  // The author's numeric GitHub user ID, set only on messages formatted from
+  // GitHub events (ignored when a generic webhook sends it). Clients load the
+  // avatar from the media service at /media/ext/github-avatar/{id}, never
+  // from GitHub.
+  uint64 github_user_id = 4;
 }
 
 message WebhookDelivery {
@@ -349,6 +366,20 @@ message WebhookDelivery {
   string source_ip = 7;
   int32 latency_ms = 8;
   google.protobuf.Timestamp created_at = 9;
+  WebhookDeliveryOutcome outcome = 10;
+}
+
+// What became of a delivery.
+enum WebhookDeliveryOutcome {
+  WEBHOOK_DELIVERY_OUTCOME_UNSPECIFIED = 0;
+  // Accepted and posted to the channel.
+  WEBHOOK_DELIVERY_OUTCOME_POSTED = 1;
+  // Accepted, but Meza doesn't post this event.
+  WEBHOOK_DELIVERY_OUTCOME_IGNORED = 2;
+  // Rejected: error_code says why.
+  WEBHOOK_DELIVERY_OUTCOME_FAILED = 3;
+  // A connection check: GitHub's ping or a test sent from settings.
+  WEBHOOK_DELIVERY_OUTCOME_TEST = 4;
 }
 
 // PublicUser is a safe subset of User for broadcasting to other users.

@@ -2,13 +2,16 @@
   "content": "",
   "embeds": [
     {
-      "title": "[Hello-World] Issue closed: #1 Spelling error in the README file",
+      "title": "Issue closed: #1 Spelling error in the README file",
       "url": "https://github.com/Codertocat/Hello-World/issues/1",
       "color": 8540383,
       "author": {
         "name": "Codertocat",
-        "url": "https://github.com/Codertocat"
-      }
+        "url": "https://github.com/Codertocat",
+        "github_user_id": 21031067
+      },
+      "icon": "issue_closed",
+      "footer": "Codertocat/Hello-World"
     }
   ]
 }

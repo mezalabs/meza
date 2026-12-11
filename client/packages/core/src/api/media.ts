@@ -325,6 +325,24 @@ export function getMediaURL(attachmentId: string, thumbnail = false): string {
 }
 
 /**
+ * URL of a GitHub user's avatar, served by Meza's media service (which
+ * fetches and caches it), so readers never load it from GitHub. Returns
+ * undefined unless the ID is a positive decimal integer.
+ */
+export function getGitHubAvatarURL(githubUserId: unknown): string | undefined {
+  const id =
+    typeof githubUserId === 'number' && Number.isSafeInteger(githubUserId)
+      ? String(githubUserId)
+      : typeof githubUserId === 'string'
+        ? githubUserId
+        : '';
+  if (!/^[1-9][0-9]{0,11}$/.test(id)) return undefined;
+  const url = `${getBaseUrl()}/media/ext/github-avatar/${id}`;
+  const token = useAuthStore.getState().accessToken;
+  return token ? `${url}?token=${encodeURIComponent(token)}` : url;
+}
+
+/**
  * Resolve a server/user icon URL.
  *
  * Icon URLs stored on Server objects may look like `/media/<attachmentId>`.

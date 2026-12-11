@@ -105,6 +105,7 @@ import { ReactionsDialog } from './ReactionsDialog.tsx';
 import { GroupedJoinMessage, SystemMessage } from './SystemMessage.tsx';
 import { TypingIndicator } from './TypingIndicator.tsx';
 import { WebhookMessage } from './WebhookMessage.tsx';
+import { continuesWebhookGroup } from './webhookContent.ts';
 
 type Message = MessageState['byChannel'][string][number];
 
@@ -830,6 +831,9 @@ export function ChannelView({
               if (hiddenIds.has(msg.id)) return null;
 
               const joinGroup = joinGroups.get(msg.id);
+              const prev = messages[idx - 1];
+              const afterUnreadDivider =
+                !!unreadSnapshot && prev?.id === unreadSnapshot.anchor;
 
               return (
                 <Fragment key={msg.id}>
@@ -856,6 +860,11 @@ export function ChannelView({
                   ) : (
                     <MessageItem
                       msg={msg}
+                      webhookGrouped={
+                        !afterUnreadDivider &&
+                        !hiddenIds.has(prev?.id ?? '') &&
+                        continuesWebhookGroup(prev, msg, MessageType.WEBHOOK)
+                      }
                       channelId={channelId}
                       currentUserId={currentUser?.id}
                       serverId={serverId}
@@ -1218,6 +1227,7 @@ const MessageItem = memo(function MessageItem({
   onReply,
   onJumpToMessage,
   canManageMessages,
+  webhookGrouped = false,
 }: {
   msg: Message;
   channelId: string;
@@ -1232,6 +1242,8 @@ const MessageItem = memo(function MessageItem({
   onReply: () => void;
   onJumpToMessage: (messageId: string) => void;
   canManageMessages: boolean;
+  /** A webhook message continuing the previous one's group. */
+  webhookGrouped?: boolean;
 }) {
   const isOwn = msg.authorId === currentUserId;
   const isPinned = usePinStore((s) => !!s.pinnedIds[msg.channelId]?.[msg.id]);
@@ -1592,6 +1604,7 @@ const MessageItem = memo(function MessageItem({
         encryptedContent={msg.encryptedContent}
         createdAt={msg.createdAt}
         serverId={serverId}
+        grouped={webhookGrouped}
       />
     );
   }

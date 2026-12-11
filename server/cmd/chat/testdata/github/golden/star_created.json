@@ -2,13 +2,16 @@
   "content": "",
   "embeds": [
     {
-      "title": "[Hello-World] New star (1 star)",
+      "title": "New star (1 star)",
       "url": "https://github.com/Codertocat/Hello-World",
       "color": 12551936,
       "author": {
         "name": "Codertocat",
-        "url": "https://github.com/Codertocat"
-      }
+        "url": "https://github.com/Codertocat",
+        "github_user_id": 21031067
+      },
+      "icon": "star",
+      "footer": "Codertocat/Hello-World"
     }
   ]
 }

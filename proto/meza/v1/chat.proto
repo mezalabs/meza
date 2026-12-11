@@ -111,6 +111,7 @@ service ChatService {
   rpc ListWebhookDeliveries(ListWebhookDeliveriesRequest) returns (ListWebhookDeliveriesResponse);
   rpc RegenerateWebhookSecret(RegenerateWebhookSecretRequest) returns (RegenerateWebhookSecretResponse);
   rpc RemoveWebhookSecret(RemoveWebhookSecretRequest) returns (RemoveWebhookSecretResponse);
+  rpc SendTestWebhookMessage(SendTestWebhookMessageRequest) returns (SendTestWebhookMessageResponse);
   // Reports — in-app content reporting (Google Play UGC compliance).
   rpc ReportMessage(ReportMessageRequest) returns (ReportMessageResponse);
   rpc ReportUser(ReportUserRequest) returns (ReportUserResponse);
@@ -1382,7 +1383,10 @@ message UpdateSystemMessageConfigResponse {
 message CreateWebhookRequest {
   string channel_id = 1;
   string name = 2;
+  // An https:// URL or a Meza media path (/media/{id}).
   optional string avatar_url = 3;
+  // "generic" (the default when empty) or "github".
+  string source = 4;
 }
 
 message CreateWebhookResponse {
@@ -1463,6 +1467,17 @@ message RegenerateWebhookSecretRequest {
 
 message RegenerateWebhookSecretResponse {
   string secret = 1;  // shown once, never retrievable again
+}
+
+// Posts a test message from the webhook to its channel and logs it as a test
+// delivery. It is posted by the server, so it shows the webhook can post but
+// not that its public URL is reachable.
+message SendTestWebhookMessageRequest {
+  string webhook_id = 1;
+}
+
+message SendTestWebhookMessageResponse {
+  WebhookDelivery delivery = 1;
 }
 
 // Removes the signing secret: the GitHub-compatible path then accepts

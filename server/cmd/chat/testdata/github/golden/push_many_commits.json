@@ -2,14 +2,17 @@
   "content": "",
   "embeds": [
     {
-      "title": "[Hello-World:master] 14 new commits",
+      "title": "14 new commits",
       "description": "[`0000000`](https://github.com/Codertocat/Hello-World/commit/0000000000000000000000000000000000000000) Fix login redirect loop on expired sessions — Codertocat\n[`1111111`](https://github.com/Codertocat/Hello-World/commit/1111111111111111111111111111111111111111) Add retry with backoff to the upload client — Mona Lisa\n[`2222222`](https://github.com/Codertocat/Hello-World/commit/2222222222222222222222222222222222222222) Bump version to 0\\.4\\.1 — Codertocat\n[`3333333`](https://github.com/Codertocat/Hello-World/commit/3333333333333333333333333333333333333333) Handle \\*\\*markdown\\*\\* and \\[links\\]\\(https\\:\\/\\/example\\.com\\) in commit titles — Codertocat\n[`4444444`](https://github.com/Codertocat/Hello-World/commit/4444444444444444444444444444444444444444) Fix login redirect loop on expired sessions — Mona Lisa\n[`5555555`](https://github.com/Codertocat/Hello-World/commit/5555555555555555555555555555555555555555) Add retry with backoff to the upload client — Codertocat\n[`6666666`](https://github.com/Codertocat/Hello-World/commit/6666666666666666666666666666666666666666) Bump version to 0\\.4\\.1 — Codertocat\n[`7777777`](https://github.com/Codertocat/Hello-World/commit/7777777777777777777777777777777777777777) Handle \\*\\*markdown\\*\\* and \\[links\\]\\(https\\:\\/\\/example\\.com\\) in commit titles — Mona Lisa\n[`8888888`](https://github.com/Codertocat/Hello-World/commit/8888888888888888888888888888888888888888) Fix login redirect loop on expired sessions — Codertocat\n[`9999999`](https://github.com/Codertocat/Hello-World/commit/9999999999999999999999999999999999999999) Add retry with backoff to the upload client — Codertocat\n…and 4 more",
       "url": "https://github.com/Codertocat/Hello-World/compare/a10867b14bb7...6113728f27ae",
       "color": 616922,
       "author": {
         "name": "Codertocat",
-        "url": "https://github.com/Codertocat"
-      }
+        "url": "https://github.com/Codertocat",
+        "github_user_id": 21031067
+      },
+      "icon": "commit",
+      "footer": "Codertocat/Hello-World · master"
     }
   ]
 }

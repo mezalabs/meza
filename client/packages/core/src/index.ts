@@ -28,9 +28,15 @@ export type {
   Server,
   ServerSystemMessageConfig,
   User,
+  Webhook,
+  WebhookDelivery,
 } from '@meza/gen/meza/v1/models_pb.ts';
 // Re-export protobuf enums used by UI
-export { ChannelType, MessageType } from '@meza/gen/meza/v1/models_pb.ts';
+export {
+  ChannelType,
+  MessageType,
+  WebhookDeliveryOutcome,
+} from '@meza/gen/meza/v1/models_pb.ts';
 export { PresenceStatus } from '@meza/gen/meza/v1/presence_pb.ts';
 // API — auth
 export {
@@ -138,6 +144,7 @@ export {
   searchMessages,
   sendFriendRequest,
   sendMessage,
+  sendTestWebhookMessage,
   setMemberRoles,
   setPermissionOverride,
   setWebhookIncludeExcerpts,
@@ -189,6 +196,7 @@ export {
   type EncryptedUploadResult,
   fetchEncryptedMedia,
   getDownloadURL,
+  getGitHubAvatarURL,
   getMediaURL,
   resolveIconUrl,
   uploadEncryptedFile,
