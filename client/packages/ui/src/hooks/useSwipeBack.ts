@@ -10,6 +10,12 @@ interface UseSwipeBackOptions {
   /** Offset from the element's left edge before the swipe zone starts (px).
    *  Use to avoid iOS Safari's browser-back gesture on full-screen elements. */
   edgeOffset?: number;
+  /**
+   * Whether a completed swipe will close the element. When it won't (the
+   * Space going up a folder), the element settles back instead of sliding
+   * off and reappearing. Defaults to always.
+   */
+  willClose?: () => boolean;
 }
 
 /**
@@ -26,6 +32,8 @@ export function useSwipeBack(
   options?: UseSwipeBackOptions,
 ): void {
   const edgeOffset = options?.edgeOffset ?? 0;
+  const willCloseRef = useRef(options?.willClose ?? (() => true));
+  willCloseRef.current = options?.willClose ?? (() => true);
   const startXRef = useRef(0);
   const startYRef = useRef(0);
   const trackingRef = useRef(false);
@@ -88,7 +96,10 @@ export function useSwipeBack(
       const dx = touch.clientX - startXRef.current;
       const width = el.getBoundingClientRect().width;
       el.style.transition = '';
-      if (dx / width > DISMISS_THRESHOLD) {
+      if (dx / width > DISMISS_THRESHOLD && !willCloseRef.current()) {
+        el.style.transform = '';
+        onClose();
+      } else if (dx / width > DISMISS_THRESHOLD) {
         el.style.transform = `translateX(${width}px)`;
         // Wait for transition to complete before calling onClose
         const handler = () => {

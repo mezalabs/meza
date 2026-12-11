@@ -16,12 +16,17 @@ import { FolderIcon } from '@phosphor-icons/react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { type ReactNode, useEffect, useState } from 'react';
 
-const contentClass =
-  'fixed top-1/2 left-1/2 z-50 w-full max-w-md -translate-x-1/2 -translate-y-1/2 rounded-xl border border-border bg-bg-elevated p-6 shadow-lg animate-scale-in';
+/**
+ * A bottom sheet on phones (thumb reach; Capacitor's native keyboard resize
+ * keeps it above the keyboard), a centred dialog from md up.
+ */
+export const sheetClass =
+  'fixed inset-x-0 bottom-0 z-50 max-h-[85vh] overflow-y-auto rounded-t-2xl border-t border-border bg-bg-elevated px-5 pt-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-lg animate-slide-up md:inset-x-auto md:top-1/2 md:bottom-auto md:left-1/2 md:w-full md:max-w-md md:-translate-x-1/2 md:-translate-y-1/2 md:rounded-xl md:border md:p-6 md:animate-scale-in';
+const contentClass = sheetClass;
 const cancelClass =
-  'rounded-md bg-bg-surface px-3 py-1.5 text-sm text-text-muted hover:bg-bg-elevated hover:text-text disabled:opacity-50';
+  'rounded-md bg-bg-surface px-3 py-1.5 text-sm text-text-muted hover:bg-bg-elevated hover:text-text disabled:opacity-50 pointer-coarse:px-4 pointer-coarse:py-2.5';
 const primaryClass =
-  'rounded-md bg-accent px-4 py-2 text-sm font-medium text-black hover:bg-accent-hover disabled:opacity-50';
+  'rounded-md bg-accent px-4 py-2 text-sm font-medium text-black hover:bg-accent-hover disabled:opacity-50 pointer-coarse:py-2.5';
 
 function Shell({
   title,
@@ -42,7 +47,7 @@ function Shell({
       }}
     >
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-50 bg-black/60 backdrop-blur-[2px] animate-fade-in" />
+        <Dialog.Overlay className="fixed inset-0 z-50 bg-black/60 animate-fade-in md:backdrop-blur-[2px]" />
         <Dialog.Content
           className={contentClass}
           aria-describedby={undefined}
@@ -119,7 +124,7 @@ export function NameDialog({
               setName(e.target.value);
               setError('');
             }}
-            className="rounded-md border border-border bg-bg-base px-3 py-2 text-text outline-none transition-colors focus:border-accent/60 focus:ring-2 focus:ring-accent/15"
+            className="rounded-md border border-border bg-bg-base px-3 py-2 text-base text-text outline-none md:text-sm transition-colors focus:border-accent/60 focus:ring-2 focus:ring-accent/15"
             aria-invalid={!!error}
           />
         </label>
@@ -275,7 +280,7 @@ export function FolderPickerDialog({
             {i > 0 && <span className="text-text-subtle">›</span>}
             <button
               type="button"
-              className={`rounded-[5px] px-1.5 py-0.5 hover:bg-bg-hover hover:text-text ${
+              className={`rounded-[5px] px-1.5 py-0.5 hover:bg-bg-hover pointer-coarse:py-1.5 hover:text-text ${
                 c.id === at ? 'font-medium text-text' : 'text-text-muted'
               }`}
               onClick={() => setAt(c.id)}
@@ -286,7 +291,7 @@ export function FolderPickerDialog({
         ))}
       </nav>
       <ul
-        className="mt-2 max-h-64 overflow-y-auto rounded-md border border-border bg-bg-base p-1"
+        className="mt-2 max-h-[40vh] overflow-y-auto rounded-md md:max-h-64 border border-border bg-bg-base p-1"
         aria-label="Folders"
       >
         {choices.length === 0 && (
@@ -298,7 +303,7 @@ export function FolderPickerDialog({
           <li key={c.id}>
             <button
               type="button"
-              className="group flex w-full items-center gap-2.5 rounded-[5px] border border-transparent px-2.5 py-1.5 text-left text-sm text-text transition-colors hover:border-accent/25 hover:bg-accent/[0.07]"
+              className="group flex w-full items-center gap-2.5 rounded-[5px] border border-transparent px-2.5 py-1.5 text-left text-sm pointer-coarse:py-3 text-text transition-colors hover:border-accent/25 hover:bg-accent/[0.07]"
               onClick={() => setAt(c.id)}
             >
               <FolderIcon

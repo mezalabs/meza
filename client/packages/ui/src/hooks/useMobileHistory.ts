@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { useImageViewerStore } from '../stores/imageViewer.ts';
+import { mobileSpaceBack, useMobileSpaceStore } from '../stores/mobileSpace.ts';
 import { useNavigationStore } from '../stores/navigation.ts';
 
 /**
@@ -16,6 +17,8 @@ export function useMobileHistory(): void {
     (s) => s.mobileVoiceFullscreen,
   );
   const imageViewerOpen = useImageViewerStore((s) => s.open);
+  // Each folder level of an open Space is one more Back press.
+  const spaceDepth = useMobileSpaceStore((s) => s.depth);
   const closeMobileChannel = useNavigationStore((s) => s.closeMobileChannel);
   const closeMobileOverlay = useNavigationStore((s) => s.closeMobileOverlay);
   const closeMobileVoice = useNavigationStore((s) => s.closeMobileVoice);
@@ -28,6 +31,7 @@ export function useMobileHistory(): void {
     (mobileActiveChannel ? 1 : 0) +
     (mobileVoiceFullscreen ? 1 : 0) +
     (mobileOverlay ? 1 : 0) +
+    (mobileOverlay === 'space' ? spaceDepth : 0) +
     (imageViewerOpen ? 1 : 0);
 
   // Push/pop history entries to match target depth
@@ -50,7 +54,9 @@ export function useMobileHistory(): void {
         useImageViewerStore.getState().closeViewer();
       } else {
         const state = useNavigationStore.getState();
-        if (state.mobileOverlay) {
+        if (state.mobileOverlay === 'space') {
+          mobileSpaceBack();
+        } else if (state.mobileOverlay) {
           closeMobileOverlay();
         } else if (state.mobileVoiceFullscreen) {
           closeMobileVoice();

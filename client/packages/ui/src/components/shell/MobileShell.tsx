@@ -9,6 +9,11 @@ import {
 } from '@phosphor-icons/react';
 import { useCallback, useEffect, useState } from 'react';
 import { useMobileHistory } from '../../hooks/useMobileHistory.ts';
+import {
+  mobileSpaceBack,
+  openMobileSpace,
+  useMobileSpaceStore,
+} from '../../stores/mobileSpace.ts';
 import { useNavigationStore } from '../../stores/navigation.ts';
 import { useTilingStore } from '../../stores/tiling.ts';
 import { ChannelView } from '../chat/ChannelView.tsx';
@@ -145,7 +150,7 @@ export function MobileShell() {
                   onTogglePins={() => setShowPins((p) => !p)}
                   onOpenMembers={() => openMobileOverlay('members')}
                   onOpenSearch={() => openMobileOverlay('search')}
-                  onOpenSpace={() => openMobileOverlay('space')}
+                  onOpenSpace={() => openMobileSpace()}
                 />
               )}
             </MobileSlideOver>
@@ -197,13 +202,14 @@ export function MobileShell() {
 
         <MobileOverlay
           open={mobileOverlay === 'space'}
-          onClose={closeMobileOverlay}
+          onClose={mobileSpaceBack}
+          willClose={() => useMobileSpaceStore.getState().depth === 0}
           title="Space"
+          bare
         >
           {mobileActiveChannel?.type === 'channel' && (
-            <SpacePane
-              key={mobileActiveChannel.channelId}
-              channelId={mobileActiveChannel.channelId}
+            <MobileSpace
+              content={mobileActiveChannel}
               onNavigateAway={closeMobileOverlay}
             />
           )}
@@ -222,6 +228,33 @@ export function MobileShell() {
         <ToastContainer />
       </div>
     </IconContext.Provider>
+  );
+}
+
+// ── The channel's Space, full-screen ──
+
+function MobileSpace({
+  content,
+  onNavigateAway,
+}: {
+  content: Extract<PaneContent, { type: 'channel' }>;
+  onNavigateAway: () => void;
+}) {
+  const channelLabel = useContentLabel(content);
+  const target = useMobileSpaceStore((s) => s.target);
+  // A new session on every open: start at its target, not where the
+  // previous visit was left.
+  const session = useMobileSpaceStore((s) => s.session);
+  return (
+    <SpacePane
+      key={`${content.channelId}:${session}`}
+      channelId={content.channelId}
+      variant="overlay"
+      channelLabel={channelLabel}
+      initialFolderId={target?.folderId}
+      highlightEntryId={target?.entryId}
+      onNavigateAway={onNavigateAway}
+    />
   );
 }
 
