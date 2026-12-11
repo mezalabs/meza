@@ -5,14 +5,12 @@ import {
   describeSpaceError,
   loadSpaceFolder,
   moveSpaceEntry,
-  namesForDangerCheck,
   refreshSpace,
   removeSpaceEntry,
   renameSpaceEntry,
   type SpaceEntry,
   SpaceEntryKind,
   SpaceErrorReason,
-  SpaceRetention,
   shareSpaceEntries,
   spaceErrorInfo,
   uploadToSpace,
@@ -25,6 +23,7 @@ import {
   ArrowUpIcon,
   CaretRightIcon,
   ChatCircleTextIcon,
+  CheckIcon,
   CloudArrowUpIcon,
   DotsThreeIcon,
   DownloadSimpleIcon,
@@ -44,6 +43,7 @@ import {
   UploadSimpleIcon,
 } from '@phosphor-icons/react';
 import * as ContextMenu from '@radix-ui/react-context-menu';
+import * as Dialog from '@radix-ui/react-dialog';
 import * as Popover from '@radix-ui/react-popover';
 import {
   Fragment,
@@ -53,17 +53,25 @@ import {
   useRef,
   useState,
 } from 'react';
+import { useCoarsePointer } from '../../hooks/useCoarsePointer.ts';
+import { useLongPress } from '../../hooks/useLongPress.ts';
+import { useComposerDropStore } from '../../stores/composerDrops.ts';
 import { useContentWarningStore } from '../../stores/contentWarnings.ts';
-import { useDangerousDownloadStore } from '../../stores/dangerousDownload.ts';
 import { useImageViewerStore } from '../../stores/imageViewer.ts';
-import { isDangerousFile } from '../../utils/dangerousFiles.ts';
+import {
+  mobileSpaceBack,
+  useMobileSpaceStore,
+} from '../../stores/mobileSpace.ts';
+import { showChannelPane } from '../../stores/tiling.ts';
 import { fileVisual, formatSize } from './fileVisuals.tsx';
 import {
   ConfirmDialog,
   FolderPickerDialog,
   NameDialog,
+  sheetClass,
 } from './SpaceDialogs.tsx';
 import { jumpToMessage, showMessageInChat } from './showInChat.ts';
+import { downloadSpaceFile } from './spaceDownload.ts';
 import {
   copyIntoSpace,
   endSpaceDrag,
@@ -71,6 +79,23 @@ import {
   spaceDragOf,
   startSpaceDrag,
 } from './spaceDrag.tsx';
+import {
+  crumbLabel,
+  type EntryActionKey,
+  type EntryActionSpec,
+  entryActionSpecs,
+  entryMeta,
+  folderDepth,
+  historyBack,
+  historyForward,
+  historyGo,
+  initialHistory,
+  initialViewMode,
+  isFile,
+  isImage,
+  openBehavior,
+  type ViewMode,
+} from './spaceLogic.ts';
 
 interface SpacePaneProps {
   channelId: string;
@@ -79,9 +104,18 @@ interface SpacePaneProps {
   paneId?: string;
   /** Called after "Show in chat" navigates (mobile closes its overlay). */
   onNavigateAway?: () => void;
+  /**
+   * `overlay`: full-screen on a phone. One header row (Back goes up a
+   * folder, then closes), the path only below the top, and Back wired to
+   * the system back gesture through the mobile Space store.
+   */
+  variant?: 'pane' | 'overlay';
+  /** The channel's name, shown under the folder name in the overlay */
+  channelLabel?: string;
+  /** A file to scroll to and point out once its folder has loaded */
+  highlightEntryId?: string;
 }
 
-type ViewMode = 'icons' | 'details';
 const VIEW_MODE_KEY = 'meza:space-view-mode';
 
 const EMPTY_VIEW: ChannelSpaceView = {
@@ -90,21 +124,11 @@ const EMPTY_VIEW: ChannelSpaceView = {
   folders: {},
 };
 
-function isFile(e: SpaceEntry) {
-  return e.kind === SpaceEntryKind.FILE;
-}
-
-function isImage(e: SpaceEntry) {
-  return isFile(e) && !!e.attachment?.contentType.startsWith('image/');
-}
-
-function readViewMode(): ViewMode {
+function readStoredViewMode(): string | null {
   try {
-    return localStorage.getItem(VIEW_MODE_KEY) === 'details'
-      ? 'details'
-      : 'icons';
+    return localStorage.getItem(VIEW_MODE_KEY);
   } catch {
-    return 'icons';
+    return null;
   }
 }
 
@@ -112,11 +136,17 @@ const dateFormat = new Intl.DateTimeFormat(undefined, {
   dateStyle: 'medium',
 });
 
+const formatDate = (d: Date) => dateFormat.format(d);
+
 function formatModified(e: SpaceEntry): string {
   const ts = e.updatedAt ?? e.createdAt;
   if (!ts) return '';
-  return dateFormat.format(new Date(Number(ts.seconds) * 1000));
+  return formatDate(new Date(Number(ts.seconds) * 1000));
 }
+
+/** A 44px touch target for the phone header */
+const touchButton =
+  'flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-text-muted transition-colors active:bg-bg-hover hover:text-text focus-visible:outline-2 focus-visible:outline-focus';
 
 const iconButton =
   'flex h-7 w-7 items-center justify-center rounded-md text-text-muted transition-colors hover:bg-bg-hover hover:text-text focus-visible:outline-2 focus-visible:outline-focus disabled:pointer-events-none disabled:opacity-30';
@@ -133,19 +163,24 @@ export function SpacePane({
   initialFolderId,
   paneId,
   onNavigateAway,
+  variant = 'pane',
+  channelLabel,
+  highlightEntryId,
 }: SpacePaneProps) {
   const view = useSpaceStore((s) => s.byChannel[channelId]) ?? EMPTY_VIEW;
   const space = view.space;
   const caps = view.capabilities;
-  const [folderId, setFolderId] = useState<string | undefined>(initialFolderId);
-  const [backStack, setBackStack] = useState<string[]>([]);
-  const [forwardStack, setForwardStack] = useState<string[]>([]);
-  const currentFolderId = folderId ?? space?.rootEntryId;
+  const overlay = variant === 'overlay';
+  const touch = useCoarsePointer();
+  const [history, setHistory] = useState(() => initialHistory(initialFolderId));
+  const currentFolderId = history.current ?? space?.rootEntryId;
   const folder = currentFolderId ? view.folders[currentFolderId] : undefined;
   const rootFolder = space ? view.folders[space.rootEntryId] : undefined;
   const addToast = useToastStore((s) => s.addToast);
 
-  const [viewMode, setViewModeState] = useState<ViewMode>(readViewMode);
+  const [viewMode, setViewModeState] = useState<ViewMode>(() =>
+    initialViewMode(readStoredViewMode(), touch),
+  );
   const setViewMode = (m: ViewMode) => {
     setViewModeState(m);
     try {
@@ -159,6 +194,8 @@ export function SpacePane({
   const [moving, setMoving] = useState<SpaceEntry | null>(null);
   const [removing, setRemoving] = useState<SpaceEntry | null>(null);
   const [creatingFolder, setCreatingFolder] = useState(false);
+  /** The entry whose action sheet is open (touch, or ⋯ in the viewer) */
+  const [sheetEntry, setSheetEntry] = useState<SpaceEntry | null>(null);
   const [uploads, setUploads] = useState<Record<string, number>>({});
   const [dragDepth, setDragDepth] = useState(0);
   /** Name of a Space file from another channel being dragged in to copy */
@@ -168,32 +205,36 @@ export function SpacePane({
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const go = useCallback(
-    (id: string) => {
-      if (id === currentFolderId) return;
-      if (currentFolderId) setBackStack((b) => [...b, currentFolderId]);
-      setForwardStack([]);
-      setFolderId(id);
-    },
+    (id: string) => setHistory((h) => historyGo(h, id, currentFolderId)),
     [currentFolderId],
   );
-  const goBack = useCallback(() => {
-    const prev = backStack.at(-1);
-    if (!prev) return;
-    setBackStack((b) => b.slice(0, -1));
-    if (currentFolderId) setForwardStack((f) => [currentFolderId, ...f]);
-    setFolderId(prev);
-  }, [backStack, currentFolderId]);
-  const goForward = useCallback(() => {
-    const next = forwardStack[0];
-    if (!next) return;
-    setForwardStack((f) => f.slice(1));
-    if (currentFolderId) setBackStack((b) => [...b, currentFolderId]);
-    setFolderId(next);
-  }, [forwardStack, currentFolderId]);
+  const goBack = useCallback(
+    () => setHistory((h) => historyBack(h, currentFolderId)),
+    [currentFolderId],
+  );
+  const goForward = useCallback(
+    () => setHistory((h) => historyForward(h, currentFolderId)),
+    [currentFolderId],
+  );
 
   useEffect(() => {
-    if (initialFolderId) setFolderId(initialFolderId);
+    if (initialFolderId) setHistory((h) => historyGo(h, initialFolderId));
   }, [initialFolderId]);
+
+  // Phones: tell the shell how deep we are and how to go up, so the
+  // system back gesture walks up the folders before closing the Space.
+  const navDepth = folderDepth(folder?.breadcrumbs ?? []);
+  const navParentId = folder?.folder?.parentId;
+  useEffect(() => {
+    if (!overlay) return;
+    useMobileSpaceStore
+      .getState()
+      .setNav(navDepth, navParentId ? () => go(navParentId) : null);
+  }, [overlay, navDepth, navParentId, go]);
+  useEffect(() => {
+    if (!overlay) return;
+    return () => useMobileSpaceStore.getState().setNav(0, null);
+  }, [overlay]);
 
   useEffect(() => {
     refreshSpace(channelId).catch(() => {});
@@ -284,30 +325,13 @@ export function SpacePane({
 
   const download = useCallback(
     (entry: SpaceEntry) => {
-      const att = entry.attachment;
-      if (!att) return;
-      const run = async () => {
-        try {
-          const blob = await decryptSpaceAttachment(channelId, att);
-          const url = URL.createObjectURL(blob);
-          const a = document.createElement('a');
-          a.href = url;
-          a.download = entry.name;
-          a.click();
-          setTimeout(() => URL.revokeObjectURL(url), 1000);
-        } catch (err) {
-          handleError(err, entry);
-        }
-      };
-      const names = namesForDangerCheck(entry.name, att.filename);
-      const risky = names.find((n) => isDangerousFile(n));
-      if (risky) {
-        useDangerousDownloadStore.getState().request(risky, () => {
-          void run();
-        });
-      } else {
-        void run();
-      }
+      if (!entry.attachment) return;
+      downloadSpaceFile({
+        channelId,
+        attachment: entry.attachment,
+        name: entry.name,
+        onError: (_message, err) => handleError(err, entry),
+      });
     },
     [channelId, handleError],
   );
@@ -323,6 +347,49 @@ export function SpacePane({
     },
     [channelId, addToast, handleError],
   );
+
+  /** Leave the Space for the channel's chat (mobile closes its overlay). */
+  const toChat = useCallback(() => {
+    if (onNavigateAway) onNavigateAway();
+    else showChannelPane(channelId, paneId);
+  }, [channelId, paneId, onNavigateAway]);
+
+  /**
+   * Touch "Add to message": the file waits in the composer as a draft share
+   * card, so a caption can go with it, as a desktop drop on the chat does.
+   */
+  const stageShare = useCallback(
+    (entry: SpaceEntry) => {
+      useComposerDropStore.getState().addRef(channelId, entry);
+      toChat();
+    },
+    [channelId, toChat],
+  );
+
+  // Point out a file the Space was opened for (a share card's "Open in
+  // Space"), once, when it has loaded.
+  const sectionRef = useRef<HTMLElement>(null);
+  const highlighted = useRef<string | null>(null);
+  const entryIds = folder?.entries.map((e) => e.id).join(',') ?? '';
+  useEffect(() => {
+    if (!highlightEntryId || highlighted.current === highlightEntryId) return;
+    if (!entryIds.split(',').includes(highlightEntryId)) return;
+    highlighted.current = highlightEntryId;
+    requestAnimationFrame(() => {
+      const el = sectionRef.current?.querySelector<HTMLElement>(
+        `[data-entry-id="${CSS.escape(highlightEntryId)}"]`,
+      );
+      if (!el) return;
+      el.scrollIntoView({ block: 'center' });
+      el.animate(
+        [
+          { boxShadow: '0 0 0 2px rgb(106 255 176 / 0.8)' },
+          { boxShadow: '0 0 0 2px rgb(106 255 176 / 0)' },
+        ],
+        { duration: 1800, easing: 'ease-out' },
+      );
+    });
+  }, [highlightEntryId, entryIds]);
 
   const onDrop = useCallback(
     (e: React.DragEvent) => {
@@ -446,40 +513,136 @@ export function SpacePane({
   // this folder's images. Space names can differ from the original
   // filename, so the viewer is given the name shown here.
   const openImages = (entry: SpaceEntry) => {
-    const images = entries.filter(isImage);
-    const attachments = images.flatMap((e) =>
-      e.attachment ? [{ ...e.attachment, filename: e.name }] : [],
+    const images = entries.filter(
+      (
+        e,
+      ): e is SpaceEntry & {
+        attachment: NonNullable<SpaceEntry['attachment']>;
+      } => isImage(e) && !!e.attachment,
     );
+    const attachments = images.map((e) => ({
+      ...e.attachment,
+      filename: e.name,
+    }));
     const index = images.findIndex((e) => e.id === entry.id);
     useImageViewerStore
       .getState()
-      .openViewer(attachments, Math.max(0, index), channelId);
+      .openViewer(attachments, Math.max(0, index), channelId, {
+        onDownload: (i) => {
+          const e = images[i];
+          if (e) download(e);
+        },
+        onMore: (i) => {
+          const e = images[i];
+          if (!e) return;
+          useImageViewerStore.getState().closeViewer();
+          setSheetEntry(e);
+        },
+      });
   };
 
-  const tileHandlers = (entry: SpaceEntry): TileActions => ({
-    onOpen: () => {
-      if (!isFile(entry)) go(entry.id);
-      else if (isImage(entry)) openImages(entry);
-      else download(entry);
-    },
-    onDownload: () => download(entry),
-    onMove: () => setMoving(entry),
-    onRename: () => setRenaming(entry),
-    onRemove: () => setRemoving(entry),
-    onShare: () => void share(entry),
-    onShowInChat: () => {
-      if (onNavigateAway) {
-        // Mobile: the channel is underneath; close and jump.
-        onNavigateAway();
-        jumpToMessage(channelId, entry.sourceMessageId);
-      } else {
-        showMessageInChat(channelId, entry.sourceMessageId, paneId);
+  const runAction = (entry: SpaceEntry, key: EntryActionKey) => {
+    switch (key) {
+      case 'download':
+        return download(entry);
+      case 'chat':
+        if (onNavigateAway) {
+          // Mobile: the channel is underneath; close and jump.
+          onNavigateAway();
+          jumpToMessage(channelId, entry.sourceMessageId);
+        } else {
+          showMessageInChat(channelId, entry.sourceMessageId, paneId);
+        }
+        return;
+      case 'share':
+        return touch ? stageShare(entry) : void share(entry);
+      case 'move':
+        return setMoving(entry);
+      case 'rename':
+        return setRenaming(entry);
+      case 'remove':
+        return setRemoving(entry);
+    }
+  };
+
+  const actionsFor = (entry: SpaceEntry): EntryAction[] =>
+    entryActionSpecs(entry, canManage, { touch }).map((spec) => ({
+      ...spec,
+      run: () => runAction(entry, spec.key),
+    }));
+
+  const openEntry = (entry: SpaceEntry, covered: boolean) => {
+    switch (openBehavior(entry, { touch, covered })) {
+      case 'reveal':
+        if (entry.attachment)
+          useContentWarningStore.getState().revealSpoiler(entry.attachment.id);
+        return;
+      case 'folder':
+        return go(entry.id);
+      case 'view':
+        return openImages(entry);
+      case 'download':
+        return download(entry);
+      case 'sheet':
+        return setSheetEntry(entry);
+    }
+  };
+
+  const crumbNav = (
+    <nav
+      aria-label="Folder path"
+      className={
+        overlay
+          ? 'flex h-10 shrink-0 items-center overflow-x-auto border-b border-border bg-bg-secondary px-2 text-sm'
+          : 'order-last ml-0 flex h-8 min-w-0 basis-full items-center overflow-x-auto rounded-md bg-bg-base px-1 text-sm @lg:order-none @lg:ml-1 @lg:basis-auto @lg:flex-1'
       }
-    },
-  });
+    >
+      {crumbs.map((c, i) => {
+        const current = c.id === currentFolderId;
+        return (
+          <span key={c.id} className="flex min-w-0 shrink-0 items-center">
+            {i > 0 && (
+              <CaretRightIcon
+                size={10}
+                weight="bold"
+                className="mx-0.5 text-text-subtle"
+                aria-hidden="true"
+              />
+            )}
+            <button
+              type="button"
+              className={`max-w-48 truncate rounded px-1.5 py-0.5 transition-colors hover:bg-bg-hover pointer-coarse:py-1.5 ${
+                current ? 'font-medium text-text' : 'text-text-muted'
+              } ${dropFolder === c.id ? dropRing : ''}`}
+              aria-current={current ? 'page' : undefined}
+              onClick={() => go(c.id)}
+              {...folderDrop(c.id)}
+            >
+              {crumbLabel(c)}
+            </button>
+          </span>
+        );
+      })}
+    </nav>
+  );
+
+  const uploadInput = canUpload && (
+    <input
+      ref={fileInputRef}
+      type="file"
+      multiple
+      hidden
+      data-testid="space-upload-input"
+      onChange={(e) => {
+        if (e.target.files) void startUpload(e.target.files);
+        e.target.value = '';
+      }}
+    />
+  );
 
   return (
     <section
+      ref={sectionRef}
       className="@container relative flex min-h-0 min-w-0 flex-1 flex-col bg-bg-base"
       aria-label="Space"
       onDragEnter={(e) => {
@@ -525,127 +688,127 @@ export function SpacePane({
         e.preventDefault();
       }}
     >
-      {/* ── Toolbar ─────────────────────────────────────────────── */}
-      <header className="flex flex-wrap items-center gap-1 border-b border-border bg-bg-secondary px-2 py-1.5">
-        <button
-          type="button"
-          className={iconButton}
-          disabled={backStack.length === 0}
-          onClick={goBack}
-          aria-label="Back"
-          title="Back (Alt+Left)"
-        >
-          <ArrowLeftIcon size={16} aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          className={iconButton}
-          disabled={forwardStack.length === 0}
-          onClick={goForward}
-          aria-label="Forward"
-          title="Forward (Alt+Right)"
-        >
-          <ArrowRightIcon size={16} aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          className={iconButton}
-          disabled={!parentId}
-          onClick={() => parentId && go(parentId)}
-          aria-label="Up one folder"
-          title="Up (Alt+Up)"
-        >
-          <ArrowUpIcon size={16} aria-hidden="true" />
-        </button>
-
-        <nav
-          aria-label="Folder path"
-          className="order-last ml-0 flex h-8 min-w-0 basis-full items-center overflow-x-auto rounded-md bg-bg-base px-1 text-sm @lg:order-none @lg:ml-1 @lg:basis-auto @lg:flex-1"
-        >
-          {crumbs.map((c, i) => {
-            const current = c.id === currentFolderId;
-            return (
-              <span key={c.id} className="flex min-w-0 shrink-0 items-center">
-                {i > 0 && (
-                  <CaretRightIcon
-                    size={10}
-                    weight="bold"
-                    className="mx-0.5 text-text-subtle"
-                    aria-hidden="true"
-                  />
-                )}
-                <button
-                  type="button"
-                  className={`max-w-48 truncate rounded px-1.5 py-0.5 transition-colors hover:bg-bg-hover ${
-                    current ? 'font-medium text-text' : 'text-text-muted'
-                  } ${dropFolder === c.id ? dropRing : ''}`}
-                  aria-current={current ? 'page' : undefined}
-                  onClick={() => go(c.id)}
-                  {...folderDrop(c.id)}
-                >
-                  {crumbLabel(c)}
-                </button>
-              </span>
-            );
-          })}
-        </nav>
-
-        <div className="ml-auto flex items-center gap-1 @lg:ml-1">
-          <fieldset
-            className="flex items-center rounded-md bg-bg-base p-0.5"
-            aria-label="View"
+      {overlay ? (
+        <OverlayHeader
+          title={folder?.folder ? crumbLabel(folder.folder) : 'Space'}
+          subtitle={
+            navDepth > 0
+              ? `${channelLabel ?? 'Channel'} · Space`
+              : (channelLabel ?? 'Channel')
+          }
+          backLabel={navDepth > 0 ? 'Up one folder' : 'Close Space'}
+          onBack={mobileSpaceBack}
+          viewMode={viewMode}
+          onViewMode={setViewMode}
+          onNewFolder={
+            canManage && !isInbox ? () => setCreatingFolder(true) : undefined
+          }
+          onUpload={canUpload ? () => fileInputRef.current?.click() : undefined}
+          uploadInput={uploadInput}
+        />
+      ) : (
+        /* ── Toolbar ─────────────────────────────────────────────── */
+        <header className="flex flex-wrap items-center gap-1 border-b border-border bg-bg-secondary px-2 py-1.5">
+          <button
+            type="button"
+            className={iconButton}
+            disabled={history.back.length === 0}
+            onClick={goBack}
+            aria-label="Back"
+            title="Back (Alt+Left)"
           >
-            <ViewToggle
-              active={viewMode === 'icons'}
-              onClick={() => setViewMode('icons')}
-              label="Icons view"
+            <ArrowLeftIcon size={16} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            className={iconButton}
+            disabled={history.forward.length === 0}
+            onClick={goForward}
+            aria-label="Forward"
+            title="Forward (Alt+Right)"
+          >
+            <ArrowRightIcon size={16} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            className={iconButton}
+            disabled={!parentId}
+            onClick={() => parentId && go(parentId)}
+            aria-label="Up one folder"
+            title="Up (Alt+Up)"
+          >
+            <ArrowUpIcon size={16} aria-hidden="true" />
+          </button>
+
+          {crumbNav}
+
+          <div className="ml-auto flex items-center gap-1 @lg:ml-1">
+            <fieldset
+              className="flex items-center rounded-md bg-bg-base p-0.5"
+              aria-label="View"
             >
-              <SquaresFourIcon size={15} aria-hidden="true" />
-            </ViewToggle>
-            <ViewToggle
-              active={viewMode === 'details'}
-              onClick={() => setViewMode('details')}
-              label="Details view"
-            >
-              <ListIcon size={15} aria-hidden="true" />
-            </ViewToggle>
-          </fieldset>
-          {canManage && !isInbox && (
-            <button
-              type="button"
-              className={iconButton}
-              onClick={() => setCreatingFolder(true)}
-              aria-label="New folder"
-              title="New folder"
-            >
-              <FolderPlusIcon size={17} aria-hidden="true" />
-            </button>
-          )}
-          {canUpload && (
-            <>
+              <ViewToggle
+                active={viewMode === 'icons'}
+                onClick={() => setViewMode('icons')}
+                label="Icons view"
+              >
+                <SquaresFourIcon size={15} aria-hidden="true" />
+              </ViewToggle>
+              <ViewToggle
+                active={viewMode === 'details'}
+                onClick={() => setViewMode('details')}
+                label="Details view"
+              >
+                <ListIcon size={15} aria-hidden="true" />
+              </ViewToggle>
+            </fieldset>
+            {canManage && !isInbox && (
               <button
                 type="button"
-                className="ml-1 flex h-7 items-center gap-1.5 rounded-md bg-accent px-2.5 text-[13px] font-medium text-black transition-colors hover:bg-accent-hover"
-                onClick={() => fileInputRef.current?.click()}
+                className={iconButton}
+                onClick={() => setCreatingFolder(true)}
+                aria-label="New folder"
+                title="New folder"
               >
-                <UploadSimpleIcon size={14} weight="bold" aria-hidden="true" />
-                Upload
+                <FolderPlusIcon size={17} aria-hidden="true" />
               </button>
-              <input
-                ref={fileInputRef}
-                type="file"
-                multiple
-                hidden
-                data-testid="space-upload-input"
-                onChange={(e) => {
-                  if (e.target.files) void startUpload(e.target.files);
-                  e.target.value = '';
-                }}
-              />
-            </>
-          )}
+            )}
+            {canUpload && (
+              <>
+                <button
+                  type="button"
+                  className="ml-1 flex h-7 items-center gap-1.5 rounded-md bg-accent px-2.5 text-[13px] font-medium text-black transition-colors hover:bg-accent-hover"
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  <UploadSimpleIcon
+                    size={14}
+                    weight="bold"
+                    aria-hidden="true"
+                  />
+                  Upload
+                </button>
+                {uploadInput}
+              </>
+            )}
+          </div>
+        </header>
+      )}
+      {overlay && navDepth > 0 && crumbNav}
+      {overlay && uploadValues.length > 0 && (
+        <div
+          className="h-0.5 shrink-0 bg-bg-tertiary"
+          role="progressbar"
+          aria-label={`Uploading ${uploadValues.length} file(s)`}
+          aria-valuenow={uploadPct}
+          aria-valuemin={0}
+          aria-valuemax={100}
+        >
+          <div
+            className="h-full bg-accent transition-[width] duration-300"
+            style={{ width: `${uploadPct}%` }}
+          />
         </div>
-      </header>
+      )}
 
       <div className="flex min-h-0 flex-1">
         {/* ── Places ────────────────────────────────────────────── */}
@@ -711,12 +874,16 @@ export function SpacePane({
               <p className="mb-3 text-sm text-error">{folder.error}</p>
             )}
             {entries.length === 0 && !folder?.loading && (
-              <EmptyFolder inbox={isInbox} canUpload={canUpload} />
+              <EmptyFolder
+                inbox={isInbox}
+                canUpload={canUpload}
+                touch={touch}
+              />
             )}
 
             {viewMode === 'details' && entries.length > 0 && (
               <div
-                className={`${detailsGrid} mb-1 border-b border-border pb-1.5 text-xs text-text-subtle`}
+                className={`${detailsGrid} mb-1 hidden border-b border-border pb-1.5 text-xs text-text-subtle @lg:grid`}
                 aria-hidden="true"
               >
                 <span className="pl-9">Name</span>
@@ -729,7 +896,7 @@ export function SpacePane({
             <ul
               className={
                 viewMode === 'icons'
-                  ? 'grid grid-cols-[repeat(auto-fill,7.5rem)] gap-x-1 gap-y-2'
+                  ? 'grid grid-cols-[repeat(auto-fill,minmax(6.5rem,1fr))] gap-x-1 gap-y-2 @lg:grid-cols-[repeat(auto-fill,7.5rem)]'
                   : 'flex flex-col'
               }
               aria-label="Folder contents"
@@ -740,8 +907,10 @@ export function SpacePane({
                   channelId={channelId}
                   entry={entry}
                   layout={viewMode}
-                  canManage={canManage}
-                  actions={tileHandlers(entry)}
+                  touch={touch}
+                  list={actionsFor(entry)}
+                  onOpen={(covered) => openEntry(entry, covered)}
+                  onSheet={() => setSheetEntry(entry)}
                   onDragStart={(e) => startSpaceDrag(e, channelId, entry)}
                   drop={isFile(entry) ? undefined : folderDrop(entry.id)}
                   dropping={dropFolder === entry.id}
@@ -750,6 +919,14 @@ export function SpacePane({
             </ul>
             {folder?.nextCursor && (
               <div className="mt-4 flex justify-center">
+                <LoadMoreWhenVisible
+                  disabled={!!folder.loading}
+                  onVisible={() =>
+                    loadSpaceFolder(channelId, currentFolderId, true).catch(
+                      () => {},
+                    )
+                  }
+                />
                 <button
                   type="button"
                   className="rounded-md px-3 py-1.5 text-sm text-text-muted transition-colors hover:bg-bg-surface hover:text-text"
@@ -785,7 +962,7 @@ export function SpacePane({
         <span className="truncate">
           {statusLabel(folderCount, fileEntries.length, totalBytes)}
         </span>
-        {uploadValues.length > 0 && (
+        {!overlay && uploadValues.length > 0 && (
           <span className="flex min-w-0 items-center gap-2" aria-live="polite">
             <span className="truncate text-text-muted">
               Uploading {uploadValues.length} file(s)… {uploadPct}%
@@ -806,6 +983,18 @@ export function SpacePane({
           Encrypted
         </span>
       </footer>
+
+      {sheetEntry && (
+        <EntrySheet
+          channelId={channelId}
+          entry={sheetEntry}
+          list={actionsFor(sheetEntry)}
+          onView={
+            isImage(sheetEntry) ? () => openImages(sheetEntry) : undefined
+          }
+          onClose={() => setSheetEntry(null)}
+        />
+      )}
 
       {creatingFolder && (
         <NameDialog
@@ -891,14 +1080,9 @@ export function SpacePane({
   );
 }
 
+/** Details columns, from @lg up; below that a row is name over size and date. */
 const detailsGrid =
-  'grid grid-cols-[minmax(0,1fr)_4.5rem_5.5rem] items-center gap-3 px-2 @4xl:grid-cols-[minmax(0,1fr)_4.5rem_6.5rem_5.5rem]';
-
-function crumbLabel(e: SpaceEntry) {
-  if (e.kind === SpaceEntryKind.ROOT) return 'Space';
-  if (e.kind === SpaceEntryKind.INBOX) return 'uploads';
-  return e.name;
-}
+  'items-center gap-3 px-2 @lg:grid-cols-[minmax(0,1fr)_4.5rem_5.5rem] @4xl:grid-cols-[minmax(0,1fr)_4.5rem_6.5rem_5.5rem]';
 
 function crumbLabelFor(e: SpaceEntry | undefined) {
   return e ? crumbLabel(e) : undefined;
@@ -1011,9 +1195,11 @@ function PlaceItem({
 function EmptyFolder({
   inbox,
   canUpload,
+  touch,
 }: {
   inbox: boolean;
   canUpload: boolean;
+  touch: boolean;
 }) {
   return (
     <div className="flex flex-col items-center justify-center gap-1 px-6 py-20 text-center">
@@ -1033,7 +1219,9 @@ function EmptyFolder({
       </p>
       {canUpload && (
         <p className="text-xs text-text-subtle">
-          Drop files here, or use Upload.
+          {touch
+            ? 'Tap Upload to add files.'
+            : 'Drop files here, or use Upload.'}
         </p>
       )}
     </div>
@@ -1042,95 +1230,25 @@ function EmptyFolder({
 
 // --- Tiles --------------------------------------------------------------------------
 
-interface TileActions {
-  onOpen: () => void;
-  onDownload: () => void;
-  onMove: () => void;
-  onRename: () => void;
-  onRemove: () => void;
-  onShare: () => void;
-  onShowInChat: () => void;
-}
-
-interface EntryAction {
-  key: string;
-  label: string;
-  /** Accessible name: names the entry, as screen readers read it alone. */
-  ariaLabel: string;
-  icon: ReactNode;
+interface EntryAction extends EntryActionSpec {
   run: () => void;
-  danger?: boolean;
-  /** Start a new group in menus */
-  group: number;
 }
 
-/** The actions an entry offers, shared by its menus and the details row. */
-function entryActions(
-  entry: SpaceEntry,
-  canManage: boolean,
-  a: TileActions,
-): EntryAction[] {
-  if (entry.kind === SpaceEntryKind.INBOX) return [];
-  const file = isFile(entry);
-  const inInbox = entry.retention === SpaceRetention.INBOX;
-  const n = entry.name;
-  const out: EntryAction[] = [];
-  if (file)
-    out.push({
-      key: 'download',
-      label: 'Download',
-      ariaLabel: `Download ${n}`,
-      icon: <DownloadSimpleIcon size={15} />,
-      run: a.onDownload,
-      group: 0,
-    });
-  if (file && entry.sourceMessageId)
-    out.push({
-      key: 'chat',
-      label: 'Show in chat',
-      ariaLabel: `Show ${n} in chat`,
-      icon: <ChatCircleTextIcon size={15} />,
-      run: a.onShowInChat,
-      group: 0,
-    });
-  if (entry.retention === SpaceRetention.KEPT)
-    out.push({
-      key: 'share',
-      label: 'Share to chat',
-      ariaLabel: `Share ${n} to chat`,
-      icon: <ShareFatIcon size={15} />,
-      run: a.onShare,
-      group: 0,
-    });
-  if (canManage)
-    out.push({
-      key: 'move',
-      label: inInbox ? 'File in Space…' : 'Move to…',
-      ariaLabel: inInbox ? `File ${n} in Space` : `Move ${n}`,
-      icon: <FolderSimpleUserIcon size={15} />,
-      run: a.onMove,
-      group: 1,
-    });
-  if (canManage && !inInbox) {
-    out.push({
-      key: 'rename',
-      label: 'Rename…',
-      ariaLabel: `Rename ${n}`,
-      icon: <PencilSimpleIcon size={15} />,
-      run: a.onRename,
-      group: 1,
-    });
-    out.push({
-      key: 'remove',
-      label: 'Remove',
-      ariaLabel: `Remove ${n}`,
-      icon: <TrashIcon size={15} />,
-      run: a.onRemove,
-      danger: true,
-      group: 2,
-    });
+function actionIcon(key: EntryActionKey, size: number): ReactNode {
+  switch (key) {
+    case 'download':
+      return <DownloadSimpleIcon size={size} />;
+    case 'chat':
+      return <ChatCircleTextIcon size={size} />;
+    case 'share':
+      return <ShareFatIcon size={size} />;
+    case 'move':
+      return <FolderSimpleUserIcon size={size} />;
+    case 'rename':
+      return <PencilSimpleIcon size={size} />;
+    case 'remove':
+      return <TrashIcon size={size} />;
   }
-  return out;
 }
 
 const menuSurface =
@@ -1248,12 +1366,12 @@ function EntryGlyph({ entry, size }: { entry: SpaceEntry; size: number }) {
  * Decrypt a thumbnail only once the tile is on screen; release the object
  * URL when it unmounts. Full-size files are never fetched to paint a grid.
  */
-function useLazyThumbnail(
+function useLazyThumbnail<T extends HTMLElement = HTMLLIElement>(
   channelId: string,
   entry: SpaceEntry,
   enabled: boolean,
 ) {
-  const ref = useRef<HTMLLIElement>(null);
+  const ref = useRef<T>(null);
   const [url, setUrl] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   const att = entry.attachment;
@@ -1289,8 +1407,10 @@ function SpaceTile({
   channelId,
   entry,
   layout,
-  canManage,
-  actions,
+  touch,
+  list,
+  onOpen,
+  onSheet,
   onDragStart,
   drop,
   dropping,
@@ -1298,8 +1418,11 @@ function SpaceTile({
   channelId: string;
   entry: SpaceEntry;
   layout: ViewMode;
-  canManage: boolean;
-  actions: TileActions;
+  /** Finger input: long-press opens the action sheet; no drag, no hover */
+  touch: boolean;
+  list: EntryAction[];
+  onOpen: (covered: boolean) => void;
+  onSheet: () => void;
   onDragStart: (e: React.DragEvent) => void;
   drop?: DropProps;
   dropping: boolean;
@@ -1313,24 +1436,28 @@ function SpaceTile({
   const [menuOpen, setMenuOpen] = useState(false);
   const { ref, url } = useLazyThumbnail(channelId, entry, !spoiler || revealed);
   const covered = spoiler && !revealed;
-  const list = entryActions(entry, canManage, actions);
+  const hasActions = list.length > 0;
+  const longPress = useLongPress(
+    useCallback(() => {
+      if (hasActions) onSheet();
+    }, [hasActions, onSheet]),
+  );
 
   const openLabel = covered
     ? `Reveal spoiler ${entry.name}`
     : file
       ? `Open ${entry.name}`
       : `Open folder ${crumbLabel(entry)}`;
-  const onActivate = covered
-    ? () => useContentWarningStore.getState().revealSpoiler(attachmentId)
-    : actions.onOpen;
-  const meta =
+  const onActivate = () => onOpen(covered);
+  const size =
     file && entry.attachment ? formatSize(entry.attachment.sizeBytes) : '';
   const highlighted = menuOpen ? 'bg-bg-surface' : '';
+  const press = touch ? 'active:bg-bg-surface' : 'hover:bg-bg-surface';
 
   const body =
     layout === 'icons' ? (
       <div
-        className={`relative rounded-lg transition-colors hover:bg-bg-surface data-[state=open]:bg-bg-surface ${highlighted}`}
+        className={`relative rounded-lg transition-colors data-[state=open]:bg-bg-surface ${press} ${highlighted}`}
       >
         <button
           type="button"
@@ -1343,6 +1470,7 @@ function SpaceTile({
               <img
                 src={url}
                 alt=""
+                draggable={false}
                 className="max-h-full max-w-[96px] rounded object-contain shadow-sm ring-1 ring-white/10"
               />
             ) : (
@@ -1360,13 +1488,13 @@ function SpaceTile({
           >
             {crumbLabel(entry)}
           </span>
-          {meta && (
+          {size && (
             <span className="text-[11px] leading-none text-text-subtle">
-              {meta}
+              {size}
             </span>
           )}
         </button>
-        {list.length > 0 && (
+        {hasActions && !touch && (
           <MoreMenu
             entry={entry}
             list={list}
@@ -1377,23 +1505,36 @@ function SpaceTile({
       </div>
     ) : (
       <div
-        className={`${detailsGrid} h-9 rounded-md transition-colors hover:bg-bg-surface data-[state=open]:bg-bg-surface`}
+        className={`${detailsGrid} flex min-h-14 rounded-md py-1.5 transition-colors data-[state=open]:bg-bg-surface @lg:grid @lg:min-h-9 @lg:py-0 ${press}`}
       >
         <button
           type="button"
-          className="flex min-w-0 items-center gap-3 rounded text-left outline-none focus-visible:ring-2 focus-visible:ring-focus/60"
+          className="flex min-w-0 flex-1 items-center gap-3 rounded text-left outline-none focus-visible:ring-2 focus-visible:ring-focus/60"
           onClick={onActivate}
           aria-label={openLabel}
         >
-          <span className="flex h-6 w-6 shrink-0 items-center justify-center overflow-hidden rounded-sm">
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-md bg-bg-surface/60 @lg:h-6 @lg:w-6 @lg:rounded-sm @lg:bg-transparent">
             {url && !covered ? (
-              <img src={url} alt="" className="h-full w-full object-cover" />
+              <img
+                src={url}
+                alt=""
+                draggable={false}
+                className="h-full w-full object-cover"
+              />
             ) : (
-              <EntryGlyph entry={entry} size={file ? 18 : 20} />
+              <EntryGlyph entry={entry} size={file ? 20 : 24} />
             )}
           </span>
-          <span className="truncate text-[13px] text-text" title={entry.name}>
-            {crumbLabel(entry)}
+          <span className="min-w-0 flex-1">
+            <span
+              className="line-clamp-2 break-words text-sm leading-snug text-text @lg:line-clamp-1 @lg:text-[13px]"
+              title={entry.name}
+            >
+              {crumbLabel(entry)}
+            </span>
+            <span className="mt-0.5 block truncate text-xs text-text-subtle @lg:hidden">
+              {entryMeta(entry, formatDate)}
+            </span>
           </span>
           {covered && (
             <span className="shrink-0 text-[10px] font-semibold tracking-wider text-text-subtle">
@@ -1401,8 +1542,8 @@ function SpaceTile({
             </span>
           )}
         </button>
-        <span className="text-right text-xs text-text-muted tabular-nums">
-          {meta || '—'}
+        <span className="hidden text-right text-xs text-text-muted tabular-nums @lg:block">
+          {size || '—'}
         </span>
         <span className="hidden truncate text-xs text-text-subtle @4xl:block">
           {formatModified(entry)}
@@ -1412,29 +1553,40 @@ function SpaceTile({
             menuOpen ? 'opacity-100' : 'opacity-0'
           }`}
         >
-          {list
-            .filter((a) => a.key === 'download')
-            .map((a) => (
+          {!touch &&
+            list
+              .filter((a) => a.key === 'download')
+              .map((a) => (
+                <button
+                  key={a.key}
+                  type="button"
+                  className="hidden h-6 w-6 items-center justify-center rounded text-text-subtle transition-colors hover:bg-bg-hover hover:text-text @lg:flex"
+                  onClick={a.run}
+                  aria-label={a.ariaLabel}
+                  title={a.label}
+                >
+                  {actionIcon(a.key, 15)}
+                </button>
+              ))}
+          {hasActions &&
+            (touch ? (
               <button
-                key={a.key}
                 type="button"
-                className="flex h-6 w-6 items-center justify-center rounded text-text-subtle transition-colors hover:bg-bg-hover hover:text-text"
-                onClick={a.run}
-                aria-label={a.ariaLabel}
-                title={a.label}
+                className="flex h-11 w-11 items-center justify-center rounded-full text-text-subtle active:bg-bg-hover"
+                aria-label={`More actions for ${entry.name}`}
+                onClick={onSheet}
               >
-                {a.icon}
+                <DotsThreeIcon size={20} weight="bold" aria-hidden="true" />
               </button>
+            ) : (
+              <MoreMenu
+                entry={entry}
+                list={list}
+                open={menuOpen}
+                onOpenChange={setMenuOpen}
+                inline
+              />
             ))}
-          {list.length > 0 && (
-            <MoreMenu
-              entry={entry}
-              list={list}
-              open={menuOpen}
-              onOpenChange={setMenuOpen}
-              inline
-            />
-          )}
         </span>
       </div>
     );
@@ -1442,16 +1594,22 @@ function SpaceTile({
   return (
     <li
       ref={ref}
-      draggable={entry.kind !== SpaceEntryKind.INBOX}
-      onDragStart={onDragStart}
-      onDragEnd={endSpaceDrag}
+      draggable={!touch && entry.kind !== SpaceEntryKind.INBOX}
+      onDragStart={touch ? undefined : onDragStart}
+      onDragEnd={touch ? undefined : endSpaceDrag}
       {...drop}
-      className={`group relative rounded-lg ${dropping ? dropRing : ''}`}
+      {...(touch ? longPress : {})}
+      // Touch: long-press is ours. No browser menu, no iOS image callout.
+      onContextMenu={touch ? (e) => e.preventDefault() : undefined}
+      className={`group relative rounded-lg ${touch ? 'select-none [-webkit-touch-callout:none]' : ''} ${dropping ? dropRing : ''}`}
       data-testid="space-entry"
       data-entry-name={entry.name}
+      data-entry-id={entry.id}
     >
       <ContextMenu.Root>
-        <ContextMenu.Trigger asChild>{body}</ContextMenu.Trigger>
+        <ContextMenu.Trigger asChild disabled={touch}>
+          {body}
+        </ContextMenu.Trigger>
         <ContextMenu.Portal>
           <ContextMenu.Content className={menuSurface}>
             {(covered || !file || isImage(entry)) && (
@@ -1476,7 +1634,7 @@ function SpaceTile({
                   className={menuItemClass(a.danger)}
                   onSelect={a.run}
                 >
-                  <MenuIcon danger={a.danger}>{a.icon}</MenuIcon>
+                  <MenuIcon danger={a.danger}>{actionIcon(a.key, 15)}</MenuIcon>
                   {a.label}
                 </ContextMenu.Item>
               </Fragment>
@@ -1541,7 +1699,7 @@ function MoreMenu({
                   a.run();
                 }}
               >
-                <MenuIcon danger={a.danger}>{a.icon}</MenuIcon>
+                <MenuIcon danger={a.danger}>{actionIcon(a.key, 15)}</MenuIcon>
                 {a.label}
               </button>
             </Fragment>
@@ -1550,4 +1708,258 @@ function MoreMenu({
       </Popover.Portal>
     </Popover.Root>
   );
+}
+
+// --- Phones ------------------------------------------------------------------------------
+
+/**
+ * The Space's only header row on a phone: Back (up a folder, or close),
+ * where you are, Upload, and the rest behind ⋯.
+ */
+function OverlayHeader({
+  title,
+  subtitle,
+  backLabel,
+  onBack,
+  viewMode,
+  onViewMode,
+  onNewFolder,
+  onUpload,
+  uploadInput,
+}: {
+  title: string;
+  subtitle: string;
+  backLabel: string;
+  onBack: () => void;
+  viewMode: ViewMode;
+  onViewMode: (m: ViewMode) => void;
+  onNewFolder?: () => void;
+  onUpload?: () => void;
+  uploadInput: ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  const pick = (fn: () => void) => () => {
+    setOpen(false);
+    fn();
+  };
+  return (
+    <header className="flex h-14 shrink-0 items-center gap-1 border-b border-border/40 px-1">
+      <button
+        type="button"
+        className={touchButton}
+        onClick={onBack}
+        aria-label={backLabel}
+      >
+        <ArrowLeftIcon size={20} aria-hidden="true" />
+      </button>
+      <div className="min-w-0 flex-1">
+        <h2 className="truncate text-base leading-tight font-semibold text-text">
+          {title}
+        </h2>
+        <p className="truncate text-xs text-text-subtle">{subtitle}</p>
+      </div>
+      {onUpload && (
+        <>
+          <button
+            type="button"
+            className="flex h-11 w-11 shrink-0 items-center justify-center"
+            onClick={onUpload}
+            aria-label="Upload"
+          >
+            <span className="flex h-9 w-9 items-center justify-center rounded-full bg-accent text-black active:bg-accent-hover">
+              <UploadSimpleIcon size={18} weight="bold" aria-hidden="true" />
+            </span>
+          </button>
+          {uploadInput}
+        </>
+      )}
+      <Popover.Root open={open} onOpenChange={setOpen}>
+        <Popover.Trigger asChild>
+          <button
+            type="button"
+            className={touchButton}
+            aria-label="Space options"
+          >
+            <DotsThreeIcon size={22} weight="bold" aria-hidden="true" />
+          </button>
+        </Popover.Trigger>
+        <Popover.Portal>
+          <Popover.Content
+            align="end"
+            side="bottom"
+            sideOffset={4}
+            collisionPadding={8}
+            className={menuSurface}
+          >
+            <p className="px-2 pt-1 pb-1 text-[11px] font-medium text-text-subtle">
+              View
+            </p>
+            {(
+              [
+                ['details', 'List', <ListIcon key="l" size={18} />],
+                ['icons', 'Icons', <SquaresFourIcon key="i" size={18} />],
+              ] as const
+            ).map(([mode, label, icon]) => (
+              <button
+                key={mode}
+                type="button"
+                className={`${menuItemClass()} py-2.5`}
+                aria-pressed={viewMode === mode}
+                onClick={pick(() => onViewMode(mode))}
+              >
+                <MenuIcon>{icon}</MenuIcon>
+                <span className="flex-1">{label}</span>
+                {viewMode === mode && (
+                  <CheckIcon
+                    size={16}
+                    className="text-accent"
+                    aria-hidden="true"
+                  />
+                )}
+              </button>
+            ))}
+            {onNewFolder && (
+              <>
+                <div className="mx-1 my-1 h-px bg-border" />
+                <button
+                  type="button"
+                  className={`${menuItemClass()} py-2.5`}
+                  onClick={pick(onNewFolder)}
+                >
+                  <MenuIcon>
+                    <FolderPlusIcon size={18} />
+                  </MenuIcon>
+                  New folder
+                </button>
+              </>
+            )}
+          </Popover.Content>
+        </Popover.Portal>
+      </Popover.Root>
+    </header>
+  );
+}
+
+/**
+ * An entry's actions as a bottom sheet: what long-press and ⋯ open on
+ * touch, and ⋯ in the image viewer. A centred dialog from md up.
+ */
+function EntrySheet({
+  channelId,
+  entry,
+  list,
+  onView,
+  onClose,
+}: {
+  channelId: string;
+  entry: SpaceEntry;
+  list: EntryAction[];
+  onView?: () => void;
+  onClose: () => void;
+}) {
+  const { ref, url } = useLazyThumbnail<HTMLSpanElement>(
+    channelId,
+    entry,
+    !entry.attachment?.isSpoiler,
+  );
+  const run = (fn: () => void) => () => {
+    onClose();
+    fn();
+  };
+  const row =
+    'flex min-h-12 w-full items-center gap-4 rounded-lg px-3 text-left text-[15px] outline-none active:bg-bg-hover hover:bg-bg-hover focus-visible:bg-bg-hover md:min-h-10 md:text-sm';
+  return (
+    <Dialog.Root open onOpenChange={(o) => !o && onClose()}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="fixed inset-0 z-50 bg-black/60 animate-fade-in" />
+        <Dialog.Content
+          className={`${sheetClass} !px-2 !pt-2`}
+          aria-describedby={undefined}
+          onOpenAutoFocus={(e) => e.preventDefault()}
+        >
+          <div
+            className="mx-auto mb-1 h-1 w-9 rounded-full bg-border md:hidden"
+            aria-hidden="true"
+          />
+          <div className="flex items-center gap-3 border-b border-border px-3 pt-2 pb-3">
+            <span
+              ref={ref}
+              className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-md bg-bg-surface"
+            >
+              {url ? (
+                <img src={url} alt="" className="h-full w-full object-cover" />
+              ) : (
+                <EntryGlyph entry={entry} size={28} />
+              )}
+            </span>
+            <div className="min-w-0">
+              <Dialog.Title className="line-clamp-2 break-words text-sm font-medium text-text">
+                {crumbLabel(entry)}
+              </Dialog.Title>
+              <p className="truncate text-xs text-text-subtle">
+                {entryMeta(entry, formatDate)}
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-col pt-1">
+            {onView && (
+              <button
+                type="button"
+                className={`${row} text-text`}
+                onClick={run(onView)}
+              >
+                <span className="text-text-muted" aria-hidden="true">
+                  <EyeIcon size={20} />
+                </span>
+                View
+              </button>
+            )}
+            {list.map((a, i) => (
+              <Fragment key={a.key}>
+                {i > 0 && a.group !== list[i - 1].group && (
+                  <div className="mx-3 my-1 h-px bg-border" />
+                )}
+                <button
+                  type="button"
+                  className={`${row} ${a.danger ? 'text-error' : 'text-text'}`}
+                  aria-label={a.ariaLabel}
+                  onClick={run(a.run)}
+                >
+                  <span
+                    className={a.danger ? '' : 'text-text-muted'}
+                    aria-hidden="true"
+                  >
+                    {actionIcon(a.key, 20)}
+                  </span>
+                  {a.label}
+                </button>
+              </Fragment>
+            ))}
+          </div>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}
+
+/** Loads the next page when it scrolls into view; the button stays as a fallback. */
+function LoadMoreWhenVisible({
+  disabled,
+  onVisible,
+}: {
+  disabled: boolean;
+  onVisible: () => void;
+}) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const latest = useRef(onVisible);
+  latest.current = onVisible;
+  useEffect(() => {
+    if (disabled || !ref.current) return;
+    const observer = new IntersectionObserver((items) => {
+      if (items.some((i) => i.isIntersecting)) latest.current();
+    });
+    observer.observe(ref.current);
+    return () => observer.disconnect();
+  }, [disabled]);
+  return <span ref={ref} aria-hidden="true" />;
 }

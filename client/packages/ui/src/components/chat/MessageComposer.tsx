@@ -736,7 +736,7 @@ export function MessageComposer({
                   onTyping={handleTyping}
                   placeholder={placeholderText}
                   autoFocus={!isMobile}
-                  hasFiles={pendingFiles.length > 0}
+                  hasFiles={pendingFiles.length > 0 || pendingRefs.length > 0}
                   onAutocompleteChange={handleAutocompleteChange}
                   onAutocompleteArrow={handleAutocompleteArrow}
                   onAutocompleteSelect={handleAutocompleteSelect}

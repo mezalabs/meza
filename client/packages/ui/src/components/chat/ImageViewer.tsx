@@ -12,6 +12,8 @@ import {
 import {
   CaretLeftIcon,
   CaretRightIcon,
+  DotsThreeIcon,
+  DownloadSimpleIcon,
   EyeSlashIcon,
   XIcon,
 } from '@phosphor-icons/react';
@@ -249,8 +251,15 @@ function ViewerSpoilerGate({
 }
 
 export function ImageViewer() {
-  const { open, attachments, channelId, currentIndex, closeViewer, setIndex } =
-    useImageViewerStore();
+  const {
+    open,
+    attachments,
+    channelId,
+    currentIndex,
+    actions,
+    closeViewer,
+    setIndex,
+  } = useImageViewerStore();
 
   const hasPrev = currentIndex > 0;
   const hasNext = currentIndex < attachments.length - 1;
@@ -476,8 +485,44 @@ export function ImageViewer() {
               </button>
             )}
             {hasMultiple && (
-              <div className="absolute bottom-4 left-1/2 -translate-x-1/2 bg-black/50 text-white/80 text-sm px-3 py-1 rounded-full">
+              <div
+                className={`absolute left-1/2 -translate-x-1/2 bg-black/50 text-white/80 text-sm px-3 py-1 rounded-full ${
+                  actions
+                    ? 'bottom-[calc(4.5rem+env(safe-area-inset-bottom,0px))]'
+                    : 'bottom-4'
+                }`}
+              >
                 {currentIndex + 1} / {attachments.length}
+              </div>
+            )}
+            {actions && (
+              // biome-ignore lint/a11y/noStaticElementInteractions: only stops taps on the bar from closing the viewer
+              // biome-ignore lint/a11y/useKeyWithClickEvents: as above; its buttons are keyboard reachable
+              <div
+                className="absolute inset-x-0 bottom-0 flex items-center gap-2 bg-gradient-to-t from-black/80 to-black/0 px-4 pt-6 pb-[max(0.75rem,env(safe-area-inset-bottom))] text-white"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <span className="min-w-0 flex-1 truncate text-sm text-white/90">
+                  {current.filename}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => actions.onDownload(currentIndex)}
+                  className="flex h-11 w-11 items-center justify-center rounded-full bg-black/50 text-white/80 hover:bg-black/70 hover:text-white"
+                  aria-label={`Download ${current.filename}`}
+                >
+                  <DownloadSimpleIcon size={20} aria-hidden="true" />
+                </button>
+                {actions.onMore && (
+                  <button
+                    type="button"
+                    onClick={() => actions.onMore?.(currentIndex)}
+                    className="flex h-11 w-11 items-center justify-center rounded-full bg-black/50 text-white/80 hover:bg-black/70 hover:text-white"
+                    aria-label={`More actions for ${current.filename}`}
+                  >
+                    <DotsThreeIcon size={20} weight="bold" aria-hidden="true" />
+                  </button>
+                )}
               </div>
             )}
             <Dialog.Close className="absolute right-4 top-[max(1rem,env(safe-area-inset-top,1rem))] bg-black/50 hover:bg-black/70 text-white/80 hover:text-white rounded-full p-2">

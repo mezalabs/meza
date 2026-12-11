@@ -1,7 +1,4 @@
 import {
-  decryptSpaceAttachment,
-  describeSpaceError,
-  namesForDangerCheck,
   resolveSpaceEntries,
   type SpaceEntry,
   type SpaceRef,
@@ -16,11 +13,10 @@ import {
 } from '@phosphor-icons/react';
 import { useEffect, useState } from 'react';
 import { useMobile } from '../../hooks/useMobile.ts';
-import { useDangerousDownloadStore } from '../../stores/dangerousDownload.ts';
-import { useNavigationStore } from '../../stores/navigation.ts';
+import { openMobileSpace } from '../../stores/mobileSpace.ts';
 import { openSpacePane } from '../../stores/tiling.ts';
-import { isDangerousFile } from '../../utils/dangerousFiles.ts';
 import { fileVisual, formatSize } from './fileVisuals.tsx';
+import { downloadSpaceFile } from './spaceDownload.ts';
 
 // --- Batched resolution ---------------------------------------------------------------
 // A history page can hold many shares; collect every reference requested in
@@ -156,29 +152,16 @@ function SpaceRefCard({
 
   const att = entry.attachment;
   const visual = fileVisual(att.contentType, att.filename || entry.name);
-  const download = () => {
-    const run = async () => {
-      try {
-        const blob = await decryptSpaceAttachment(channelId, att);
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = entry.name;
-        a.click();
-        setTimeout(() => URL.revokeObjectURL(url), 1000);
-      } catch (err) {
-        addToast(`${entry.name}: ${describeSpaceError(err)}`, 'error');
-      }
-    };
-    const risky = namesForDangerCheck(entry.name, att.filename).find((n) =>
-      isDangerousFile(n),
-    );
-    if (risky)
-      useDangerousDownloadStore.getState().request(risky, () => void run());
-    else void run();
-  };
+  const download = () =>
+    downloadSpaceFile({
+      channelId,
+      attachment: att,
+      name: entry.name,
+      onError: (message) => addToast(message, 'error'),
+    });
   const openInSpace = () => {
-    if (isMobile) useNavigationStore.getState().openMobileOverlay('space');
+    if (isMobile)
+      openMobileSpace({ folderId: entry.parentId, entryId: entry.id });
     else openSpacePane(channelId, entry.parentId);
   };
 
