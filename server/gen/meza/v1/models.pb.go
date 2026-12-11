@@ -2617,13 +2617,20 @@ func (x *Webhook) GetRecentDeliveries() []*WebhookDelivery {
 }
 
 type WebhookEmbed struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Title         string                 `protobuf:"bytes,1,opt,name=title,proto3" json:"title,omitempty"`
-	Description   string                 `protobuf:"bytes,2,opt,name=description,proto3" json:"description,omitempty"` // supports markdown
-	Url           string                 `protobuf:"bytes,3,opt,name=url,proto3" json:"url,omitempty"`
-	Color         uint32                 `protobuf:"varint,4,opt,name=color,proto3" json:"color,omitempty"` // 24-bit RGB. 0 = black, absent = no color.
-	Fields        []*WebhookEmbedField   `protobuf:"bytes,5,rep,name=fields,proto3" json:"fields,omitempty"`
-	Author        *EmbedAuthor           `protobuf:"bytes,6,opt,name=author,proto3" json:"author,omitempty"` // optional author displayed at top of embed
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	Title       string                 `protobuf:"bytes,1,opt,name=title,proto3" json:"title,omitempty"`
+	Description string                 `protobuf:"bytes,2,opt,name=description,proto3" json:"description,omitempty"` // supports markdown
+	Url         string                 `protobuf:"bytes,3,opt,name=url,proto3" json:"url,omitempty"`
+	Color       uint32                 `protobuf:"varint,4,opt,name=color,proto3" json:"color,omitempty"` // 24-bit RGB. 0 = black, absent = no color.
+	Fields      []*WebhookEmbedField   `protobuf:"bytes,5,rep,name=fields,proto3" json:"fields,omitempty"`
+	Author      *EmbedAuthor           `protobuf:"bytes,6,opt,name=author,proto3" json:"author,omitempty"` // optional author displayed at top of embed
+	// Status glyph drawn in the embed's color. One of: commit, branch, tag,
+	// deleted, pull_request, pull_request_draft, pull_request_closed, merged,
+	// issue, issue_closed, issue_not_planned, comment, approved,
+	// changes_requested, review, release, star, success, failure, warning,
+	// info. Anything else is rejected.
+	Icon          string `protobuf:"bytes,7,opt,name=icon,proto3" json:"icon,omitempty"`
+	Footer        string `protobuf:"bytes,8,opt,name=footer,proto3" json:"footer,omitempty"` // plain text (not markdown), at most 256 characters
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2700,6 +2707,20 @@ func (x *WebhookEmbed) GetAuthor() *EmbedAuthor {
 	return nil
 }
 
+func (x *WebhookEmbed) GetIcon() string {
+	if x != nil {
+		return x.Icon
+	}
+	return ""
+}
+
+func (x *WebhookEmbed) GetFooter() string {
+	if x != nil {
+		return x.Footer
+	}
+	return ""
+}
+
 type WebhookEmbedField struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
@@ -2762,10 +2783,15 @@ func (x *WebhookEmbedField) GetInline() bool {
 
 // Author information displayed at the top of an embed.
 type EmbedAuthor struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	IconUrl       string                 `protobuf:"bytes,2,opt,name=icon_url,json=iconUrl,proto3" json:"icon_url,omitempty"`
-	Url           string                 `protobuf:"bytes,3,opt,name=url,proto3" json:"url,omitempty"`
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Name    string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	IconUrl string                 `protobuf:"bytes,2,opt,name=icon_url,json=iconUrl,proto3" json:"icon_url,omitempty"`
+	Url     string                 `protobuf:"bytes,3,opt,name=url,proto3" json:"url,omitempty"`
+	// The author's numeric GitHub user ID, set only on messages formatted from
+	// GitHub events (ignored when a generic webhook sends it). Clients load the
+	// avatar from the media service at /media/ext/github-avatar/{id}, never
+	// from GitHub.
+	GithubUserId  uint64 `protobuf:"varint,4,opt,name=github_user_id,json=githubUserId,proto3" json:"github_user_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2819,6 +2845,13 @@ func (x *EmbedAuthor) GetUrl() string {
 		return x.Url
 	}
 	return ""
+}
+
+func (x *EmbedAuthor) GetGithubUserId() uint64 {
+	if x != nil {
+		return x.GithubUserId
+	}
+	return 0
 }
 
 type WebhookDelivery struct {
@@ -3335,22 +3368,25 @@ const file_meza_v1_models_proto_rawDesc = "" +
 	"\x10include_excerpts\x18\n" +
 	" \x01(\bR\x0fincludeExcerpts\x12\x16\n" +
 	"\x06source\x18\v \x01(\tR\x06source\x12E\n" +
-	"\x11recent_deliveries\x18\f \x03(\v2\x18.meza.v1.WebhookDeliveryR\x10recentDeliveries\"\xd0\x01\n" +
+	"\x11recent_deliveries\x18\f \x03(\v2\x18.meza.v1.WebhookDeliveryR\x10recentDeliveries\"\xfc\x01\n" +
 	"\fWebhookEmbed\x12\x14\n" +
 	"\x05title\x18\x01 \x01(\tR\x05title\x12 \n" +
 	"\vdescription\x18\x02 \x01(\tR\vdescription\x12\x10\n" +
 	"\x03url\x18\x03 \x01(\tR\x03url\x12\x14\n" +
 	"\x05color\x18\x04 \x01(\rR\x05color\x122\n" +
 	"\x06fields\x18\x05 \x03(\v2\x1a.meza.v1.WebhookEmbedFieldR\x06fields\x12,\n" +
-	"\x06author\x18\x06 \x01(\v2\x14.meza.v1.EmbedAuthorR\x06author\"U\n" +
+	"\x06author\x18\x06 \x01(\v2\x14.meza.v1.EmbedAuthorR\x06author\x12\x12\n" +
+	"\x04icon\x18\a \x01(\tR\x04icon\x12\x16\n" +
+	"\x06footer\x18\b \x01(\tR\x06footer\"U\n" +
 	"\x11WebhookEmbedField\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value\x12\x16\n" +
-	"\x06inline\x18\x03 \x01(\bR\x06inline\"N\n" +
+	"\x06inline\x18\x03 \x01(\bR\x06inline\"t\n" +
 	"\vEmbedAuthor\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x19\n" +
 	"\bicon_url\x18\x02 \x01(\tR\aiconUrl\x12\x10\n" +
-	"\x03url\x18\x03 \x01(\tR\x03url\"\xfc\x02\n" +
+	"\x03url\x18\x03 \x01(\tR\x03url\x12$\n" +
+	"\x0egithub_user_id\x18\x04 \x01(\x04R\fgithubUserId\"\xfc\x02\n" +
 	"\x0fWebhookDelivery\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
 	"\n" +

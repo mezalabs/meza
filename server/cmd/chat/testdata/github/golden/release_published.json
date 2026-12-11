@@ -2,13 +2,16 @@
   "content": "",
   "embeds": [
     {
-      "title": "[Hello-World] New release published: 0.0.1",
+      "title": "New release published: 0.0.1",
       "url": "https://github.com/Codertocat/Hello-World/releases/tag/0.0.1",
       "color": 616922,
       "author": {
         "name": "Codertocat",
-        "url": "https://github.com/Codertocat"
-      }
+        "url": "https://github.com/Codertocat",
+        "github_user_id": 21031067
+      },
+      "icon": "release",
+      "footer": "Codertocat/Hello-World"
     }
   ]
 }

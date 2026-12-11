@@ -2,12 +2,13 @@
   "content": "",
   "embeds": [
     {
-      "title": "[Hello-World] Pull request reopened: #2 Update the README with new information.",
+      "title": "Pull request reopened: #2 Update the README with new information.",
       "url": "https://github.com/Codertocat/Hello-World/pull/2",
       "color": 2066493,
       "author": {
         "name": "Codertocat",
-        "url": "https://github.com/Codertocat"
+        "url": "https://github.com/Codertocat",
+        "github_user_id": 21031067
       },
       "fields": [
         {
@@ -15,7 +16,9 @@
           "value": "changes → master",
           "inline": true
         }
-      ]
+      ],
+      "icon": "pull_request",
+      "footer": "Codertocat/Hello-World"
     }
   ]
 }

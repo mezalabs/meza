@@ -196,6 +196,7 @@ export {
   type EncryptedUploadResult,
   fetchEncryptedMedia,
   getDownloadURL,
+  getGitHubAvatarURL,
   getMediaURL,
   resolveIconUrl,
   uploadEncryptedFile,

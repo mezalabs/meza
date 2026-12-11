@@ -2,14 +2,17 @@
   "content": "",
   "embeds": [
     {
-      "title": "[Hello-World:master] 3 new commits",
+      "title": "3 new commits",
       "description": "[`0000000`](https://github.com/Codertocat/Hello-World/commit/0000000000000000000000000000000000000000) Fix login redirect loop on expired sessions — Codertocat\n[`1111111`](https://github.com/Codertocat/Hello-World/commit/1111111111111111111111111111111111111111) Add retry with backoff to the upload client — Mona Lisa\n[`2222222`](https://github.com/Codertocat/Hello-World/commit/2222222222222222222222222222222222222222) Bump version to 0\\.4\\.1 — Codertocat",
       "url": "https://github.com/Codertocat/Hello-World/compare/a10867b14bb7...6113728f27ae",
       "color": 616922,
       "author": {
         "name": "Codertocat",
-        "url": "https://github.com/Codertocat"
-      }
+        "url": "https://github.com/Codertocat",
+        "github_user_id": 21031067
+      },
+      "icon": "commit",
+      "footer": "Codertocat/Hello-World · master"
     }
   ]
 }

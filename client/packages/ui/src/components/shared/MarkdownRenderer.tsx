@@ -24,12 +24,35 @@ import { remarkMezaSpoiler } from './remarkMezaSpoiler.ts';
 import { remarkUnicodeEmoji } from './remarkUnicodeEmoji.ts';
 import { TwemojiImg } from './TwemojiImg.tsx';
 
-type MarkdownVariant = 'message' | 'full';
+type MarkdownVariant = 'message' | 'full' | 'embed';
 
 /** Elements disallowed per variant. */
 const DISALLOWED_ELEMENTS: Record<MarkdownVariant, string[]> = {
   message: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'hr'],
   full: [],
+  // Webhook embeds keep headings (release notes, PR templates), at the
+  // embed's own scale.
+  embed: ['hr'],
+};
+
+/** Heading classes for h1–h6; embeds use a compact scale. */
+const HEADING_CLASSES: Record<'default' | 'embed', string[]> = {
+  default: [
+    'text-lg font-bold text-text mt-2 mb-1',
+    'text-base font-bold text-text mt-2 mb-1',
+    'text-sm font-bold text-text mt-1.5 mb-0.5',
+    'text-sm font-semibold text-text mt-1 mb-0.5',
+    'text-sm font-semibold text-text-muted mt-1 mb-0.5',
+    'text-sm font-medium text-text-muted mt-1 mb-0.5',
+  ],
+  embed: [
+    'text-[15px] font-semibold text-text mt-2 mb-0.5 first:mt-0',
+    'text-sm font-semibold text-text mt-2 mb-0.5 first:mt-0',
+    'text-sm font-semibold text-text mt-1.5 mb-0.5 first:mt-0',
+    'text-[13px] font-semibold text-text mt-1.5 mb-0.5 first:mt-0',
+    'text-[13px] font-semibold text-text-muted mt-1 mb-0.5 first:mt-0',
+    'text-[13px] font-medium text-text-muted mt-1 mb-0.5 first:mt-0',
+  ],
 };
 
 interface MarkdownRendererProps {
@@ -92,6 +115,8 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
     return plugins;
   }, []);
 
+  const headings = HEADING_CLASSES[variant === 'embed' ? 'embed' : 'default'];
+
   const components = useMemo(
     () => ({
       // Links open in new tab
@@ -121,32 +146,22 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
 
       // Headings as styled divs (not semantic h1-h6 inside messages)
       h1: ({ children }: ComponentPropsWithoutRef<'h1'>) => (
-        <div className="text-lg font-bold text-text mt-2 mb-1">{children}</div>
+        <div className={headings[0]}>{children}</div>
       ),
       h2: ({ children }: ComponentPropsWithoutRef<'h2'>) => (
-        <div className="text-base font-bold text-text mt-2 mb-1">
-          {children}
-        </div>
+        <div className={headings[1]}>{children}</div>
       ),
       h3: ({ children }: ComponentPropsWithoutRef<'h3'>) => (
-        <div className="text-sm font-bold text-text mt-1.5 mb-0.5">
-          {children}
-        </div>
+        <div className={headings[2]}>{children}</div>
       ),
       h4: ({ children }: ComponentPropsWithoutRef<'h4'>) => (
-        <div className="text-sm font-semibold text-text mt-1 mb-0.5">
-          {children}
-        </div>
+        <div className={headings[3]}>{children}</div>
       ),
       h5: ({ children }: ComponentPropsWithoutRef<'h5'>) => (
-        <div className="text-sm font-semibold text-text-muted mt-1 mb-0.5">
-          {children}
-        </div>
+        <div className={headings[4]}>{children}</div>
       ),
       h6: ({ children }: ComponentPropsWithoutRef<'h6'>) => (
-        <div className="text-sm font-medium text-text-muted mt-1 mb-0.5">
-          {children}
-        </div>
+        <div className={headings[5]}>{children}</div>
       ),
 
       // Code blocks with max-height and copy button
@@ -289,6 +304,7 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
       emojiRetries,
       handleEmojiError,
       serverId,
+      headings,
     ],
   );
 
