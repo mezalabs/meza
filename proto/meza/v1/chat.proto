@@ -12,6 +12,7 @@ service ChatService {
   rpc GetMessages(GetMessagesRequest) returns (GetMessagesResponse);
   rpc CreateChannel(CreateChannelRequest) returns (CreateChannelResponse);
   rpc UpdateChannel(UpdateChannelRequest) returns (UpdateChannelResponse);
+  rpc MoveChannel(MoveChannelRequest) returns (MoveChannelResponse);
   rpc DeleteChannel(DeleteChannelRequest) returns (DeleteChannelResponse);
   rpc GetChannel(GetChannelRequest) returns (GetChannelResponse);
   rpc ListChannels(ListChannelsRequest) returns (ListChannelsResponse);
@@ -214,6 +215,24 @@ message UpdateChannelRequest {
 
 message UpdateChannelResponse {
   Channel channel = 1;
+}
+
+// MoveChannel places a channel in a category (or none) at a given spot, and
+// renumbers the server's channel positions in one transaction. It needs
+// ManageChannels, plus ManageRoles when a channel synced to its category
+// leaves it for no category (its inherited overrides are copied onto it).
+message MoveChannelRequest {
+  string channel_id = 1;
+  // Destination category; empty for no category.
+  string channel_group_id = 2;
+  // Place the channel directly before this one, which must be in the
+  // destination category. Omit to place it last in the category.
+  optional string before_channel_id = 3;
+}
+
+message MoveChannelResponse {
+  // Every channel whose position or category changed, the moved one included.
+  repeated Channel channels = 1;
 }
 
 message DeleteChannelRequest {

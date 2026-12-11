@@ -33,6 +33,12 @@ type mockChatStore struct {
 	channels  map[string]*models.Channel
 	members   map[string]map[string]bool // serverID -> userID -> bool
 	roleStore *mockRoleStore             // for auto-creating @everyone role in CreateServer
+	lastMove  *mockMove
+}
+
+type mockMove struct {
+	serverID, channelID, groupID, beforeID string
+	mayCopyOverrides                       bool
 }
 
 func newMockChatStore(rs *mockRoleStore) *mockChatStore {
@@ -276,6 +282,18 @@ func (m *mockChatStore) UpdateChannel(_ context.Context, channelID string, name,
 
 func (m *mockChatStore) UpdateChannelPrivacy(ctx context.Context, channelID string, name, topic *string, position *int, isPrivate *bool, slowModeSeconds *int, isDefault *bool, channelGroupID, contentWarning *string, _ bool, _ string, _ int64) (*models.Channel, error) {
 	return m.UpdateChannel(ctx, channelID, name, topic, position, isPrivate, slowModeSeconds, isDefault, channelGroupID, contentWarning)
+}
+
+func (m *mockChatStore) MoveChannel(_ context.Context, serverID, channelID, groupID, beforeID string, mayCopyOverrides bool) ([]*models.Channel, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.lastMove = &mockMove{serverID, channelID, groupID, beforeID, mayCopyOverrides}
+	ch, ok := m.channels[channelID]
+	if !ok || ch.ServerID != serverID {
+		return nil, fmt.Errorf("channel %w", store.ErrNotFound)
+	}
+	ch.ChannelGroupID = groupID
+	return []*models.Channel{ch}, nil
 }
 
 func (m *mockChatStore) DeleteChannel(_ context.Context, channelID string) error {

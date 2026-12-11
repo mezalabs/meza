@@ -55,6 +55,8 @@ interface SidebarContextMenuProps {
   channelName?: string;
   serverId?: string;
   isPrivate?: boolean;
+  /** Closes off the menu, as while the row is being dragged. */
+  disabled?: boolean;
   children: ReactNode;
 }
 
@@ -64,6 +66,7 @@ export function SidebarContextMenu({
   channelName,
   serverId,
   isPrivate,
+  disabled,
   children,
 }: SidebarContextMenuProps) {
   const splitFocused = useTilingStore((s) => s.splitFocused);
@@ -100,7 +103,9 @@ export function SidebarContextMenu({
           if (!open) setHoveredSplit(null);
         }}
       >
-        <ContextMenu.Trigger asChild>{children}</ContextMenu.Trigger>
+        <ContextMenu.Trigger asChild disabled={disabled}>
+          {children}
+        </ContextMenu.Trigger>
         <ContextMenu.Portal>
           <ContextMenu.Content className="min-w-[180px] rounded-lg bg-bg-elevated p-1 shadow-lg animate-scale-in">
             {isChannel && unreadCount > 0 && (

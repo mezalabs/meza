@@ -2229,6 +2229,15 @@ func (s *chatService) UpdateChannel(ctx context.Context, req *connect.Request[v1
 		isPrivate = req.Msg.IsPrivate
 	}
 
+	// Moving a synced channel out of its category snapshots the category's
+	// overrides onto it, which creates override rows: that needs ManageRoles,
+	// checked before anything is written.
+	if channelGroupID != nil && *channelGroupID == "" && ch.ChannelGroupID != "" && ch.PermissionsSynced {
+		if _, _, _, permErr := s.requirePermission(ctx, userID, ch.ServerID, permissions.ManageRoles); permErr != nil {
+			return nil, permErr
+		}
+	}
+
 	// When privacy is being toggled, use the atomic method that wraps the
 	// channel update and the ViewChannel override change in a single
 	// transaction. Otherwise use the regular UpdateChannel.
@@ -2250,13 +2259,15 @@ func (s *chatService) UpdateChannel(ctx context.Context, req *connect.Request[v1
 		oldGroup := ch.ChannelGroupID
 		newGroup := *channelGroupID
 
+		// The channel now inherits another category's overrides.
+		s.permCache.InvalidateChannel(ctx, req.Msg.ChannelId)
+		if ch.VoiceTextChannelID != "" {
+			s.permCache.InvalidateChannel(ctx, ch.VoiceTextChannelID)
+		}
+
 		if oldGroup != "" && newGroup == "" {
 			// Moving OUT of category: if synced, snapshot category overrides.
 			if ch.PermissionsSynced {
-				// Snapshot creates new override rows — require ManageRoles.
-				if _, _, _, permErr := s.requirePermission(ctx, userID, ch.ServerID, permissions.ManageRoles); permErr != nil {
-					return nil, permErr
-				}
 				if err := s.permissionOverrideStore.CopyCategoryOverridesToChannel(ctx, oldGroup, req.Msg.ChannelId); err != nil {
 					slog.Error("copying category overrides on group removal", "err", err, "channel", req.Msg.ChannelId)
 					return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))

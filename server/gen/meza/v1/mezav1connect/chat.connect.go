@@ -48,6 +48,8 @@ const (
 	// ChatServiceUpdateChannelProcedure is the fully-qualified name of the ChatService's UpdateChannel
 	// RPC.
 	ChatServiceUpdateChannelProcedure = "/meza.v1.ChatService/UpdateChannel"
+	// ChatServiceMoveChannelProcedure is the fully-qualified name of the ChatService's MoveChannel RPC.
+	ChatServiceMoveChannelProcedure = "/meza.v1.ChatService/MoveChannel"
 	// ChatServiceDeleteChannelProcedure is the fully-qualified name of the ChatService's DeleteChannel
 	// RPC.
 	ChatServiceDeleteChannelProcedure = "/meza.v1.ChatService/DeleteChannel"
@@ -356,6 +358,7 @@ type ChatServiceClient interface {
 	GetMessages(context.Context, *connect.Request[v1.GetMessagesRequest]) (*connect.Response[v1.GetMessagesResponse], error)
 	CreateChannel(context.Context, *connect.Request[v1.CreateChannelRequest]) (*connect.Response[v1.CreateChannelResponse], error)
 	UpdateChannel(context.Context, *connect.Request[v1.UpdateChannelRequest]) (*connect.Response[v1.UpdateChannelResponse], error)
+	MoveChannel(context.Context, *connect.Request[v1.MoveChannelRequest]) (*connect.Response[v1.MoveChannelResponse], error)
 	DeleteChannel(context.Context, *connect.Request[v1.DeleteChannelRequest]) (*connect.Response[v1.DeleteChannelResponse], error)
 	GetChannel(context.Context, *connect.Request[v1.GetChannelRequest]) (*connect.Response[v1.GetChannelResponse], error)
 	ListChannels(context.Context, *connect.Request[v1.ListChannelsRequest]) (*connect.Response[v1.ListChannelsResponse], error)
@@ -518,6 +521,12 @@ func NewChatServiceClient(httpClient connect.HTTPClient, baseURL string, opts ..
 			httpClient,
 			baseURL+ChatServiceUpdateChannelProcedure,
 			connect.WithSchema(chatServiceMethods.ByName("UpdateChannel")),
+			connect.WithClientOptions(opts...),
+		),
+		moveChannel: connect.NewClient[v1.MoveChannelRequest, v1.MoveChannelResponse](
+			httpClient,
+			baseURL+ChatServiceMoveChannelProcedure,
+			connect.WithSchema(chatServiceMethods.ByName("MoveChannel")),
 			connect.WithClientOptions(opts...),
 		),
 		deleteChannel: connect.NewClient[v1.DeleteChannelRequest, v1.DeleteChannelResponse](
@@ -1197,6 +1206,7 @@ type chatServiceClient struct {
 	getMessages               *connect.Client[v1.GetMessagesRequest, v1.GetMessagesResponse]
 	createChannel             *connect.Client[v1.CreateChannelRequest, v1.CreateChannelResponse]
 	updateChannel             *connect.Client[v1.UpdateChannelRequest, v1.UpdateChannelResponse]
+	moveChannel               *connect.Client[v1.MoveChannelRequest, v1.MoveChannelResponse]
 	deleteChannel             *connect.Client[v1.DeleteChannelRequest, v1.DeleteChannelResponse]
 	getChannel                *connect.Client[v1.GetChannelRequest, v1.GetChannelResponse]
 	listChannels              *connect.Client[v1.ListChannelsRequest, v1.ListChannelsResponse]
@@ -1338,6 +1348,11 @@ func (c *chatServiceClient) CreateChannel(ctx context.Context, req *connect.Requ
 // UpdateChannel calls meza.v1.ChatService.UpdateChannel.
 func (c *chatServiceClient) UpdateChannel(ctx context.Context, req *connect.Request[v1.UpdateChannelRequest]) (*connect.Response[v1.UpdateChannelResponse], error) {
 	return c.updateChannel.CallUnary(ctx, req)
+}
+
+// MoveChannel calls meza.v1.ChatService.MoveChannel.
+func (c *chatServiceClient) MoveChannel(ctx context.Context, req *connect.Request[v1.MoveChannelRequest]) (*connect.Response[v1.MoveChannelResponse], error) {
+	return c.moveChannel.CallUnary(ctx, req)
 }
 
 // DeleteChannel calls meza.v1.ChatService.DeleteChannel.
@@ -1903,6 +1918,7 @@ type ChatServiceHandler interface {
 	GetMessages(context.Context, *connect.Request[v1.GetMessagesRequest]) (*connect.Response[v1.GetMessagesResponse], error)
 	CreateChannel(context.Context, *connect.Request[v1.CreateChannelRequest]) (*connect.Response[v1.CreateChannelResponse], error)
 	UpdateChannel(context.Context, *connect.Request[v1.UpdateChannelRequest]) (*connect.Response[v1.UpdateChannelResponse], error)
+	MoveChannel(context.Context, *connect.Request[v1.MoveChannelRequest]) (*connect.Response[v1.MoveChannelResponse], error)
 	DeleteChannel(context.Context, *connect.Request[v1.DeleteChannelRequest]) (*connect.Response[v1.DeleteChannelResponse], error)
 	GetChannel(context.Context, *connect.Request[v1.GetChannelRequest]) (*connect.Response[v1.GetChannelResponse], error)
 	ListChannels(context.Context, *connect.Request[v1.ListChannelsRequest]) (*connect.Response[v1.ListChannelsResponse], error)
@@ -2061,6 +2077,12 @@ func NewChatServiceHandler(svc ChatServiceHandler, opts ...connect.HandlerOption
 		ChatServiceUpdateChannelProcedure,
 		svc.UpdateChannel,
 		connect.WithSchema(chatServiceMethods.ByName("UpdateChannel")),
+		connect.WithHandlerOptions(opts...),
+	)
+	chatServiceMoveChannelHandler := connect.NewUnaryHandler(
+		ChatServiceMoveChannelProcedure,
+		svc.MoveChannel,
+		connect.WithSchema(chatServiceMethods.ByName("MoveChannel")),
 		connect.WithHandlerOptions(opts...),
 	)
 	chatServiceDeleteChannelHandler := connect.NewUnaryHandler(
@@ -2743,6 +2765,8 @@ func NewChatServiceHandler(svc ChatServiceHandler, opts ...connect.HandlerOption
 			chatServiceCreateChannelHandler.ServeHTTP(w, r)
 		case ChatServiceUpdateChannelProcedure:
 			chatServiceUpdateChannelHandler.ServeHTTP(w, r)
+		case ChatServiceMoveChannelProcedure:
+			chatServiceMoveChannelHandler.ServeHTTP(w, r)
 		case ChatServiceDeleteChannelProcedure:
 			chatServiceDeleteChannelHandler.ServeHTTP(w, r)
 		case ChatServiceGetChannelProcedure:
@@ -2996,6 +3020,10 @@ func (UnimplementedChatServiceHandler) CreateChannel(context.Context, *connect.R
 
 func (UnimplementedChatServiceHandler) UpdateChannel(context.Context, *connect.Request[v1.UpdateChannelRequest]) (*connect.Response[v1.UpdateChannelResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("meza.v1.ChatService.UpdateChannel is not implemented"))
+}
+
+func (UnimplementedChatServiceHandler) MoveChannel(context.Context, *connect.Request[v1.MoveChannelRequest]) (*connect.Response[v1.MoveChannelResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("meza.v1.ChatService.MoveChannel is not implemented"))
 }
 
 func (UnimplementedChatServiceHandler) DeleteChannel(context.Context, *connect.Request[v1.DeleteChannelRequest]) (*connect.Response[v1.DeleteChannelResponse], error) {

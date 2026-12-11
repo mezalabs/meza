@@ -85,6 +85,10 @@ type ChatStorer interface {
 	// operations run in a single transaction so the channel state and permission
 	// overrides are always consistent.
 	UpdateChannelPrivacy(ctx context.Context, channelID string, name, topic *string, position *int, isPrivate *bool, slowModeSeconds *int, isDefault *bool, channelGroupID, contentWarning *string, oldIsPrivate bool, everyoneRoleID string, viewChannelPerm int64) (*models.Channel, error)
+	// MoveChannel moves a channel into a category ("" for none) before
+	// another channel ("" for last) and renumbers the server's positions
+	// atomically. It returns every channel it changed. See ChatStore.MoveChannel.
+	MoveChannel(ctx context.Context, serverID, channelID, groupID, beforeID string, mayCopyOverrides bool) ([]*models.Channel, error)
 	DeleteChannel(ctx context.Context, channelID string) error
 	// CreateVoiceChannelWithCompanion atomically creates a voice channel and its companion text channel.
 	CreateVoiceChannelWithCompanion(ctx context.Context, serverID, name string, isPrivate bool, channelGroupID string) (voiceCh *models.Channel, textCh *models.Channel, err error)

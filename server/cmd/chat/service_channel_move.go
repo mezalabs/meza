@@ -1,0 +1,104 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"time"
+
+	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	v1 "github.com/mezalabs/meza/gen/meza/v1"
+	"github.com/mezalabs/meza/internal/auth"
+	"github.com/mezalabs/meza/internal/models"
+	"github.com/mezalabs/meza/internal/permissions"
+	"github.com/mezalabs/meza/internal/store"
+	"github.com/mezalabs/meza/internal/subjects"
+)
+
+// MoveChannel places a channel in a category (or none) at a given spot and
+// renumbers the server's channel positions. Like UpdateChannel it needs
+// ManageChannels, and ManageRoles when a synced channel leaves its category
+// for none, because that copies the category's overrides onto the channel.
+func (s *chatService) MoveChannel(ctx context.Context, req *connect.Request[v1.MoveChannelRequest]) (*connect.Response[v1.MoveChannelResponse], error) {
+	userID, ok := auth.UserIDFromContext(ctx)
+	if !ok {
+		return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("missing user"))
+	}
+	if req.Msg.ChannelId == "" {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("channel_id is required"))
+	}
+
+	ch, err := s.chatStore.GetChannel(ctx, req.Msg.ChannelId)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeNotFound, errors.New("channel not found"))
+	}
+	if s.isServerlessChannel(ch) {
+		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("cannot move DM channels"))
+	}
+
+	if err := s.requireMembership(ctx, userID, ch.ServerID); err != nil {
+		return nil, err
+	}
+	_, perms, _, permErr := s.requirePermission(ctx, userID, ch.ServerID, permissions.ManageChannels)
+	if permErr != nil {
+		return nil, permErr
+	}
+	mayCopyOverrides := permissions.Has(perms, permissions.ManageRoles)
+
+	moved, err := s.chatStore.MoveChannel(ctx, ch.ServerID, req.Msg.ChannelId, req.Msg.ChannelGroupId, req.Msg.GetBeforeChannelId(), mayCopyOverrides)
+	if err != nil {
+		switch {
+		case errors.Is(err, store.ErrMoveNeedsOverrideCopy):
+			return nil, connect.NewError(connect.CodePermissionDenied, errors.New("moving a synced channel out of its category needs Manage Roles"))
+		case errors.Is(err, store.ErrInvalidChannelMove):
+			return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		case errors.Is(err, store.ErrNotFound):
+			return nil, connect.NewError(connect.CodeNotFound, err)
+		}
+		slog.Error("moving channel", "err", err, "user", userID, "channel", req.Msg.ChannelId)
+		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
+	}
+
+	// A channel that changed category now inherits another category's
+	// overrides, so its cached permissions are stale.
+	for _, c := range moved {
+		if c.ID == ch.ID || c.ID == ch.VoiceTextChannelID {
+			if c.ChannelGroupID != ch.ChannelGroupID {
+				s.permCache.InvalidateChannel(ctx, c.ID)
+			}
+		}
+	}
+
+	out := make([]*v1.Channel, len(moved))
+	for i, c := range moved {
+		out[i] = channelToProto(c)
+		s.publishChannelUpdate(c)
+	}
+	return connect.NewResponse(&v1.MoveChannelResponse{Channels: out}), nil
+}
+
+// publishChannelUpdate broadcasts CHANNEL_UPDATE for a server channel; a
+// private channel's event only reaches members who can see it.
+func (s *chatService) publishChannelUpdate(c *models.Channel) {
+	event := &v1.Event{
+		Id:        models.NewID(),
+		Type:      v1.EventType_EVENT_TYPE_CHANNEL_UPDATE,
+		Timestamp: timestamppb.New(time.Now()),
+		Payload: &v1.Event_ChannelUpdate{
+			ChannelUpdate: channelToProto(c),
+		},
+	}
+	eventData, err := proto.Marshal(event)
+	if err != nil {
+		slog.Error("marshaling event", "err", err)
+		return
+	}
+	privateChID := ""
+	if c.IsPrivate {
+		privateChID = c.ID
+	}
+	s.nc.Publish(subjects.ServerChannel(c.ServerID), subjects.EncodeServerChannelEvent(eventData, privateChID))
+}
