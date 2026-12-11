@@ -274,7 +274,7 @@ func TestGitHubWebhookPingAndIgnoredEvents(t *testing.T) {
 	for _, tc := range []struct {
 		event, fixture, summary string
 	}{
-		{"ping", "ping.json", "ping · ok"},
+		{"ping", "ping.json", "ping · ok · Octocoders/Hello-World"},
 		{"workflow_run", "workflow_run.completed.json", "workflow_run.completed · ignored (success)"},
 		{"fork", "star.created.json", "fork · ignored"},
 	} {

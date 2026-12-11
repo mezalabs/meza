@@ -1947,11 +1947,13 @@ export async function createWebhook(
   channelId: string,
   name: string,
   avatarUrl?: string,
+  source?: 'generic' | 'github',
 ) {
   const res = await chatClient.createWebhook({
     channelId,
     name,
     avatarUrl,
+    source,
   });
   return {
     // biome-ignore lint/style/noNonNullAssertion: protobuf response always includes webhook on success
@@ -2023,4 +2025,11 @@ export async function listWebhookDeliveries(webhookId: string, limit?: number) {
     limit: limit ?? 25,
   });
   return res.deliveries;
+}
+
+/** Posts a test message as the webhook, logged as a test delivery. */
+export async function sendTestWebhookMessage(webhookId: string) {
+  const res = await chatClient.sendTestWebhookMessage({ webhookId });
+  // biome-ignore lint/style/noNonNullAssertion: protobuf response always includes the delivery on success
+  return res.delivery!;
 }

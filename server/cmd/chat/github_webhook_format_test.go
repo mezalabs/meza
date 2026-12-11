@@ -29,8 +29,8 @@ type githubCase struct {
 
 func githubCases() []githubCase {
 	return []githubCase{
-		{name: "ping", event: "ping", fixture: "ping.json", wantSummary: "ping · ok"},
-		{name: "ping_org", event: "ping", fixture: "ping.with-organization.json", wantSummary: "ping · ok"},
+		{name: "ping", event: "ping", fixture: "ping.json", wantSummary: "ping · ok · Octocoders/Hello-World"},
+		{name: "ping_org", event: "ping", fixture: "ping.with-organization.json", wantSummary: "ping · ok · Octocoders"},
 
 		// push
 		{name: "push_new_branch", event: "push", fixture: "push.with-new-branch.json",

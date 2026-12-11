@@ -315,6 +315,11 @@ message Webhook {
   // GitHub messages may include issue, pull request, comment, review and
   // release body excerpts.
   bool include_excerpts = 10;
+  // The sender it was set up for: "generic" or "github".
+  string source = 11;
+  // The newest deliveries, newest first (at most 24). Only
+  // ListChannelWebhooks fills it.
+  repeated WebhookDelivery recent_deliveries = 12;
 }
 
 message WebhookEmbed {
@@ -349,6 +354,20 @@ message WebhookDelivery {
   string source_ip = 7;
   int32 latency_ms = 8;
   google.protobuf.Timestamp created_at = 9;
+  WebhookDeliveryOutcome outcome = 10;
+}
+
+// What became of a delivery.
+enum WebhookDeliveryOutcome {
+  WEBHOOK_DELIVERY_OUTCOME_UNSPECIFIED = 0;
+  // Accepted and posted to the channel.
+  WEBHOOK_DELIVERY_OUTCOME_POSTED = 1;
+  // Accepted, but Meza doesn't post this event.
+  WEBHOOK_DELIVERY_OUTCOME_IGNORED = 2;
+  // Rejected: error_code says why.
+  WEBHOOK_DELIVERY_OUTCOME_FAILED = 3;
+  // A connection check: GitHub's ping or a test sent from settings.
+  WEBHOOK_DELIVERY_OUTCOME_TEST = 4;
 }
 
 // PublicUser is a safe subset of User for broadcasting to other users.

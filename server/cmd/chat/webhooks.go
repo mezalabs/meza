@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -23,7 +24,19 @@ const (
 	maxWebhooksPerChannel = 15
 	maxWebhooksPerServer  = 50
 	maxWebhookNameLen     = 80
+
+	// webhookRecentDeliveries is how many deliveries the list carries per
+	// webhook, for its status line and delivery pulse.
+	webhookRecentDeliveries = 24
+
+	// webhookTestSummary marks a delivery log entry as a test sent from
+	// settings (see deliveryOutcome).
+	webhookTestSummary = "test · sent from settings"
 )
+
+// webhookMediaPathPattern matches an avatar stored in Meza's own media
+// service. Readers' clients load it from Meza, not a third party.
+var webhookMediaPathPattern = regexp.MustCompile(`^/media/[0-9A-Za-z]{1,64}$`)
 
 func (s *chatService) CreateWebhook(ctx context.Context, req *connect.Request[v1.CreateWebhookRequest]) (*connect.Response[v1.CreateWebhookResponse], error) {
 	userID, ok := auth.UserIDFromContext(ctx)
@@ -33,6 +46,14 @@ func (s *chatService) CreateWebhook(ctx context.Context, req *connect.Request[v1
 
 	if err := validateWebhookName(req.Msg.Name); err != nil {
 		return nil, err
+	}
+	source := req.Msg.Source
+	switch source {
+	case "":
+		source = models.WebhookSourceGeneric
+	case models.WebhookSourceGeneric, models.WebhookSourceGitHub:
+	default:
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New(`source must be "generic" or "github"`))
 	}
 
 	ch, err := s.chatStore.GetChannel(ctx, req.Msg.ChannelId)
@@ -109,6 +130,7 @@ func (s *chatService) CreateWebhook(ctx context.Context, req *connect.Request[v1
 		AvatarURL:     avatarURL,
 		TokenHash:     tokenHash,
 		SigningSecret: secret,
+		Source:        source,
 		CreatedBy:     userID,
 		CreatedAt:     now,
 		UpdatedAt:     now,
@@ -218,6 +240,19 @@ func (s *chatService) ListChannelWebhooks(ctx context.Context, req *connect.Requ
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
 
+	ids := make([]string, len(webhooks))
+	for i, w := range webhooks {
+		ids[i] = w.ID
+	}
+	recent, err := s.webhookStore.RecentDeliveries(ctx, ids, webhookRecentDeliveries)
+	if err != nil {
+		slog.Error("recent webhook deliveries", "err", err)
+		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
+	}
+	for _, w := range webhooks {
+		w.RecentDeliveries = recent[w.ID]
+	}
+
 	return connect.NewResponse(&v1.ListChannelWebhooksResponse{
 		Webhooks: webhooksToProto(webhooks),
 	}), nil
@@ -295,17 +330,7 @@ func (s *chatService) ListWebhookDeliveries(ctx context.Context, req *connect.Re
 
 	protoDeliveries := make([]*v1.WebhookDelivery, len(deliveries))
 	for i, d := range deliveries {
-		protoDeliveries[i] = &v1.WebhookDelivery{
-			Id:                 d.ID,
-			WebhookId:          d.WebhookID,
-			Success:            d.Success,
-			ErrorCode:          d.ErrorCode,
-			RequestBodyPreview: d.RequestBodyPreview,
-			MessageId:          d.MessageID,
-			SourceIp:           d.SourceIP,
-			LatencyMs:          int32(d.LatencyMs),
-			CreatedAt:          timestamppb.New(d.CreatedAt),
-		}
+		protoDeliveries[i] = deliveryToProto(d)
 	}
 
 	return connect.NewResponse(&v1.ListWebhookDeliveriesResponse{
@@ -352,7 +377,62 @@ func (s *chatService) RemoveWebhookSecret(ctx context.Context, req *connect.Requ
 	return connect.NewResponse(&v1.RemoveWebhookSecretResponse{}), nil
 }
 
+func (s *chatService) SendTestWebhookMessage(ctx context.Context, req *connect.Request[v1.SendTestWebhookMessageRequest]) (*connect.Response[v1.SendTestWebhookMessageResponse], error) {
+	webhook, err := s.requireManagedWebhook(ctx, req.Msg.WebhookId)
+	if err != nil {
+		return nil, err
+	}
+	// Same per-webhook budget as real deliveries, so settings can't be used
+	// to flood the channel.
+	if s.checkRateLimit(ctx, "webhook_rate", webhook.ID, 60, webhookRateLimitPerMinute) != nil {
+		return nil, connect.NewError(connect.CodeResourceExhausted, errors.New("rate limit exceeded"))
+	}
+
+	start := time.Now()
+	msg, err := s.postWebhookMessage(ctx, webhook, &webhookExecuteRequest{
+		Content: "Test message from Meza. This webhook can post to this channel.",
+	})
+	if err != nil {
+		slog.Error("send test webhook message", "err", err, "webhook_id", webhook.ID)
+		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
+	}
+	d := s.logDelivery(ctx, webhook.ID, true, "", webhookTestSummary, "", msg.MessageID, time.Since(start))
+
+	return connect.NewResponse(&v1.SendTestWebhookMessageResponse{Delivery: deliveryToProto(d)}), nil
+}
+
 // --- Helpers ---
+
+// deliveryOutcome classifies a logged delivery. Tests (from settings) and
+// GitHub's ping are connection checks; an accepted delivery that posted
+// nothing was an event Meza doesn't show.
+func deliveryOutcome(d *models.WebhookDelivery) v1.WebhookDeliveryOutcome {
+	switch {
+	case !d.Success:
+		return v1.WebhookDeliveryOutcome_WEBHOOK_DELIVERY_OUTCOME_FAILED
+	case d.RequestBodyPreview == webhookTestSummary, strings.HasPrefix(d.RequestBodyPreview, "ping · "):
+		return v1.WebhookDeliveryOutcome_WEBHOOK_DELIVERY_OUTCOME_TEST
+	case d.MessageID == "":
+		return v1.WebhookDeliveryOutcome_WEBHOOK_DELIVERY_OUTCOME_IGNORED
+	default:
+		return v1.WebhookDeliveryOutcome_WEBHOOK_DELIVERY_OUTCOME_POSTED
+	}
+}
+
+func deliveryToProto(d *models.WebhookDelivery) *v1.WebhookDelivery {
+	return &v1.WebhookDelivery{
+		Id:                 d.ID,
+		WebhookId:          d.WebhookID,
+		Success:            d.Success,
+		ErrorCode:          d.ErrorCode,
+		RequestBodyPreview: d.RequestBodyPreview,
+		MessageId:          d.MessageID,
+		SourceIp:           d.SourceIP,
+		LatencyMs:          int32(d.LatencyMs),
+		CreatedAt:          timestamppb.New(d.CreatedAt),
+		Outcome:            deliveryOutcome(d),
+	}
+}
 
 // requireManagedWebhook loads a webhook and checks that the caller is a member
 // of its server with ManageWebhooks on its channel.
@@ -386,7 +466,17 @@ func (s *chatService) requireManagedWebhook(ctx context.Context, webhookID strin
 }
 
 func webhookToProto(w *models.Webhook) *v1.Webhook {
+	source := w.Source
+	if source == "" {
+		source = models.WebhookSourceGeneric
+	}
+	recent := make([]*v1.WebhookDelivery, len(w.RecentDeliveries))
+	for i, d := range w.RecentDeliveries {
+		recent[i] = deliveryToProto(d)
+	}
 	return &v1.Webhook{
+		Source:           source,
+		RecentDeliveries: recent,
 		Id:               w.ID,
 		ChannelId:        w.ChannelID,
 		ServerId:         w.ServerID,
@@ -432,8 +522,8 @@ func validateWebhookAvatarURL(url string) error {
 	if len(url) > 2048 {
 		return connect.NewError(connect.CodeInvalidArgument, errors.New("avatar URL exceeds 2048 characters"))
 	}
-	if !strings.HasPrefix(url, "https://") {
-		return connect.NewError(connect.CodeInvalidArgument, errors.New("avatar URL must use HTTPS"))
+	if !strings.HasPrefix(url, "https://") && !webhookMediaPathPattern.MatchString(url) {
+		return connect.NewError(connect.CodeInvalidArgument, errors.New("avatar URL must use HTTPS or be an uploaded image"))
 	}
 	return nil
 }

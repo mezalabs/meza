@@ -78,6 +78,10 @@ type webhookMessageContent struct {
 	Embeds      []webhookEmbed `json:"embeds,omitempty"`
 }
 
+// webhookBadTokenLogPerMinute caps how many wrong-token requests are logged
+// per webhook per minute.
+const webhookBadTokenLogPerMinute = 10
+
 // handleWebhookExecute handles POST /webhooks/{webhookID}/{token}.
 func (s *chatService) handleWebhookExecute(w http.ResponseWriter, r *http.Request) {
 	start := time.Now()
@@ -159,6 +163,7 @@ func (s *chatService) handleWebhookExecute(w http.ResponseWriter, r *http.Reques
 // authenticateWebhook looks up a webhook and checks the URL token in constant
 // time. On failure it has already written the error response.
 func (s *chatService) authenticateWebhook(w http.ResponseWriter, r *http.Request, webhookID, submittedToken string) (*models.Webhook, bool) {
+	start := time.Now()
 	webhook, err := s.webhookStore.GetWebhookWithToken(r.Context(), webhookID)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
@@ -172,6 +177,12 @@ func (s *chatService) authenticateWebhook(w http.ResponseWriter, r *http.Request
 
 	submittedHash := store.HashWebhookToken(submittedToken)
 	if subtle.ConstantTimeCompare(submittedHash, webhook.TokenHash) != 1 {
+		// Logged so settings can say an old or wrong URL is in use. Capped
+		// per webhook, so someone who knows only the webhook ID can't flush
+		// its real deliveries out of the log.
+		if s.checkRateLimit(r.Context(), "webhook_badtoken", webhookID, 60, webhookBadTokenLogPerMinute) == nil {
+			s.logDelivery(r.Context(), webhookID, false, "invalid_token", "", webhookClientIP(r), "", time.Since(start))
+		}
 		writeWebhookError(w, http.StatusUnauthorized, "invalid_token", "invalid webhook token")
 		return nil, false
 	}
@@ -231,7 +242,7 @@ func (s *chatService) postWebhookMessage(ctx context.Context, webhook *models.We
 	return msg, nil
 }
 
-func (s *chatService) logDelivery(ctx context.Context, webhookID string, success bool, errorCode, bodyPreview, sourceIP, messageID string, latency time.Duration) {
+func (s *chatService) logDelivery(ctx context.Context, webhookID string, success bool, errorCode, bodyPreview, sourceIP, messageID string, latency time.Duration) *models.WebhookDelivery {
 	delivery := &models.WebhookDelivery{
 		ID:                 models.NewID(),
 		WebhookID:          webhookID,
@@ -251,7 +262,7 @@ func (s *chatService) logDelivery(ctx context.Context, webhookID string, success
 	// delivery, ignored ones included, so trim on a sample rather than after
 	// each insert; ListDeliveries returns the newest 25 either way.
 	if rand.IntN(webhookDeliveryCleanupEvery) != 0 {
-		return
+		return delivery
 	}
 	go func() {
 		cleanCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -260,6 +271,7 @@ func (s *chatService) logDelivery(ctx context.Context, webhookID string, success
 			slog.Warn("cleanup old deliveries", "err", err, "webhook_id", webhookID)
 		}
 	}()
+	return delivery
 }
 
 // validateExternalURL validates that a URL is a well-formed HTTPS URL.

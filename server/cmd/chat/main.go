@@ -256,11 +256,31 @@ func readinessHandler(scylla *database.ScyllaMonitor) http.HandlerFunc {
 func registerWebhookRoutes(mux *http.ServeMux, svc *chatService) {
 	// Generic Discord-style JSON. Per-IP rate limit: 5 req/s burst 10.
 	webhookLimiter := ratelimit.New(5, 10)
-	mux.Handle("/webhooks/", webhookLimiter.Wrap(http.HandlerFunc(svc.handleWebhookExecute)))
+	mux.Handle("/webhooks/", webhookCORS(webhookLimiter.Wrap(http.HandlerFunc(svc.handleWebhookExecute))))
 
 	// GitHub-compatible path. Every GitHub delivery to this instance comes
 	// from GitHub's hook IP ranges, whichever repository sent it, so it gets a
 	// separate, looser per-IP budget; per-webhook limits apply inside.
 	githubWebhookLimiter := ratelimit.New(20, 200)
-	mux.Handle("/webhooks/{webhookID}/{token}/github", githubWebhookLimiter.Wrap(http.HandlerFunc(svc.handleGitHubWebhook)))
+	mux.Handle("/webhooks/{webhookID}/{token}/github", webhookCORS(githubWebhookLimiter.Wrap(http.HandlerFunc(svc.handleGitHubWebhook))))
+}
+
+// webhookCORS lets a browser call the webhook routes from any origin, so
+// settings can send a test through the public URL the way a real sender
+// would. Safe because these routes authenticate with the token in the URL and
+// never read cookies: no credentials are allowed. Preflights are answered
+// here, before the rate limiter and the POST-only check.
+func webhookCORS(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("Access-Control-Allow-Origin", "*")
+		if r.Method == http.MethodOptions {
+			h.Set("Access-Control-Allow-Methods", "POST, OPTIONS")
+			h.Set("Access-Control-Allow-Headers", "Content-Type")
+			h.Set("Access-Control-Max-Age", "86400")
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }

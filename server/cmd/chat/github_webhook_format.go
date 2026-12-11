@@ -62,6 +62,9 @@ type ghPayload struct {
 	Action     string        `json:"action"`
 	Sender     *ghUser       `json:"sender"`
 	Repository *ghRepository `json:"repository"`
+	// Organization is set on organization webhooks, which may carry no
+	// repository (ping).
+	Organization *ghUser `json:"organization"`
 
 	// push; create and delete reuse Ref (as a short name) and RefType.
 	Ref     string     `json:"ref"`
@@ -188,6 +191,14 @@ type ghApp struct {
 // Summary why it produces none.
 func formatGitHubEvent(event string, p *ghPayload, opts githubFormatOptions) githubFormatted {
 	if event == "ping" {
+		// Name what connected, so settings can say which repository or
+		// organization is sending.
+		switch {
+		case p.Repository != nil && p.Repository.FullName != "":
+			return githubFormatted{Summary: "ping · ok · " + cleanText(p.Repository.FullName)}
+		case p.Organization != nil && p.Organization.Login != "":
+			return githubFormatted{Summary: "ping · ok · " + cleanText(p.Organization.Login)}
+		}
 		return githubFormatted{Summary: "ping · ok"}
 	}
 	if p.Repository == nil || p.Repository.FullName == "" {
