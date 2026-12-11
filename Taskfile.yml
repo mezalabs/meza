@@ -719,10 +719,22 @@ tasks:
 
         echo "✓ All icons and splash screens generated"
 
-  doctor:
-    desc: Check the toolchain, libvips, hooks and optional E2E/Android tools, with install hints
+  db:upgrade:
+    desc: Move this worktree's Postgres volume from an older major (16) to the stack's, keeping a backup (-- --yes skips the prompt)
+    interactive: true
     cmds:
-      - bash scripts/doctor.sh
+      - WORKTREE_ID={{.WORKTREE_ID}} bash scripts/pg-volume.sh upgrade {{.CLI_ARGS}}
+
+  db:wipe:
+    desc: Delete this worktree's dev data volumes (Postgres, ScyllaDB, Redis, MinIO) after a typed confirmation
+    interactive: true
+    cmds:
+      - WORKTREE_ID={{.WORKTREE_ID}} bash scripts/pg-volume.sh wipe
+
+  doctor:
+    desc: Check the toolchain, libvips, hooks, this worktree's Postgres volume and optional E2E/Android tools, with install hints
+    cmds:
+      - WORKTREE_ID={{.WORKTREE_ID}} bash scripts/doctor.sh
 
   hooks:install:
     desc: Configure git to use .githooks/ for pre-push checks

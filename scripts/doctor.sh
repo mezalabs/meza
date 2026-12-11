@@ -119,6 +119,19 @@ fi
 if [ -f .env ]; then pass ".env present"
 else fail ".env missing" "cp .env.example .env"
 fi
+# A dev volume from an older Postgres major (16, before #311) stops task start.
+# Checked only with Docker up and the image already pulled.
+if have docker && docker info >/dev/null 2>&1; then
+  pg_out="$(bash scripts/pg-volume.sh check --no-pull 2>&1)"
+  case $? in
+    0) if [ -n "$pg_out" ]; then warn "Postgres volume not checked: ${pg_out#note: }"
+       else pass "Postgres volume (absent or on the stack's major)"
+       fi ;;
+    2) fail "$(printf '%s\n' "$pg_out" | sed -n "1s/^ERROR: //p")" \
+         "task db:upgrade (keeps a backup), or task db:wipe to start empty" ;;
+    *) warn "Postgres volume check failed: $pg_out" ;;
+  esac
+fi
 
 echo
 echo "Optional"

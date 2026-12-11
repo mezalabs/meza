@@ -14,7 +14,7 @@ Infrastructure services managed via `deploy/docker/docker-compose.yml`:
 
 | Service | Image | Port |
 |---------|-------|------|
-| PostgreSQL | `postgres:16-alpine` | 5432 |
+| PostgreSQL | `postgres:19-alpine` (see [below](#postgres-major-upgrades)) | 5432 |
 | ScyllaDB | `scylladb/scylla:6.2` | 9042 |
 | Redis | `redis:7-alpine` | 6379 |
 | NATS | `nats:2.15.3-alpine` | 4222, 8222 |
@@ -41,6 +41,37 @@ the embedded test broker. The
 `github.com/nats-io/nats-server/v2` module in `server/go.mod` is only an
 embedded test broker (`server/internal/testutil`). Upgrading the Go module
 does not change the broker that services connect to, and vice versa.
+
+### Postgres major upgrades
+
+From 18, the official `postgres` image keeps its cluster in
+`/var/lib/postgresql/<major>/docker` (its `PGDATA`) and declares the volume at
+`/var/lib/postgresql`. With an empty `PGDATA` it refuses to initialise
+when a volume is mounted at the old `/var/lib/postgresql/data` or the volume
+already holds another major's cluster. The dev stack therefore mounts `postgres_data` at
+`/var/lib/postgresql`, and the E2E overlay puts its tmpfs there too.
+
+A dev volume created before the move to 19 (#311) holds a Postgres 16 cluster
+at its root, which 19 can't open. `task up` and `task start` check the
+volume first and stop with the two ways out, and `task doctor` reports it:
+
+- **`task db:upgrade`** keeps the data. It starts the old major's image on
+  the volume, dumps every database (`pg_dump -Fc`) and records each table's
+  row count. It then moves the old cluster to `pre-upgrade-pg16/` inside the
+  volume, starts the stack's image on a fresh cluster, restores the dumps and
+  compares the row counts. A failure after the move puts the old cluster
+  back. The backup stays until you remove it: run `task db:upgrade` again and
+  it asks. Stop `task start` for the worktree first. `task db:upgrade -- --yes`
+  skips the confirmation (the backup is still kept).
+- **`task db:wipe`** deletes all of this stack's data volumes (Postgres,
+  ScyllaDB, Redis, MinIO) once you type the stack name, and refuses to run
+  without a terminal. The next `task start` migrates and seeds an empty stack.
+
+Both act on the current worktree's stack only (`meza-<worktree>`). The same
+path works for later majors: when Dependabot proposes the next `postgres`
+major, the old cluster will be in `<old major>/docker`, and `db:upgrade`
+handles that layout too. Bump the CI service image in
+`.github/workflows/ci.yml` in the same PR.
 
 ### Running more than one stack
 
@@ -225,7 +256,7 @@ Configured at `.github/workflows/ci.yml`:
 - **web-build** — `pnpm --filter @meza/web... build`, as `Dockerfile.client` runs it
 - **desktop-build** — `electron-vite build` (no packaging)
 - **android-build** — web build, `cap sync`, then `./gradlew assembleDebug` on JDK 21. iOS isn't built in CI.
-- **seed-db-test** — `scripts/seed` `pnpm test:db` against a `postgres:16-alpine` service container
+- **seed-db-test** — `scripts/seed` `pnpm test:db` against a `postgres:19-alpine` service container (keep it on the dev stack's major)
 
 Triggers: push to `main` and pull requests to `main`.
 

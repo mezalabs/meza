@@ -332,7 +332,8 @@ jobs:
 
     services:
       postgres:
-        image: postgres:16-alpine
+        # Same major as deploy/docker/docker-compose.yml.
+        image: postgres:19-alpine
         env:
           POSTGRES_USER: meza
           POSTGRES_PASSWORD: meza

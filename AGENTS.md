@@ -40,6 +40,10 @@ commonly bite on a fresh machine:
 - `pnpm run`, `exec` and `test` refuse to start when `node_modules` doesn't
   match the lockfile (`ERR_PNPM_VERIFY_DEPS_BEFORE_RUN`). Run
   `pnpm install --frozen-lockfile` in that package's directory.
+- A dev Postgres volume from before the move to Postgres 19 can't be opened:
+  `task start` stops and names `task db:upgrade` (keeps the data) and
+  `task db:wipe`. See
+  [docs/INFRASTRUCTURE.md § Postgres major upgrades](docs/INFRASTRUCTURE.md#postgres-major-upgrades).
 - `scripts/seed` has its own lockfile. Run `pnpm install --frozen-lockfile`
   there too, or `pnpm check:all` (and so the pre-push hook) fails at the seed
   type check.
