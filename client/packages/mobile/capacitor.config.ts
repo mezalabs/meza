@@ -11,6 +11,7 @@ const config: CapacitorConfig = {
   includePlugins: [
     '@capawesome/capacitor-badge',
     '@capacitor/app',
+    '@capacitor/haptics',
     '@capacitor/keyboard',
     '@capacitor/push-notifications',
     '@capacitor/status-bar',

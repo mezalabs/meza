@@ -1672,6 +1672,7 @@ const MessageItem = memo(function MessageItem({
       {mobileEmojiPickerOpen && (
         <>
           <div
+            data-swipe-back-ignore
             className="fixed inset-0 z-[60] bg-black/30"
             onTouchStart={(e) => {
               e.stopPropagation();
@@ -1679,6 +1680,7 @@ const MessageItem = memo(function MessageItem({
             }}
           />
           <div
+            data-swipe-back-ignore
             className="fixed bottom-0 left-0 right-0 z-[61] rounded-t-2xl bg-bg-elevated border-t border-border safe-bottom animate-slide-up"
             style={{ maxHeight: '70dvh' }}
           >

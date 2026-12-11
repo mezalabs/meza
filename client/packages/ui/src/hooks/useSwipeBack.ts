@@ -184,9 +184,9 @@ export function useSwipeBack(
         });
         el.style.transition = `transform ${duration}ms ${COMMIT_EASE}`;
         el.style.transform = `translateX(${width}px)`;
-        // Don't clear inline styles here: keep the panel off-screen across the
-        // async onClose → history.back() → popstate gap. The open-state layout
-        // effect clears them once `open` flips false.
+        // Don't clear inline styles here: clearing before `open` flips false
+        // would flash the panel back on-screen for a frame. The open-state
+        // layout effect clears them once it has.
         settle(duration, onClose);
       } else {
         // Cancel: spring back to origin.
