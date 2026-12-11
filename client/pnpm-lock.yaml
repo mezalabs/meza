@@ -204,6 +204,9 @@ importers:
       '@capacitor/core':
         specifier: 7.6.11
         version: 7.6.11
+      '@capacitor/haptics':
+        specifier: 7.0.5
+        version: 7.0.5(@capacitor/core@7.6.11)
       '@capacitor/keyboard':
         specifier: 7.0.6
         version: 7.0.6(@capacitor/core@7.6.11)
@@ -862,6 +865,11 @@ packages:
 
   '@capacitor/core@7.6.11':
     resolution: {integrity: sha512-A5nsGGrbne4G067p67H+wT0Nu46kIuWC8vMm0fButl8R7ia7x+j+pwAjEVfkz7ilPu6C0Ab3gwNhLIWp0kLXfQ==}
+
+  '@capacitor/haptics@7.0.5':
+    resolution: {integrity: sha512-ujXuUkL8UG1YLhuJo/q+jiHr0K5JmclGZHmV1RttmiUBRG1XpC4Fc4gXUJyEX+6IoyfwWhgtPvJFRUB31HYnRQ==}
+    peerDependencies:
+      '@capacitor/core': '>=7.0.0'
 
   '@capacitor/ios@7.6.11':
     resolution: {integrity: sha512-VAXzFv5PtvRHLblVaLr2uQnPKEd/YPxsmy/jgDpCld6N0OLY9NhBGT9V1IxQxqUjT54DvyhKuKzz/1shtEoRXQ==}
@@ -5813,6 +5821,10 @@ snapshots:
   '@capacitor/core@7.6.11':
     dependencies:
       tslib: 2.8.1
+
+  '@capacitor/haptics@7.0.5(@capacitor/core@7.6.11)':
+    dependencies:
+      '@capacitor/core': 7.6.11
 
   '@capacitor/ios@7.6.11(@capacitor/core@7.6.11)':
     dependencies:
