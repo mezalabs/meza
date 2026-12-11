@@ -87,6 +87,7 @@ export const QuickReactionBar = memo(function QuickReactionBar({
     <>
       {/* Dimmed backdrop */}
       <div
+        data-swipe-back-ignore
         className="fixed inset-0 z-[60] bg-black/20"
         onTouchStart={(e) => {
           e.stopPropagation();
@@ -96,6 +97,7 @@ export const QuickReactionBar = memo(function QuickReactionBar({
       {/* Reaction bar */}
       <div
         ref={barRef}
+        data-swipe-back-ignore
         className="fixed z-[61] flex items-center gap-1 rounded-full bg-bg-elevated border border-border px-2 py-1.5 shadow-lg animate-scale-in"
         style={{ top, left }}
       >
