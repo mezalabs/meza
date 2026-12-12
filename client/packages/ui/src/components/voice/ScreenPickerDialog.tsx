@@ -1,6 +1,8 @@
 import type { ScreenSource } from '@meza/core';
+import { useStreamSettingsStore } from '@meza/core';
 import { AppWindowIcon, MonitorIcon, ShieldCheck } from '@phosphor-icons/react';
 import * as Dialog from '@radix-ui/react-dialog';
+import { useId } from 'react';
 
 interface ScreenPickerDialogProps {
   open: boolean;
@@ -129,6 +131,7 @@ export function ScreenPickerDialog({
 
           {/* Footer */}
           <div className="flex items-center justify-end gap-2 border-t border-border px-6 py-4">
+            {!isMacPermissionIssue && <ShareAudioToggle />}
             <button
               type="button"
               onClick={onCancel}
@@ -150,6 +153,37 @@ export function ScreenPickerDialog({
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
+  );
+}
+
+/** Whether to capture system audio with the screen; remembered. */
+function ShareAudioToggle() {
+  const id = useId();
+  const shareAudio = useStreamSettingsStore((s) => s.shareAudio);
+  return (
+    <div className="mr-auto flex items-center gap-2">
+      <button
+        id={id}
+        type="button"
+        role="switch"
+        aria-checked={shareAudio}
+        onClick={() =>
+          useStreamSettingsStore.getState().setShareAudio(!shareAudio)
+        }
+        className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full transition-colors ${
+          shareAudio ? 'bg-accent' : 'bg-bg-surface'
+        }`}
+      >
+        <span
+          className={`pointer-events-none mt-0.5 inline-block h-4 w-4 rounded-full bg-white shadow-sm transition-transform ${
+            shareAudio ? 'translate-x-4.5' : 'translate-x-0.5'
+          }`}
+        />
+      </button>
+      <label htmlFor={id} className="cursor-pointer text-sm text-text-muted">
+        Share audio
+      </label>
+    </div>
   );
 }
 

@@ -1,7 +1,16 @@
 import { useLocalParticipant } from '@livekit/components-react';
 import type { ScreenSource } from '@meza/core';
-import { useStreamSettingsStore } from '@meza/core';
+import { useStreamSettingsStore, useToastStore } from '@meza/core';
+import { type LocalParticipant, ParticipantEvent } from 'livekit-client';
 import { useCallback, useState } from 'react';
+import {
+  AUDIO_FALLBACK_NOTICE,
+  classifyScreenShareError,
+  SCREEN_SHARE_LOG_PREFIX,
+  type ScreenShareErrorContext,
+  type ScreenSharePhase,
+  shouldRetryWithoutAudio,
+} from '../utils/screenShareErrors.ts';
 import {
   buildCaptureOptions,
   buildPublishOptions,
@@ -27,6 +36,67 @@ export interface UseScreenShareToggleResult {
   retryGetSources: () => Promise<void>;
 }
 
+/** A failed share, with the step it failed at. */
+class ScreenShareFailure {
+  constructor(
+    readonly phase: ScreenSharePhase,
+    readonly error: unknown,
+  ) {}
+}
+
+/**
+ * Capture and publish the screen. Throws a ScreenShareFailure saying whether
+ * capture (getDisplayMedia) or publishing (LiveKit, E2EE) failed: LiveKit
+ * emits MediaDevicesError for the first and not the second.
+ */
+async function startScreenShare(
+  localParticipant: LocalParticipant,
+  audio: boolean,
+): Promise<void> {
+  const state = useStreamSettingsStore.getState();
+  let captureFailed = false;
+  const onMediaDevicesError = () => {
+    captureFailed = true;
+  };
+  localParticipant.on(ParticipantEvent.MediaDevicesError, onMediaDevicesError);
+  try {
+    await localParticipant.setScreenShareEnabled(
+      true,
+      { ...buildCaptureOptions(state), audio },
+      buildPublishOptions(state),
+    );
+  } catch (error) {
+    throw new ScreenShareFailure(captureFailed ? 'capture' : 'publish', error);
+  } finally {
+    localParticipant.off(
+      ParticipantEvent.MediaDevicesError,
+      onMediaDevicesError,
+    );
+  }
+}
+
+/** Log a failure and tell the user, unless it was their own cancel. */
+function reportFailure(
+  failure: unknown,
+  ctx: Omit<ScreenShareErrorContext, 'phase' | 'platform'>,
+) {
+  const { phase, error } =
+    failure instanceof ScreenShareFailure
+      ? failure
+      : new ScreenShareFailure('capture', failure);
+  const { kind, message } = classifyScreenShareError(error, {
+    ...ctx,
+    phase,
+    platform: window.electronAPI?.app?.getPlatform?.(),
+  });
+  if (!message) {
+    console.info(SCREEN_SHARE_LOG_PREFIX, `${kind}:`, error);
+    return;
+  }
+  console.error(SCREEN_SHARE_LOG_PREFIX, `${kind} (${phase}):`, error);
+  useToastStore.getState().addToast(message, 'error');
+}
+
 export function useScreenShareToggle(
   canScreenShare: boolean,
 ): UseScreenShareToggleResult {
@@ -37,51 +107,54 @@ export function useScreenShareToggle(
   const [selectedSourceId, setSelectedSourceId] = useState<string | null>(null);
   const [pickerError, setPickerError] = useState<string | null>(null);
 
-  const fetchSources = useCallback(async () => {
+  /**
+   * Enumerate sources for the picker. Returns false when the main process
+   * says to skip the picker (Wayland, where the OS portal picks).
+   */
+  const fetchSources = useCallback(async (): Promise<boolean> => {
     setPickerError(null);
     setSources(null);
     try {
       const result = await window.electronAPI?.screenShare?.getSources();
-      if (result === null || result === undefined) {
-        // null = Wayland or no electronAPI; skip picker, share directly
-        const state = useStreamSettingsStore.getState();
-        await localParticipant.setScreenShareEnabled(
-          true,
-          buildCaptureOptions(state),
-          buildPublishOptions(state),
-        );
-        return false; // signals: don't open picker
-      }
+      if (result === null || result === undefined) return false;
       setSources(result);
-      return true; // signals: open picker
-    } catch {
+    } catch (err) {
+      console.error(SCREEN_SHARE_LOG_PREFIX, 'listing sources failed:', err);
       setPickerError('Unable to list screens. Please check permissions.');
-      return true; // still open picker to show error state
     }
-  }, [localParticipant]);
+    return true; // open the picker, showing the sources or the error
+  }, []);
 
   const toggle = useCallback(async () => {
     if (!canScreenShare || isToggling) return;
     isToggling = true;
     try {
       if (isSharing) {
-        await localParticipant.setScreenShareEnabled(false);
-      } else if (window.electronAPI?.screenShare) {
-        const shouldOpenPicker = await fetchSources();
-        if (shouldOpenPicker) {
-          setPickerOpen(true);
+        try {
+          await localParticipant.setScreenShareEnabled(false);
+        } catch (err) {
+          console.error(SCREEN_SHARE_LOG_PREFIX, 'stopping failed:', err);
+          const reason = err instanceof Error ? err.message : String(err);
+          useToastStore
+            .getState()
+            .addToast(
+              `Couldn't stop sharing your screen (${reason}).`,
+              'error',
+            );
         }
-      } else {
-        // Web fallback: use browser's native getDisplayMedia
-        const state = useStreamSettingsStore.getState();
-        await localParticipant.setScreenShareEnabled(
-          true,
-          buildCaptureOptions(state),
-          buildPublishOptions(state),
-        );
+        return;
       }
-    } catch {
-      // User cancelled or getDisplayMedia failed — no-op
+      if (window.electronAPI?.screenShare && (await fetchSources())) {
+        setPickerOpen(true);
+        return;
+      }
+      // Web (the browser's picker) or Wayland (the OS portal's picker).
+      const audio = useStreamSettingsStore.getState().shareAudio;
+      try {
+        await startScreenShare(localParticipant, audio);
+      } catch (failure) {
+        reportFailure(failure, { audioRequested: audio, ownPicker: false });
+      }
     } finally {
       isToggling = false;
     }
@@ -89,16 +162,17 @@ export function useScreenShareToggle(
 
   const confirmShare = useCallback(async () => {
     if (!selectedSourceId || isToggling) return;
+    const sourceId = selectedSourceId;
+    const screenShare = window.electronAPI?.screenShare;
     isToggling = true;
+    const audio = useStreamSettingsStore.getState().shareAudio;
     try {
-      const result =
-        await window.electronAPI?.screenShare?.select(selectedSourceId);
+      const result = await screenShare?.select(sourceId);
       if (!result?.success) {
         // Source disappeared — re-enumerate
         setPickerError('That source is no longer available.');
         setSelectedSourceId(null);
-        const freshSources =
-          await window.electronAPI?.screenShare?.getSources();
+        const freshSources = await screenShare?.getSources();
         if (freshSources) setSources(freshSources);
         return;
       }
@@ -108,14 +182,50 @@ export function useScreenShareToggle(
       setSelectedSourceId(null);
       setPickerError(null);
 
-      const state = useStreamSettingsStore.getState();
-      await localParticipant.setScreenShareEnabled(
-        true,
-        buildCaptureOptions(state),
-        buildPublishOptions(state),
-      );
-    } catch {
-      // getDisplayMedia failed — no-op
+      try {
+        await startScreenShare(localParticipant, audio);
+        return;
+      } catch (failure) {
+        const canRetry =
+          failure instanceof ScreenShareFailure &&
+          shouldRetryWithoutAudio(failure.error, {
+            phase: failure.phase,
+            audioRequested: audio,
+            ownPicker: true,
+            canRetry: true,
+          });
+        if (!canRetry) {
+          reportFailure(failure, { audioRequested: audio, ownPicker: true });
+          return;
+        }
+        console.warn(
+          SCREEN_SHARE_LOG_PREFIX,
+          'system audio capture failed, retrying without audio:',
+          failure.error,
+        );
+      }
+
+      // The main process hands out the selected source once, so re-arm it
+      // (this also restarts its 10 s expiry) before the video-only retry.
+      const again = await screenShare?.select(sourceId);
+      if (!again?.success) {
+        reportFailure(
+          Object.assign(new Error('source is no longer available'), {
+            name: 'NotFoundError',
+          }),
+          { audioRequested: false, ownPicker: true },
+        );
+        return;
+      }
+      try {
+        await startScreenShare(localParticipant, false);
+        useToastStore.getState().addToast(AUDIO_FALLBACK_NOTICE, 'info');
+      } catch (failure) {
+        reportFailure(failure, { audioRequested: false, ownPicker: true });
+      }
+    } catch (err) {
+      // IPC to the main process failed.
+      reportFailure(err, { audioRequested: audio, ownPicker: true });
     } finally {
       isToggling = false;
     }
@@ -134,7 +244,8 @@ export function useScreenShareToggle(
     try {
       const result = await window.electronAPI?.screenShare?.getSources();
       if (result) setSources(result);
-    } catch {
+    } catch (err) {
+      console.error(SCREEN_SHARE_LOG_PREFIX, 'listing sources failed:', err);
       setPickerError('Unable to list screens. Please check permissions.');
     }
   }, []);

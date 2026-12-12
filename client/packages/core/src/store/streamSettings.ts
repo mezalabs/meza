@@ -23,6 +23,8 @@ export interface StreamSettingsState {
   preset: ScreenSharePresetKey;
   contentHint: ContentHint;
   simulcast: boolean;
+  /** Ask for system audio along with the screen. */
+  shareAudio: boolean;
 
   // Viewer
   defaultQuality: ViewerQuality;
@@ -32,6 +34,7 @@ export interface StreamSettingsActions {
   setPreset: (preset: ScreenSharePresetKey) => void;
   setContentHint: (hint: ContentHint) => void;
   setSimulcast: (enabled: boolean) => void;
+  setShareAudio: (enabled: boolean) => void;
   setDefaultQuality: (quality: ViewerQuality) => void;
   reset: (localOnly?: boolean) => void;
 }
@@ -46,6 +49,7 @@ const initialState: StreamSettingsState = {
   preset: 'h1080fps30',
   contentHint: 'detail',
   simulcast: false,
+  shareAudio: true,
   defaultQuality: 'auto',
 };
 
@@ -83,6 +87,8 @@ function loadFromStorage(): Partial<StreamSettingsState> {
       result.contentHint = parsed.contentHint as ContentHint;
     if (typeof parsed.simulcast === 'boolean')
       result.simulcast = parsed.simulcast;
+    if (typeof parsed.shareAudio === 'boolean')
+      result.shareAudio = parsed.shareAudio;
     if (
       typeof parsed.defaultQuality === 'string' &&
       VALID_QUALITIES.has(parsed.defaultQuality)
@@ -130,6 +136,13 @@ export const useStreamSettingsStore = create<
     setSimulcast: (enabled) => {
       set((s) => {
         s.simulcast = enabled;
+      });
+      saveToStorage(get());
+    },
+
+    setShareAudio: (enabled) => {
+      set((s) => {
+        s.shareAudio = enabled;
       });
       saveToStorage(get());
     },

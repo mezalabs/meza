@@ -45,7 +45,7 @@ export function buildCaptureOptions(
   const preset = getScreenSharePreset(state.preset);
 
   return {
-    audio: true,
+    audio: state.shareAudio,
     selfBrowserSurface: 'exclude',
     contentHint: state.contentHint,
     // Safari 17 bug: any resolution constraint leads to low-res capture.
