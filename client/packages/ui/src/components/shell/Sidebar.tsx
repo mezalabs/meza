@@ -1356,10 +1356,11 @@ function ServerIcon({
         ) : (
           serverName.charAt(0).toUpperCase()
         )}
-        {hasUnread && !isSelected && (
-          <span className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-accent ring-2 ring-bg-overlay" />
-        )}
       </button>
+      {/* Outside the button: its overflow-hidden would clip the dot and ring. */}
+      {hasUnread && !isSelected && (
+        <span className="pointer-events-none absolute -bottom-0.5 -right-0.5 z-10 h-2.5 w-2.5 rounded-full bg-accent ring-2 ring-bg-overlay" />
+      )}
     </div>
   );
 }
