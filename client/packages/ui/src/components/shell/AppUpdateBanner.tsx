@@ -19,6 +19,13 @@ export function AppUpdateBanner() {
         <div className="flex items-center gap-2 text-sm text-text-subtle">
           <span className="h-2 w-2 flex-shrink-0 rounded-full bg-error" />
           <span className="flex-1">Update failed — will retry later</span>
+          <button
+            type="button"
+            className="rounded px-2 py-0.5 text-xs font-medium text-text hover:bg-bg-surface transition-colors"
+            onClick={() => window.electronAPI?.updates.openRelease()}
+          >
+            Download manually
+          </button>
         </div>
       </div>
     );
@@ -72,14 +79,13 @@ function bannerAction(
 ): React.ReactNode {
   if (isLinux && status.state === 'available') {
     return (
-      <a
-        href={status.releaseUrl}
-        target="_blank"
-        rel="noopener noreferrer"
+      <button
+        type="button"
         className="rounded px-2 py-0.5 text-xs font-medium text-text hover:bg-bg-surface transition-colors"
+        onClick={() => window.electronAPI?.updates.openRelease()}
       >
         View on GitHub
-      </a>
+      </button>
     );
   }
 

@@ -69,6 +69,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   updates: {
     check: () => ipcRenderer.invoke('update:check'),
     install: () => ipcRenderer.invoke('update:install'),
+    openRelease: () => ipcRenderer.invoke('update:openRelease'),
     onStatus: (callback: (status: UpdateStatus) => void) => {
       const handler = (_event: unknown, status: UpdateStatus) =>
         callback(status);

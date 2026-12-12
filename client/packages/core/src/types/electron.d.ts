@@ -46,6 +46,8 @@ export interface ElectronAPI {
   updates: {
     check: () => Promise<void>;
     install: () => Promise<void>;
+    /** Opens the GitHub release page for the update in the browser. */
+    openRelease: () => Promise<void>;
     onStatus: (callback: (status: UpdateStatus) => void) => () => void;
   };
   deepLink: {
