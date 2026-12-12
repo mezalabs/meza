@@ -12,6 +12,7 @@ import { ArrowLeftIcon } from '@phosphor-icons/react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useMobile } from '../../hooks/useMobile.ts';
 import { closeChannelPanes } from '../../stores/tiling.ts';
+import { ScopeNotificationPanel } from '../notifications/NotificationControls.tsx';
 import { SpaceSettingsSection } from '../spaces/SpaceSettingsSection.tsx';
 import { ChannelOverrideEditor } from './ChannelOverrideEditor.tsx';
 import { ChannelOverviewSection } from './ChannelOverviewSection.tsx';
@@ -21,12 +22,13 @@ import { WebhooksSection } from './webhooks/WebhooksSection.tsx';
 interface SectionDef {
   id: string;
   label: string;
-  perm: 'manageChannels' | 'manageRoles' | 'manageWebhooks';
+  perm: 'manageChannels' | 'manageRoles' | 'manageWebhooks' | 'none';
   textOnly?: boolean; // only show for text channels
 }
 
 const ALL_SECTIONS: SectionDef[] = [
   { id: 'overview', label: 'Overview', perm: 'manageChannels' },
+  { id: 'notifications', label: 'Notifications', perm: 'none' },
   { id: 'permissions', label: 'Permissions', perm: 'manageRoles' },
   { id: 'effective', label: 'Effective Permissions', perm: 'manageRoles' },
   { id: 'webhooks', label: 'Webhooks', perm: 'manageWebhooks', textOnly: true },
@@ -78,6 +80,8 @@ export function ChannelSettingsView({
       ALL_SECTIONS.filter((s) => {
         if (s.textOnly && !isTextChannel) return false;
         switch (s.perm) {
+          case 'none':
+            return true;
           case 'manageChannels':
             return canManageChannels;
           case 'manageRoles':
@@ -214,12 +218,32 @@ function renderChannelSettingsContent(
   section: string,
   serverId: string,
   channelId: string,
-  channel: { name: string; isDefault: boolean } | undefined,
+  channel:
+    | { name: string; isDefault: boolean; channelGroupId?: string }
+    | undefined,
 ) {
   switch (section) {
     case 'overview':
       return (
         <ChannelOverviewSection serverId={serverId} channelId={channelId} />
+      );
+    case 'notifications':
+      return (
+        <div className="mx-auto max-w-xl">
+          <h2 className="mb-1 text-lg font-semibold text-text">
+            Notifications
+          </h2>
+          <p className="mb-4 text-sm text-text-muted">
+            Only for you. Overrides the category and server settings.
+          </p>
+          <ScopeNotificationPanel
+            type="channel"
+            id={channelId}
+            name={channel ? `#${channel.name}` : 'this channel'}
+            serverId={serverId}
+            groupId={channel?.channelGroupId || undefined}
+          />
+        </div>
       );
     case 'permissions':
       return (

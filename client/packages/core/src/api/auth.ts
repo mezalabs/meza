@@ -30,6 +30,7 @@ import { useGatewayStore } from '../store/gateway.ts';
 import { useKeybindOverridesStore } from '../store/keybindOverrides.ts';
 import { useMemberStore } from '../store/members.ts';
 import { useMessageStore } from '../store/messages.ts';
+import { useNotificationPrefsStore } from '../store/notificationPrefs.ts';
 import { useNotificationSettingsStore } from '../store/notificationSettings.ts';
 import { usePermissionOverrideStore } from '../store/permission-overrides.ts';
 import { usePinStore } from '../store/pins.ts';
@@ -460,6 +461,7 @@ useAuthStore.subscribe((state, previous) => {
   clearSpaceResolveCache();
   useReactionStore.getState().reset();
   useReadStateStore.getState().reset();
+  useNotificationPrefsStore.getState().reset();
   useDMStore.getState().reset();
   useGatewayStore.getState().reset();
   useSoundStore.getState().reset();

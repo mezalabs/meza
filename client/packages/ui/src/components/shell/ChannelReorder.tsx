@@ -31,6 +31,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { type SheetTarget, useNotifyUi } from '../notifications/state.ts';
 
 /**
  * Moving channels in the sidebar: drag a channel row onto another row or a
@@ -385,6 +386,19 @@ export function ChannelDropLine({ edge }: { edge: 'before' | 'after' | null }) {
  * DndContext of its own, only for moving channels. On touch a drag starts
  * after pressing and holding a row, so the list still scrolls.
  */
+const HoldOpensSheet = createContext(false);
+
+/**
+ * True inside MobileChannelDnd, where holding a row still opens its sheet
+ * and the row's right-click menu stays closed.
+ */
+export function useHoldOpensSheet(): boolean {
+  return useContext(HoldOpensSheet);
+}
+
+/** A hold that ends within this many pixels of where it started. */
+const HOLD_STILL_PX = 8;
+
 export function MobileChannelDnd({ children }: { children: ReactNode }) {
   const sensors = useSensors(
     useSensor(TouchSensor, {
@@ -404,10 +418,18 @@ export function MobileChannelDnd({ children }: { children: ReactNode }) {
         );
         navigator.vibrate?.(10);
       }}
-      onDragEnd={() => setLabel(null)}
+      onDragEnd={(e) => {
+        setLabel(null);
+        // Holding still activates the drag too; letting go without moving
+        // opens the row's notification sheet instead of a move.
+        const sheet = e.active.data.current?.sheet as SheetTarget | undefined;
+        if (sheet && Math.hypot(e.delta.x, e.delta.y) < HOLD_STILL_PX) {
+          useNotifyUi.getState().openSheet(sheet);
+        }
+      }}
       onDragCancel={() => setLabel(null)}
     >
-      {children}
+      <HoldOpensSheet.Provider value={true}>{children}</HoldOpensSheet.Provider>
       <DragOverlay dropAnimation={null}>
         {label ? (
           <div className="flex items-center gap-2 rounded-lg border border-border bg-bg-surface px-3 py-1.5 text-sm font-medium text-text shadow-lg">

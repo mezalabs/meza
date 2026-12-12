@@ -6,7 +6,6 @@ import {
   createChannelGroup,
   getBulkPresence,
   getDMDisplayName,
-  getNotificationPreferences,
   hasPermission,
   isGroupDM,
   isSelfDM,
@@ -22,7 +21,6 @@ import {
   resolveIconUrl,
   resolveMediaUrl,
   soundManager,
-  updateNotificationPreference,
   useAuthStore,
   useChannelGroupStore,
   useChannelStore,
@@ -33,7 +31,6 @@ import {
   useInviteStore,
   useMemberStore,
   useNotificationSettingsStore,
-  useReadStateStore,
   useRoleStore,
   useServerStore,
   useUsersStore,
@@ -60,7 +57,7 @@ import {
   UsersThreeIcon,
   VideoCameraIcon,
 } from '@phosphor-icons/react';
-import * as Popover from '@radix-ui/react-popover';
+import * as ContextMenu from '@radix-ui/react-context-menu';
 import { ParticipantEvent } from 'livekit-client';
 import {
   type ReactNode,
@@ -72,6 +69,7 @@ import {
 } from 'react';
 import { useDisplayName } from '../../hooks/useDisplayName.ts';
 import { useLocalSpeaking } from '../../hooks/useLocalSpeaking.ts';
+import { useLongPress } from '../../hooks/useLongPress.ts';
 import { useMobile } from '../../hooks/useMobile.ts';
 import { useVoiceChannelParticipants } from '../../hooks/useVoiceChannelParticipants.ts';
 import { useVoiceConnection } from '../../hooks/useVoiceConnection.ts';
@@ -83,6 +81,23 @@ import {
   useTilingStore,
 } from '../../stores/tiling.ts';
 import { CreateGroupDMDialog } from '../dm/CreateGroupDMDialog.tsx';
+import {
+  LevelMenuItem,
+  MuteMenuItem,
+  menuContentClass,
+  menuItemClass,
+} from '../notifications/NotificationMenuItems.tsx';
+import { NotificationSheet } from '../notifications/NotificationSheet.tsx';
+import { ServerNotificationsDialog } from '../notifications/ServerNotificationsDialog.tsx';
+import {
+  markChannelRead,
+  type SheetTarget,
+  useNotifyUi,
+  useOwnMuted,
+  useServerBellOff,
+  useVisibleUnread,
+  useVisibleUnreadSum,
+} from '../notifications/state.ts';
 import { Avatar } from '../shared/Avatar.tsx';
 import { MezaIcon } from '../shared/MezaIcon.tsx';
 import { PresenceDot } from '../shared/PresenceDot.tsx';
@@ -98,6 +113,7 @@ import {
   useCategoryDropSlot,
   useChannelDropSlot,
   useChannelReorder,
+  useHoldOpensSheet,
   useKeepFocusAfterMove,
 } from './ChannelReorder.tsx';
 import { CreateChannelDialog } from './CreateChannelDialog.tsx';
@@ -141,12 +157,11 @@ export function Sidebar({ style }: { style?: React.CSSProperties }) {
   const dmError = useDMStore((s) => s.error);
   const pendingRequestCount = useDMStore((s) => s.messageRequests.length);
   const friendRequestCount = useFriendStore((s) => s.incomingRequests.length);
-  const dmUnreadCount = useReadStateStore((s) =>
-    dmChannels.reduce(
-      (sum, dm) => sum + (s.byChannel[dm.channel?.id ?? '']?.unreadCount ?? 0),
-      0,
-    ),
+  const dmChannelIds = useMemo(
+    () => dmChannels.map((dm) => dm.channel?.id ?? ''),
+    [dmChannels],
   );
+  const dmUnreadCount = useVisibleUnreadSum(dmChannelIds);
   const totalDMNotifications =
     dmUnreadCount + pendingRequestCount + friendRequestCount;
   const sidebarFocusedPaneId = useTilingStore((s) => s.focusedPaneId);
@@ -368,48 +383,6 @@ export function Sidebar({ style }: { style?: React.CSSProperties }) {
   const focusedPaneId = sidebarFocusedPaneId;
   const setPaneContent = sidebarSetPaneContent;
 
-  const [serverNotifyLevel, setServerNotifyLevel] = useState<string | null>(
-    null,
-  );
-
-  // Reset and reload notification preference when server changes
-  useEffect(() => {
-    setServerNotifyLevel(null);
-    if (!selectedServerId) return;
-    // Skip for federated servers — notification prefs are origin-only
-    if (isFederatedServer) return;
-    let cancelled = false;
-    (async () => {
-      try {
-        const prefs = await getNotificationPreferences();
-        if (cancelled) return;
-        const serverPref = prefs.find(
-          (p) => p.scopeType === 'server' && p.scopeId === selectedServerId,
-        );
-        setServerNotifyLevel(serverPref?.level ?? 'all');
-      } catch {
-        if (!cancelled) setServerNotifyLevel('all');
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [selectedServerId, isFederatedServer]);
-
-  const handleSetNotifyLevel = useCallback(
-    async (level: string) => {
-      if (!selectedServerId) return;
-      const prev = serverNotifyLevel;
-      setServerNotifyLevel(level);
-      try {
-        await updateNotificationPreference('server', selectedServerId, level);
-      } catch {
-        setServerNotifyLevel(prev);
-      }
-    },
-    [selectedServerId, serverNotifyLevel],
-  );
-
   // Check if current user is blocked by rules requirement
   const currentUserId = useAuthStore((s) => s.user?.id);
   const selectedServer = selectedServerId
@@ -482,6 +455,8 @@ export function Sidebar({ style }: { style?: React.CSSProperties }) {
       className="flex h-full flex-shrink-0 flex-col bg-bg-overlay"
       style={style}
     >
+      <ServerNotificationsDialog />
+      <NotificationSheet />
       {/* Two-column layout: server icons | channel list */}
       <div className="flex flex-1 min-h-0 overflow-hidden">
         {/* Server list */}
@@ -721,61 +696,12 @@ export function Sidebar({ style }: { style?: React.CSSProperties }) {
                       >
                         <UserPlusIcon size={iconSize} aria-hidden="true" />
                       </button>
-                      {!isMobile && (
-                        <Popover.Root>
-                          <Popover.Trigger asChild>
-                            <button
-                              type="button"
-                              className={btnClass}
-                              aria-label="Notification preferences"
-                              title="Notification preferences"
-                            >
-                              {serverNotifyLevel === 'nothing' ? (
-                                <BellSimpleSlashIcon
-                                  size={iconSize}
-                                  aria-hidden="true"
-                                />
-                              ) : (
-                                <BellSimpleIcon
-                                  size={iconSize}
-                                  aria-hidden="true"
-                                />
-                              )}
-                            </button>
-                          </Popover.Trigger>
-                          <Popover.Portal>
-                            <Popover.Content
-                              className="w-[200px] rounded-lg bg-bg-elevated p-1 shadow-lg animate-scale-in z-50"
-                              sideOffset={6}
-                              align="end"
-                            >
-                              <p className="px-2 py-1.5 text-xs font-semibold uppercase tracking-wider text-text-subtle">
-                                Notify for…
-                              </p>
-                              {(
-                                [
-                                  ['all', 'All messages'],
-                                  ['mentions_only', 'Mentions only'],
-                                  ['nothing', 'Nothing'],
-                                ] as const
-                              ).map(([value, label]) => (
-                                <Popover.Close asChild key={value}>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleSetNotifyLevel(value)}
-                                    className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-sm transition-colors ${
-                                      serverNotifyLevel === value
-                                        ? 'text-accent bg-accent-subtle'
-                                        : 'text-text hover:bg-bg-surface-hover'
-                                    }`}
-                                  >
-                                    {label}
-                                  </button>
-                                </Popover.Close>
-                              ))}
-                            </Popover.Content>
-                          </Popover.Portal>
-                        </Popover.Root>
+                      {!isFederatedServer && (
+                        <ServerBellButton
+                          serverId={selectedServerId}
+                          className={btnClass}
+                          iconSize={iconSize}
+                        />
                       )}
                       <button
                         type="button"
@@ -1149,6 +1075,35 @@ function SidebarFooter() {
   );
 }
 
+function ServerBellButton({
+  serverId,
+  className,
+  iconSize,
+}: {
+  serverId: string;
+  className: string;
+  iconSize: number;
+}) {
+  const off = useServerBellOff(serverId);
+  return (
+    <button
+      type="button"
+      onClick={() => useNotifyUi.getState().openServerDialog(serverId)}
+      className={className}
+      aria-label="Notification settings"
+      title="Notification settings"
+    >
+      {off ? (
+        <BellSimpleSlashIcon size={iconSize} aria-hidden="true" />
+      ) : (
+        <BellSimpleIcon size={iconSize} aria-hidden="true" />
+      )}
+    </button>
+  );
+}
+
+const NO_PLACE = {};
+
 function SidebarDMItem({ dm }: { dm: DMChannel }) {
   const currentUserId = useAuthStore((s) => s.user?.id) ?? '';
   const focusedPaneId = useTilingStore((s) => s.focusedPaneId);
@@ -1156,9 +1111,8 @@ function SidebarDMItem({ dm }: { dm: DMChannel }) {
   const focusedContent = useTilingStore((s) => s.panes[s.focusedPaneId]);
 
   const channelId = dm.channel?.id ?? '';
-  const unreadCount = useReadStateStore(
-    (s) => s.byChannel[channelId]?.unreadCount ?? 0,
-  );
+  const unreadCount = useVisibleUnread(channelId, NO_PLACE);
+  const dmMuted = useOwnMuted('channel', channelId);
   const hasUnread = unreadCount > 0;
   const isGroup = isGroupDM(dm);
   const selfDM = isSelfDM(dm, currentUserId);
@@ -1187,72 +1141,117 @@ function SidebarDMItem({ dm }: { dm: DMChannel }) {
     isDragging,
   } = useDraggable({
     id: `sidebar-dm-${channelId}`,
-    data: { type: 'sidebar' as const, content: dmContent, label: displayName },
+    data: {
+      type: 'sidebar' as const,
+      content: dmContent,
+      label: displayName,
+      sheet: {
+        kind: 'dm',
+        id: channelId,
+        name: displayName,
+        group: isGroup,
+      } satisfies SheetTarget,
+    },
   });
+  const holdSheet = useHoldOpensSheet();
 
   return (
-    <button
-      ref={setDragRef}
-      {...dragAttributes}
-      {...dragListeners}
-      type="button"
-      className={`flex items-center gap-2 rounded-md px-2 py-2.5 md:py-1.5 text-base transition-colors ${
-        isDragging ? 'opacity-40' : ''
-      } ${
-        active
-          ? 'bg-bg-surface text-text'
-          : hasUnread
-            ? 'text-text hover:bg-bg-surface'
-            : 'text-text-muted hover:bg-bg-surface hover:text-text'
-      }`}
-      onClick={() =>
-        setPaneContent(focusedPaneId, { type: 'dm', conversationId: channelId })
-      }
-    >
-      <div className="relative">
-        {selfDM && self ? (
-          <Avatar
-            avatarUrl={self.avatarUrl}
-            displayName={self.displayName || self.username || 'You'}
-            size="sm"
-          />
-        ) : isGroup ? (
-          <div className="flex h-8 w-8 items-center justify-center rounded-full bg-bg-tertiary text-text-subtle">
-            <UsersThreeIcon size={16} aria-hidden="true" />
-          </div>
-        ) : (
-          <>
-            <Avatar
-              avatarUrl={other?.avatarUrl}
-              displayName={displayName}
-              size="sm"
-            />
-            {other?.id && (
-              <PresenceDot
-                userId={other.id}
+    <ContextMenu.Root>
+      <ContextMenu.Trigger asChild disabled={holdSheet}>
+        <button
+          ref={setDragRef}
+          {...dragAttributes}
+          {...dragListeners}
+          type="button"
+          className={`flex items-center gap-2 rounded-md px-2 py-2.5 md:py-1.5 text-base transition-colors ${
+            isDragging ? 'opacity-40' : dmMuted && !active ? 'opacity-45' : ''
+          } ${
+            active
+              ? 'bg-bg-surface text-text'
+              : hasUnread
+                ? 'text-text hover:bg-bg-surface'
+                : 'text-text-muted hover:bg-bg-surface hover:text-text'
+          }`}
+          onClick={() =>
+            setPaneContent(focusedPaneId, {
+              type: 'dm',
+              conversationId: channelId,
+            })
+          }
+        >
+          <div className="relative">
+            {selfDM && self ? (
+              <Avatar
+                avatarUrl={self.avatarUrl}
+                displayName={self.displayName || self.username || 'You'}
                 size="sm"
-                className="absolute -bottom-0.5 -right-0.5 ring-2 ring-bg-overlay"
               />
+            ) : isGroup ? (
+              <div className="flex h-8 w-8 items-center justify-center rounded-full bg-bg-tertiary text-text-subtle">
+                <UsersThreeIcon size={16} aria-hidden="true" />
+              </div>
+            ) : (
+              <>
+                <Avatar
+                  avatarUrl={other?.avatarUrl}
+                  displayName={displayName}
+                  size="sm"
+                />
+                {other?.id && (
+                  <PresenceDot
+                    userId={other.id}
+                    size="sm"
+                    className="absolute -bottom-0.5 -right-0.5 ring-2 ring-bg-overlay"
+                  />
+                )}
+              </>
             )}
-          </>
-        )}
-      </div>
-      <span
-        className={`flex-1 truncate text-left ${hasUnread ? 'font-semibold' : ''}`}
-      >
-        {displayName}
-      </span>
-      {isGroup && (
-        <span className="text-xs text-text-subtle">
-          {dm.participants.length}
-        </span>
-      )}
-      {hasUnread && (
-        <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-accent px-1 text-xs font-bold text-black">
-          {unreadCount >= 1000 ? '999+' : unreadCount}
-        </span>
-      )}
-    </button>
+          </div>
+          <span
+            className={`flex-1 truncate text-left ${hasUnread ? 'font-semibold' : ''}`}
+          >
+            {displayName}
+          </span>
+          {isGroup && (
+            <span className="text-xs text-text-subtle">
+              {dm.participants.length}
+            </span>
+          )}
+          {dmMuted && (
+            <BellSimpleSlashIcon
+              size={13}
+              className="shrink-0 text-text-subtle"
+              aria-label="Muted"
+            />
+          )}
+          {hasUnread && (
+            <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-accent px-1 text-xs font-bold text-black">
+              {unreadCount >= 1000 ? '999+' : unreadCount}
+            </span>
+          )}
+        </button>
+      </ContextMenu.Trigger>
+      <ContextMenu.Portal>
+        <ContextMenu.Content className={menuContentClass}>
+          {hasUnread && (
+            <>
+              <ContextMenu.Item
+                className={menuItemClass}
+                onSelect={() => markChannelRead(channelId)}
+              >
+                Mark as read
+              </ContextMenu.Item>
+              <ContextMenu.Separator className="my-1 h-px bg-border" />
+            </>
+          )}
+          <MuteMenuItem
+            scope="dm"
+            id={channelId}
+            noun={isGroup ? 'group' : 'conversation'}
+          />
+        </ContextMenu.Content>
+      </ContextMenu.Portal>
+    </ContextMenu.Root>
   );
 }
 
@@ -1316,52 +1315,82 @@ function ServerIcon({
   onSelect: () => void;
 }) {
   const [hovered, setHovered] = useState(false);
-  const hasUnread = useReadStateStore((s) => {
-    const channels = useChannelStore.getState().byServer[serverId];
-    if (!channels) return false;
-    return channels.some((ch) => (s.byChannel[ch.id]?.unreadCount ?? 0) > 0);
-  });
+  const serverChannels = useChannelStore((s) => s.byServer[serverId]);
+  const channelIds = useMemo(
+    () => (serverChannels ?? []).map((ch) => ch.id),
+    [serverChannels],
+  );
+  const hasUnread = useVisibleUnreadSum(channelIds) > 0;
 
   // Show the static thumbnail by default; swap to the full (possibly animated) URL on hover.
   // resolveMediaUrl handles both origin and federated server URLs/tokens.
   const iconSrc = iconUrl
     ? resolveMediaUrl(serverId, iconUrl, { thumb: !hovered })
     : undefined;
+  const muted = useOwnMuted('server', serverId);
+  // Notification preferences live on the origin; a federated server has none.
+  const federated = useFederationStore((s) => !!s.serverIndex[serverId]);
+  const holdSheet = useHoldOpensSheet();
+  const openSettings = useCallback(
+    () => useNotifyUi.getState().openServerDialog(serverId),
+    [serverId],
+  );
+  const longPress = useLongPress(openSettings);
 
   return (
-    <div className="relative flex items-center">
-      {isSelected && (
-        <span className="absolute left-[-0.625rem] h-5 w-1 rounded-r-full bg-text" />
-      )}
-      <button
-        type="button"
-        className={`relative flex h-12 w-12 md:h-10 md:w-10 items-center justify-center overflow-hidden rounded-[10px] text-sm font-semibold transition-colors ${
-          isSelected
-            ? iconSrc
-              ? ''
-              : 'bg-accent text-black'
-            : 'bg-bg-surface text-text-muted hover:bg-bg-elevated'
-        }`}
-        title={serverName}
-        onMouseEnter={() => setHovered(true)}
-        onMouseLeave={() => setHovered(false)}
-        onClick={onSelect}
-      >
-        {iconSrc ? (
-          <img
-            src={iconSrc}
-            alt={serverName}
-            className="h-full w-full object-cover"
-          />
-        ) : (
-          serverName.charAt(0).toUpperCase()
-        )}
-      </button>
-      {/* Outside the button: its overflow-hidden would clip the dot and ring. */}
-      {hasUnread && !isSelected && (
-        <span className="pointer-events-none absolute -bottom-0.5 -right-0.5 z-10 h-2.5 w-2.5 rounded-full bg-accent ring-2 ring-bg-overlay" />
-      )}
-    </div>
+    <ContextMenu.Root>
+      <ContextMenu.Trigger asChild disabled={federated || holdSheet}>
+        <div
+          className="relative flex items-center"
+          {...(holdSheet && !federated ? longPress : {})}
+        >
+          {isSelected && (
+            <span className="absolute left-[-0.625rem] h-5 w-1 rounded-r-full bg-text" />
+          )}
+          <button
+            type="button"
+            className={`relative flex h-12 w-12 md:h-10 md:w-10 items-center justify-center overflow-hidden rounded-[10px] text-sm font-semibold transition-colors ${muted && !isSelected ? 'opacity-45' : ''} ${
+              isSelected
+                ? iconSrc
+                  ? ''
+                  : 'bg-accent text-black'
+                : 'bg-bg-surface text-text-muted hover:bg-bg-elevated'
+            }`}
+            title={serverName}
+            onMouseEnter={() => setHovered(true)}
+            onMouseLeave={() => setHovered(false)}
+            onClick={onSelect}
+          >
+            {iconSrc ? (
+              <img
+                src={iconSrc}
+                alt={serverName}
+                className="h-full w-full object-cover"
+              />
+            ) : (
+              serverName.charAt(0).toUpperCase()
+            )}
+          </button>
+          {/* Outside the button: its overflow-hidden would clip the dot and ring. */}
+          {hasUnread && !isSelected && (
+            <span className="pointer-events-none absolute -bottom-0.5 -right-0.5 z-10 h-2.5 w-2.5 rounded-full bg-accent ring-2 ring-bg-overlay" />
+          )}
+          {muted && (
+            <span className="pointer-events-none absolute -bottom-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full bg-bg-overlay text-text-subtle">
+              <BellSimpleSlashIcon size={11} weight="fill" aria-hidden="true" />
+            </span>
+          )}
+        </div>
+      </ContextMenu.Trigger>
+      <ContextMenu.Portal>
+        <ContextMenu.Content className={menuContentClass}>
+          <MuteMenuItem scope="server" id={serverId} />
+          <ContextMenu.Item className={menuItemClass} onSelect={openSettings}>
+            Notification settings…
+          </ContextMenu.Item>
+        </ContextMenu.Content>
+      </ContextMenu.Portal>
+    </ContextMenu.Root>
   );
 }
 
@@ -1422,53 +1451,103 @@ function SidebarChannelGroup({
     if (reveal?.groupId === groupId) setCollapsed(false);
   }, [reveal, groupId]);
 
+  const groupMuted = useOwnMuted('category', groupId);
+  const holdSheet = useHoldOpensSheet();
+  const openSheet = useCallback(() => {
+    if (serverId)
+      useNotifyUi
+        .getState()
+        .openSheet({ kind: 'category', id: groupId, serverId });
+  }, [groupId, serverId]);
+  const longPress = useLongPress(openSheet);
+
   return (
-    <div className="mt-4" data-group-id={groupId}>
-      <div
-        ref={setHeaderDropRef}
-        className={`group flex items-center rounded-md ${
-          isTarget ? 'bg-accent/15 ring-1 ring-accent' : ''
-        }`}
-      >
-        <button
-          type="button"
-          onClick={() => setCollapsed(!collapsed)}
-          className="flex flex-1 min-w-0 items-center gap-1 px-2 py-0.5 text-left"
-        >
-          <span className="text-xs text-text-subtle">
-            {collapsed ? (
-              <CaretRightIcon size={12} aria-hidden="true" />
-            ) : (
-              <CaretDownIcon size={12} aria-hidden="true" />
+    <div
+      className={`mt-4 ${groupMuted ? '[&_[data-channel-row]]:opacity-45' : ''}`}
+      data-group-id={groupId}
+    >
+      <ContextMenu.Root>
+        <ContextMenu.Trigger asChild disabled={holdSheet}>
+          <div
+            {...(holdSheet && serverId ? longPress : {})}
+            ref={setHeaderDropRef}
+            className={`group flex items-center rounded-md ${
+              isTarget ? 'bg-accent/15 ring-1 ring-accent' : ''
+            }`}
+          >
+            <button
+              type="button"
+              onClick={() => setCollapsed(!collapsed)}
+              className="flex flex-1 min-w-0 items-center gap-1 px-2 py-0.5 text-left"
+            >
+              <span className="text-xs text-text-subtle">
+                {collapsed ? (
+                  <CaretRightIcon size={12} aria-hidden="true" />
+                ) : (
+                  <CaretDownIcon size={12} aria-hidden="true" />
+                )}
+              </span>
+              <span className="truncate text-xs font-semibold uppercase tracking-wide text-text-subtle">
+                {groupName}
+              </span>
+              {groupMuted && (
+                <BellSimpleSlashIcon
+                  size={11}
+                  className="shrink-0 text-text-subtle"
+                  aria-label="Muted"
+                />
+              )}
+            </button>
+            {onEditSettings && (
+              <button
+                type="button"
+                onClick={onEditSettings}
+                className="flex h-7 w-7 items-center justify-center rounded text-text-subtle opacity-0 transition-all hover:bg-bg-surface hover:text-text group-hover:opacity-100"
+                aria-label={`Edit settings for ${groupName}`}
+                title="Category settings"
+              >
+                <GearIcon size={14} aria-hidden="true" />
+              </button>
             )}
-          </span>
-          <span className="truncate text-xs font-semibold uppercase tracking-wide text-text-subtle">
-            {groupName}
-          </span>
-        </button>
-        {onEditSettings && (
-          <button
-            type="button"
-            onClick={onEditSettings}
-            className="flex h-7 w-7 items-center justify-center rounded text-text-subtle opacity-0 transition-all hover:bg-bg-surface hover:text-text group-hover:opacity-100"
-            aria-label={`Edit settings for ${groupName}`}
-            title="Category settings"
-          >
-            <GearIcon size={14} aria-hidden="true" />
-          </button>
-        )}
-        {onCreateChannel && (
-          <button
-            type="button"
-            onClick={onCreateChannel}
-            className="flex h-7 w-7 items-center justify-center rounded text-xl text-text-subtle transition-colors hover:bg-bg-surface hover:text-text"
-            aria-label={`Create channel in ${groupName}`}
-            title="Create channel"
-          >
-            <PlusIcon size={16} weight="regular" aria-hidden="true" />
-          </button>
-        )}
-      </div>
+            {onCreateChannel && (
+              <button
+                type="button"
+                onClick={onCreateChannel}
+                className="flex h-7 w-7 items-center justify-center rounded text-xl text-text-subtle transition-colors hover:bg-bg-surface hover:text-text"
+                aria-label={`Create channel in ${groupName}`}
+                title="Create channel"
+              >
+                <PlusIcon size={16} weight="regular" aria-hidden="true" />
+              </button>
+            )}
+          </div>
+        </ContextMenu.Trigger>
+        <ContextMenu.Portal>
+          <ContextMenu.Content className={menuContentClass}>
+            {serverId && (
+              <>
+                <MuteMenuItem scope="category" id={groupId} />
+                <LevelMenuItem
+                  scope="category"
+                  id={groupId}
+                  serverId={serverId}
+                />
+              </>
+            )}
+            {onEditSettings && (
+              <>
+                <ContextMenu.Separator className="my-1 h-px bg-border" />
+                <ContextMenu.Item
+                  className={menuItemClass}
+                  onSelect={onEditSettings}
+                >
+                  Category settings
+                </ContextMenu.Item>
+              </>
+            )}
+          </ContextMenu.Content>
+        </ContextMenu.Portal>
+      </ContextMenu.Root>
       {!collapsed && (
         <div className="flex flex-col gap-0.5">
           {channels.map((channel) => (
@@ -1514,9 +1593,11 @@ function SidebarChannelItem({
   const focusedContent = useTilingStore((s) => s.panes[s.focusedPaneId]);
   // For voice channels, show unread count from the companion text channel.
   const unreadChannelId = voiceTextChannelId || channelId;
-  const unreadCount = useReadStateStore(
-    (s) => s.byChannel[unreadChannelId]?.unreadCount ?? 0,
+  const place = useMemo(
+    () => ({ serverId, categoryId: channelGroupId }),
+    [serverId, channelGroupId],
   );
+  const unreadCount = useVisibleUnread(unreadChannelId, place);
 
   const { connect: voiceConnect } = useVoiceConnection();
   const isVoice = channelType === ChannelType.VOICE;
@@ -1535,6 +1616,7 @@ function SidebarChannelItem({
     isDefaultFallback;
 
   const channelDataType = isVoice ? 'voice' : isPrivate ? 'private' : 'text';
+  const ownMuted = useOwnMuted('channel', channelId);
   const hasUnread = unreadCount > 0;
 
   // Check if this channel has diverged permissions from its category
@@ -1561,8 +1643,21 @@ function SidebarChannelItem({
     isDragging,
   } = useDraggable({
     id: `sidebar-channel-${channelId}`,
-    data: { type: 'sidebar' as const, content, label: channelName },
+    data: {
+      type: 'sidebar' as const,
+      content,
+      label: channelName,
+      sheet: serverId
+        ? ({
+            kind: 'channel',
+            id: channelId,
+            serverId,
+            groupId: channelGroupId,
+          } satisfies SheetTarget)
+        : undefined,
+    },
   });
+  const holdSheet = useHoldOpensSheet();
   const { setNodeRef: setDropRef, edge: dropEdge } = useChannelDropSlot(
     channelId,
     channelGroupId ?? '',
@@ -1619,8 +1714,9 @@ function SidebarChannelItem({
         channelId={channelId}
         channelName={channelName}
         serverId={serverId}
+        groupId={channelGroupId}
         isPrivate={isPrivate}
-        disabled={isDragging}
+        disabled={isDragging || holdSheet}
       >
         {/* biome-ignore lint/a11y/useSemanticElements: div required to avoid nested <button> (inner gear icon is a real button) */}
         <div
@@ -1635,7 +1731,7 @@ function SidebarChannelItem({
             'aria-keyshortcuts': 'Alt+ArrowUp Alt+ArrowDown',
           })}
           className={`group flex w-full cursor-pointer touch-manipulation select-none items-center gap-2 rounded-md px-2 py-2.5 md:py-1.5 text-base transition-colors [-webkit-touch-callout:none] ${
-            isDragging ? 'opacity-40' : ''
+            isDragging ? 'opacity-40' : ownMuted && !active ? 'opacity-45' : ''
           } ${
             active
               ? 'bg-bg-surface text-text'
@@ -1685,6 +1781,13 @@ function SidebarChannelItem({
             >
               <LinkBreakIcon size={12} weight="bold" aria-hidden="true" />
             </span>
+          )}
+          {ownMuted && (
+            <BellSimpleSlashIcon
+              size={13}
+              className="shrink-0 text-text-subtle"
+              aria-label="Muted"
+            />
           )}
           {hasUnread && (
             <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-accent px-1 text-xs font-bold text-black">

@@ -206,6 +206,7 @@ export {
 export {
   getNotificationPreferences,
   getVAPIDPublicKey,
+  type NotifyPrefPatch,
   updateNotificationPreference,
 } from './api/notification.ts';
 // API — presence
@@ -413,6 +414,28 @@ export {
 } from './lib/frequentEmojis.ts';
 // Twemoji
 export { charToTwemojiFilename, getTwemojiUrl } from './lib/twemoji.ts';
+// Notification rules and preferences
+export {
+  type ChannelPlace,
+  channelPlace,
+  decideForMessage,
+  loadNotificationPreferences,
+  resolveChannel,
+  scopedPrefs,
+  setNotificationPref,
+  visibleUnreadCount,
+} from './notify/prefs.ts';
+export {
+  decideNotify,
+  defaultPref,
+  isMutedAt,
+  type NotifyLevel,
+  type NotifyPref,
+  type NotifyScope,
+  prefKey,
+  type ResolvedPrefs,
+  resolvePrefs,
+} from './notify/rules.ts';
 // Onboarding templates
 export {
   SERVER_TEMPLATES,
@@ -501,6 +524,7 @@ export type { MemberActions, MemberState } from './store/members.ts';
 export { useMemberStore } from './store/members.ts';
 export type { MessageActions, MessageState } from './store/messages.ts';
 export { useMessageStore } from './store/messages.ts';
+export { useNotificationPrefsStore } from './store/notificationPrefs.ts';
 export type {
   BadgeMode,
   NotificationSettingsActions,

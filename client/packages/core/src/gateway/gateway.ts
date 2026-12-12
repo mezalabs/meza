@@ -18,6 +18,7 @@ import {
   listUserEmojis,
 } from '../api/chat.ts';
 import { getPublicKeys } from '../api/keys.ts';
+import { notifyPrefFromProto } from '../api/notification.ts';
 import {
   clearStatusOverride,
   getMyPresence,
@@ -37,6 +38,10 @@ import { decryptAndUpdateMessage } from '../crypto/decrypt-store.ts';
 import { cachePublicKey, clearVerification } from '../crypto/key-monitor.ts';
 import { isSessionReady, onSessionReady } from '../crypto/session.ts';
 import { maybeShowDesktopNotification } from '../notify/desktop-notifier.ts';
+import {
+  decideForMessage,
+  loadNotificationPreferences,
+} from '../notify/prefs.ts';
 import { indexIncomingMessage } from '../search/indexer.ts';
 import {
   removeSearchMessage,
@@ -59,6 +64,7 @@ import { useFriendStore } from '../store/friends.ts';
 import { useGatewayStore } from '../store/gateway.ts';
 import { useMemberStore } from '../store/members.ts';
 import { useMessageStore } from '../store/messages.ts';
+import { useNotificationPrefsStore } from '../store/notificationPrefs.ts';
 import { useNotificationSettingsStore } from '../store/notificationSettings.ts';
 import { usePermissionOverrideStore } from '../store/permission-overrides.ts';
 import { usePinStore } from '../store/pins.ts';
@@ -87,6 +93,7 @@ function validateReadyPayload(data: unknown): data is {
     last_read_message_id: string;
     unread_count: number;
   }>;
+  member_roles?: Record<string, string[]> | null;
 } {
   if (data === null || typeof data !== 'object') return false;
   const obj = data as Record<string, unknown>;
@@ -109,6 +116,16 @@ function validateReadyPayload(data: unknown): data is {
       if (typeof rs.channel_id !== 'string') return false;
       if (typeof rs.last_read_message_id !== 'string') return false;
       if (typeof rs.unread_count !== 'number') return false;
+    }
+  }
+
+  // member_roles: { [serverId]: roleId[] } if present (null when empty)
+  if ('member_roles' in obj && obj.member_roles !== null) {
+    const mr = obj.member_roles;
+    if (typeof mr !== 'object' || Array.isArray(mr)) return false;
+    for (const ids of Object.values(mr as Record<string, unknown>)) {
+      if (!Array.isArray(ids) || !ids.every((id) => typeof id === 'string'))
+        return false;
     }
   }
 
@@ -538,6 +555,15 @@ function dispatch(op: GatewayOpCode, payload: Uint8Array) {
             ),
           );
         }
+        useNotificationPrefsStore
+          .getState()
+          .setMyRoles(readyData.member_roles ?? {});
+        // Preferences can change on another device while this one is
+        // offline; refetch on every (re)connect. Best-effort: until it
+        // lands, defaults (or the last copy) apply.
+        loadNotificationPreferences().catch((err) =>
+          console.warn('[Gateway] notification preferences fetch failed:', err),
+        );
         if (
           hasConnectedBefore &&
           Date.now() - lastReconnectRefetch > RECONNECT_REFETCH_COOLDOWN_MS
@@ -676,40 +702,53 @@ function dispatch(op: GatewayOpCode, payload: Uint8Array) {
         // the channel is not currently being viewed and the message wasn't
         // already processed (guards against duplicate gateway delivery).
         if (!alreadySeen && msg.authorId !== currentUserId) {
-          const isMention =
-            msg.mentionedUserIds.includes(currentUserId ?? '') ||
-            msg.mentionEveryone;
+          // Level, mute and mention rules (notify/rules.ts). A message that
+          // does not notify still counts as unread, but never as a mention,
+          // so muted channels track unreads without badge noise.
+          const decision = decideForMessage({
+            channelId: msg.channelId,
+            isDM: likelyDM,
+            currentUserId,
+            mentionedUserIds: msg.mentionedUserIds,
+            mentionedRoleIds: msg.mentionedRoleIds,
+            mentionEveryone: msg.mentionEveryone,
+          });
           const viewed = useGatewayStore.getState().viewedChannelIds;
           if (!viewed[msg.channelId]) {
             // Atomic increment — avoids firing subscribers twice per message
-            if (isMention || likelyDM) {
+            if (decision.notify && decision.mention) {
               useReadStateStore
                 .getState()
                 .incrementUnreadWithMention(msg.channelId);
             } else {
               useReadStateStore.getState().incrementUnread(msg.channelId);
             }
-            // Notification sound: mention > dm > message
-            let soundType: SoundType = 'message';
-            if (isMention) {
-              soundType = 'mention';
-            } else if (likelyDM) {
-              soundType = 'dm';
+            if (decision.notify) {
+              // Notification sound: mention > dm > message
+              const direct = msg.mentionedUserIds.includes(currentUserId ?? '');
+              let soundType: SoundType = 'message';
+              if (likelyDM && !direct) {
+                soundType = 'dm';
+              } else if (decision.mention) {
+                soundType = 'mention';
+              }
+              maybePlaySound(soundType, msg.authorId);
             }
-            maybePlaySound(soundType, msg.authorId);
           }
           // Native OS notification for desktop (Electron). Kept outside the
           // `!viewed` gate so a tray-minimized window still notifies for the
           // channel that was last open; the notifier's own window-focus gate
           // suppresses it while the app is actually in front of the user.
-          maybeShowDesktopNotification({
-            channelId: msg.channelId,
-            authorId: msg.authorId,
-            isMention,
-            isDM: likelyDM,
-            reconnectGraceUntil,
-            currentUserId,
-          });
+          if (decision.notify) {
+            maybeShowDesktopNotification({
+              channelId: msg.channelId,
+              authorId: msg.authorId,
+              isMention: decision.mention && !likelyDM,
+              isDM: likelyDM,
+              reconnectGraceUntil,
+              currentUserId,
+            });
+          }
         }
         // Bump the DM channel to the top of the list so the sidebar and
         // DMs home page reflect the most-recently-active conversation.
@@ -859,8 +898,20 @@ function dispatch(op: GatewayOpCode, payload: Uint8Array) {
             })();
           }, jitterMs);
         }
+      } else if (
+        event.payload.case === 'notificationPreferenceUpdate' &&
+        event.payload.value?.preference
+      ) {
+        const pref = notifyPrefFromProto(event.payload.value.preference);
+        if (pref) useNotificationPrefsStore.getState().upsert(pref);
       } else if (event.payload.case === 'memberUpdate' && event.payload.value) {
-        useMemberStore.getState().updateMember(event.payload.value);
+        const member = event.payload.value;
+        useMemberStore.getState().updateMember(member);
+        if (member.userId === currentUserId) {
+          useNotificationPrefsStore
+            .getState()
+            .setMyRolesForServer(member.serverId, member.roleIds);
+        }
       } else if (event.payload.case === 'memberRemove' && event.payload.value) {
         const { serverId, userId } = event.payload.value;
         useMemberStore.getState().removeMember(serverId, userId);
