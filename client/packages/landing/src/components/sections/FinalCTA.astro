@@ -48,10 +48,12 @@ const RELEASES_URL = 'https://github.com/mezalabs/meza/releases';
       cta.href = 'https://github.com/mezalabs/meza';
       cta.textContent = 'View the code';
     } else {
-      const match = document.querySelector(`.download-btn[data-os="${os}"]`);
+      // Hero.astro owns the links and keeps every a[data-download-os] current.
+      const match = document.querySelector(`#download-dropdown a[data-download-os="${os}"]`);
       if (match instanceof HTMLAnchorElement) {
         cta.href = match.href;
         cta.textContent = match.textContent;
+        cta.dataset.downloadOs = os;
       }
     }
   }
