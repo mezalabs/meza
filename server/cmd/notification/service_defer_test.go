@@ -10,6 +10,7 @@ import (
 
 	"github.com/mezalabs/meza/internal/config"
 	"github.com/mezalabs/meza/internal/models"
+	"github.com/mezalabs/meza/internal/notifyprefs"
 	"github.com/mezalabs/meza/internal/store"
 )
 
@@ -65,11 +66,11 @@ func (f *fakeDeviceStore) GetPushEnabledDevices(_ context.Context, userID string
 
 type fakePrefStore struct {
 	store.NotificationPreferenceStorer
-	levels map[string]string
+	scoped map[string]*notifyprefs.Scoped
 }
 
-func (f *fakePrefStore) GetEffectiveLevelsForUsers(_ context.Context, _ []string, _, _ string) (map[string]string, error) {
-	return f.levels, nil
+func (f *fakePrefStore) GetScopedPreferencesForUsers(_ context.Context, _ []string, _, _, _ string) (map[string]*notifyprefs.Scoped, error) {
+	return f.scoped, nil
 }
 
 // newDeferTestService wires a notificationService against miniredis and the
@@ -111,12 +112,12 @@ func TestProcessServerNotifications_DefersNameLookups(t *testing.T) {
 		cs := &fakeChatStore{server: &models.Server{Name: "Meza Devs"}}
 		s, mr := newDeferTestService(t, us, cs,
 			&fakeDeviceStore{devices: map[string][]*models.Device{userID: {device}}},
-			&fakePrefStore{levels: map[string]string{userID: "all"}},
+			&fakePrefStore{},
 		)
 		// Mark the device connected so it is filtered out as online.
 		mr.SetAdd(connectedDevicesPrefix+userID, device.ID)
 
-		s.processServerNotifications(context.Background(), []string{userID}, map[string]struct{}{}, false, base)
+		s.processServerNotifications(context.Background(), []string{userID}, serverMessage{}, base)
 
 		if us.calls != 0 {
 			t.Errorf("sender lookup ran %d times for an all-online channel, want 0", us.calls)
@@ -131,11 +132,11 @@ func TestProcessServerNotifications_DefersNameLookups(t *testing.T) {
 		cs := &fakeChatStore{server: &models.Server{Name: "Meza Devs"}}
 		s, _ := newDeferTestService(t, us, cs,
 			&fakeDeviceStore{devices: map[string][]*models.Device{userID: {device}}},
-			&fakePrefStore{levels: map[string]string{userID: "all"}},
+			&fakePrefStore{},
 		)
 		// Device is NOT in the connected set, so it counts as offline.
 
-		s.processServerNotifications(context.Background(), []string{userID}, map[string]struct{}{}, false, base)
+		s.processServerNotifications(context.Background(), []string{userID}, serverMessage{}, base)
 
 		if us.calls != 1 {
 			t.Errorf("sender lookup ran %d times for one offline recipient, want 1", us.calls)

@@ -9,6 +9,7 @@ package mezav1
 import (
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
+	timestamppb "google.golang.org/protobuf/types/known/timestamppb"
 	reflect "reflect"
 	sync "sync"
 	unsafe "unsafe"
@@ -101,13 +102,25 @@ func (x *GetNotificationPreferencesResponse) GetPreferences() []*NotificationPre
 	return nil
 }
 
+// One user's settings for one scope. The level comes from the most specific
+// scope that sets one: channel > category > server > global, and "all" when
+// none does. A mute on a channel, its category or its server silences it,
+// except for a direct @mention of the user while the level is not "nothing".
 type NotificationPreference struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	ScopeType     string                 `protobuf:"bytes,1,opt,name=scope_type,json=scopeType,proto3" json:"scope_type,omitempty"` // "global", "server", "channel"
-	ScopeId       string                 `protobuf:"bytes,2,opt,name=scope_id,json=scopeId,proto3" json:"scope_id,omitempty"`
-	Level         string                 `protobuf:"bytes,3,opt,name=level,proto3" json:"level,omitempty"` // "all", "mentions_only", "nothing"
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	ScopeType string                 `protobuf:"bytes,1,opt,name=scope_type,json=scopeType,proto3" json:"scope_type,omitempty"` // "global", "server", "category", "channel" (DMs are channels)
+	ScopeId   string                 `protobuf:"bytes,2,opt,name=scope_id,json=scopeId,proto3" json:"scope_id,omitempty"`       // empty for global
+	Level     string                 `protobuf:"bytes,3,opt,name=level,proto3" json:"level,omitempty"`                          // "all", "mentions_only", "nothing", or "" to inherit
+	// Not valid on the global scope.
+	Muted bool `protobuf:"varint,4,opt,name=muted,proto3" json:"muted,omitempty"`
+	// When the mute ends. Unset while muted means "until I turn it back on".
+	MuteEndsAt *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=mute_ends_at,json=muteEndsAt,proto3" json:"mute_ends_at,omitempty"`
+	// Server scope only.
+	SuppressEveryone bool `protobuf:"varint,6,opt,name=suppress_everyone,json=suppressEveryone,proto3" json:"suppress_everyone,omitempty"`
+	SuppressRoles    bool `protobuf:"varint,7,opt,name=suppress_roles,json=suppressRoles,proto3" json:"suppress_roles,omitempty"`
+	MobilePush       bool `protobuf:"varint,8,opt,name=mobile_push,json=mobilePush,proto3" json:"mobile_push,omitempty"` // true unless the user turned it off
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *NotificationPreference) Reset() {
@@ -161,13 +174,55 @@ func (x *NotificationPreference) GetLevel() string {
 	return ""
 }
 
+func (x *NotificationPreference) GetMuted() bool {
+	if x != nil {
+		return x.Muted
+	}
+	return false
+}
+
+func (x *NotificationPreference) GetMuteEndsAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.MuteEndsAt
+	}
+	return nil
+}
+
+func (x *NotificationPreference) GetSuppressEveryone() bool {
+	if x != nil {
+		return x.SuppressEveryone
+	}
+	return false
+}
+
+func (x *NotificationPreference) GetSuppressRoles() bool {
+	if x != nil {
+		return x.SuppressRoles
+	}
+	return false
+}
+
+func (x *NotificationPreference) GetMobilePush() bool {
+	if x != nil {
+		return x.MobilePush
+	}
+	return false
+}
+
 type UpdateNotificationPreferenceRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	ScopeType     string                 `protobuf:"bytes,1,opt,name=scope_type,json=scopeType,proto3" json:"scope_type,omitempty"`
-	ScopeId       string                 `protobuf:"bytes,2,opt,name=scope_id,json=scopeId,proto3" json:"scope_id,omitempty"`
-	Level         string                 `protobuf:"bytes,3,opt,name=level,proto3" json:"level,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	ScopeType string                 `protobuf:"bytes,1,opt,name=scope_type,json=scopeType,proto3" json:"scope_type,omitempty"`
+	ScopeId   string                 `protobuf:"bytes,2,opt,name=scope_id,json=scopeId,proto3" json:"scope_id,omitempty"`
+	// "" clears the scope's own level so it inherits.
+	Level *string `protobuf:"bytes,3,opt,name=level,proto3,oneof" json:"level,omitempty"`
+	Muted *bool   `protobuf:"varint,4,opt,name=muted,proto3,oneof" json:"muted,omitempty"`
+	// Read only when muted is set to true; unset means indefinitely.
+	MuteEndsAt       *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=mute_ends_at,json=muteEndsAt,proto3" json:"mute_ends_at,omitempty"`
+	SuppressEveryone *bool                  `protobuf:"varint,6,opt,name=suppress_everyone,json=suppressEveryone,proto3,oneof" json:"suppress_everyone,omitempty"`
+	SuppressRoles    *bool                  `protobuf:"varint,7,opt,name=suppress_roles,json=suppressRoles,proto3,oneof" json:"suppress_roles,omitempty"`
+	MobilePush       *bool                  `protobuf:"varint,8,opt,name=mobile_push,json=mobilePush,proto3,oneof" json:"mobile_push,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *UpdateNotificationPreferenceRequest) Reset() {
@@ -215,14 +270,51 @@ func (x *UpdateNotificationPreferenceRequest) GetScopeId() string {
 }
 
 func (x *UpdateNotificationPreferenceRequest) GetLevel() string {
-	if x != nil {
-		return x.Level
+	if x != nil && x.Level != nil {
+		return *x.Level
 	}
 	return ""
 }
 
+func (x *UpdateNotificationPreferenceRequest) GetMuted() bool {
+	if x != nil && x.Muted != nil {
+		return *x.Muted
+	}
+	return false
+}
+
+func (x *UpdateNotificationPreferenceRequest) GetMuteEndsAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.MuteEndsAt
+	}
+	return nil
+}
+
+func (x *UpdateNotificationPreferenceRequest) GetSuppressEveryone() bool {
+	if x != nil && x.SuppressEveryone != nil {
+		return *x.SuppressEveryone
+	}
+	return false
+}
+
+func (x *UpdateNotificationPreferenceRequest) GetSuppressRoles() bool {
+	if x != nil && x.SuppressRoles != nil {
+		return *x.SuppressRoles
+	}
+	return false
+}
+
+func (x *UpdateNotificationPreferenceRequest) GetMobilePush() bool {
+	if x != nil && x.MobilePush != nil {
+		return *x.MobilePush
+	}
+	return false
+}
+
 type UpdateNotificationPreferenceResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The scope's settings after the update. Defaults when the row was removed.
+	Preference    *NotificationPreference `protobuf:"bytes,1,opt,name=preference,proto3" json:"preference,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -257,6 +349,59 @@ func (*UpdateNotificationPreferenceResponse) Descriptor() ([]byte, []int) {
 	return file_meza_v1_notification_proto_rawDescGZIP(), []int{4}
 }
 
+func (x *UpdateNotificationPreferenceResponse) GetPreference() *NotificationPreference {
+	if x != nil {
+		return x.Preference
+	}
+	return nil
+}
+
+// Sent to the user's own clients when one of their preferences changes, so
+// every device stays in step.
+type NotificationPreferenceUpdateEvent struct {
+	state         protoimpl.MessageState  `protogen:"open.v1"`
+	Preference    *NotificationPreference `protobuf:"bytes,1,opt,name=preference,proto3" json:"preference,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *NotificationPreferenceUpdateEvent) Reset() {
+	*x = NotificationPreferenceUpdateEvent{}
+	mi := &file_meza_v1_notification_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *NotificationPreferenceUpdateEvent) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*NotificationPreferenceUpdateEvent) ProtoMessage() {}
+
+func (x *NotificationPreferenceUpdateEvent) ProtoReflect() protoreflect.Message {
+	mi := &file_meza_v1_notification_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use NotificationPreferenceUpdateEvent.ProtoReflect.Descriptor instead.
+func (*NotificationPreferenceUpdateEvent) Descriptor() ([]byte, []int) {
+	return file_meza_v1_notification_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *NotificationPreferenceUpdateEvent) GetPreference() *NotificationPreference {
+	if x != nil {
+		return x.Preference
+	}
+	return nil
+}
+
 type GetVAPIDPublicKeyRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -265,7 +410,7 @@ type GetVAPIDPublicKeyRequest struct {
 
 func (x *GetVAPIDPublicKeyRequest) Reset() {
 	*x = GetVAPIDPublicKeyRequest{}
-	mi := &file_meza_v1_notification_proto_msgTypes[5]
+	mi := &file_meza_v1_notification_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -277,7 +422,7 @@ func (x *GetVAPIDPublicKeyRequest) String() string {
 func (*GetVAPIDPublicKeyRequest) ProtoMessage() {}
 
 func (x *GetVAPIDPublicKeyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_notification_proto_msgTypes[5]
+	mi := &file_meza_v1_notification_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -290,7 +435,7 @@ func (x *GetVAPIDPublicKeyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetVAPIDPublicKeyRequest.ProtoReflect.Descriptor instead.
 func (*GetVAPIDPublicKeyRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_notification_proto_rawDescGZIP(), []int{5}
+	return file_meza_v1_notification_proto_rawDescGZIP(), []int{6}
 }
 
 type GetVAPIDPublicKeyResponse struct {
@@ -302,7 +447,7 @@ type GetVAPIDPublicKeyResponse struct {
 
 func (x *GetVAPIDPublicKeyResponse) Reset() {
 	*x = GetVAPIDPublicKeyResponse{}
-	mi := &file_meza_v1_notification_proto_msgTypes[6]
+	mi := &file_meza_v1_notification_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -314,7 +459,7 @@ func (x *GetVAPIDPublicKeyResponse) String() string {
 func (*GetVAPIDPublicKeyResponse) ProtoMessage() {}
 
 func (x *GetVAPIDPublicKeyResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_notification_proto_msgTypes[6]
+	mi := &file_meza_v1_notification_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -327,7 +472,7 @@ func (x *GetVAPIDPublicKeyResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetVAPIDPublicKeyResponse.ProtoReflect.Descriptor instead.
 func (*GetVAPIDPublicKeyResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_notification_proto_rawDescGZIP(), []int{6}
+	return file_meza_v1_notification_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *GetVAPIDPublicKeyResponse) GetPublicKey() string {
@@ -341,21 +486,47 @@ var File_meza_v1_notification_proto protoreflect.FileDescriptor
 
 const file_meza_v1_notification_proto_rawDesc = "" +
 	"\n" +
-	"\x1ameza/v1/notification.proto\x12\ameza.v1\"#\n" +
+	"\x1ameza/v1/notification.proto\x12\ameza.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"#\n" +
 	"!GetNotificationPreferencesRequest\"g\n" +
 	"\"GetNotificationPreferencesResponse\x12A\n" +
-	"\vpreferences\x18\x01 \x03(\v2\x1f.meza.v1.NotificationPreferenceR\vpreferences\"h\n" +
+	"\vpreferences\x18\x01 \x03(\v2\x1f.meza.v1.NotificationPreferenceR\vpreferences\"\xb1\x02\n" +
 	"\x16NotificationPreference\x12\x1d\n" +
 	"\n" +
 	"scope_type\x18\x01 \x01(\tR\tscopeType\x12\x19\n" +
 	"\bscope_id\x18\x02 \x01(\tR\ascopeId\x12\x14\n" +
-	"\x05level\x18\x03 \x01(\tR\x05level\"u\n" +
+	"\x05level\x18\x03 \x01(\tR\x05level\x12\x14\n" +
+	"\x05muted\x18\x04 \x01(\bR\x05muted\x12<\n" +
+	"\fmute_ends_at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"muteEndsAt\x12+\n" +
+	"\x11suppress_everyone\x18\x06 \x01(\bR\x10suppressEveryone\x12%\n" +
+	"\x0esuppress_roles\x18\a \x01(\bR\rsuppressRoles\x12\x1f\n" +
+	"\vmobile_push\x18\b \x01(\bR\n" +
+	"mobilePush\"\xa4\x03\n" +
 	"#UpdateNotificationPreferenceRequest\x12\x1d\n" +
 	"\n" +
 	"scope_type\x18\x01 \x01(\tR\tscopeType\x12\x19\n" +
-	"\bscope_id\x18\x02 \x01(\tR\ascopeId\x12\x14\n" +
-	"\x05level\x18\x03 \x01(\tR\x05level\"&\n" +
-	"$UpdateNotificationPreferenceResponse\"\x1a\n" +
+	"\bscope_id\x18\x02 \x01(\tR\ascopeId\x12\x19\n" +
+	"\x05level\x18\x03 \x01(\tH\x00R\x05level\x88\x01\x01\x12\x19\n" +
+	"\x05muted\x18\x04 \x01(\bH\x01R\x05muted\x88\x01\x01\x12<\n" +
+	"\fmute_ends_at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"muteEndsAt\x120\n" +
+	"\x11suppress_everyone\x18\x06 \x01(\bH\x02R\x10suppressEveryone\x88\x01\x01\x12*\n" +
+	"\x0esuppress_roles\x18\a \x01(\bH\x03R\rsuppressRoles\x88\x01\x01\x12$\n" +
+	"\vmobile_push\x18\b \x01(\bH\x04R\n" +
+	"mobilePush\x88\x01\x01B\b\n" +
+	"\x06_levelB\b\n" +
+	"\x06_mutedB\x14\n" +
+	"\x12_suppress_everyoneB\x11\n" +
+	"\x0f_suppress_rolesB\x0e\n" +
+	"\f_mobile_push\"g\n" +
+	"$UpdateNotificationPreferenceResponse\x12?\n" +
+	"\n" +
+	"preference\x18\x01 \x01(\v2\x1f.meza.v1.NotificationPreferenceR\n" +
+	"preference\"d\n" +
+	"!NotificationPreferenceUpdateEvent\x12?\n" +
+	"\n" +
+	"preference\x18\x01 \x01(\v2\x1f.meza.v1.NotificationPreferenceR\n" +
+	"preference\"\x1a\n" +
 	"\x18GetVAPIDPublicKeyRequest\":\n" +
 	"\x19GetVAPIDPublicKeyResponse\x12\x1d\n" +
 	"\n" +
@@ -378,29 +549,35 @@ func file_meza_v1_notification_proto_rawDescGZIP() []byte {
 	return file_meza_v1_notification_proto_rawDescData
 }
 
-var file_meza_v1_notification_proto_msgTypes = make([]protoimpl.MessageInfo, 7)
+var file_meza_v1_notification_proto_msgTypes = make([]protoimpl.MessageInfo, 8)
 var file_meza_v1_notification_proto_goTypes = []any{
 	(*GetNotificationPreferencesRequest)(nil),    // 0: meza.v1.GetNotificationPreferencesRequest
 	(*GetNotificationPreferencesResponse)(nil),   // 1: meza.v1.GetNotificationPreferencesResponse
 	(*NotificationPreference)(nil),               // 2: meza.v1.NotificationPreference
 	(*UpdateNotificationPreferenceRequest)(nil),  // 3: meza.v1.UpdateNotificationPreferenceRequest
 	(*UpdateNotificationPreferenceResponse)(nil), // 4: meza.v1.UpdateNotificationPreferenceResponse
-	(*GetVAPIDPublicKeyRequest)(nil),             // 5: meza.v1.GetVAPIDPublicKeyRequest
-	(*GetVAPIDPublicKeyResponse)(nil),            // 6: meza.v1.GetVAPIDPublicKeyResponse
+	(*NotificationPreferenceUpdateEvent)(nil),    // 5: meza.v1.NotificationPreferenceUpdateEvent
+	(*GetVAPIDPublicKeyRequest)(nil),             // 6: meza.v1.GetVAPIDPublicKeyRequest
+	(*GetVAPIDPublicKeyResponse)(nil),            // 7: meza.v1.GetVAPIDPublicKeyResponse
+	(*timestamppb.Timestamp)(nil),                // 8: google.protobuf.Timestamp
 }
 var file_meza_v1_notification_proto_depIdxs = []int32{
 	2, // 0: meza.v1.GetNotificationPreferencesResponse.preferences:type_name -> meza.v1.NotificationPreference
-	0, // 1: meza.v1.NotificationService.GetNotificationPreferences:input_type -> meza.v1.GetNotificationPreferencesRequest
-	3, // 2: meza.v1.NotificationService.UpdateNotificationPreference:input_type -> meza.v1.UpdateNotificationPreferenceRequest
-	5, // 3: meza.v1.NotificationService.GetVAPIDPublicKey:input_type -> meza.v1.GetVAPIDPublicKeyRequest
-	1, // 4: meza.v1.NotificationService.GetNotificationPreferences:output_type -> meza.v1.GetNotificationPreferencesResponse
-	4, // 5: meza.v1.NotificationService.UpdateNotificationPreference:output_type -> meza.v1.UpdateNotificationPreferenceResponse
-	6, // 6: meza.v1.NotificationService.GetVAPIDPublicKey:output_type -> meza.v1.GetVAPIDPublicKeyResponse
-	4, // [4:7] is the sub-list for method output_type
-	1, // [1:4] is the sub-list for method input_type
-	1, // [1:1] is the sub-list for extension type_name
-	1, // [1:1] is the sub-list for extension extendee
-	0, // [0:1] is the sub-list for field type_name
+	8, // 1: meza.v1.NotificationPreference.mute_ends_at:type_name -> google.protobuf.Timestamp
+	8, // 2: meza.v1.UpdateNotificationPreferenceRequest.mute_ends_at:type_name -> google.protobuf.Timestamp
+	2, // 3: meza.v1.UpdateNotificationPreferenceResponse.preference:type_name -> meza.v1.NotificationPreference
+	2, // 4: meza.v1.NotificationPreferenceUpdateEvent.preference:type_name -> meza.v1.NotificationPreference
+	0, // 5: meza.v1.NotificationService.GetNotificationPreferences:input_type -> meza.v1.GetNotificationPreferencesRequest
+	3, // 6: meza.v1.NotificationService.UpdateNotificationPreference:input_type -> meza.v1.UpdateNotificationPreferenceRequest
+	6, // 7: meza.v1.NotificationService.GetVAPIDPublicKey:input_type -> meza.v1.GetVAPIDPublicKeyRequest
+	1, // 8: meza.v1.NotificationService.GetNotificationPreferences:output_type -> meza.v1.GetNotificationPreferencesResponse
+	4, // 9: meza.v1.NotificationService.UpdateNotificationPreference:output_type -> meza.v1.UpdateNotificationPreferenceResponse
+	7, // 10: meza.v1.NotificationService.GetVAPIDPublicKey:output_type -> meza.v1.GetVAPIDPublicKeyResponse
+	8, // [8:11] is the sub-list for method output_type
+	5, // [5:8] is the sub-list for method input_type
+	5, // [5:5] is the sub-list for extension type_name
+	5, // [5:5] is the sub-list for extension extendee
+	0, // [0:5] is the sub-list for field type_name
 }
 
 func init() { file_meza_v1_notification_proto_init() }
@@ -408,13 +585,14 @@ func file_meza_v1_notification_proto_init() {
 	if File_meza_v1_notification_proto != nil {
 		return
 	}
+	file_meza_v1_notification_proto_msgTypes[3].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_meza_v1_notification_proto_rawDesc), len(file_meza_v1_notification_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   7,
+			NumMessages:   8,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

@@ -157,7 +157,8 @@ It supports text messaging, voice, and video — with end-to-end encryption by d
 
 ### Notification Service
 - Push notifications via Web Push (VAPID)
-- Per-user, per-server, and per-channel notification preferences (all, mentions only, nothing)
+- Per-user notification preferences at global, server, category and channel scope (DMs are channels). The level (all, mentions only, nothing) comes from the most specific scope that sets one; a mute on the channel, its category or server silences it except for a direct @mention. Servers also carry suppress @everyone, suppress role mentions and a mobile push switch. Rules live in `server/internal/notifyprefs`
+- Push targets are limited to members who can see the channel (private channels: channel members and the owner)
 - Device registration with push subscription endpoints
 - Subscribes to NATS delivery and device connectivity events
 - Stores preferences and device push info in PostgreSQL

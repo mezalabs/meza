@@ -830,6 +830,69 @@ func (s *ChatStore) ListMembers(ctx context.Context, serverID string, after stri
 
 // ListMemberUserIDs returns just the user IDs for all members of a server.
 // This is much cheaper than ListMembers which JOINs users, roles, etc.
+// ListChannelAudienceUserIDs returns the server members who can see a channel:
+// all of them for a public channel; channel members and the server owner for a
+// private one. Mirrors the visibility rule in GetUserChannels.
+func (s *ChatStore) ListChannelAudienceUserIDs(ctx context.Context, channelID string) ([]string, error) {
+	ctx, cancel := context.WithTimeout(ctx, defaultQueryTimeout)
+	defer cancel()
+
+	rows, err := s.pool.Query(ctx,
+		`SELECT m.user_id FROM channels c
+		 JOIN members m ON m.server_id = c.server_id
+		 JOIN servers sv ON sv.id = c.server_id
+		 WHERE c.id = $1 AND (
+		   c.is_private = false
+		   OR m.user_id = sv.owner_id
+		   OR EXISTS (SELECT 1 FROM channel_members cm WHERE cm.channel_id = c.id AND cm.user_id = m.user_id)
+		 )`, channelID,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("query channel audience: %w", err)
+	}
+	defer rows.Close()
+
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("scan channel audience user ID: %w", err)
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
+// ListUserIDsWithAnyRole returns which of userIDs hold at least one of roleIDs
+// in serverID. Role IDs from another server match nothing.
+func (s *ChatStore) ListUserIDsWithAnyRole(ctx context.Context, serverID string, roleIDs, userIDs []string) ([]string, error) {
+	if len(roleIDs) == 0 || len(userIDs) == 0 {
+		return nil, nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, defaultQueryTimeout)
+	defer cancel()
+
+	rows, err := s.pool.Query(ctx,
+		`SELECT DISTINCT user_id FROM member_roles
+		 WHERE server_id = $1 AND role_id = ANY($2) AND user_id = ANY($3)`,
+		serverID, roleIDs, userIDs,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("query users with roles: %w", err)
+	}
+	defer rows.Close()
+
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("scan user with role: %w", err)
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
 func (s *ChatStore) ListMemberUserIDs(ctx context.Context, serverID string) ([]string, error) {
 	ctx, cancel := context.WithTimeout(ctx, defaultQueryTimeout)
 	defer cancel()

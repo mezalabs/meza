@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/mezalabs/meza/internal/models"
+	"github.com/mezalabs/meza/internal/notifyprefs"
 	"github.com/mezalabs/meza/internal/permissions"
 	"github.com/jackc/pgx/v5"
 )
@@ -106,6 +107,13 @@ type ChatStorer interface {
 	GetUserChannels(ctx context.Context, userID string) ([]string, error)
 	GetMember(ctx context.Context, userID, serverID string) (*models.Member, error)
 	ListMemberUserIDs(ctx context.Context, serverID string) ([]string, error)
+	// ListChannelAudienceUserIDs returns the members who can see a server
+	// channel: every member for a public channel; channel members and the
+	// owner for a private one (the rule GetUserChannels applies).
+	ListChannelAudienceUserIDs(ctx context.Context, channelID string) ([]string, error)
+	// ListUserIDsWithAnyRole returns which of userIDs hold at least one of
+	// roleIDs in serverID.
+	ListUserIDsWithAnyRole(ctx context.Context, serverID string, roleIDs, userIDs []string) ([]string, error)
 	// DM channel operations.
 	CreateDMChannel(ctx context.Context, userID1, userID2, dmStatus, dmInitiatorID string) (*models.Channel, bool, error)
 	ListDMChannelsWithParticipants(ctx context.Context, userID string) ([]*models.DMChannelWithParticipants, error)
@@ -373,8 +381,8 @@ type DeviceStorer interface {
 // NotificationPreferenceStorer provides access to notification preference data in Postgres.
 type NotificationPreferenceStorer interface {
 	GetPreferences(ctx context.Context, userID string) ([]*models.NotificationPreference, error)
-	GetEffectiveLevel(ctx context.Context, userID, serverID, channelID string) (string, error)
-	GetEffectiveLevelsForUsers(ctx context.Context, userIDs []string, serverID, channelID string) (map[string]string, error)
+	GetPreference(ctx context.Context, userID, scopeType, scopeID string) (*models.NotificationPreference, error)
+	GetScopedPreferencesForUsers(ctx context.Context, userIDs []string, serverID, categoryID, channelID string) (map[string]*notifyprefs.Scoped, error)
 	UpsertPreference(ctx context.Context, pref *models.NotificationPreference) error
 	DeletePreference(ctx context.Context, userID, scopeType, scopeID string) error
 }
