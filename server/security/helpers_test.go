@@ -28,7 +28,8 @@ var (
 	notificationURL = envOrDefault("NOTIFICATION_URL", "http://localhost:8086")
 	gatewayURL      = envOrDefault("GATEWAY_URL", "http://localhost:8080")
 	gatewayWSURL    = envOrDefault("GATEWAY_WS_URL", "ws://localhost:8080")
-	minioURL        = envOrDefault("MINIO_URL", "http://localhost:9000")
+	// S3_URL, or MINIO_URL from before the dev stack moved off MinIO.
+	s3URL = envOrDefault("S3_URL", envOrDefault("MINIO_URL", "http://localhost:9000"))
 )
 
 func envOrDefault(key, fallback string) string {

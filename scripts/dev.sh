@@ -8,7 +8,7 @@ PROJECT_DIR="$(dirname "$SCRIPT_DIR")"
 cd "$PROJECT_DIR"
 
 echo "Starting Meza infrastructure..."
-docker compose -f "$COMPOSE_FILE" up -d postgres redis nats scylla minio livekit
+docker compose -f "$COMPOSE_FILE" up -d --remove-orphans postgres redis nats scylla s3 livekit
 
 echo "Waiting for services to be healthy..."
 
@@ -28,7 +28,7 @@ echo "  PostgreSQL:   localhost:5432"
 echo "  ScyllaDB:     localhost:9042"
 echo "  Redis:        localhost:6379"
 echo "  NATS:         localhost:4222 (monitoring: localhost:8222)"
-echo "  MinIO:        localhost:9000 (console: localhost:9001)"
+echo "  S3 (SeaweedFS): localhost:9000"
 echo "  LiveKit:      localhost:7880"
 echo ""
 echo "Run Go services:"

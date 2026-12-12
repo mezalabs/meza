@@ -11,18 +11,18 @@ import (
 	v1 "github.com/mezalabs/meza/gen/meza/v1"
 )
 
-// TestS3WildcardCORS verifies that MinIO/S3 CORS allows arbitrary origins
+// TestS3WildcardCORS verifies that S3 CORS allows arbitrary origins
 // when S3_CORS_ORIGINS is not explicitly set.
 //
 // Severity: HIGH
-// Finding: Without S3_CORS_ORIGINS configured, MinIO defaults to allowing
-// all origins (*) for CORS preflight requests. This means any website can
-// PUT files to presigned upload URLs.
+// Finding: Without S3_CORS_ORIGINS configured, MinIO (the original dev S3
+// server) defaults to allowing all origins (*) for CORS preflight requests.
+// This means any website can PUT files to presigned upload URLs.
 //
 // Remediation: Set S3_CORS_ORIGINS to the production domain(s) explicitly
 // in the deployment configuration.
 func TestS3WildcardCORS(t *testing.T) {
-	req, err := http.NewRequest("OPTIONS", minioURL, nil)
+	req, err := http.NewRequest("OPTIONS", s3URL, nil)
 	if err != nil {
 		t.Fatalf("create OPTIONS request: %v", err)
 	}
@@ -31,17 +31,17 @@ func TestS3WildcardCORS(t *testing.T) {
 
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
-		t.Fatalf("OPTIONS request to MinIO: %v", err)
+		t.Fatalf("OPTIONS request to S3: %v", err)
 	}
 	defer resp.Body.Close()
 
 	acao := resp.Header.Get("Access-Control-Allow-Origin")
 	if acao == "*" || acao == "https://evil.example.com" {
-		t.Errorf("VULNERABILITY CONFIRMED: MinIO CORS allows arbitrary origin (Access-Control-Allow-Origin: %s)", acao)
+		t.Errorf("VULNERABILITY CONFIRMED: S3 CORS allows arbitrary origin (Access-Control-Allow-Origin: %s)", acao)
 	} else if acao == "" {
-		t.Log("MinIO did not return CORS headers for OPTIONS request — may need bucket-level CORS check")
+		t.Log("S3 did not return CORS headers for OPTIONS request — may need bucket-level CORS check")
 	} else {
-		t.Logf("Mitigated: MinIO CORS restricted to: %s", acao)
+		t.Logf("Mitigated: S3 CORS restricted to: %s", acao)
 	}
 }
 

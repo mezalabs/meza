@@ -23,7 +23,7 @@
 #          after the move puts the old cluster back. Run it again later to
 #          remove the backup; nothing is deleted without asking.
 # wipe     deletes all of this stack's data volumes (Postgres, ScyllaDB,
-#          Redis, MinIO) after you type the stack name.
+#          Redis, SeaweedFS) after you type the stack name.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -295,7 +295,7 @@ cmd_wipe() {
   fi
   echo "This deletes every data volume of the $project stack, for good:"
   printf '  %s\n' $vols
-  echo "Postgres, ScyllaDB, Redis and MinIO start empty; the next 'task start' migrates and seeds them."
+  echo "Postgres, ScyllaDB, Redis and SeaweedFS (S3) start empty; the next 'task start' migrates and seeds them."
   [[ -t 0 ]] || die "not a terminal; this needs a typed confirmation"
   local reply
   read -r -p "Type the stack name ($project) to delete them: " reply

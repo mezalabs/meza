@@ -4,7 +4,7 @@ dotenv: ['.env', '.env.mobile']
 
 vars:
   COMPOSE_FILE: deploy/docker/docker-compose.yml
-  INFRA_SERVICES: postgres redis nats scylla minio livekit
+  INFRA_SERVICES: postgres redis nats scylla s3 livekit
   WORKTREE_ID:
     sh: |
       root=$(git rev-parse --show-toplevel 2>/dev/null) || { echo "ERROR: Not inside a git repository" >&2; exit 1; }
@@ -21,7 +21,7 @@ vars:
 
 tasks:
   up:
-    desc: Start this worktree's infrastructure (Postgres, ScyllaDB, Redis, NATS, MinIO, LiveKit) on its own ports
+    desc: Start this worktree's infrastructure (Postgres, ScyllaDB, Redis, NATS, SeaweedFS S3, LiveKit) on its own ports
     cmds:
       - WORKTREE_ID={{.WORKTREE_ID}} bash scripts/infra-up.sh
 
@@ -125,7 +125,7 @@ tasks:
     cmds:
       - echo "Stopping Meza services (worktree{{":"}} {{.WORKTREE_ID}})..."
       - task: cleanup
-      - docker compose -p "{{.COMPOSE_PROJECT}}" -f "{{.COMPOSE_FILE}}" down
+      - docker compose -p "{{.COMPOSE_PROJECT}}" -f "{{.COMPOSE_FILE}}" down --remove-orphans
       - echo "All services stopped."
 
   status:
@@ -726,7 +726,7 @@ tasks:
       - WORKTREE_ID={{.WORKTREE_ID}} bash scripts/pg-volume.sh upgrade {{.CLI_ARGS}}
 
   db:wipe:
-    desc: Delete this worktree's dev data volumes (Postgres, ScyllaDB, Redis, MinIO) after a typed confirmation
+    desc: Delete this worktree's dev data volumes (Postgres, ScyllaDB, Redis, SeaweedFS) after a typed confirmation
     interactive: true
     cmds:
       - WORKTREE_ID={{.WORKTREE_ID}} bash scripts/pg-volume.sh wipe

@@ -18,7 +18,7 @@ Infrastructure services managed via `deploy/docker/docker-compose.yml`:
 | ScyllaDB | `scylladb/scylla:6.2` | 9042 |
 | Redis | `redis:7-alpine` | 6379 |
 | NATS | `nats:2.15.3-alpine` | 4222, 8222 |
-| MinIO (S3) | `minio/minio:RELEASE.2025-09-07T16-13-09Z` (see below) | 9000, 9001 |
+| SeaweedFS (S3) | `chrislusf/seaweedfs:4.56` (see [below](#object-storage-seaweedfs)) | 9000 |
 | LiveKit | `livekit/livekit-server:v1.13.11` | 7880, 7881, 7882/udp |
 
 All services have health checks configured. The `notification` service (port 8086) requires `MEZA_VAPID_PUBLIC_KEY` and `MEZA_VAPID_PRIVATE_KEY` for Web Push.
@@ -29,18 +29,46 @@ and Vite on 4080. These and the infrastructure ports above are defaults: a
 worktree gets its own block (see
 [Running more than one stack](#running-more-than-one-stack)).
 
-NATS, MinIO and LiveKit are pinned by tag and digest, and Dependabot's
-`docker-compose` entry proposes updates after a seven-day cooldown. MinIO no
-longer publishes community images: `minio/minio` is pinned to its last release,
-Docker Hub no longer serves it, and Dependabot ignores it. A machine without
-that image cached can't start the stack until MinIO is replaced with an S3
-server that is still published.
+NATS, SeaweedFS and LiveKit are pinned by tag and digest, and Dependabot's
+`docker-compose` entry proposes updates after a seven-day cooldown.
 
 The NATS broker is the `nats:2.15.3-alpine` image above, the same release as
 the embedded test broker. The
 `github.com/nats-io/nats-server/v2` module in `server/go.mod` is only an
 embedded test broker (`server/internal/testutil`). Upgrading the Go module
 does not change the broker that services connect to, and vice versa.
+
+### Object storage (SeaweedFS)
+
+The media service's S3 store in the dev and E2E stacks is
+[SeaweedFS](https://github.com/seaweedfs/seaweedfs), run as `weed mini` (master,
+volume server, filer and S3 gateway in one process), as the Compose service
+`s3` on `MEZA_S3_PORT`. It replaced MinIO, which stopped publishing the
+`minio/minio` image; the service was called `minio` and its port
+`MEZA_MINIO_PORT` until then. `task start` and `task teardown` remove an old
+`minio` container (`--remove-orphans`).
+
+- **Credentials** come from `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` on
+  the container, the same `minioadmin` pair the media service signs with.
+- **CORS:** `-s3.allowedOrigins` is set to the web origin as a fallback. The
+  media service also sets bucket CORS from `S3_CORS_ORIGINS` at startup, and
+  bucket rules take precedence, so `task dev:mobile`'s origin works too.
+- **Health:** the healthcheck is `curl -sf http://localhost:9000/healthz`.
+- **No web console.** MinIO's console port (+26 in a port block) is gone.
+
+**Old MinIO volumes aren't carried over.** SeaweedFS stores data in its own
+format, in a new `seaweedfs_data` volume, so attachments and avatars uploaded
+to a stack before the switch are gone (their database rows remain and point
+at missing objects). The stack's old `minio_data` volume is left on disk,
+unused. Remove it with:
+
+```sh
+docker volume ls -q --filter name=_minio_data    # e.g. meza-main_minio_data, meza-t-12_minio_data
+docker volume rm meza-<worktree>_minio_data
+```
+
+or run `task db:wipe`, which deletes all of the current stack's volumes,
+the old one included, for a clean start.
 
 ### Postgres major upgrades
 
@@ -64,7 +92,7 @@ volume first and stop with the two ways out, and `task doctor` reports it:
   it asks. Stop `task start` for the worktree first. `task db:upgrade -- --yes`
   skips the confirmation (the backup is still kept).
 - **`task db:wipe`** deletes all of this stack's data volumes (Postgres,
-  ScyllaDB, Redis, MinIO) once you type the stack name, and refuses to run
+  ScyllaDB, Redis, SeaweedFS) once you type the stack name, and refuses to run
   without a terminal. The next `task start` migrates and seeds an empty stack.
 
 Both act on the current worktree's stack only (`meza-<worktree>`). The same
@@ -107,7 +135,7 @@ block, each service has a fixed offset:
 | +1 | auth | +21 | ScyllaDB |
 | +2 | chat | +22 | Redis |
 | +3 | presence | +23 | NATS (+24 monitoring) |
-| +4 | media | +25 | MinIO (+26 console) |
+| +4 | media | +25 | SeaweedFS (S3) |
 | +5 | voice | +27 | LiveKit HTTP |
 | +6 | notification | +28 | LiveKit ICE/TCP |
 | +8 | keys | +29 | LiveKit ICE/UDP |
@@ -284,7 +312,7 @@ Triggers: push to `main` and pull requests to `main`.
 The project uses [Task](https://taskfile.dev/) as a task runner. See `Taskfile.yml` at the repo root.
 
 ```bash
-# Start infrastructure (Postgres, ScyllaDB, Redis, NATS, MinIO, LiveKit)
+# Start infrastructure (Postgres, ScyllaDB, Redis, NATS, SeaweedFS, LiveKit)
 task up
 
 # Run database migrations (PostgreSQL + ScyllaDB)

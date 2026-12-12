@@ -26,7 +26,7 @@ const ports = {
   voice: port('VOICE', 8085),
   notification: port('NOTIFICATION', 8086),
   keys: port('KEY', 8088),
-  minio: port('MINIO', 9000),
+  s3: port('S3', 9000),
   livekit: port('LIVEKIT', 7880),
 };
 const http = (p: number) => `http://localhost:${p}`;
@@ -172,14 +172,14 @@ export default defineConfig(async () => {
         // avoid mixed-content / ERR_SSL_PROTOCOL_ERROR on the phone.
         ...(mobileDev
           ? {
-              // S3/MinIO — changeOrigin must be false so the Host header
+              // S3 — changeOrigin must be false so the Host header
               // matches the Host signed in the presigned URL.
               // IMPORTANT: MEZA_S3_PUBLIC_ENDPOINT must be set to this Vite
               // server's URL (e.g. https://<tailscale-fqdn>:$MEZA_MOBILE_WEB_PORT,
               // 4081 in the main checkout) so that
               // presigned URLs route back through this proxy.
               '/meza-media': {
-                target: http(ports.minio),
+                target: http(ports.s3),
               },
               // LiveKit — HTTP validation + WebSocket signaling.
               '/rtc': {
