@@ -319,7 +319,11 @@ export function ImageViewer() {
   });
 
   // Session-scoped cache for decrypted results
-  const cacheRef = useRef<ViewerCache>({ urls: new Map(), texts: new Map() });
+  const cacheRef = useRef<ViewerCache>({
+    urls: new Map(),
+    texts: new Map(),
+    files: new Map(),
+  });
 
   // Release all cached blob URLs when the viewer closes
   const prevOpenRef = useRef(false);
@@ -330,6 +334,7 @@ export function ImageViewer() {
       }
       cacheRef.current.urls.clear();
       cacheRef.current.texts.clear();
+      cacheRef.current.files.clear();
     }
     prevOpenRef.current = open;
   }, [open]);

@@ -9,9 +9,12 @@ import type { DecodedText } from '../../utils/filePreview.ts';
 export interface ViewerCache {
   urls: Map<string, string>;
   texts: Map<string, DecodedText>;
+  /** Decrypted bytes, for viewers (PDF) that parse the file themselves */
+  files: Map<string, Uint8Array>;
 }
 
 export const ViewerCacheCtx = createContext<ViewerCache>({
   urls: new Map(),
   texts: new Map(),
+  files: new Map(),
 });

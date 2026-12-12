@@ -42,6 +42,7 @@ export type MediaPlan =
 
 export type PreviewPlan =
   | MediaPlan
+  | { kind: 'pdf' }
   | {
       kind: 'text';
       mode: TextMode;
@@ -334,6 +335,60 @@ function mediaType(contentType: string, prefix: 'video/' | 'audio/') {
     : null;
 }
 
+// --- Capabilities ---------------------------------------------------------------
+
+/** What this device can preview beyond what every supported browser can. */
+export interface PreviewCaps {
+  /** pdf.js runs here (see pdfPreviewSupported) */
+  pdf: boolean;
+}
+
+/**
+ * Whether pdf.js 6 can run here. Its legacy build supports Chromium 125+
+ * (Chrome, Edge, Electron, Android WebView), Firefox ESR (128+) and Safari
+ * 18+; below that a PDF downloads instead of opening. On iOS every browser is
+ * WebKit, so the iOS version decides. A WebKit that gives no version (an
+ * iPad's WKWebView sends a Mac user agent without one) is judged by
+ * `contentVisibility`: CSS `content-visibility` arrived in Safari 18.
+ * Anything unrecognised downloads.
+ */
+export function pdfPreviewSupported(env: {
+  userAgent: string;
+  contentVisibility: boolean;
+}): boolean {
+  const ua = env.userAgent;
+  const ios = /\b(?:iPhone|iPad|iPod)\b.*? OS (\d+)_/.exec(ua);
+  if (ios) return Number(ios[1]) >= 18;
+  const chromium = /\b(?:Chrome|Chromium)\/(\d+)/.exec(ua);
+  if (chromium) return Number(chromium[1]) >= 125;
+  const firefox = /\bFirefox\/(\d+)/.exec(ua);
+  if (firefox) return Number(firefox[1]) >= 128;
+  const safari = /\bVersion\/(\d+)[.\d]* (?:Mobile\/\S+ )?Safari\//.exec(ua);
+  if (safari) return Number(safari[1]) >= 18;
+  if (/\bAppleWebKit\//.test(ua)) return env.contentVisibility;
+  return false;
+}
+
+let runtimeCaps: PreviewCaps | undefined;
+
+/** This device's capabilities, worked out once. */
+export function runtimePreviewCaps(): PreviewCaps {
+  if (!runtimeCaps) {
+    const userAgent =
+      typeof navigator === 'undefined' ? '' : (navigator.userAgent ?? '');
+    const contentVisibility =
+      typeof CSS !== 'undefined' &&
+      typeof CSS.supports === 'function' &&
+      CSS.supports('content-visibility', 'auto');
+    runtimeCaps = {
+      pdf: pdfPreviewSupported({ userAgent, contentVisibility }),
+    };
+  }
+  return runtimeCaps;
+}
+
+const NO_CAPS: PreviewCaps = { pdf: false };
+
 // --- Planning -----------------------------------------------------------------
 
 /** The extension used to pick a type: the first name that has one. */
@@ -364,12 +419,15 @@ function textPlan(
 /**
  * Plan a preview from what is known before fetching: the names (the one
  * shown first; a Space entry adds its original filename) and the declared
- * content type.
+ * content type. `caps` says what this device can do beyond the basics.
  */
-export function planPreview(file: {
-  names: readonly string[];
-  contentType: string;
-}): PreviewPlan {
+export function planPreview(
+  file: {
+    names: readonly string[];
+    contentType: string;
+  },
+  caps: PreviewCaps = NO_CAPS,
+): PreviewPlan {
   const names = file.names.filter((n) => n.trim() !== '');
   if (names.some(isBlocked)) return { kind: 'none', reason: 'blocked' };
 
@@ -395,6 +453,11 @@ export function planPreview(file: {
   const lang = CODE_EXTENSIONS.get(ext);
   if (lang) return textPlan('code', lang, false);
   if (PLAIN_EXTENSIONS.has(ext)) return textPlan('plain', undefined, false);
+
+  // Documents.
+  if (ext === 'pdf' || ct === 'application/pdf') {
+    return caps.pdf ? { kind: 'pdf' } : { kind: 'none', reason: 'unsupported' };
+  }
 
   // Media.
   if (ext === 'svg' || ct === 'image/svg+xml')
@@ -437,16 +500,22 @@ export function planPreview(file: {
  * attachments are served by URL, not decrypted here, so of them only images
  * are previewed, as before.
  */
-export function attachmentPreviewPlan(att: {
-  filename: string;
-  contentType: string;
-  encryptedKey: Uint8Array;
-  altFilename?: string;
-}): PreviewPlan {
-  const plan = planPreview({
-    names: [att.filename, att.altFilename ?? ''],
-    contentType: att.contentType,
-  });
+export function attachmentPreviewPlan(
+  att: {
+    filename: string;
+    contentType: string;
+    encryptedKey: Uint8Array;
+    altFilename?: string;
+  },
+  caps: PreviewCaps = runtimePreviewCaps(),
+): PreviewPlan {
+  const plan = planPreview(
+    {
+      names: [att.filename, att.altFilename ?? ''],
+      contentType: att.contentType,
+    },
+    caps,
+  );
   if (att.encryptedKey.length > 0) return plan;
   if (plan.kind === 'image') return plan;
   if (plan.kind === 'svg') return { kind: 'image', mime: plan.mime };
@@ -455,8 +524,9 @@ export function attachmentPreviewPlan(att: {
 
 export function isPreviewable(
   att: Parameters<typeof attachmentPreviewPlan>[0],
+  caps?: PreviewCaps,
 ): boolean {
-  return attachmentPreviewPlan(att).kind !== 'none';
+  return attachmentPreviewPlan(att, caps).kind !== 'none';
 }
 
 // --- Decoding text ------------------------------------------------------------
@@ -681,4 +751,30 @@ export function svgRasterSize(
     width: Math.max(1, Math.round(w * scale)),
     height: Math.max(1, Math.round(h * scale)),
   };
+}
+
+/**
+ * Size of a rendered PDF page: `cssWidth` wide on screen, drawn at the
+ * screen's pixel ratio unless that would make the canvas larger than
+ * `maxPixels` (mobile browsers cap canvas memory, iOS around 16.7 million
+ * pixels per canvas).
+ */
+export function pdfPageSize(
+  page: { width: number; height: number },
+  cssWidth: number,
+  devicePixelRatio: number,
+  maxPixels = 8_000_000,
+): {
+  /** Scale from PDF points to CSS pixels */
+  scale: number;
+  cssWidth: number;
+  cssHeight: number;
+  /** Canvas pixels per CSS pixel */
+  outputScale: number;
+} {
+  const scale = cssWidth / page.width;
+  const cssHeight = page.height * scale;
+  const fit = Math.sqrt(maxPixels / Math.max(1, cssWidth * cssHeight));
+  const outputScale = Math.max(0.25, Math.min(devicePixelRatio || 1, fit));
+  return { scale, cssWidth, cssHeight, outputScale };
 }

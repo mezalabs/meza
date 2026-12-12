@@ -6,3 +6,9 @@ packages:
 onlyBuiltDependencies:
   - electron
   - esbuild
+
+# pdfjs-dist's optional @napi-rs/canvas renders PDFs under Node only. The
+# browser, desktop and mobile builds never load it, so don't install its
+# native binaries.
+ignoredOptionalDependencies:
+  - '@napi-rs/canvas'

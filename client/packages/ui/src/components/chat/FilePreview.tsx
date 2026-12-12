@@ -1,11 +1,12 @@
 /**
  * Viewer bodies for everything but raster images: text and code, Markdown,
- * JSON, video, audio and SVG. Loaded on demand by ImageViewer.
+ * JSON, video, audio, SVG and PDF. Loaded on demand by ImageViewer.
  *
  * Files are decrypted on this device and rendered locally. Nothing here hands
  * content to anything that can run it: text is React text (highlighting comes
  * from a syntax tree, never injected HTML), Markdown goes through the
- * sanitizing renderer, and SVG is drawn to a bitmap first.
+ * sanitizing renderer, SVG is drawn to a bitmap first, and PDF pages are
+ * drawn to canvases with scripting, links and forms left out.
  */
 import { acquireBlobURL, isSessionReady, onSessionReady } from '@meza/core';
 import {
@@ -16,7 +17,11 @@ import {
 } from '@phosphor-icons/react';
 import { common, createLowlight } from 'lowlight';
 import {
+  type ComponentType,
+  lazy,
   type ReactNode,
+  Suspense,
+  useCallback,
   useContext,
   useEffect,
   useMemo,
@@ -34,12 +39,25 @@ import {
   textView,
 } from '../../utils/filePreview.ts';
 import { MarkdownRenderer } from '../shared/MarkdownRenderer.tsx';
+import type { PdfDocumentProps, PdfFailure } from './PdfDocument.tsx';
 import { ViewerCacheCtx } from './viewerCache.ts';
 
 type TextPlan = Extract<PreviewPlan, { kind: 'text' }>;
 type MediaPlan = Extract<PreviewPlan, { kind: 'svg' | 'video' | 'audio' }>;
 
 const lowlight = createLowlight(common);
+
+// pdf.js is large: its own chunk, fetched the first time a PDF is opened. If
+// that fetch fails (offline, say), the viewer says so instead of breaking.
+const PdfDocument = lazy(
+  (): Promise<{ default: ComponentType<PdfDocumentProps> }> =>
+    import('./PdfDocument.tsx').catch(() => ({ default: PdfUnavailable })),
+);
+
+function PdfUnavailable({ onFail }: { onFail: (why: PdfFailure) => void }) {
+  useEffect(() => onFail('unavailable'), [onFail]);
+  return null;
+}
 
 // --- Decrypting -----------------------------------------------------------------
 
@@ -643,6 +661,64 @@ function MediaPreview({
   );
 }
 
+// --- PDF ----------------------------------------------------------------------
+
+const keepBytes = (bytes: Uint8Array) => bytes;
+
+const PDF_FAILURES: Record<PdfFailure, string> = {
+  password:
+    "This PDF is password-protected, so it can't be previewed. Download it to open it with its password.",
+  invalid: "This PDF couldn't be read. It may be damaged.",
+  unavailable: "This PDF couldn't be shown here.",
+};
+
+function PdfPreview({
+  attachment,
+  channelId,
+  onDownload,
+}: {
+  attachment: ViewerAttachment;
+  channelId: string;
+  onDownload: () => void;
+}) {
+  const cache = useContext(ViewerCacheCtx);
+  const loaded = useDecrypted(
+    attachment,
+    channelId,
+    cache.files,
+    `viewer-pdf-${attachment.id}`,
+    keepBytes,
+    keepBytes,
+  );
+  const [failure, setFailure] = useState<PdfFailure | null>(null);
+  const onFail = useCallback((why: PdfFailure) => setFailure(why), []);
+
+  if (loaded.state === 'loading') return <Status>Decrypting…</Status>;
+  if (loaded.state === 'error' || failure)
+    return (
+      <NoPreview
+        attachment={attachment}
+        message={
+          failure ? PDF_FAILURES[failure] : "Couldn't decrypt this file."
+        }
+        onDownload={onDownload}
+      />
+    );
+  return (
+    <Body className="flex h-[calc(100dvh-13rem)] w-[min(64rem,calc(100vw-2rem))] flex-col overflow-hidden rounded-lg border border-border bg-bg-base text-left">
+      <Suspense
+        fallback={
+          <p className="m-auto animate-pulse text-sm text-text-muted">
+            Loading the PDF viewer…
+          </p>
+        }
+      >
+        <PdfDocument data={loaded.value} onFail={onFail} />
+      </Suspense>
+    </Body>
+  );
+}
+
 // --- Entry ----------------------------------------------------------------------
 
 export default function FilePreview({
@@ -662,6 +738,14 @@ export default function FilePreview({
         attachment={attachment}
         channelId={channelId}
         plan={plan}
+        onDownload={onDownload}
+      />
+    );
+  if (plan.kind === 'pdf')
+    return (
+      <PdfPreview
+        attachment={attachment}
+        channelId={channelId}
         onDownload={onDownload}
       />
     );
