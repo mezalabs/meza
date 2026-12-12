@@ -18,15 +18,15 @@ const MAC_CHROME =
 const LINUX_ELECTRON =
   'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Electron/45.5.0 Safari/537.36';
 
-const state = (
-  over: Partial<StreamSettingsState> = {},
-): StreamSettingsState => ({
-  preset: 'h1080fps30',
-  contentHint: 'detail',
-  simulcast: false,
-  defaultQuality: 'auto',
-  ...over,
-});
+// Only the fields these functions read; cast so that settings added
+// elsewhere don't have to be listed here.
+const state = (over: Partial<StreamSettingsState> = {}) =>
+  ({
+    preset: 'h1080fps30',
+    contentHint: 'detail',
+    simulcast: false,
+    ...over,
+  }) as StreamSettingsState;
 
 describe('initialTrackHint', () => {
   it('starts Auto as detail and keeps manual choices', () => {
