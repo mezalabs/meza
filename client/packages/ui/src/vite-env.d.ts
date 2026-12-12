@@ -13,3 +13,12 @@ declare module '*?worker&url' {
   const src: string;
   export default src;
 }
+
+// Vite's import.meta.glob, in the eager form this package uses
+// (vite/client isn't loaded, as in core's types/vite.d.ts).
+interface ImportMeta {
+  glob<T>(
+    pattern: string | string[],
+    options: { query?: string; import?: string; eager: true },
+  ): Record<string, T>;
+}
