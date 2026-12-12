@@ -78,25 +78,33 @@ services:
       retries: 5
 
   minio:
-    # MinIO stopped publishing minio/minio. pgsty/minio is a community build of
-    # the same server: same entrypoint, mc, and on-disk format, so existing
-    # minio_data volumes keep working. Dependabot tracks its RELEASE.* tags.
-    image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z@sha256:b6bfe7239bfc83fb90d31612d9704d86039dd714f7904b3f1ad68f211e602372
+    # S3 for the media service. SeaweedFS replaced MinIO, which stopped
+    # publishing minio/minio; the service keeps its name so the
+    # MEZA_MINIO_* ports and scripts are unchanged. `weed mini` runs the
+    # master, volume, filer and S3 gateway in one process. Its data format
+    # differs from MinIO's, so it uses its own volume (see
+    # docs/INFRASTRUCTURE.md for removing an old minio_data volume).
+    image: chrislusf/seaweedfs:4.56@sha256:01e431db4f26c46be5c9a038e52931e7a067066b4d1fa3cbf08f720481f8466d
     ports:
       - "${MEZA_MINIO_PORT:-9000}:9000"
-      - "${MEZA_MINIO_CONSOLE_PORT:-9001}:9001"
     environment:
-      MINIO_ROOT_USER: minioadmin
-      MINIO_ROOT_PASSWORD: minioadmin
-      MINIO_API_CORS_ALLOW_ORIGIN: "${MEZA_WEB_ORIGIN:-http://localhost:4080}"
+      # The admin identity; the media service signs with these.
+      AWS_ACCESS_KEY_ID: minioadmin
+      AWS_SECRET_ACCESS_KEY: minioadmin
     volumes:
-      - minio_data:/data
-    command: server /data --console-address ":9001"
+      - seaweedfs_data:/data
+    command:
+      - mini
+      - -dir=/data
+      - -s3.port=9000
+      # Fallback CORS; the media service also sets bucket CORS from
+      # S3_CORS_ORIGINS at startup, which takes precedence.
+      - -s3.allowedOrigins=${MEZA_WEB_ORIGIN:-http://localhost:4080}
     healthcheck:
-      test: ["CMD", "mc", "ready", "local"]
+      test: ["CMD", "curl", "-sf", "http://localhost:9000/healthz"]
       interval: 5s
       timeout: 5s
-      retries: 5
+      retries: 10
 
   livekit:
     image: livekit/livekit-server:v1.13.11@sha256:25cd902de7cacbd5f1f779f6a6ac1eae20ba8f56b0935934ce6b0ab80d1e3d20
@@ -279,4 +287,4 @@ volumes:
   postgres_data:
   scylla_data:
   redis_data:
-  minio_data:
+  seaweedfs_data:
