@@ -131,8 +131,9 @@ export function buildCaptureOptions(
 ): ScreenShareCaptureOptions {
   const preset = getScreenSharePreset(state.preset);
 
+  // Audio is the caller's: whether to ask for it depends on the platform
+  // (see screenShareOwnAudio.ts) and on retries without it.
   return {
-    audio: state.shareAudio,
     selfBrowserSurface: 'exclude',
     contentHint: initialTrackHint(state.contentHint),
     // Safari 17 bug: any resolution constraint leads to low-res capture.

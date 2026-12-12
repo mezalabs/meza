@@ -1,7 +1,7 @@
 import { useLocalParticipant } from '@livekit/components-react';
 import type { ScreenSource } from '@meza/core';
 import { useStreamSettingsStore, useToastStore } from '@meza/core';
-import { type LocalParticipant, ParticipantEvent } from 'livekit-client';
+import { type LocalParticipant, ParticipantEvent, Track } from 'livekit-client';
 import { useCallback, useState } from 'react';
 import {
   AUDIO_FALLBACK_NOTICE,
@@ -12,9 +12,16 @@ import {
   shouldRetryWithoutAudio,
 } from '../utils/screenShareErrors.ts';
 import {
+  displayAudioConstraints,
+  keepCapturedAudio,
+  OWN_AUDIO_DROPPED_NOTICE,
+  wantsShareAudio,
+} from '../utils/screenShareOwnAudio.ts';
+import {
   buildCaptureOptions,
   buildPublishOptions,
 } from '../utils/streamPresets.ts';
+import { loadCanExcludeOwnAudio } from './useCanExcludeOwnAudio.ts';
 
 // IMPORTANT: Module-level guard, NOT a useRef().
 // Two components (VoicePanel, VoiceConnectionBar) call this hook
@@ -52,6 +59,7 @@ class ScreenShareFailure {
 async function startScreenShare(
   localParticipant: LocalParticipant,
   audio: boolean,
+  excludeSystemAudio = false,
 ): Promise<void> {
   const state = useStreamSettingsStore.getState();
   let captureFailed = false;
@@ -62,7 +70,13 @@ async function startScreenShare(
   try {
     await localParticipant.setScreenShareEnabled(
       true,
-      { ...buildCaptureOptions(state), audio },
+      {
+        ...buildCaptureOptions(state),
+        // Ask Chromium to leave Meza's own audio (the call, streams being
+        // watched) out of system audio.
+        audio: displayAudioConstraints(audio),
+        ...(excludeSystemAudio ? { systemAudio: 'exclude' as const } : {}),
+      },
       buildPublishOptions(state),
     );
   } catch (error) {
@@ -73,6 +87,62 @@ async function startScreenShare(
       onMediaDevicesError,
     );
   }
+}
+
+/** Whether to ask for audio, and whether this computer can leave ours out. */
+async function shareAudioPlan(): Promise<{
+  audio: boolean;
+  canExclude: boolean;
+}> {
+  const canExclude = await loadCanExcludeOwnAudio();
+  return {
+    audio: wantsShareAudio(useStreamSettingsStore.getState(), canExclude),
+    canExclude,
+  };
+}
+
+/**
+ * Desktop system audio (loopback) carries everything the computer plays.
+ * If the share's audio turns out to include Meza's own although the user
+ * only agreed to audio without it, unpublish the audio and say so.
+ */
+async function dropOwnAudioIfLeaking(
+  localParticipant: LocalParticipant,
+  canExclude: boolean,
+): Promise<void> {
+  const track = localParticipant.getTrackPublication(
+    Track.Source.ScreenShareAudio,
+  )?.track;
+  if (!track) return;
+  const mst = track.mediaStreamTrack;
+  const settings = mst.getSettings() as { restrictOwnAudio?: boolean };
+  const caps = (mst.getCapabilities?.() ?? {}) as {
+    restrictOwnAudio?: boolean[];
+  };
+  const info = {
+    setting: settings.restrictOwnAudio,
+    capability: caps.restrictOwnAudio,
+  };
+  if (keepCapturedAudio({ expectedExclusion: canExclude, track: info })) {
+    console.info(SCREEN_SHARE_LOG_PREFIX, 'system audio:', {
+      ownAudioExcluded: canExclude,
+      ...info,
+    });
+    return;
+  }
+  console.warn(
+    SCREEN_SHARE_LOG_PREFIX,
+    'system audio would include the call, dropping it:',
+    info,
+  );
+  try {
+    await localParticipant.unpublishTrack(track, true);
+  } catch (err) {
+    // Still keep the call out of the stream: a stopped track sends silence.
+    console.error(SCREEN_SHARE_LOG_PREFIX, 'unpublishing audio failed:', err);
+    mst.stop();
+  }
+  useToastStore.getState().addToast(OWN_AUDIO_DROPPED_NOTICE, 'info');
 }
 
 /** Log a failure and tell the user, unless it was their own cancel. */
@@ -149,9 +219,24 @@ export function useScreenShareToggle(
         return;
       }
       // Web (the browser's picker) or Wayland (the OS portal's picker).
-      const audio = useStreamSettingsStore.getState().shareAudio;
+      // The web keeps asking for audio as before, since the browser's
+      // picker has its own audio checkbox and tab audio never carries the
+      // call. Where Chromium can't keep the call out of system audio, it
+      // isn't offered (systemAudio: 'exclude').
+      const desktop = !!window.electronAPI;
+      const { audio: planned, canExclude } = await shareAudioPlan();
+      const audio = desktop
+        ? planned
+        : useStreamSettingsStore.getState().shareAudio;
       try {
-        await startScreenShare(localParticipant, audio);
+        await startScreenShare(
+          localParticipant,
+          audio,
+          !desktop && audio && !canExclude,
+        );
+        if (desktop && audio) {
+          await dropOwnAudioIfLeaking(localParticipant, canExclude);
+        }
       } catch (failure) {
         reportFailure(failure, { audioRequested: audio, ownPicker: false });
       }
@@ -165,7 +250,11 @@ export function useScreenShareToggle(
     const sourceId = selectedSourceId;
     const screenShare = window.electronAPI?.screenShare;
     isToggling = true;
-    const audio = useStreamSettingsStore.getState().shareAudio;
+    // Never rejects: an unknown platform counts as "can't exclude".
+    const { audio, canExclude } = await shareAudioPlan().catch(() => ({
+      audio: false,
+      canExclude: false,
+    }));
     try {
       const result = await screenShare?.select(sourceId);
       if (!result?.success) {
@@ -184,6 +273,7 @@ export function useScreenShareToggle(
 
       try {
         await startScreenShare(localParticipant, audio);
+        if (audio) await dropOwnAudioIfLeaking(localParticipant, canExclude);
         return;
       } catch (failure) {
         const canRetry =

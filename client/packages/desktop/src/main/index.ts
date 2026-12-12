@@ -388,6 +388,16 @@ app.whenReady().then(() => {
     );
   });
 
+  // System audio ('loopback') records everything the computer plays,
+  // Meza's own voice call and the streams it is showing included. The
+  // renderer asks getDisplayMedia for `restrictOwnAudio: true`; Electron 45
+  // (electron/electron#52455) then turns 'loopback' into Chromium's
+  // loopbackWithoutChrome device, which leaves this app's audio out:
+  // Windows 11 process loopback, macOS 14.2+ Core Audio taps. Elsewhere
+  // Chromium ignores the constraint and the renderer decides whether to
+  // share audio at all (screenShareOwnAudio.ts in @meza/ui). Keep 'loopback'
+  // here, never 'loopbackWithMute', which would silence the sharer's call.
+
   if (isWayland) {
     // Linux Wayland: construct a synthetic source from the primary display.
     // PipeWire fires once for the actual capture — no picker dialog.

@@ -6,11 +6,13 @@ import type {
 } from '@meza/core';
 import { useStreamSettingsStore, useVoiceStore } from '@meza/core';
 import { useState } from 'react';
+import { useShareAudioSetting } from '../../hooks/useShareAudioSetting.ts';
 import {
   describeEffectiveMode,
   useScreenShareModeStore,
 } from '../../stores/screenShareMode.ts';
 import type { AutoReason } from '../../utils/screenShareAuto.ts';
+import { SHARE_AUDIO_WITH_CALL_HINT } from '../../utils/screenShareOwnAudio.ts';
 import { collectStreamStats } from '../../utils/streamStats.ts';
 import { getVoiceRoom } from '../../utils/voiceControls.ts';
 
@@ -149,6 +151,8 @@ export function StreamingSection() {
             CPU or GPU and more upload bandwidth.
           </p>
         </div>
+
+        {window.electronAPI && <ShareAudioRow />}
       </div>
 
       {/* Viewer settings */}
@@ -186,6 +190,50 @@ export function StreamingSection() {
       </div>
 
       <StreamDiagnostics />
+    </div>
+  );
+}
+
+/**
+ * Desktop only: the browser's own picker asks about audio on the web. The
+ * same switch is in Meza's screen picker; on Wayland, where the OS portal
+ * picks, this is the only place to change it.
+ */
+function ShareAudioRow() {
+  const { checked, toggle, canExclude } = useShareAudioSetting();
+  const echoes = canExclude === false;
+  return (
+    <div className="space-y-1.5">
+      <div className="flex items-center gap-3">
+        <button
+          id="share-audio-toggle"
+          type="button"
+          role="switch"
+          aria-checked={checked}
+          disabled={canExclude === null}
+          onClick={toggle}
+          className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full transition-colors disabled:cursor-default disabled:opacity-50 ${
+            checked ? 'bg-accent' : 'bg-bg-surface'
+          }`}
+        >
+          <span
+            className={`pointer-events-none inline-block h-5 w-5 rounded-full bg-white shadow-sm transition-transform ${
+              checked ? 'translate-x-5' : 'translate-x-0.5'
+            } mt-0.5`}
+          />
+        </button>
+        <label
+          htmlFor="share-audio-toggle"
+          className="text-sm text-text-muted cursor-pointer"
+        >
+          {echoes ? 'Share audio, including the call' : 'Share audio'}
+        </label>
+      </div>
+      <p className="text-xs text-text-subtle pl-14">
+        {echoes
+          ? SHARE_AUDIO_WITH_CALL_HINT
+          : "Shares what your computer plays, such as a game, with your screen. Meza's own sound (the call and streams you watch) is left out."}
+      </p>
     </div>
   );
 }
