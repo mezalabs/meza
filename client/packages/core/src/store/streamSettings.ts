@@ -17,7 +17,15 @@ export type ScreenSharePresetKey =
   | 'h1080fps60'
   | 'original';
 
-export type ContentHint = 'detail' | 'motion';
+/**
+ * "Optimize for" in Streaming settings. 'detail' and 'motion' are manual
+ * choices and are also the MediaStreamTrack hint; 'auto' starts as 'detail'
+ * and moves to 'motion' while the encoder is struggling (see
+ * screenShareAuto.ts in @meza/ui).
+ */
+export type ContentHint = 'auto' | TrackContentHint;
+/** The hint actually set on the screen share track. */
+export type TrackContentHint = 'detail' | 'motion';
 export type ViewerQuality = 'auto' | 'low' | 'medium' | 'high';
 
 export interface StreamSettingsState {
@@ -46,7 +54,7 @@ const STREAM_SETTINGS_KEY = 'meza:stream_settings';
 
 const initialState: StreamSettingsState = {
   preset: 'h1080fps30',
-  contentHint: 'detail',
+  contentHint: 'auto',
   simulcast: false,
   defaultQuality: 'auto',
 };
@@ -63,7 +71,24 @@ const VALID_PRESETS: ReadonlySet<string> = new Set([
   'h1080fps60',
   'original',
 ]);
-const VALID_HINTS: ReadonlySet<string> = new Set(['detail', 'motion']);
+const VALID_HINTS: ReadonlySet<string> = new Set(['auto', 'detail', 'motion']);
+
+/**
+ * Saved with the settings since 'auto' was added. Before it, every setter
+ * saved the whole state, so a stored 'detail' is usually the old default
+ * persisted by another change, not a choice. Only 'motion' was certainly
+ * picked by hand.
+ */
+const CONTENT_HINT_VERSION = 2;
+
+/** The stored hint, moved to 'auto' unless the user chose it explicitly. */
+export function migrateContentHint(
+  stored: ContentHint,
+  version: unknown,
+): ContentHint {
+  if (version === CONTENT_HINT_VERSION) return stored;
+  return stored === 'motion' ? 'motion' : 'auto';
+}
 const VALID_QUALITIES: ReadonlySet<string> = new Set([
   'auto',
   'low',
@@ -84,7 +109,10 @@ function loadFromStorage(): Partial<StreamSettingsState> {
       typeof parsed.contentHint === 'string' &&
       VALID_HINTS.has(parsed.contentHint)
     )
-      result.contentHint = parsed.contentHint as ContentHint;
+      result.contentHint = migrateContentHint(
+        parsed.contentHint as ContentHint,
+        parsed.contentHintVersion,
+      );
     if (typeof parsed.simulcast === 'boolean')
       result.simulcast = parsed.simulcast;
     if (
@@ -100,7 +128,10 @@ function loadFromStorage(): Partial<StreamSettingsState> {
 
 function saveToStorage(state: StreamSettingsState) {
   try {
-    localStorage.setItem(STREAM_SETTINGS_KEY, JSON.stringify(state));
+    localStorage.setItem(
+      STREAM_SETTINGS_KEY,
+      JSON.stringify({ ...state, contentHintVersion: CONTENT_HINT_VERSION }),
+    );
   } catch {
     // Storage full or unavailable — silently ignore.
   }

@@ -2,6 +2,7 @@ import type {
   ContentHint,
   ScreenSharePresetKey,
   StreamSettingsState,
+  TrackContentHint,
   ViewerQuality,
 } from '@meza/core';
 import type {
@@ -63,9 +64,17 @@ const isSafari = /^((?!chrome|android).)*safari/i.test(userAgent);
  * and lets resolution drop; detail keeps text sharp and lets frames drop.
  */
 export function degradationPreferenceFor(
-  hint: ContentHint,
+  hint: TrackContentHint,
 ): RTCDegradationPreference {
   return hint === 'motion' ? 'maintain-framerate' : 'maintain-resolution';
+}
+
+/**
+ * The hint a share starts with. Auto starts as "Text & images" and
+ * screenShareAutoController moves it from there.
+ */
+export function initialTrackHint(mode: ContentHint): TrackContentHint {
+  return mode === 'auto' ? 'detail' : mode;
 }
 
 /**
@@ -125,7 +134,7 @@ export function buildCaptureOptions(
   return {
     audio: true,
     selfBrowserSurface: 'exclude',
-    contentHint: state.contentHint,
+    contentHint: initialTrackHint(state.contentHint),
     // Safari 17 bug: any resolution constraint leads to low-res capture.
     ...(isSafari ? {} : { resolution: preset.resolution }),
   };
@@ -142,7 +151,9 @@ export function buildPublishOptions(
 
   return {
     screenShareEncoding: preset.encoding,
-    degradationPreference: degradationPreferenceFor(state.contentHint),
+    degradationPreference: degradationPreferenceFor(
+      initialTrackHint(state.contentHint),
+    ),
     ...(videoCodec ? { videoCodec } : {}),
     ...(state.simulcast
       ? { screenShareSimulcastLayers: getSimulcastLayers(state.preset) }

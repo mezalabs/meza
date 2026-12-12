@@ -5,6 +5,7 @@ import {
   degradationPreferenceFor,
   getScreenSharePreset,
   getSimulcastLayers,
+  initialTrackHint,
   preferredScreenShareCodec,
 } from './streamPresets.ts';
 
@@ -25,6 +26,14 @@ const state = (
   simulcast: false,
   defaultQuality: 'auto',
   ...over,
+});
+
+describe('initialTrackHint', () => {
+  it('starts Auto as detail and keeps manual choices', () => {
+    expect(initialTrackHint('auto')).toBe('detail');
+    expect(initialTrackHint('detail')).toBe('detail');
+    expect(initialTrackHint('motion')).toBe('motion');
+  });
 });
 
 describe('degradationPreferenceFor', () => {
@@ -61,6 +70,15 @@ describe('buildPublishOptions', () => {
     expect(opts.degradationPreference).toBe('maintain-framerate');
     expect(opts.screenShareEncoding?.maxFramerate).toBe(30);
     expect(opts.screenShareSimulcastLayers).toBeUndefined();
+  });
+
+  it('publishes Auto with the sharpness behaviour', () => {
+    const opts = buildPublishOptions(
+      state({ contentHint: 'auto' }),
+      LINUX_ELECTRON,
+      true,
+    );
+    expect(opts.degradationPreference).toBe('maintain-resolution');
   });
 
   it('omits the codec elsewhere so LiveKit keeps its default', () => {

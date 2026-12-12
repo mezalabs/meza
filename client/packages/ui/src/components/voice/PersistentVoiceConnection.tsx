@@ -31,13 +31,25 @@ import {
   RoomEvent,
   Track,
 } from 'livekit-client';
-import { type ReactNode, useCallback, useEffect, useMemo, useRef } from 'react';
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   preloadRnnoiseWorklet,
   RnnoiseTrackProcessor,
 } from '../../audio/rnnoise-processor.ts';
+import { useScreenShareModeStore } from '../../stores/screenShareMode.ts';
 import {
-  degradationPreferenceFor,
+  applyTrackHint,
+  startAutoMode,
+} from '../../utils/screenShareAutoController.ts';
+import {
+  getScreenSharePreset,
   viewerQualityToVideoQuality,
 } from '../../utils/streamPresets.ts';
 import { setVoiceRoom } from '../../utils/voiceControls.ts';
@@ -625,29 +637,62 @@ function AudioSettingsSync() {
   return null;
 }
 
-/**
- * Applies contentHint changes to the active screen share track mid-stream,
- * with the degradation preference that goes with it (see
- * degradationPreferenceFor).
- */
-function StreamSettingsSync() {
+/** The local screen share's video track, kept current as shares start and stop. */
+function useLocalScreenShareTrack(): LocalVideoTrack | undefined {
   const room = useRoomContext();
-  const contentHint = useStreamSettingsStore((s) => s.contentHint);
+  const read = useCallback(() => {
+    const track = room.localParticipant.getTrackPublication(
+      Track.Source.ScreenShare,
+    )?.track;
+    return track instanceof LocalVideoTrack ? track : undefined;
+  }, [room]);
+  const [track, setTrack] = useState(read);
 
   useEffect(() => {
-    const screenSharePub = room.localParticipant.getTrackPublication(
-      Track.Source.ScreenShare,
-    );
-    const track = screenSharePub?.track;
-    if (track?.mediaStreamTrack) {
-      track.mediaStreamTrack.contentHint = contentHint;
+    const update = () => setTrack(read());
+    update();
+    room.on(RoomEvent.LocalTrackPublished, update);
+    room.on(RoomEvent.LocalTrackUnpublished, update);
+    return () => {
+      room.off(RoomEvent.LocalTrackPublished, update);
+      room.off(RoomEvent.LocalTrackUnpublished, update);
+    };
+  }, [room, read]);
+
+  return track;
+}
+
+/**
+ * Drives the live screen share's hint and degradation preference from
+ * "Optimize for": a manual choice applies at once; Auto runs
+ * startAutoMode for as long as the share and the setting last.
+ */
+function StreamSettingsSync() {
+  const contentHint = useStreamSettingsStore((s) => s.contentHint);
+  const track = useLocalScreenShareTrack();
+
+  // A new share starts a new switch log.
+  useEffect(() => {
+    if (track) useScreenShareModeStore.getState().clearSwitches();
+  }, [track]);
+
+  useEffect(() => {
+    const mode = useScreenShareModeStore.getState();
+    if (!track) {
+      mode.setEffective(null, false);
+      return;
     }
-    if (track instanceof LocalVideoTrack) {
-      track
-        .setDegradationPreference(degradationPreferenceFor(contentHint))
-        .catch(() => {});
+    if (contentHint === 'auto') {
+      const fps =
+        track.mediaStreamTrack.getSettings().frameRate ??
+        getScreenSharePreset(useStreamSettingsStore.getState().preset).encoding
+          .maxFramerate ??
+        30;
+      return startAutoMode(track, Math.round(fps));
     }
-  }, [room, contentHint]);
+    applyTrackHint(track, contentHint);
+    mode.setEffective(contentHint, false);
+  }, [track, contentHint]);
 
   return null;
 }

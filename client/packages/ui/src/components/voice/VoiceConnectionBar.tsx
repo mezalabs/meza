@@ -8,6 +8,7 @@ import {
 } from '@phosphor-icons/react';
 import { useScreenShareToggle } from '../../hooks/useScreenShareToggle.ts';
 import { useVoiceConnection } from '../../hooks/useVoiceConnection.ts';
+import { useShareButtonTitle } from '../../stores/screenShareMode.ts';
 import { useTilingStore } from '../../stores/tiling.ts';
 import { ScreenPickerDialog } from './ScreenPickerDialog.tsx';
 
@@ -115,6 +116,10 @@ function VoiceBarConnectedControls({
     pickerError,
     retryGetSources,
   } = useScreenShareToggle(canScreenShare);
+  const shareTitle = useShareButtonTitle(
+    isSharing,
+    isSharing ? 'Stop sharing screen' : 'Share screen',
+  );
   const showScreenShare =
     canScreenShare &&
     typeof navigator.mediaDevices?.getDisplayMedia === 'function';
@@ -133,7 +138,7 @@ function VoiceBarConnectedControls({
                 : 'text-text-muted hover:text-text'
             }`}
             aria-label={isSharing ? 'Stop sharing screen' : 'Share screen'}
-            title={isSharing ? 'Stop sharing screen' : 'Share screen'}
+            title={shareTitle}
           >
             {isSharing ? (
               <MonitorIcon size={22} aria-hidden="true" />

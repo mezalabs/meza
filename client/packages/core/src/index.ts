@@ -562,6 +562,7 @@ export type {
   ScreenSharePresetKey,
   StreamSettingsActions,
   StreamSettingsState,
+  TrackContentHint,
   ViewerQuality,
 } from './store/streamSettings.ts';
 export { useStreamSettingsStore } from './store/streamSettings.ts';

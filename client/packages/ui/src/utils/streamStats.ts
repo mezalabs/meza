@@ -278,7 +278,7 @@ export function summarizeInbound(
   };
 }
 
-function toEntries(report: RTCStatsReport | undefined): StatsEntry[] {
+export function toEntries(report: RTCStatsReport | undefined): StatsEntry[] {
   const out: StatsEntry[] = [];
   report?.forEach((s) => {
     out.push({ ...(s as StatsEntry) });

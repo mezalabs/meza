@@ -6,6 +6,11 @@ import type {
 } from '@meza/core';
 import { useStreamSettingsStore, useVoiceStore } from '@meza/core';
 import { useState } from 'react';
+import {
+  describeEffectiveMode,
+  useScreenShareModeStore,
+} from '../../stores/screenShareMode.ts';
+import type { AutoReason } from '../../utils/screenShareAuto.ts';
 import { collectStreamStats } from '../../utils/streamStats.ts';
 import { getVoiceRoom } from '../../utils/voiceControls.ts';
 
@@ -97,14 +102,17 @@ export function StreamingSection() {
                 .setContentHint(e.target.value as ContentHint)
             }
           >
+            <option value="auto">Auto (Recommended)</option>
             <option value="detail">Text & images (sharper)</option>
             <option value="motion">Games & video (smoother)</option>
           </select>
           <p className="text-xs text-text-subtle">
-            When your computer or connection can't keep up, sharper drops frames
-            to keep text crisp; smoother lowers resolution to keep the frame
-            rate. Applies immediately.
+            When your computer can&apos;t keep up, sharper drops frames to keep
+            text crisp; smoother lowers resolution to keep the frame rate. Auto
+            starts sharp and switches to smooth while your computer is
+            struggling, such as when a game is running. Applies immediately.
           </p>
+          <EffectiveModeNote />
         </div>
 
         {/* Simulcast toggle */}
@@ -182,6 +190,32 @@ export function StreamingSection() {
   );
 }
 
+const REASON_TEXT: Record<AutoReason, string> = {
+  cpu: 'your computer was too busy to keep up',
+  'frame-shortfall': 'frames were being dropped',
+  recovered: 'your computer caught up',
+};
+
+/** What the live share is doing now, and Auto's last switch. */
+function EffectiveModeNote() {
+  const effective = useScreenShareModeStore((s) => s.effective);
+  const auto = useScreenShareModeStore((s) => s.auto);
+  const last = useScreenShareModeStore((s) => s.switches.at(-1));
+  const mode = describeEffectiveMode(effective, auto);
+  if (!mode) return null;
+
+  return (
+    <p className="text-xs text-text-muted" aria-live="polite">
+      {auto ? mode : `Sharing: ${mode}`}
+      {auto && last && (
+        <span className="text-text-subtle" title={last.detail}>
+          {` \u00B7 since ${new Date(last.at).toLocaleTimeString()}, ${REASON_TEXT[last.reason]}`}
+        </span>
+      )}
+    </p>
+  );
+}
+
 /** Long enough to cover a stretch of gameplay after switching back to the game. */
 const MEASURE_MS = 30_000;
 
@@ -211,7 +245,14 @@ function StreamDiagnostics() {
         { preset, contentHint, simulcast, defaultQuality },
         MEASURE_MS,
       );
-      setReport(JSON.stringify(result, null, 2));
+      const { effective, auto, switches } = useScreenShareModeStore.getState();
+      setReport(
+        JSON.stringify(
+          { ...result, screenShareMode: { effective, auto, switches } },
+          null,
+          2,
+        ),
+      );
       setStatus('ready');
     } catch {
       setStatus('failed');
