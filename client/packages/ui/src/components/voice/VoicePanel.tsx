@@ -41,6 +41,7 @@ import { useLocalSpeaking } from '../../hooks/useLocalSpeaking.ts';
 import { useMobile } from '../../hooks/useMobile.ts';
 import { useScreenShareToggle } from '../../hooks/useScreenShareToggle.ts';
 import { useVoiceConnection } from '../../hooks/useVoiceConnection.ts';
+import { useShareButtonTitle } from '../../stores/screenShareMode.ts';
 import { MAX_PANES, useTilingStore } from '../../stores/tiling.ts';
 import { toggleDeafen, toggleMute } from '../../utils/voiceControls.ts';
 import { ChannelView } from '../chat/ChannelView.tsx';
@@ -507,6 +508,10 @@ function ScreenShareButton({ canScreenShare }: { canScreenShare: boolean }) {
     pickerError,
     retryGetSources,
   } = useScreenShareToggle(canScreenShare);
+  const shareTitle = useShareButtonTitle(
+    isSharing,
+    isSharing ? 'Stop sharing' : 'Share screen',
+  );
 
   // Hide on mobile or if getDisplayMedia is not available.
   if (
@@ -537,7 +542,7 @@ function ScreenShareButton({ canScreenShare }: { canScreenShare: boolean }) {
         className={`px-4 py-3 transition-colors hover:bg-bg-elevated ${
           isSharing ? 'text-success' : 'text-text-muted'
         }`}
-        title={isSharing ? 'Stop sharing' : 'Share screen'}
+        title={shareTitle}
       >
         {isSharing ? (
           <MonitorIcon size={22} aria-hidden="true" />

@@ -80,11 +80,25 @@ The voice store (`packages/core/src/store/voice.ts`) tracks connection state, ac
 
 Video uses the same LiveKit infrastructure. Screen share publishes a screen capture track via `localParticipant.setScreenShareEnabled()`. Viewers receive the track as `Track.Source.ScreenShare`.
 
+Capture and publish options come from `client/packages/ui/src/utils/streamPresets.ts`:
+
+- **Presets**: LiveKit's `ScreenSharePresets`, plus `h720fps60` and `h1080fps60` for games.
+- **Degradation preference** follows the "Optimize for" setting (`contentHint` in the stream settings store): `motion` ("Games & video") publishes with `maintain-framerate`, `detail` ("Text & images") with `maintain-resolution`. LiveKit's own default is `maintain-resolution` for every screen share, which drops frames under CPU load and made game streams choppy. Changing the setting mid-share applies both at once (`StreamSettingsSync`).
+- **Auto** (the default) starts as `detail` and switches the live sender to `motion` + `maintain-framerate` while the encoder struggles, then back after a sustained recovery. `screenShareAutoController.ts` samples the sender every 2 s; the decision is the pure `stepAuto` in `screenShareAuto.ts`:
+  - *Struggling*: cpu-limited (`qualityLimitationDurations.cpu`) for ≥60% of each interval, or encoding <60% of the frames captured (and of the target fps) while the capturer delivers ≥ half the target rate. Sustained for 4 s, and not within 10 s of the share starting or the last switch. A static screen captures few frames and encodes all of them, so it never counts.
+  - *Bandwidth* limits never switch it.
+  - *Back*: cpu-limited ≤10% and no frame shortfall for a recovery window (15 s, doubling per return up to 120 s; forgotten after 5 min at sharpness), and at least 20 s after switching.
+  - Switches are logged as `[meza:screen-share] auto: …`, kept in `useScreenShareModeStore`, shown in Streaming settings and the share buttons' tooltips, and included in the Measure-stream report.
+  - Settings saved before Auto existed migrate to it unless they hold `motion` (`migrateContentHint`): every setter saved the whole state, so a stored `detail` usually wasn't a choice.
+- **Codec**: Chromium on Windows publishes screen shares as H.264, which Media Foundation can hand to the GPU's hardware encoder; VP8 has no hardware encoder there. Elsewhere LiveKit's default (VP8) stays. The E2EE worker handles both (see [Voice E2EE](#voice-e2ee)). With E2EE on, LiveKit publishes no backup codec, so viewers must decode H.264.
+
+**Diagnostics**: Settings → Streaming → Diagnostics → *Measure stream* samples WebRTC stats for 30 seconds (encoder implementation, encode and capture frame rates, `qualityLimitationReason`, decode drops and freezes for viewers) and copies them as JSON (`utils/streamStats.ts`).
+
 ---
 
 ## Simulcast
 
-LiveKit simulcast is enabled by default — each publisher sends multiple quality layers (high, medium, low). The SFU selects which layer to forward based on subscriber bandwidth and window size.
+Screen share simulcast is off by default ("Multi-quality broadcasting" in Streaming settings). When on, the publisher encodes the extra layers from `SIMULCAST_LAYER_MAP` alongside the main one, which multiplies encode cost, and the SFU forwards a layer per viewer's choice (Stream quality in the pane).
 
 ---
 
