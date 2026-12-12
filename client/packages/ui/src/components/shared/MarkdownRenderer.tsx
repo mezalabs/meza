@@ -119,14 +119,16 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
 
   const components = useMemo(
     () => ({
-      // Links open in new tab
+      // Links open in a new tab (on desktop, the system browser). target and
+      // rel come after the spread so attributes from the message can't
+      // override them.
       a: ({ href, children, ...props }: ComponentPropsWithoutRef<'a'>) => (
         <a
+          {...props}
           href={href}
           target="_blank"
           rel="noopener noreferrer"
           className="text-accent hover:underline"
-          {...props}
         >
           {children}
         </a>

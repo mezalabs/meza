@@ -18,6 +18,8 @@ import {
   setupDeepLinks,
 } from './deeplink.js';
 import { registerIpcHandlers } from './ipc.js';
+import { installLinkGuard } from './linkGuard.js';
+import { createLinkPolicy } from './linkPolicy.js';
 import { getSavedWindowState, store, trackWindowState } from './store.js';
 import { createTray, destroyTray } from './tray.js';
 import { initAutoUpdater } from './updater.js';
@@ -52,6 +54,29 @@ protocol.registerSchemesAsPrivileged([
 ]);
 
 let mainWindow: BrowserWindow | null = null;
+
+// The page the main window loads, and so the app's own origin.
+// Dev: this worktree's Vite dev server (MEZA_WEB_ORIGIN, see devWebOrigin)
+// unless MEZA_SERVER_URL is set.
+// Prod (or DESKTOP_PROD=1): the configured serverUrl, else the bundled web
+// files via the meza:// custom protocol.
+function appStartUrl(): string {
+  const prodMode = app.isPackaged || process.env.DESKTOP_PROD === '1';
+  const serverUrl =
+    process.env.MEZA_SERVER_URL ||
+    (prodMode ? store.get('settings').serverUrl : '');
+  if (!prodMode) return serverUrl || devWebOrigin();
+  return serverUrl || 'meza://app/index.html';
+}
+
+// The API server, for CORS bridging and media URLs.
+function apiServerUrl(): string {
+  return (
+    process.env.MEZA_SERVER_URL ||
+    store.get('settings').serverUrl ||
+    DEFAULT_SERVER_URL
+  );
+}
 
 function createWindow(): BrowserWindow {
   const savedState = getSavedWindowState();
@@ -95,20 +120,7 @@ function createWindow(): BrowserWindow {
     win.maximize();
   }
 
-  // Dev: load from this worktree's Vite dev server (MEZA_WEB_ORIGIN, see
-  // devWebOrigin) unless MEZA_SERVER_URL is set.
-  // Prod (or DESKTOP_PROD=1): load bundled web files via meza:// custom protocol.
-  const prodMode = app.isPackaged || process.env.DESKTOP_PROD === '1';
-  const serverUrl =
-    process.env.MEZA_SERVER_URL ||
-    (prodMode ? store.get('settings').serverUrl : '');
-  if (!prodMode) {
-    win.loadURL(serverUrl || devWebOrigin());
-  } else if (serverUrl) {
-    win.loadURL(serverUrl);
-  } else {
-    win.loadURL('meza://app/index.html');
-  }
+  win.loadURL(appStartUrl());
 
   // Show window once content is loaded to avoid white flash
   win.once('ready-to-show', () => {
@@ -138,6 +150,17 @@ app.on('before-quit', () => {
 });
 
 app.whenReady().then(() => {
+  // Links open in the system browser; only the app's own origin loads in a
+  // window. Installed before any window exists so every one is covered.
+  // Media URLs resolve against the API server, or the page origin in dev.
+  const startUrl = appStartUrl();
+  installLinkGuard(
+    createLinkPolicy({
+      appUrls: [startUrl],
+      mediaUrls: [apiServerUrl(), startUrl],
+    }),
+  );
+
   // Serve bundled web files under meza:// so they have a proper origin.
   // Uses direct fs.readFile instead of net.fetch(file://) to avoid the
   // double network-stack hop (meza:// → file://) on every asset load.
@@ -192,10 +215,7 @@ app.whenReady().then(() => {
   // Bridge cross-origin requests to the real server for CORS + WebSocket.
   // In dev mode the page origin is http://localhost:*, in prod it's meza://app.
   // URL filters ensure these callbacks ONLY fire for server requests, not local assets.
-  const serverUrl =
-    process.env.MEZA_SERVER_URL ||
-    store.get('settings').serverUrl ||
-    DEFAULT_SERVER_URL;
+  const serverUrl = apiServerUrl();
   const serverOrigin = new URL(serverUrl).origin;
   const serverHost = new URL(serverUrl).host;
   const serverFilter = {
