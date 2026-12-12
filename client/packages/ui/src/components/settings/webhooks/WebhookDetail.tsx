@@ -24,6 +24,7 @@ import {
   WarningCircleIcon,
 } from '@phosphor-icons/react';
 import { type ReactNode, useCallback, useEffect, useState } from 'react';
+import { Switch } from '../../shared/Switch.tsx';
 import { showMessageInChat } from '../../spaces/showInChat.ts';
 import {
   btnDanger,
@@ -1053,23 +1054,14 @@ function ExcerptsSetting({
         </>
       }
       action={
-        <button
-          type="button"
-          role="switch"
-          aria-checked={value}
-          aria-labelledby={labelId}
+        <Switch
+          checked={value}
+          onChange={toggle}
           disabled={saving}
-          onClick={toggle}
-          className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full transition-colors disabled:opacity-50 ${
-            value ? 'bg-accent' : 'bg-bg-hover'
-          }`}
-        >
-          <span
-            className={`inline-block h-3.5 w-3.5 rounded-full bg-white transition-transform ${
-              value ? 'translate-x-4.5' : 'translate-x-0.5'
-            }`}
-          />
-        </button>
+          size="sm"
+          onSurface
+          aria-labelledby={labelId}
+        />
       }
     />
   );

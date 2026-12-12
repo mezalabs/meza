@@ -6,6 +6,7 @@ import {
 } from '@meza/core';
 import { LevelOptions } from '../notifications/NotificationControls.tsx';
 import { savePref, useInheritedLevel } from '../notifications/state.ts';
+import { Switch } from '../shared/Switch.tsx';
 
 const SOUND_LABELS: { type: SoundType; label: string }[] = [
   { type: 'message', label: 'Channel messages' },
@@ -188,22 +189,7 @@ function ToggleSwitch({
 }) {
   return (
     <div className="flex items-center gap-3">
-      <button
-        id={id}
-        type="button"
-        role="switch"
-        aria-checked={checked}
-        onClick={onToggle}
-        className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full transition-colors ${
-          checked ? 'bg-accent' : 'bg-bg-surface'
-        }`}
-      >
-        <span
-          className={`pointer-events-none inline-block h-5 w-5 rounded-full bg-white shadow-sm transition-transform ${
-            checked ? 'translate-x-5' : 'translate-x-0.5'
-          } mt-0.5`}
-        />
-      </button>
+      <Switch id={id} checked={checked} onChange={onToggle} />
       <label htmlFor={id} className="text-sm text-text-muted cursor-pointer">
         {label}
       </label>
