@@ -1,4 +1,6 @@
 import { type SpaceEntry, SpaceEntryKind, SpaceRetention } from '@meza/core';
+import type { ViewerAttachment } from '../../stores/imageViewer.ts';
+import { attachmentPreviewPlan } from '../../utils/filePreview.ts';
 import { formatSize } from './fileVisuals.tsx';
 
 /**
@@ -87,8 +89,23 @@ export function isFile(e: SpaceEntry): boolean {
   return e.kind === SpaceEntryKind.FILE;
 }
 
-export function isImage(e: SpaceEntry): boolean {
-  return isFile(e) && !!e.attachment?.contentType.startsWith('image/');
+/**
+ * The entry's file as the viewer gets it: under the name shown in the Space,
+ * with the original filename kept to decide its type and danger too.
+ */
+export function viewerAttachment(e: SpaceEntry): ViewerAttachment | null {
+  if (!isFile(e) || !e.attachment) return null;
+  return {
+    ...e.attachment,
+    filename: e.name,
+    altFilename: e.attachment.filename,
+  };
+}
+
+/** Opens in the viewer: images, video, audio, text and code. */
+export function isPreviewable(e: SpaceEntry): boolean {
+  const att = viewerAttachment(e);
+  return !!att && attachmentPreviewPlan(att).kind !== 'none';
 }
 
 export function crumbLabel(e: SpaceEntry): string {
@@ -106,7 +123,7 @@ export function openBehavior(
 ): OpenBehavior {
   if (opts.covered) return 'reveal';
   if (!isFile(entry)) return 'folder';
-  if (isImage(entry)) return 'view';
+  if (isPreviewable(entry)) return 'view';
   // On a phone a tap shouldn't start a download unasked; offer the sheet.
   return opts.touch ? 'sheet' : 'download';
 }

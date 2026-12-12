@@ -9,12 +9,21 @@ import {
   releaseBlobURL,
   unwrapFileKey,
 } from '@meza/core';
-import { EyeSlashIcon, FileTextIcon } from '@phosphor-icons/react';
+import {
+  ArrowsOutSimpleIcon,
+  DownloadSimpleIcon,
+  EyeSlashIcon,
+  FileTextIcon,
+} from '@phosphor-icons/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useContentWarningStore } from '../../stores/contentWarnings.ts';
 import { useDangerousDownloadStore } from '../../stores/dangerousDownload.ts';
 import { useImageViewerStore } from '../../stores/imageViewer.ts';
 import { isDangerousFile } from '../../utils/dangerousFiles.ts';
+import {
+  attachmentPreviewPlan,
+  isPreviewable,
+} from '../../utils/filePreview.ts';
 
 function formatFileSize(bytes: bigint): string {
   const n = Number(bytes);
@@ -77,10 +86,12 @@ function useDecryptedThumbnail(
         step = 'decrypt';
         const thumbBytes = await decryptFile(fileKey, encThumb);
         if (cancelled) return;
+        // Thumbnails are images the sender's client made. Never give the
+        // blob the sender's content type: image/svg+xml would make it a
+        // document that runs script if the blob URL is opened in a tab.
+        // Browsers sniff the real raster format.
         const blob = new Blob([thumbBytes as BlobPart], {
-          type: attachment.contentType.startsWith('video/')
-            ? 'image/webp'
-            : attachment.contentType,
+          type: 'image/webp',
         });
         const url = acquireBlobURL(thumbKey, blob);
         if (mountedRef.current) setBlobUrl(url);
@@ -109,13 +120,14 @@ function useDecryptedThumbnail(
 
 function ImageAttachment({
   attachment,
-  allImageAttachments,
+  gallery,
   indexInGroup,
   channelId,
   cover,
 }: {
   attachment: Attachment;
-  allImageAttachments: Attachment[];
+  /** Every previewable attachment of the message, as the viewer's gallery */
+  gallery: Attachment[];
   indexInGroup: number;
   channelId: string;
   cover?: boolean;
@@ -131,7 +143,9 @@ function ImageAttachment({
   return (
     <button
       type="button"
-      onClick={() => openViewer(allImageAttachments, indexInGroup, channelId)}
+      onClick={() =>
+        indexInGroup >= 0 && openViewer(gallery, indexInGroup, channelId)
+      }
       className="cursor-pointer rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus relative overflow-hidden"
       aria-label={`View ${attachment.filename} in image viewer`}
       style={
@@ -181,11 +195,12 @@ function ImageAttachment({
 /** Grid layout for multiple image attachments. */
 function ImageGrid({
   images,
-  allImageAttachments,
+  gallery,
   channelId,
 }: {
   images: Attachment[];
-  allImageAttachments: Attachment[];
+  /** Every previewable attachment of the message, images first */
+  gallery: Attachment[];
   channelId: string;
 }) {
   const count = images.length;
@@ -195,15 +210,15 @@ function ImageGrid({
     const inner = isEncrypted(att) ? (
       <EncryptedImageAttachment
         attachment={att}
-        allImageAttachments={allImageAttachments}
-        indexInGroup={allImageAttachments.indexOf(att)}
+        gallery={gallery}
+        indexInGroup={gallery.indexOf(att)}
         channelId={channelId}
       />
     ) : (
       <ImageAttachment
         attachment={att}
-        allImageAttachments={allImageAttachments}
-        indexInGroup={allImageAttachments.indexOf(att)}
+        gallery={gallery}
+        indexInGroup={gallery.indexOf(att)}
         channelId={channelId}
       />
     );
@@ -236,16 +251,16 @@ function ImageGrid({
             const inner = isEncrypted(img) ? (
               <EncryptedImageAttachment
                 attachment={img}
-                allImageAttachments={allImageAttachments}
-                indexInGroup={allImageAttachments.indexOf(img)}
+                gallery={gallery}
+                indexInGroup={gallery.indexOf(img)}
                 channelId={channelId}
                 cover
               />
             ) : (
               <ImageAttachment
                 attachment={img}
-                allImageAttachments={allImageAttachments}
-                indexInGroup={allImageAttachments.indexOf(img)}
+                gallery={gallery}
+                indexInGroup={gallery.indexOf(img)}
                 channelId={channelId}
                 cover
               />
@@ -318,13 +333,13 @@ function FileAttachment({ attachment }: { attachment: Attachment }) {
 
 function EncryptedImageAttachment({
   attachment,
-  allImageAttachments,
+  gallery,
   indexInGroup,
   channelId,
   cover,
 }: {
   attachment: Attachment;
-  allImageAttachments: Attachment[];
+  gallery: Attachment[];
   indexInGroup: number;
   channelId: string;
   cover?: boolean;
@@ -360,7 +375,9 @@ function EncryptedImageAttachment({
   return (
     <button
       type="button"
-      onClick={() => openViewer(allImageAttachments, indexInGroup, channelId)}
+      onClick={() =>
+        indexInGroup >= 0 && openViewer(gallery, indexInGroup, channelId)
+      }
       className="cursor-pointer rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus relative overflow-hidden"
       aria-label={`View ${attachment.filename} in image viewer`}
       style={containerStyle}
@@ -399,12 +416,39 @@ function EncryptedImageAttachment({
   );
 }
 
-function EncryptedVideoAttachment({
+/** Opens an item of the message's gallery in the viewer. */
+function ExpandButton({
   attachment,
+  gallery,
   channelId,
 }: {
   attachment: Attachment;
+  gallery: Attachment[];
   channelId: string;
+}) {
+  const openViewer = useImageViewerStore((s) => s.openViewer);
+  const index = gallery.indexOf(attachment);
+  if (index < 0) return null;
+  return (
+    <button
+      type="button"
+      onClick={() => openViewer(gallery, index, channelId)}
+      className="absolute right-2 top-2 rounded-full bg-black/60 p-1.5 text-white/80 hover:bg-black/80 hover:text-white focus-visible:outline-2 focus-visible:outline-focus"
+      aria-label={`Open ${attachment.filename} in viewer`}
+    >
+      <ArrowsOutSimpleIcon size={16} aria-hidden="true" />
+    </button>
+  );
+}
+
+function EncryptedVideoAttachment({
+  attachment,
+  channelId,
+  gallery,
+}: {
+  attachment: Attachment;
+  channelId: string;
+  gallery: Attachment[];
 }) {
   const { blobUrl: posterUrl } = useDecryptedThumbnail(attachment, channelId);
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
@@ -448,88 +492,104 @@ function EncryptedVideoAttachment({
     }
   }
 
+  const expand = (
+    <ExpandButton
+      attachment={attachment}
+      gallery={gallery}
+      channelId={channelId}
+    />
+  );
+
   if (videoUrl) {
     return (
-      <video
-        controls
-        autoPlay
-        className="max-w-[400px] max-h-[300px] rounded-md"
-        src={videoUrl}
-      >
-        <track kind="captions" />
-      </video>
+      <div className="relative">
+        <video
+          controls
+          autoPlay
+          className="max-w-[400px] max-h-[300px] rounded-md"
+          src={videoUrl}
+        >
+          <track kind="captions" />
+        </video>
+        {expand}
+      </div>
     );
   }
 
   const hasMicroThumb = attachment.microThumbnail.length > 0;
 
   return (
-    <button
-      type="button"
-      onClick={handlePlay}
-      disabled={loading}
-      className="relative cursor-pointer rounded-md overflow-hidden max-w-[400px] max-h-[300px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
-      aria-label={`Play ${attachment.filename}`}
-      style={
-        attachment.width > 0 && attachment.height > 0
-          ? {
-              aspectRatio: `${attachment.width}/${attachment.height}`,
-              maxWidth: Math.min(400, attachment.width),
-            }
-          : { minWidth: 200, minHeight: 120 }
-      }
-    >
-      {/* Poster or micro-thumbnail */}
-      {posterUrl ? (
-        <img
-          src={posterUrl}
-          alt=""
-          className="w-full h-full object-cover rounded-md"
-        />
-      ) : hasMicroThumb ? (
-        <img
-          src={microThumbDataURI(attachment.microThumbnail)}
-          alt=""
-          className="w-full h-full object-cover blur-xl scale-110 rounded-md"
-        />
-      ) : (
-        <div className="w-full h-full bg-bg-elevated rounded-md" />
-      )}
-
-      {/* Play button overlay */}
-      <div className="absolute inset-0 flex items-center justify-center">
-        {loading ? (
-          <div className="bg-black/60 text-white text-xs px-3 py-1.5 rounded-full">
-            Decrypting...
-          </div>
-        ) : error ? (
-          <div className="bg-black/60 text-white text-xs px-3 py-1.5 rounded-full">
-            Decrypt failed
-          </div>
+    <div className="relative">
+      <button
+        type="button"
+        onClick={handlePlay}
+        disabled={loading}
+        className="relative cursor-pointer rounded-md overflow-hidden max-w-[400px] max-h-[300px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+        aria-label={`Play ${attachment.filename}`}
+        style={
+          attachment.width > 0 && attachment.height > 0
+            ? {
+                aspectRatio: `${attachment.width}/${attachment.height}`,
+                maxWidth: Math.min(400, attachment.width),
+              }
+            : { minWidth: 200, minHeight: 120 }
+        }
+      >
+        {/* Poster or micro-thumbnail */}
+        {posterUrl ? (
+          <img
+            src={posterUrl}
+            alt=""
+            className="w-full h-full object-cover rounded-md"
+          />
+        ) : hasMicroThumb ? (
+          <img
+            src={microThumbDataURI(attachment.microThumbnail)}
+            alt=""
+            className="w-full h-full object-cover blur-xl scale-110 rounded-md"
+          />
         ) : (
-          <div className="bg-black/60 rounded-full p-3">
-            <svg
-              width="24"
-              height="24"
-              viewBox="0 0 24 24"
-              fill="white"
-              aria-hidden="true"
-            >
-              <path d="M8 5v14l11-7z" />
-            </svg>
-          </div>
+          <div className="w-full h-full bg-bg-elevated rounded-md" />
         )}
-      </div>
-    </button>
+
+        {/* Play button overlay */}
+        <div className="absolute inset-0 flex items-center justify-center">
+          {loading ? (
+            <div className="bg-black/60 text-white text-xs px-3 py-1.5 rounded-full">
+              Decrypting...
+            </div>
+          ) : error ? (
+            <div className="bg-black/60 text-white text-xs px-3 py-1.5 rounded-full">
+              Decrypt failed
+            </div>
+          ) : (
+            <div className="bg-black/60 rounded-full p-3">
+              <svg
+                width="24"
+                height="24"
+                viewBox="0 0 24 24"
+                fill="white"
+                aria-hidden="true"
+              >
+                <path d="M8 5v14l11-7z" />
+              </svg>
+            </div>
+          )}
+        </div>
+      </button>
+      {expand}
+    </div>
   );
 }
 
 function EncryptedFileAttachment({
   attachment,
   channelId,
+  gallery,
 }: {
   attachment: Attachment;
   channelId: string;
+  gallery: Attachment[];
 }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(false);
@@ -587,13 +647,11 @@ function EncryptedFileAttachment({
     }
   }
 
-  return (
-    <button
-      type="button"
-      onClick={handleDownload}
-      disabled={loading}
-      className="flex items-center gap-3 rounded-md border border-border bg-bg-elevated px-3 py-2 hover:bg-bg-surface transition-colors max-w-[300px] cursor-pointer"
-    >
+  const openViewer = useImageViewerStore((s) => s.openViewer);
+  const previewIndex = gallery.indexOf(attachment);
+
+  const details = (
+    <>
       <FileIcon />
       <div className="min-w-0 flex-1 text-left">
         <p className="text-sm text-text truncate">{attachment.filename}</p>
@@ -605,7 +663,44 @@ function EncryptedFileAttachment({
               : formatFileSize(attachment.sizeBytes)}
         </p>
       </div>
-    </button>
+    </>
+  );
+
+  // Not previewable: the card downloads, as before.
+  if (previewIndex < 0) {
+    return (
+      <button
+        type="button"
+        onClick={handleDownload}
+        disabled={loading}
+        className="flex items-center gap-3 rounded-md border border-border bg-bg-elevated px-3 py-2 hover:bg-bg-surface transition-colors max-w-[300px] cursor-pointer"
+      >
+        {details}
+      </button>
+    );
+  }
+
+  // Previewable: the card opens the viewer; Download is its own button.
+  return (
+    <div className="flex items-stretch rounded-md border border-border bg-bg-elevated max-w-[300px] overflow-hidden">
+      <button
+        type="button"
+        onClick={() => openViewer(gallery, previewIndex, channelId)}
+        className="flex min-w-0 flex-1 items-center gap-3 px-3 py-2 hover:bg-bg-surface transition-colors cursor-pointer"
+        aria-label={`Preview ${attachment.filename}`}
+      >
+        {details}
+      </button>
+      <button
+        type="button"
+        onClick={handleDownload}
+        disabled={loading}
+        className="flex flex-shrink-0 items-center border-l border-border px-3 text-text-muted hover:bg-bg-surface hover:text-text transition-colors cursor-pointer"
+        aria-label={`Download ${attachment.filename}`}
+      >
+        <DownloadSimpleIcon size={18} aria-hidden="true" />
+      </button>
+    </div>
   );
 }
 
@@ -677,32 +772,54 @@ export function AttachmentRenderer({
   attachments: Attachment[];
   channelId: string;
 }) {
-  const imageAttachments = useMemo(
-    () => attachments.filter((a) => a.contentType.startsWith('image/')),
-    [attachments],
-  );
-  const nonImageAttachments = useMemo(
-    () => attachments.filter((a) => !a.contentType.startsWith('image/')),
-    [attachments],
-  );
+  // Images (with a thumbnail tile) are those shown as images: not, say, an
+  // "image/png" named setup.exe, which gets a plain download card.
+  const { imageAttachments, nonImageAttachments, gallery } = useMemo(() => {
+    const images: Attachment[] = [];
+    const others: Attachment[] = [];
+    for (const a of attachments) {
+      const kind = attachmentPreviewPlan(a).kind;
+      if (
+        a.contentType.startsWith('image/') &&
+        (kind === 'image' || kind === 'svg')
+      )
+        images.push(a);
+      else others.push(a);
+    }
+    // The viewer's gallery follows the order on screen: images, then the rest.
+    return {
+      imageAttachments: images,
+      nonImageAttachments: others,
+      gallery: [...images, ...others].filter(isPreviewable),
+    };
+  }, [attachments]);
 
   if (attachments.length === 0) return null;
 
   function renderVideoOrFile(att: Attachment) {
-    const video = att.contentType.startsWith('video/');
+    // By plan, not content type: a .ts file labelled video/mp2t is code.
+    const video = attachmentPreviewPlan(att).kind === 'video';
     const inner = video ? (
       isEncrypted(att) ? (
-        <EncryptedVideoAttachment attachment={att} channelId={channelId} />
+        <EncryptedVideoAttachment
+          attachment={att}
+          channelId={channelId}
+          gallery={gallery}
+        />
       ) : (
         <VideoAttachment attachment={att} />
       )
     ) : isEncrypted(att) ? (
-      <EncryptedFileAttachment attachment={att} channelId={channelId} />
+      <EncryptedFileAttachment
+        attachment={att}
+        channelId={channelId}
+        gallery={gallery}
+      />
     ) : (
       <FileAttachment attachment={att} />
     );
 
-    if (att.isSpoiler && (video || att.contentType.startsWith('image/'))) {
+    if (att.isSpoiler && video) {
       return (
         <SpoilerOverlay key={att.id} attachmentId={att.id}>
           {inner}
@@ -717,7 +834,7 @@ export function AttachmentRenderer({
       {imageAttachments.length > 0 && (
         <ImageGrid
           images={imageAttachments}
-          allImageAttachments={imageAttachments}
+          gallery={gallery}
           channelId={channelId}
         />
       )}

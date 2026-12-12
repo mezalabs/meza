@@ -76,13 +76,38 @@ async function renderToBlob(
 }
 
 /**
+ * Decode an image blob. createImageBitmap can't decode SVG from a blob, so an
+ * SVG is loaded as an <img> and drawn from that: in image mode an SVG runs no
+ * script and loads nothing from the network.
+ */
+async function decodeBitmap(blob: Blob): Promise<ImageBitmap> {
+  try {
+    return await createImageBitmap(blob);
+  } catch (err) {
+    if (blob.type !== 'image/svg+xml') throw err;
+    const url = URL.createObjectURL(blob);
+    try {
+      const img = new Image();
+      img.src = url;
+      await img.decode();
+      return await createImageBitmap(img, {
+        resizeWidth: img.naturalWidth || 512,
+        resizeHeight: img.naturalHeight || 512,
+      });
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+}
+
+/**
  * Generate display and micro thumbnails from an image blob.
  * Returns original dimensions (before any resize).
  */
 export async function generateImageThumbnail(
   blob: Blob,
 ): Promise<ThumbnailResult> {
-  const bitmap = await createImageBitmap(blob);
+  const bitmap = await decodeBitmap(blob);
   const { width: srcW, height: srcH } = bitmap;
 
   const thumbDims = fitDimensions(srcW, srcH, THUMB_MAX_DIM);

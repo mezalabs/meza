@@ -9,7 +9,9 @@ import {
   historyGo,
   initialHistory,
   initialViewMode,
+  isPreviewable,
   openBehavior,
+  viewerAttachment,
 } from './spaceLogic.ts';
 
 function entry(over: Partial<SpaceEntry>): SpaceEntry {
@@ -24,10 +26,16 @@ function entry(over: Partial<SpaceEntry>): SpaceEntry {
   } as SpaceEntry;
 }
 
-function file(contentType: string, over: Partial<SpaceEntry> = {}) {
+function file(
+  contentType: string,
+  over: Partial<SpaceEntry> = {},
+  filename = over.name ?? 'deck.pdf',
+) {
   return entry({
     attachment: {
       contentType,
+      filename,
+      encryptedKey: new Uint8Array(8),
       sizeBytes: 963_174n,
     } as SpaceEntry['attachment'],
     ...over,
@@ -93,8 +101,47 @@ describe('openBehavior', () => {
   it('opens folders and views images either way', () => {
     const folder = entry({ kind: SpaceEntryKind.FOLDER });
     expect(openBehavior(folder, touch)).toBe('folder');
-    expect(openBehavior(file('image/png'), touch)).toBe('view');
-    expect(openBehavior(file('image/png'), mouse)).toBe('view');
+    expect(openBehavior(file('image/png', { name: 'a.png' }), touch)).toBe(
+      'view',
+    );
+    expect(openBehavior(file('image/png', { name: 'a.png' }), mouse)).toBe(
+      'view',
+    );
+  });
+  it('views text, code, video and audio either way', () => {
+    for (const [ct, name] of [
+      ['text/plain', 'notes.txt'],
+      ['', 'main.go'],
+      ['video/mp2t', 'index.ts'],
+      ['video/mp4', 'clip.mp4'],
+      ['audio/mpeg', 'song.mp3'],
+      ['', 'run.sh'],
+    ]) {
+      expect(openBehavior(file(ct, { name }), touch), name).toBe('view');
+      expect(openBehavior(file(ct, { name }), mouse), name).toBe('view');
+    }
+  });
+  it('never views a program, under either name', () => {
+    expect(openBehavior(file('', { name: 'setup.exe' }), mouse)).toBe(
+      'download',
+    );
+    // Renamed in the Space to look harmless; the original name still counts.
+    const renamed = file('text/plain', { name: 'notes.txt' }, 'setup.exe');
+    expect(isPreviewable(renamed)).toBe(false);
+    expect(openBehavior(renamed, touch)).toBe('sheet');
+  });
+  it('types a renamed entry by its original name when the shown one has none', () => {
+    expect(isPreviewable(file('', { name: 'My notes' }, 'notes.md'))).toBe(
+      true,
+    );
+  });
+  it('gives the viewer the shown name and keeps the original', () => {
+    const e = file('text/plain', { name: 'Shown.txt' }, 'orig.txt');
+    expect(viewerAttachment(e)).toMatchObject({
+      filename: 'Shown.txt',
+      altFilename: 'orig.txt',
+    });
+    expect(viewerAttachment(entry({ kind: SpaceEntryKind.FOLDER }))).toBeNull();
   });
   it('offers the sheet for other files on touch, downloads with a mouse', () => {
     expect(openBehavior(file('application/pdf'), touch)).toBe('sheet');
@@ -102,7 +149,10 @@ describe('openBehavior', () => {
   });
   it('reveals a spoiler first', () => {
     expect(
-      openBehavior(file('image/png'), { touch: true, covered: true }),
+      openBehavior(file('image/png', { name: 'a.png' }), {
+        touch: true,
+        covered: true,
+      }),
     ).toBe('reveal');
   });
 });

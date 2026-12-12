@@ -121,7 +121,7 @@ const DANGEROUS_EXTENSIONS: ReadonlySet<string> = new Set([
  * The lowercased final extension of `filename` (no leading dot), or `''` when
  * there is none. Dotfiles like `.bashrc` and trailing-dot names return `''`.
  */
-function fileExtension(filename: string): string {
+export function fileExtension(filename: string): string {
   const trimmed = filename.trim();
   const dot = trimmed.lastIndexOf('.');
   if (dot <= 0 || dot === trimmed.length - 1) return '';
