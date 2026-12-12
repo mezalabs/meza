@@ -372,7 +372,7 @@ app.whenReady().then(() => {
     // Linux Wayland: construct a synthetic source from the primary display.
     // PipeWire fires once for the actual capture — no picker dialog.
     session.defaultSession.setDisplayMediaRequestHandler(
-      (_request, callback) => {
+      (request, callback) => {
         const primary = screen.getPrimaryDisplay();
         const source = {
           id: `screen:${primary.id}:0`,
@@ -383,20 +383,28 @@ app.whenReady().then(() => {
         };
         callback({
           video: source as Electron.DesktopCapturerSource,
-          audio: 'loopback',
+          // System audio only when asked: the renderer drops it when the
+          // user turned "Share audio" off.
+          ...(request.audioRequested ? { audio: 'loopback' as const } : {}),
         });
       },
     );
   } else {
     // macOS, Windows, Linux X11: consume the pre-selected pending source.
+    // It is used once. When loopback audio fails to start, the renderer
+    // calls screen-share:select again (re-arming it and the expiry) and
+    // retries with video only, so audioRequested is false the second time.
     session.defaultSession.setDisplayMediaRequestHandler(
-      (_request, callback) => {
+      (request, callback) => {
         if (pendingSource) {
           if (pendingSourceTimeout) {
             clearTimeout(pendingSourceTimeout);
             pendingSourceTimeout = null;
           }
-          callback({ video: pendingSource, audio: 'loopback' });
+          callback({
+            video: pendingSource,
+            ...(request.audioRequested ? { audio: 'loopback' as const } : {}),
+          });
           pendingSource = null;
         } else {
           callback({});
