@@ -2,7 +2,6 @@ import { PresenceStatus } from '@meza/gen/meza/v1/presence_pb.ts';
 import { useBlockStore } from '../store/blocks.ts';
 import { useChannelStore } from '../store/channels.ts';
 import { useDMStore } from '../store/dms.ts';
-import { useNotificationSettingsStore } from '../store/notificationSettings.ts';
 import { usePresenceStore } from '../store/presence.ts';
 import { useUsersStore } from '../store/users.ts';
 import { getDMDisplayName, isGroupDM } from '../utils/dm.ts';
@@ -152,8 +151,9 @@ export interface MaybeShowDesktopNotificationArgs {
 /**
  * Show a native OS notification for an incoming message when running under
  * Electron and the window is not in front of the user. Reuses `maybePlaySound`'s
- * gating (reconnect grace, DND, blocked author) plus a window-focus gate and the
- * user's notification level (`badgeMode`).
+ * gating (reconnect grace, DND, blocked author) plus a window-focus gate.
+ * Whether the message should notify at all (level, mutes, mentions) is
+ * decided by the caller with notify/rules.ts; this only shows it.
  *
  * It intentionally omits `maybePlaySound`'s `isPrimaryTab` cross-tab guard:
  * notifications are gated to Electron (single-window), so the window-focus gate
@@ -188,11 +188,6 @@ export function maybeShowDesktopNotification(
 
   // Blocked author.
   if (useBlockStore.getState().isBlocked(args.authorId)) return;
-
-  // Notification level — reuse the existing badge preference.
-  const { badgeMode } = useNotificationSettingsStore.getState();
-  if (badgeMode === 'off') return;
-  if (badgeMode === 'mentions_dms' && !args.isMention && !args.isDM) return;
 
   const senderName = resolveSenderName(args.authorId, args.channelId);
   const { channelName, groupName } = resolveLocation(

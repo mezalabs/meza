@@ -2,6 +2,7 @@ syntax = "proto3";
 package meza.v1;
 
 import "meza/v1/models.proto";
+import "meza/v1/notification.proto";
 import "meza/v1/presence.proto";
 import "google/protobuf/timestamp.proto";
 
@@ -537,6 +538,7 @@ message Event {
     ServerUpdateEvent server_update = 62;
     UserUpdateEvent user_update = 63;
     SpaceUpdateEvent space_update = 64;
+    NotificationPreferenceUpdateEvent notification_preference_update = 65;
   }
 }
 
@@ -597,6 +599,7 @@ enum EventType {
   EVENT_TYPE_SERVER_UPDATE = 53;
   EVENT_TYPE_USER_UPDATE = 54;
   EVENT_TYPE_SPACE_UPDATE = 55;
+  EVENT_TYPE_NOTIFICATION_PREFERENCE_UPDATE = 56;
 }
 
 message MessageDeleteEvent {

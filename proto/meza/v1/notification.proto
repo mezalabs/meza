@@ -1,10 +1,13 @@
 syntax = "proto3";
 package meza.v1;
 
+import "google/protobuf/timestamp.proto";
+
 service NotificationService {
   // Get user's notification preferences.
   rpc GetNotificationPreferences(GetNotificationPreferencesRequest) returns (GetNotificationPreferencesResponse);
-  // Update notification preference for a scope.
+  // Update notification preference for a scope. Only the fields that are set
+  // change; the rest keep their stored values.
   rpc UpdateNotificationPreference(UpdateNotificationPreferenceRequest) returns (UpdateNotificationPreferenceResponse);
   // Get VAPID public key for Web Push subscription.
   rpc GetVAPIDPublicKey(GetVAPIDPublicKeyRequest) returns (GetVAPIDPublicKeyResponse);
@@ -16,19 +19,47 @@ message GetNotificationPreferencesResponse {
   repeated NotificationPreference preferences = 1;
 }
 
+// One user's settings for one scope. The level comes from the most specific
+// scope that sets one: channel > category > server > global, and "all" when
+// none does. A mute on a channel, its category or its server silences it,
+// except for a direct @mention of the user while the level is not "nothing".
 message NotificationPreference {
-  string scope_type = 1;  // "global", "server", "channel"
-  string scope_id = 2;
-  string level = 3;       // "all", "mentions_only", "nothing"
+  string scope_type = 1;  // "global", "server", "category", "channel" (DMs are channels)
+  string scope_id = 2;    // empty for global
+  string level = 3;       // "all", "mentions_only", "nothing", or "" to inherit
+  // Not valid on the global scope.
+  bool muted = 4;
+  // When the mute ends. Unset while muted means "until I turn it back on".
+  google.protobuf.Timestamp mute_ends_at = 5;
+  // Server scope only.
+  bool suppress_everyone = 6;
+  bool suppress_roles = 7;
+  bool mobile_push = 8;   // true unless the user turned it off
 }
 
 message UpdateNotificationPreferenceRequest {
   string scope_type = 1;
   string scope_id = 2;
-  string level = 3;
+  // "" clears the scope's own level so it inherits.
+  optional string level = 3;
+  optional bool muted = 4;
+  // Read only when muted is set to true; unset means indefinitely.
+  google.protobuf.Timestamp mute_ends_at = 5;
+  optional bool suppress_everyone = 6;
+  optional bool suppress_roles = 7;
+  optional bool mobile_push = 8;
 }
 
-message UpdateNotificationPreferenceResponse {}
+message UpdateNotificationPreferenceResponse {
+  // The scope's settings after the update. Defaults when the row was removed.
+  NotificationPreference preference = 1;
+}
+
+// Sent to the user's own clients when one of their preferences changes, so
+// every device stays in step.
+message NotificationPreferenceUpdateEvent {
+  NotificationPreference preference = 1;
+}
 
 message GetVAPIDPublicKeyRequest {}
 

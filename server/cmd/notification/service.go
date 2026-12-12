@@ -18,9 +18,9 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	v1 "github.com/mezalabs/meza/gen/meza/v1"
-	"github.com/mezalabs/meza/internal/auth"
 	"github.com/mezalabs/meza/internal/config"
 	"github.com/mezalabs/meza/internal/models"
+	"github.com/mezalabs/meza/internal/notifyprefs"
 	"github.com/mezalabs/meza/internal/store"
 	"github.com/mezalabs/meza/internal/subjects"
 )
@@ -67,10 +67,33 @@ type userResolver interface {
 	GetUserDisplayName(ctx context.Context, userID string) (displayName, username string, err error)
 }
 
+// channelGroupGetter is the slice of ChannelGroupStorer the preference RPCs
+// need to check that a category belongs to a server the caller is in.
+type channelGroupGetter interface {
+	GetChannelGroup(ctx context.Context, groupID string) (*models.ChannelGroup, error)
+}
+
+// recipientStore answers who a server channel message can reach. Implemented
+// by *store.ChatStore; kept off ChatStorer so other services' mocks need not
+// grow.
+type recipientStore interface {
+	// ListChannelAudienceUserIDs returns the members who can see a server
+	// channel: every member for a public channel; channel members and the
+	// owner for a private one (the rule GetUserChannels applies).
+	ListChannelAudienceUserIDs(ctx context.Context, channelID string) ([]string, error)
+	// ListUserIDsWithAnyRole returns which of userIDs hold at least one of
+	// roleIDs in serverID.
+	ListUserIDsWithAnyRole(ctx context.Context, serverID string, roleIDs, userIDs []string) ([]string, error)
+}
+
+var _ recipientStore = (*store.ChatStore)(nil)
+
 type notificationService struct {
 	deviceStore store.DeviceStorer
 	prefStore   store.NotificationPreferenceStorer
 	chatStore   store.ChatStorer
+	groupStore  channelGroupGetter
+	recipients  recipientStore
 	userStore   userResolver
 	rdb         *redis.Client
 	nc          *nats.Conn
@@ -81,12 +104,18 @@ type notificationService struct {
 	// production, where dispatchPush falls through to sendPush; tests set it to
 	// record per-device dispatch without a real push transport.
 	pushSender func(ctx context.Context, device *models.Device, t pushTrigger) error
+
+	// publish sends a NATS message. Nil in production, where s.nc is used;
+	// tests set it to capture events.
+	publish func(subject string, data []byte)
 }
 
 func newNotificationService(
 	deviceStore store.DeviceStorer,
 	prefStore store.NotificationPreferenceStorer,
 	chatStore store.ChatStorer,
+	groupStore channelGroupGetter,
+	recipients recipientStore,
 	userStore userResolver,
 	rdb *redis.Client,
 	nc *nats.Conn,
@@ -97,6 +126,8 @@ func newNotificationService(
 		deviceStore: deviceStore,
 		prefStore:   prefStore,
 		chatStore:   chatStore,
+		groupStore:  groupStore,
+		recipients:  recipients,
 		userStore:   userStore,
 		rdb:         rdb,
 		nc:          nc,
@@ -106,89 +137,6 @@ func newNotificationService(
 }
 
 // --- ConnectRPC handlers ---
-
-func (s *notificationService) GetNotificationPreferences(
-	ctx context.Context,
-	req *connect.Request[v1.GetNotificationPreferencesRequest],
-) (*connect.Response[v1.GetNotificationPreferencesResponse], error) {
-	userID, ok := auth.UserIDFromContext(ctx)
-	if !ok {
-		return nil, connect.NewError(connect.CodeUnauthenticated, fmt.Errorf("not authenticated"))
-	}
-
-	prefs, err := s.prefStore.GetPreferences(ctx, userID)
-	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("get preferences: %w", err))
-	}
-
-	pbPrefs := make([]*v1.NotificationPreference, len(prefs))
-	for i, p := range prefs {
-		pbPrefs[i] = &v1.NotificationPreference{
-			ScopeType: p.ScopeType,
-			ScopeId:   p.ScopeID,
-			Level:     p.Level,
-		}
-	}
-
-	return connect.NewResponse(&v1.GetNotificationPreferencesResponse{
-		Preferences: pbPrefs,
-	}), nil
-}
-
-func (s *notificationService) UpdateNotificationPreference(
-	ctx context.Context,
-	req *connect.Request[v1.UpdateNotificationPreferenceRequest],
-) (*connect.Response[v1.UpdateNotificationPreferenceResponse], error) {
-	userID, ok := auth.UserIDFromContext(ctx)
-	if !ok {
-		return nil, connect.NewError(connect.CodeUnauthenticated, fmt.Errorf("not authenticated"))
-	}
-
-	msg := req.Msg
-	// Validate scope_type.
-	switch msg.ScopeType {
-	case "global", "server", "channel":
-	default:
-		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("invalid scope_type %q", msg.ScopeType))
-	}
-	// Validate level.
-	switch msg.Level {
-	case "all", "mentions_only", "nothing":
-	default:
-		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("invalid level %q", msg.Level))
-	}
-
-	// Verify membership for server/channel scopes.
-	if msg.ScopeType == "server" && msg.ScopeId != "" {
-		if _, err := s.chatStore.GetMember(ctx, userID, msg.ScopeId); err != nil {
-			return nil, connect.NewError(connect.CodeNotFound, fmt.Errorf("not a member of this server"))
-		}
-	}
-	if msg.ScopeType == "channel" && msg.ScopeId != "" {
-		if _, _, err := s.chatStore.GetChannelAndCheckMembership(ctx, msg.ScopeId, userID); err != nil {
-			return nil, connect.NewError(connect.CodeNotFound, fmt.Errorf("channel not found"))
-		}
-	}
-
-	// "all" at global scope is the default — delete the preference instead of storing it.
-	if msg.ScopeType == "global" && msg.Level == "all" {
-		if err := s.prefStore.DeletePreference(ctx, userID, msg.ScopeType, msg.ScopeId); err != nil {
-			return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("delete preference: %w", err))
-		}
-		return connect.NewResponse(&v1.UpdateNotificationPreferenceResponse{}), nil
-	}
-
-	pref := &models.NotificationPreference{
-		UserID:    userID,
-		ScopeType: msg.ScopeType,
-		ScopeID:   msg.ScopeId,
-		Level:     msg.Level,
-	}
-	if err := s.prefStore.UpsertPreference(ctx, pref); err != nil {
-		return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("upsert preference: %w", err))
-	}
-	return connect.NewResponse(&v1.UpdateNotificationPreferenceResponse{}), nil
-}
 
 func (s *notificationService) GetVAPIDPublicKey(
 	ctx context.Context,
@@ -379,8 +327,29 @@ func (s *notificationService) handleChannelEvent(ctx context.Context, msg *nats.
 		if senderName != "" {
 			title = senderName + " (DM)"
 		}
+		recipients := make([]string, 0, len(participantIDs))
 		for _, uid := range participantIDs {
-			if uid == senderID {
+			if uid != senderID {
+				recipients = append(recipients, uid)
+			}
+		}
+		if len(recipients) == 0 {
+			return
+		}
+		scoped, err := s.prefStore.GetScopedPreferencesForUsers(ctx, recipients, "", "", channelID)
+		if err != nil {
+			slog.Error("get dm notification preferences", "err", err, "channel", channelID)
+			return
+		}
+		mentioned := make(map[string]struct{}, len(mc.MessageCreate.MentionedUserIds))
+		for _, uid := range mc.MessageCreate.MentionedUserIds {
+			mentioned[uid] = struct{}{}
+		}
+		now := time.Now()
+		for _, uid := range recipients {
+			_, direct := mentioned[uid]
+			d := notifyprefs.Decide(resolveFor(scoped, uid, now), notifyprefs.Message{IsDM: true, DirectMention: direct})
+			if !d.Notify {
 				continue
 			}
 			s.notifyOfflineDevices(ctx, uid, pushTrigger{
@@ -398,11 +367,11 @@ func (s *notificationService) handleChannelEvent(ctx context.Context, msg *nats.
 
 	// --- Server channel path: batch queries + async @everyone ---
 
-	// Use the lighter ListMemberUserIDs query (SELECT user_id FROM members)
-	// instead of the heavy ListChannelMembers JOIN with users/roles.
-	memberIDs, err := s.chatStore.ListMemberUserIDs(ctx, serverID)
+	// Only members who can see the channel: a private channel's name and
+	// activity must not reach the rest of the server through a push.
+	memberIDs, err := s.recipients.ListChannelAudienceUserIDs(ctx, channelID)
 	if err != nil {
-		slog.Error("list member user IDs", "err", err, "server", serverID)
+		slog.Error("list channel audience", "err", err, "channel", channelID)
 		return
 	}
 
@@ -456,22 +425,46 @@ func (s *notificationService) handleChannelEvent(ctx context.Context, msg *nats.
 		ServerID:    serverID,
 		ChannelName: channelName,
 	}
+	sm := serverMessage{
+		categoryID: channel.ChannelGroupID,
+		mentioned:  mentionedSet,
+		everyone:   mentionEveryone,
+		roleIDs:    mc.MessageCreate.MentionedRoleIds,
+	}
 
 	// For @everyone mentions, dispatch asynchronously with bounded concurrency
 	// so the NATS handler is not blocked during large fan-outs.
 	if mentionEveryone {
-		go s.processEveryoneMention(ctx, targetIDs, mentionedSet, base)
+		go s.processEveryoneMention(ctx, targetIDs, sm, base)
 		return
 	}
 
 	// Non-@everyone: batch the preference query and notify.
-	s.processServerNotifications(ctx, targetIDs, mentionedSet, false, base)
+	s.processServerNotifications(ctx, targetIDs, sm, base)
+}
+
+// serverMessage is what the notification rules need to know about a server
+// channel message, beyond the push trigger itself.
+type serverMessage struct {
+	categoryID string              // the channel's category, "" when uncategorised
+	mentioned  map[string]struct{} // users mentioned by name
+	everyone   bool                // @everyone, after the per-server rate limit
+	roleIDs    []string            // mentioned roles
+}
+
+// resolveFor resolves one user's settings; users with no rows get defaults.
+func resolveFor(scoped map[string]*notifyprefs.Scoped, userID string, now time.Time) notifyprefs.Resolved {
+	var sc notifyprefs.Scoped
+	if p := scoped[userID]; p != nil {
+		sc = *p
+	}
+	return notifyprefs.Resolve(sc, now)
 }
 
 // processEveryoneMention handles @everyone fan-out asynchronously with
 // bounded concurrency, processing users in batches to avoid overwhelming
 // the database and Redis.
-func (s *notificationService) processEveryoneMention(ctx context.Context, targetIDs []string, mentionedSet map[string]struct{}, base pushTrigger) {
+func (s *notificationService) processEveryoneMention(ctx context.Context, targetIDs []string, sm serverMessage, base pushTrigger) {
 	sem := make(chan struct{}, everyoneConcurrency)
 	var wg sync.WaitGroup
 
@@ -487,7 +480,7 @@ func (s *notificationService) processEveryoneMention(ctx context.Context, target
 		go func(batch []string) {
 			defer wg.Done()
 			defer func() { <-sem }() // Release semaphore slot.
-			s.processServerNotifications(ctx, batch, mentionedSet, true, base)
+			s.processServerNotifications(ctx, batch, sm, base)
 		}(batch)
 	}
 
@@ -499,7 +492,7 @@ func (s *notificationService) processEveryoneMention(ctx context.Context, target
 // dispatches push notifications, using Redis pipelining for device lookups
 // and throttle checks. The base trigger carries Kind/SenderID/MessageID/
 // ServerID/ChannelID; per-user mention status is layered on top.
-func (s *notificationService) processServerNotifications(ctx context.Context, userIDs []string, mentionedSet map[string]struct{}, mentionEveryone bool, base pushTrigger) {
+func (s *notificationService) processServerNotifications(ctx context.Context, userIDs []string, sm serverMessage, base pushTrigger) {
 	channelID := base.ChannelID
 	serverID := base.ServerID
 	if len(userIDs) == 0 {
@@ -507,42 +500,50 @@ func (s *notificationService) processServerNotifications(ctx context.Context, us
 	}
 
 	// Single batch query for all user preferences instead of per-user queries.
-	levels, err := s.prefStore.GetEffectiveLevelsForUsers(ctx, userIDs, serverID, channelID)
+	scoped, err := s.prefStore.GetScopedPreferencesForUsers(ctx, userIDs, serverID, sm.categoryID, channelID)
 	if err != nil {
-		slog.Error("get effective levels batch", "err", err, "server", serverID)
+		slog.Error("get notification preferences batch", "err", err, "server", serverID)
 		return
 	}
 
-	// Classify each user into their push kind based on preference and mention status.
+	// Who among the recipients holds a mentioned role. One query, and only
+	// when the message mentions roles at all.
+	var roleHolders map[string]struct{}
+	if len(sm.roleIDs) > 0 {
+		ids, err := s.recipients.ListUserIDsWithAnyRole(ctx, serverID, sm.roleIDs, userIDs)
+		if err != nil {
+			// Degrade to treating role mentions as plain messages rather than
+			// dropping the whole fan-out.
+			slog.Error("list users with mentioned roles", "err", err, "server", serverID)
+		}
+		roleHolders = make(map[string]struct{}, len(ids))
+		for _, id := range ids {
+			roleHolders[id] = struct{}{}
+		}
+	}
+
+	// Classify each user by level, mute and mention (see notifyprefs.Decide).
 	type pushTarget struct {
-		userID    string
-		isMention bool // True for both explicit @mention and @everyone targets.
+		userID     string
+		isMention  bool // Counts as a mention after the suppress flags.
+		mobilePush bool // The server's "Mobile push notifications" switch.
 	}
 	var targets []pushTarget
+	now := time.Now()
 
 	for _, uid := range userIDs {
-		level := levels[uid]
-
-		if level == "nothing" {
+		r := resolveFor(scoped, uid, now)
+		_, direct := sm.mentioned[uid]
+		_, role := roleHolders[uid]
+		d := notifyprefs.Decide(r, notifyprefs.Message{
+			DirectMention: direct,
+			Everyone:      sm.everyone,
+			RoleMention:   role,
+		})
+		if !d.Notify {
 			continue
 		}
-
-		_, isMentioned := mentionedSet[uid]
-
-		if level == "mentions_only" {
-			if !isMentioned && !mentionEveryone {
-				continue
-			}
-			targets = append(targets, pushTarget{userID: uid, isMention: true})
-			continue
-		}
-
-		// level == "all": always notify.
-		if isMentioned || mentionEveryone {
-			targets = append(targets, pushTarget{userID: uid, isMention: true})
-		} else {
-			targets = append(targets, pushTarget{userID: uid, isMention: false})
-		}
+		targets = append(targets, pushTarget{userID: uid, isMention: d.Mention, mobilePush: r.MobilePush})
 	}
 
 	if len(targets) == 0 {
@@ -592,9 +593,13 @@ func (s *notificationService) processServerNotifications(ctx context.Context, us
 
 		var offline []*models.Device
 		for _, device := range devices {
-			if !connectedSet[device.ID] {
-				offline = append(offline, device)
+			if connectedSet[device.ID] {
+				continue
 			}
+			if !t.mobilePush && notifyprefs.MobilePlatform(device.Platform) {
+				continue
+			}
+			offline = append(offline, device)
 		}
 		if len(offline) == 0 {
 			continue

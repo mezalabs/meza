@@ -4,13 +4,15 @@
 
 import type { GenFile, GenMessage, GenService } from "@bufbuild/protobuf/codegenv2";
 import { fileDesc, messageDesc, serviceDesc } from "@bufbuild/protobuf/codegenv2";
+import type { Timestamp } from "@bufbuild/protobuf/wkt";
+import { file_google_protobuf_timestamp } from "@bufbuild/protobuf/wkt";
 import type { Message } from "@bufbuild/protobuf";
 
 /**
  * Describes the file meza/v1/notification.proto.
  */
 export const file_meza_v1_notification: GenFile = /*@__PURE__*/
-  fileDesc("ChptZXphL3YxL25vdGlmaWNhdGlvbi5wcm90bxIHbWV6YS52MSIjCiFHZXROb3RpZmljYXRpb25QcmVmZXJlbmNlc1JlcXVlc3QiWgoiR2V0Tm90aWZpY2F0aW9uUHJlZmVyZW5jZXNSZXNwb25zZRI0CgtwcmVmZXJlbmNlcxgBIAMoCzIfLm1lemEudjEuTm90aWZpY2F0aW9uUHJlZmVyZW5jZSJNChZOb3RpZmljYXRpb25QcmVmZXJlbmNlEhIKCnNjb3BlX3R5cGUYASABKAkSEAoIc2NvcGVfaWQYAiABKAkSDQoFbGV2ZWwYAyABKAkiWgojVXBkYXRlTm90aWZpY2F0aW9uUHJlZmVyZW5jZVJlcXVlc3QSEgoKc2NvcGVfdHlwZRgBIAEoCRIQCghzY29wZV9pZBgCIAEoCRINCgVsZXZlbBgDIAEoCSImCiRVcGRhdGVOb3RpZmljYXRpb25QcmVmZXJlbmNlUmVzcG9uc2UiGgoYR2V0VkFQSURQdWJsaWNLZXlSZXF1ZXN0Ii8KGUdldFZBUElEUHVibGljS2V5UmVzcG9uc2USEgoKcHVibGljX2tleRgBIAEoCTLlAgoTTm90aWZpY2F0aW9uU2VydmljZRJ1ChpHZXROb3RpZmljYXRpb25QcmVmZXJlbmNlcxIqLm1lemEudjEuR2V0Tm90aWZpY2F0aW9uUHJlZmVyZW5jZXNSZXF1ZXN0GisubWV6YS52MS5HZXROb3RpZmljYXRpb25QcmVmZXJlbmNlc1Jlc3BvbnNlEnsKHFVwZGF0ZU5vdGlmaWNhdGlvblByZWZlcmVuY2USLC5tZXphLnYxLlVwZGF0ZU5vdGlmaWNhdGlvblByZWZlcmVuY2VSZXF1ZXN0Gi0ubWV6YS52MS5VcGRhdGVOb3RpZmljYXRpb25QcmVmZXJlbmNlUmVzcG9uc2USWgoRR2V0VkFQSURQdWJsaWNLZXkSIS5tZXphLnYxLkdldFZBUElEUHVibGljS2V5UmVxdWVzdBoiLm1lemEudjEuR2V0VkFQSURQdWJsaWNLZXlSZXNwb25zZUKKAQoLY29tLm1lemEudjFCEU5vdGlmaWNhdGlvblByb3RvUAFaK2dpdGh1Yi5jb20vbWV6YWxhYnMvbWV6YS9nZW4vbWV6YS92MTttZXphdjGiAgNNWFiqAgdNZXphLlYxygIHTWV6YVxWMeICE01lemFcVjFcR1BCTWV0YWRhdGHqAghNZXphOjpWMWIGcHJvdG8z");
+  fileDesc("ChptZXphL3YxL25vdGlmaWNhdGlvbi5wcm90bxIHbWV6YS52MSIjCiFHZXROb3RpZmljYXRpb25QcmVmZXJlbmNlc1JlcXVlc3QiWgoiR2V0Tm90aWZpY2F0aW9uUHJlZmVyZW5jZXNSZXNwb25zZRI0CgtwcmVmZXJlbmNlcxgBIAMoCzIfLm1lemEudjEuTm90aWZpY2F0aW9uUHJlZmVyZW5jZSLWAQoWTm90aWZpY2F0aW9uUHJlZmVyZW5jZRISCgpzY29wZV90eXBlGAEgASgJEhAKCHNjb3BlX2lkGAIgASgJEg0KBWxldmVsGAMgASgJEg0KBW11dGVkGAQgASgIEjAKDG11dGVfZW5kc19hdBgFIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASGQoRc3VwcHJlc3NfZXZlcnlvbmUYBiABKAgSFgoOc3VwcHJlc3Nfcm9sZXMYByABKAgSEwoLbW9iaWxlX3B1c2gYCCABKAgiyQIKI1VwZGF0ZU5vdGlmaWNhdGlvblByZWZlcmVuY2VSZXF1ZXN0EhIKCnNjb3BlX3R5cGUYASABKAkSEAoIc2NvcGVfaWQYAiABKAkSEgoFbGV2ZWwYAyABKAlIAIgBARISCgVtdXRlZBgEIAEoCEgBiAEBEjAKDG11dGVfZW5kc19hdBgFIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASHgoRc3VwcHJlc3NfZXZlcnlvbmUYBiABKAhIAogBARIbCg5zdXBwcmVzc19yb2xlcxgHIAEoCEgDiAEBEhgKC21vYmlsZV9wdXNoGAggASgISASIAQFCCAoGX2xldmVsQggKBl9tdXRlZEIUChJfc3VwcHJlc3NfZXZlcnlvbmVCEQoPX3N1cHByZXNzX3JvbGVzQg4KDF9tb2JpbGVfcHVzaCJbCiRVcGRhdGVOb3RpZmljYXRpb25QcmVmZXJlbmNlUmVzcG9uc2USMwoKcHJlZmVyZW5jZRgBIAEoCzIfLm1lemEudjEuTm90aWZpY2F0aW9uUHJlZmVyZW5jZSJYCiFOb3RpZmljYXRpb25QcmVmZXJlbmNlVXBkYXRlRXZlbnQSMwoKcHJlZmVyZW5jZRgBIAEoCzIfLm1lemEudjEuTm90aWZpY2F0aW9uUHJlZmVyZW5jZSIaChhHZXRWQVBJRFB1YmxpY0tleVJlcXVlc3QiLwoZR2V0VkFQSURQdWJsaWNLZXlSZXNwb25zZRISCgpwdWJsaWNfa2V5GAEgASgJMuUCChNOb3RpZmljYXRpb25TZXJ2aWNlEnUKGkdldE5vdGlmaWNhdGlvblByZWZlcmVuY2VzEioubWV6YS52MS5HZXROb3RpZmljYXRpb25QcmVmZXJlbmNlc1JlcXVlc3QaKy5tZXphLnYxLkdldE5vdGlmaWNhdGlvblByZWZlcmVuY2VzUmVzcG9uc2USewocVXBkYXRlTm90aWZpY2F0aW9uUHJlZmVyZW5jZRIsLm1lemEudjEuVXBkYXRlTm90aWZpY2F0aW9uUHJlZmVyZW5jZVJlcXVlc3QaLS5tZXphLnYxLlVwZGF0ZU5vdGlmaWNhdGlvblByZWZlcmVuY2VSZXNwb25zZRJaChFHZXRWQVBJRFB1YmxpY0tleRIhLm1lemEudjEuR2V0VkFQSURQdWJsaWNLZXlSZXF1ZXN0GiIubWV6YS52MS5HZXRWQVBJRFB1YmxpY0tleVJlc3BvbnNlQooBCgtjb20ubWV6YS52MUIRTm90aWZpY2F0aW9uUHJvdG9QAVorZ2l0aHViLmNvbS9tZXphbGFicy9tZXphL2dlbi9tZXphL3YxO21lemF2MaICA01YWKoCB01lemEuVjHKAgdNZXphXFYx4gITTWV6YVxWMVxHUEJNZXRhZGF0YeoCCE1lemE6OlYxYgZwcm90bzM", [file_google_protobuf_timestamp]);
 
 /**
  * @generated from message meza.v1.GetNotificationPreferencesRequest
@@ -43,27 +45,67 @@ export const GetNotificationPreferencesResponseSchema: GenMessage<GetNotificatio
   messageDesc(file_meza_v1_notification, 1);
 
 /**
+ * One user's settings for one scope. The level comes from the most specific
+ * scope that sets one: channel > category > server > global, and "all" when
+ * none does. A mute on a channel, its category or its server silences it,
+ * except for a direct @mention of the user while the level is not "nothing".
+ *
  * @generated from message meza.v1.NotificationPreference
  */
 export type NotificationPreference = Message<"meza.v1.NotificationPreference"> & {
   /**
-   * "global", "server", "channel"
+   * "global", "server", "category", "channel" (DMs are channels)
    *
    * @generated from field: string scope_type = 1;
    */
   scopeType: string;
 
   /**
+   * empty for global
+   *
    * @generated from field: string scope_id = 2;
    */
   scopeId: string;
 
   /**
-   * "all", "mentions_only", "nothing"
+   * "all", "mentions_only", "nothing", or "" to inherit
    *
    * @generated from field: string level = 3;
    */
   level: string;
+
+  /**
+   * Not valid on the global scope.
+   *
+   * @generated from field: bool muted = 4;
+   */
+  muted: boolean;
+
+  /**
+   * When the mute ends. Unset while muted means "until I turn it back on".
+   *
+   * @generated from field: google.protobuf.Timestamp mute_ends_at = 5;
+   */
+  muteEndsAt?: Timestamp | undefined;
+
+  /**
+   * Server scope only.
+   *
+   * @generated from field: bool suppress_everyone = 6;
+   */
+  suppressEveryone: boolean;
+
+  /**
+   * @generated from field: bool suppress_roles = 7;
+   */
+  suppressRoles: boolean;
+
+  /**
+   * true unless the user turned it off
+   *
+   * @generated from field: bool mobile_push = 8;
+   */
+  mobilePush: boolean;
 };
 
 /**
@@ -88,9 +130,38 @@ export type UpdateNotificationPreferenceRequest = Message<"meza.v1.UpdateNotific
   scopeId: string;
 
   /**
-   * @generated from field: string level = 3;
+   * "" clears the scope's own level so it inherits.
+   *
+   * @generated from field: optional string level = 3;
    */
-  level: string;
+  level?: string | undefined;
+
+  /**
+   * @generated from field: optional bool muted = 4;
+   */
+  muted?: boolean | undefined;
+
+  /**
+   * Read only when muted is set to true; unset means indefinitely.
+   *
+   * @generated from field: google.protobuf.Timestamp mute_ends_at = 5;
+   */
+  muteEndsAt?: Timestamp | undefined;
+
+  /**
+   * @generated from field: optional bool suppress_everyone = 6;
+   */
+  suppressEveryone?: boolean | undefined;
+
+  /**
+   * @generated from field: optional bool suppress_roles = 7;
+   */
+  suppressRoles?: boolean | undefined;
+
+  /**
+   * @generated from field: optional bool mobile_push = 8;
+   */
+  mobilePush?: boolean | undefined;
 };
 
 /**
@@ -104,6 +175,12 @@ export const UpdateNotificationPreferenceRequestSchema: GenMessage<UpdateNotific
  * @generated from message meza.v1.UpdateNotificationPreferenceResponse
  */
 export type UpdateNotificationPreferenceResponse = Message<"meza.v1.UpdateNotificationPreferenceResponse"> & {
+  /**
+   * The scope's settings after the update. Defaults when the row was removed.
+   *
+   * @generated from field: meza.v1.NotificationPreference preference = 1;
+   */
+  preference?: NotificationPreference | undefined;
 };
 
 /**
@@ -112,6 +189,26 @@ export type UpdateNotificationPreferenceResponse = Message<"meza.v1.UpdateNotifi
  */
 export const UpdateNotificationPreferenceResponseSchema: GenMessage<UpdateNotificationPreferenceResponse> = /*@__PURE__*/
   messageDesc(file_meza_v1_notification, 4);
+
+/**
+ * Sent to the user's own clients when one of their preferences changes, so
+ * every device stays in step.
+ *
+ * @generated from message meza.v1.NotificationPreferenceUpdateEvent
+ */
+export type NotificationPreferenceUpdateEvent = Message<"meza.v1.NotificationPreferenceUpdateEvent"> & {
+  /**
+   * @generated from field: meza.v1.NotificationPreference preference = 1;
+   */
+  preference?: NotificationPreference | undefined;
+};
+
+/**
+ * Describes the message meza.v1.NotificationPreferenceUpdateEvent.
+ * Use `create(NotificationPreferenceUpdateEventSchema)` to create a new message.
+ */
+export const NotificationPreferenceUpdateEventSchema: GenMessage<NotificationPreferenceUpdateEvent> = /*@__PURE__*/
+  messageDesc(file_meza_v1_notification, 5);
 
 /**
  * @generated from message meza.v1.GetVAPIDPublicKeyRequest
@@ -124,7 +221,7 @@ export type GetVAPIDPublicKeyRequest = Message<"meza.v1.GetVAPIDPublicKeyRequest
  * Use `create(GetVAPIDPublicKeyRequestSchema)` to create a new message.
  */
 export const GetVAPIDPublicKeyRequestSchema: GenMessage<GetVAPIDPublicKeyRequest> = /*@__PURE__*/
-  messageDesc(file_meza_v1_notification, 5);
+  messageDesc(file_meza_v1_notification, 6);
 
 /**
  * @generated from message meza.v1.GetVAPIDPublicKeyResponse
@@ -141,7 +238,7 @@ export type GetVAPIDPublicKeyResponse = Message<"meza.v1.GetVAPIDPublicKeyRespon
  * Use `create(GetVAPIDPublicKeyResponseSchema)` to create a new message.
  */
 export const GetVAPIDPublicKeyResponseSchema: GenMessage<GetVAPIDPublicKeyResponse> = /*@__PURE__*/
-  messageDesc(file_meza_v1_notification, 6);
+  messageDesc(file_meza_v1_notification, 7);
 
 /**
  * @generated from service meza.v1.NotificationService
@@ -158,7 +255,8 @@ export const NotificationService: GenService<{
     output: typeof GetNotificationPreferencesResponseSchema;
   },
   /**
-   * Update notification preference for a scope.
+   * Update notification preference for a scope. Only the fields that are set
+   * change; the rest keep their stored values.
    *
    * @generated from rpc meza.v1.NotificationService.UpdateNotificationPreference
    */

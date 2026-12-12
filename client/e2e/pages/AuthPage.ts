@@ -167,8 +167,13 @@ export class AuthPage {
       .getByPlaceholder('New password', { exact: true })
       .fill(newPassword);
     await this.page.getByPlaceholder('Confirm new password').fill(newPassword);
+    const serverList = serverListFetch(this.page);
     await this.page.getByRole('button', { name: /recover account/i }).click();
-    return this.confirmRecoveryPhrase();
+    const newPhrase = await this.confirmRecoveryPhrase();
+    // Recovery signs in: wait out the shell's startup navigation, or it
+    // replaces whatever the test opens next (such as Settings).
+    await settleStartup(this.page, serverList);
+    return newPhrase;
   }
 
   async expectError(text: string) {

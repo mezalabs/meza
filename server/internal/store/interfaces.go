@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/mezalabs/meza/internal/models"
+	"github.com/mezalabs/meza/internal/notifyprefs"
 	"github.com/mezalabs/meza/internal/permissions"
 	"github.com/jackc/pgx/v5"
 )
@@ -373,8 +374,8 @@ type DeviceStorer interface {
 // NotificationPreferenceStorer provides access to notification preference data in Postgres.
 type NotificationPreferenceStorer interface {
 	GetPreferences(ctx context.Context, userID string) ([]*models.NotificationPreference, error)
-	GetEffectiveLevel(ctx context.Context, userID, serverID, channelID string) (string, error)
-	GetEffectiveLevelsForUsers(ctx context.Context, userIDs []string, serverID, channelID string) (map[string]string, error)
+	GetPreference(ctx context.Context, userID, scopeType, scopeID string) (*models.NotificationPreference, error)
+	GetScopedPreferencesForUsers(ctx context.Context, userIDs []string, serverID, categoryID, channelID string) (map[string]*notifyprefs.Scoped, error)
 	UpsertPreference(ctx context.Context, pref *models.NotificationPreference) error
 	DeletePreference(ctx context.Context, userID, scopeType, scopeID string) error
 }

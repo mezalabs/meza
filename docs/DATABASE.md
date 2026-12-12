@@ -44,7 +44,7 @@ The canonical schema lives in `server/migrations/`. Key tables:
 | `audit_log` | Server moderation audit trail |
 | `user_blocks` | User block list |
 | `friendships` | Friend requests and accepted friendships |
-| `notification_preferences` | Per-scope (global/server/channel) notification levels |
+| `notification_preferences` | Per-scope (global/server/category/channel) notification level, mute with optional end time, and the server-only suppress @everyone / role mentions and mobile push flags |
 
 ---
 

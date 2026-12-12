@@ -48,7 +48,8 @@ const (
 type NotificationServiceClient interface {
 	// Get user's notification preferences.
 	GetNotificationPreferences(context.Context, *connect.Request[v1.GetNotificationPreferencesRequest]) (*connect.Response[v1.GetNotificationPreferencesResponse], error)
-	// Update notification preference for a scope.
+	// Update notification preference for a scope. Only the fields that are set
+	// change; the rest keep their stored values.
 	UpdateNotificationPreference(context.Context, *connect.Request[v1.UpdateNotificationPreferenceRequest]) (*connect.Response[v1.UpdateNotificationPreferenceResponse], error)
 	// Get VAPID public key for Web Push subscription.
 	GetVAPIDPublicKey(context.Context, *connect.Request[v1.GetVAPIDPublicKeyRequest]) (*connect.Response[v1.GetVAPIDPublicKeyResponse], error)
@@ -112,7 +113,8 @@ func (c *notificationServiceClient) GetVAPIDPublicKey(ctx context.Context, req *
 type NotificationServiceHandler interface {
 	// Get user's notification preferences.
 	GetNotificationPreferences(context.Context, *connect.Request[v1.GetNotificationPreferencesRequest]) (*connect.Response[v1.GetNotificationPreferencesResponse], error)
-	// Update notification preference for a scope.
+	// Update notification preference for a scope. Only the fields that are set
+	// change; the rest keep their stored values.
 	UpdateNotificationPreference(context.Context, *connect.Request[v1.UpdateNotificationPreferenceRequest]) (*connect.Response[v1.UpdateNotificationPreferenceResponse], error)
 	// Get VAPID public key for Web Push subscription.
 	GetVAPIDPublicKey(context.Context, *connect.Request[v1.GetVAPIDPublicKeyRequest]) (*connect.Response[v1.GetVAPIDPublicKeyResponse], error)

@@ -235,21 +235,9 @@ describe('maybeShowDesktopNotification', () => {
     expect(show).not.toHaveBeenCalled();
   });
 
-  it('suppresses everything when badgeMode is off', () => {
+  it('ignores the app badge setting (levels decide upstream)', () => {
     useNotificationSettingsStore.setState({ badgeMode: 'off' });
-    maybeShowDesktopNotification(base);
-    expect(show).not.toHaveBeenCalled();
-  });
-
-  it('mentions_dms: suppresses a regular channel message', () => {
-    useNotificationSettingsStore.setState({ badgeMode: 'mentions_dms' });
     maybeShowDesktopNotification({ ...base, isDM: false, isMention: false });
-    expect(show).not.toHaveBeenCalled();
-  });
-
-  it('mentions_dms: still fires for a DM', () => {
-    useNotificationSettingsStore.setState({ badgeMode: 'mentions_dms' });
-    maybeShowDesktopNotification(base);
     expect(show).toHaveBeenCalledTimes(1);
   });
 

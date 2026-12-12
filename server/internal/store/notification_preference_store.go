@@ -4,10 +4,10 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/mezalabs/meza/internal/models"
+	"github.com/mezalabs/meza/internal/notifyprefs"
 )
 
 // NotificationPreferenceStore implements NotificationPreferenceStorer using PostgreSQL.
@@ -20,12 +20,28 @@ func NewNotificationPreferenceStore(pool *pgxpool.Pool) *NotificationPreferenceS
 	return &NotificationPreferenceStore{pool: pool}
 }
 
+const notificationPreferenceColumns = `user_id, scope_type, scope_id, COALESCE(level, ''), muted, mute_ends_at,
+	suppress_everyone, suppress_roles, mobile_push, updated_at`
+
+type rowScanner interface {
+	Scan(dest ...any) error
+}
+
+func scanNotificationPreference(r rowScanner) (*models.NotificationPreference, error) {
+	var p models.NotificationPreference
+	if err := r.Scan(&p.UserID, &p.ScopeType, &p.ScopeID, &p.Level, &p.Muted, &p.MuteEndsAt,
+		&p.SuppressEveryone, &p.SuppressRoles, &p.MobilePush, &p.UpdatedAt); err != nil {
+		return nil, err
+	}
+	return &p, nil
+}
+
 func (s *NotificationPreferenceStore) GetPreferences(ctx context.Context, userID string) ([]*models.NotificationPreference, error) {
 	ctx, cancel := context.WithTimeout(ctx, defaultQueryTimeout)
 	defer cancel()
 
 	rows, err := s.pool.Query(ctx,
-		`SELECT user_id, scope_type, scope_id, level, updated_at
+		`SELECT `+notificationPreferenceColumns+`
 		 FROM notification_preferences WHERE user_id = $1`,
 		userID,
 	)
@@ -36,154 +52,109 @@ func (s *NotificationPreferenceStore) GetPreferences(ctx context.Context, userID
 
 	var prefs []*models.NotificationPreference
 	for rows.Next() {
-		var p models.NotificationPreference
-		if err := rows.Scan(&p.UserID, &p.ScopeType, &p.ScopeID, &p.Level, &p.UpdatedAt); err != nil {
+		p, err := scanNotificationPreference(rows)
+		if err != nil {
 			return nil, fmt.Errorf("scan notification preference: %w", err)
 		}
-		prefs = append(prefs, &p)
+		prefs = append(prefs, p)
 	}
 	return prefs, rows.Err()
 }
 
-// GetEffectiveLevel returns the most specific notification level for a user
-// in a given server/channel context. Resolution order: channel > server > global.
-// Returns "all" if no preference is set.
-func (s *NotificationPreferenceStore) GetEffectiveLevel(ctx context.Context, userID, serverID, channelID string) (string, error) {
+// GetPreference returns one scope's row, or nil when the user has none.
+func (s *NotificationPreferenceStore) GetPreference(ctx context.Context, userID, scopeType, scopeID string) (*models.NotificationPreference, error) {
 	ctx, cancel := context.WithTimeout(ctx, defaultQueryTimeout)
 	defer cancel()
 
-	// Query all potentially matching preferences in one round-trip.
 	rows, err := s.pool.Query(ctx,
-		`SELECT scope_type, level FROM notification_preferences
-		 WHERE user_id = $1 AND (
-		   (scope_type = 'global' AND scope_id = '') OR
-		   (scope_type = 'server' AND scope_id = $2) OR
-		   (scope_type = 'channel' AND scope_id = $3)
-		 )`,
-		userID, serverID, channelID,
+		`SELECT `+notificationPreferenceColumns+`
+		 FROM notification_preferences WHERE user_id = $1 AND scope_type = $2 AND scope_id = $3`,
+		userID, scopeType, scopeID,
 	)
 	if err != nil {
-		return "all", fmt.Errorf("query effective level: %w", err)
+		return nil, fmt.Errorf("query notification preference: %w", err)
 	}
 	defer rows.Close()
-
-	var globalLevel, serverLevel, channelLevel string
-	for rows.Next() {
-		var scopeType, level string
-		if err := rows.Scan(&scopeType, &level); err != nil {
-			return "all", fmt.Errorf("scan effective level: %w", err)
-		}
-		switch scopeType {
-		case "channel":
-			channelLevel = level
-		case "server":
-			serverLevel = level
-		case "global":
-			globalLevel = level
-		}
+	if !rows.Next() {
+		return nil, rows.Err()
 	}
-	if err := rows.Err(); err != nil {
-		return "all", err
+	p, err := scanNotificationPreference(rows)
+	if err != nil {
+		return nil, fmt.Errorf("scan notification preference: %w", err)
 	}
-
-	// Most specific wins.
-	if channelLevel != "" {
-		return channelLevel, nil
-	}
-	if serverLevel != "" {
-		return serverLevel, nil
-	}
-	if globalLevel != "" {
-		return globalLevel, nil
-	}
-	return "all", nil
+	return p, nil
 }
 
-// GetEffectiveLevelsForUsers returns the effective notification level for
-// multiple users at once, using a single bulk query. Returns a map of
-// userID -> level (defaults to "all" for users with no preferences).
-func (s *NotificationPreferenceStore) GetEffectiveLevelsForUsers(ctx context.Context, userIDs []string, serverID, channelID string) (map[string]string, error) {
+// GetScopedPreferencesForUsers returns, for each user that has any, the rows
+// that apply to a message in channelID: global, plus server and category when
+// the channel has them. One query for the whole recipient list. Users with no
+// rows are absent from the map; notifyprefs.Resolve treats that as defaults.
+func (s *NotificationPreferenceStore) GetScopedPreferencesForUsers(ctx context.Context, userIDs []string, serverID, categoryID, channelID string) (map[string]*notifyprefs.Scoped, error) {
 	if len(userIDs) == 0 {
-		return map[string]string{}, nil
+		return map[string]*notifyprefs.Scoped{}, nil
 	}
 
 	ctx, cancel := context.WithTimeout(ctx, defaultQueryTimeout)
 	defer cancel()
 
+	// Empty server/category IDs (DMs, uncategorised channels) match nothing:
+	// no row has an empty scope_id outside the global scope.
 	rows, err := s.pool.Query(ctx,
-		`SELECT user_id, scope_type, level FROM notification_preferences
+		`SELECT `+notificationPreferenceColumns+`
+		 FROM notification_preferences
 		 WHERE user_id = ANY($1) AND (
 		   (scope_type = 'global' AND scope_id = '') OR
-		   (scope_type = 'server' AND scope_id = $2) OR
-		   (scope_type = 'channel' AND scope_id = $3)
+		   (scope_type = 'server' AND scope_id = $2 AND $2 <> '') OR
+		   (scope_type = 'category' AND scope_id = $3 AND $3 <> '') OR
+		   (scope_type = 'channel' AND scope_id = $4)
 		 )`,
-		userIDs, serverID, channelID,
+		userIDs, serverID, categoryID, channelID,
 	)
 	if err != nil {
-		return nil, fmt.Errorf("query effective levels for users: %w", err)
+		return nil, fmt.Errorf("query scoped notification preferences: %w", err)
 	}
 	defer rows.Close()
 
-	// Collect all preferences keyed by (userID, scopeType).
-	type userPrefs struct {
-		global, server, channel string
-	}
-	byUser := make(map[string]*userPrefs, len(userIDs))
+	result := make(map[string]*notifyprefs.Scoped)
 	for rows.Next() {
-		var uid, scopeType, level string
-		if err := rows.Scan(&uid, &scopeType, &level); err != nil {
-			return nil, fmt.Errorf("scan effective level: %w", err)
+		p, err := scanNotificationPreference(rows)
+		if err != nil {
+			return nil, fmt.Errorf("scan scoped notification preference: %w", err)
 		}
-		up, ok := byUser[uid]
-		if !ok {
-			up = &userPrefs{}
-			byUser[uid] = up
+		sc := result[p.UserID]
+		if sc == nil {
+			sc = &notifyprefs.Scoped{}
+			result[p.UserID] = sc
 		}
-		switch scopeType {
-		case "channel":
-			up.channel = level
-		case "server":
-			up.server = level
-		case "global":
-			up.global = level
-		}
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-
-	// Resolve: channel > server > global, default "all".
-	result := make(map[string]string, len(userIDs))
-	for _, uid := range userIDs {
-		up := byUser[uid]
-		if up == nil {
-			result[uid] = "all"
-			continue
-		}
-		switch {
-		case up.channel != "":
-			result[uid] = up.channel
-		case up.server != "":
-			result[uid] = up.server
-		case up.global != "":
-			result[uid] = up.global
-		default:
-			result[uid] = "all"
+		switch p.ScopeType {
+		case models.NotifyScopeGlobal:
+			sc.Global = p
+		case models.NotifyScopeServer:
+			sc.Server = p
+		case models.NotifyScopeCategory:
+			sc.Category = p
+		case models.NotifyScopeChannel:
+			sc.Channel = p
 		}
 	}
-	return result, nil
+	return result, rows.Err()
 }
 
+// UpsertPreference stores every field of the row, replacing what was there.
 func (s *NotificationPreferenceStore) UpsertPreference(ctx context.Context, pref *models.NotificationPreference) error {
 	ctx, cancel := context.WithTimeout(ctx, defaultQueryTimeout)
 	defer cancel()
 
 	_, err := s.pool.Exec(ctx,
-		`INSERT INTO notification_preferences (user_id, scope_type, scope_id, level, updated_at)
-		 VALUES ($1, $2, $3, $4, now())
+		`INSERT INTO notification_preferences
+		   (user_id, scope_type, scope_id, level, muted, mute_ends_at, suppress_everyone, suppress_roles, mobile_push, updated_at)
+		 VALUES ($1, $2, $3, NULLIF($4, ''), $5, $6, $7, $8, $9, now())
 		 ON CONFLICT (user_id, scope_type, scope_id)
-		 DO UPDATE SET level = EXCLUDED.level, updated_at = now()`,
-		pref.UserID, pref.ScopeType, pref.ScopeID, pref.Level,
+		 DO UPDATE SET level = EXCLUDED.level, muted = EXCLUDED.muted, mute_ends_at = EXCLUDED.mute_ends_at,
+		   suppress_everyone = EXCLUDED.suppress_everyone, suppress_roles = EXCLUDED.suppress_roles,
+		   mobile_push = EXCLUDED.mobile_push, updated_at = now()`,
+		pref.UserID, pref.ScopeType, pref.ScopeID, pref.Level, pref.Muted, pref.MuteEndsAt,
+		pref.SuppressEveryone, pref.SuppressRoles, pref.MobilePush,
 	)
 	if err != nil {
 		return fmt.Errorf("upsert notification preference: %w", err)
@@ -204,6 +175,3 @@ func (s *NotificationPreferenceStore) DeletePreference(ctx context.Context, user
 	}
 	return nil
 }
-
-// Ensure NotificationPreferenceStore does not accidentally skip the pgx.ErrNoRows import.
-var _ = pgx.ErrNoRows

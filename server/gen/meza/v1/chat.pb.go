@@ -76,11 +76,12 @@ const (
 	// 48 reserved (was EVENT_TYPE_MLS_GROUP_MESSAGE)
 	EventType_EVENT_TYPE_ROLES_REORDERED EventType = 49
 	// 50 reserved for future EVENT_TYPE_VOICE_ACTIVITY_UPDATE
-	EventType_EVENT_TYPE_KEY_REQUEST             EventType = 51
-	EventType_EVENT_TYPE_DEVICE_RECOVERY_REQUEST EventType = 52
-	EventType_EVENT_TYPE_SERVER_UPDATE           EventType = 53
-	EventType_EVENT_TYPE_USER_UPDATE             EventType = 54
-	EventType_EVENT_TYPE_SPACE_UPDATE            EventType = 55
+	EventType_EVENT_TYPE_KEY_REQUEST                    EventType = 51
+	EventType_EVENT_TYPE_DEVICE_RECOVERY_REQUEST        EventType = 52
+	EventType_EVENT_TYPE_SERVER_UPDATE                  EventType = 53
+	EventType_EVENT_TYPE_USER_UPDATE                    EventType = 54
+	EventType_EVENT_TYPE_SPACE_UPDATE                   EventType = 55
+	EventType_EVENT_TYPE_NOTIFICATION_PREFERENCE_UPDATE EventType = 56
 )
 
 // Enum value maps for EventType.
@@ -139,61 +140,63 @@ var (
 		53: "EVENT_TYPE_SERVER_UPDATE",
 		54: "EVENT_TYPE_USER_UPDATE",
 		55: "EVENT_TYPE_SPACE_UPDATE",
+		56: "EVENT_TYPE_NOTIFICATION_PREFERENCE_UPDATE",
 	}
 	EventType_value = map[string]int32{
-		"EVENT_TYPE_UNSPECIFIED":                0,
-		"EVENT_TYPE_MESSAGE_CREATE":             1,
-		"EVENT_TYPE_MESSAGE_UPDATE":             2,
-		"EVENT_TYPE_MESSAGE_DELETE":             3,
-		"EVENT_TYPE_CHANNEL_CREATE":             4,
-		"EVENT_TYPE_CHANNEL_UPDATE":             5,
-		"EVENT_TYPE_CHANNEL_DELETE":             6,
-		"EVENT_TYPE_MEMBER_JOIN":                7,
-		"EVENT_TYPE_MEMBER_UPDATE":              8,
-		"EVENT_TYPE_MEMBER_REMOVE":              9,
-		"EVENT_TYPE_TYPING_START":               10,
-		"EVENT_TYPE_PRESENCE_UPDATE":            11,
-		"EVENT_TYPE_ROLE_CREATE":                12,
-		"EVENT_TYPE_ROLE_UPDATE":                13,
-		"EVENT_TYPE_ROLE_DELETE":                14,
-		"EVENT_TYPE_EMOJI_CREATE":               15,
-		"EVENT_TYPE_EMOJI_UPDATE":               16,
-		"EVENT_TYPE_EMOJI_DELETE":               17,
-		"EVENT_TYPE_CHANNEL_MEMBER_ADD":         18,
-		"EVENT_TYPE_CHANNEL_MEMBER_REMOVE":      19,
-		"EVENT_TYPE_PIN_ADD":                    20,
-		"EVENT_TYPE_PIN_REMOVE":                 21,
-		"EVENT_TYPE_MESSAGE_BULK_DELETE":        22,
-		"EVENT_TYPE_SOUND_CREATE":               23,
-		"EVENT_TYPE_SOUND_UPDATE":               24,
-		"EVENT_TYPE_SOUND_DELETE":               25,
-		"EVENT_TYPE_REACTION_ADD":               26,
-		"EVENT_TYPE_REACTION_REMOVE":            27,
-		"EVENT_TYPE_READ_STATE_UPDATE":          28,
-		"EVENT_TYPE_EMBEDS_UPDATE":              29,
-		"EVENT_TYPE_CHANNEL_GROUP_CREATE":       30,
-		"EVENT_TYPE_CHANNEL_GROUP_UPDATE":       31,
-		"EVENT_TYPE_CHANNEL_GROUP_DELETE":       32,
-		"EVENT_TYPE_FEDERATION_REMOVED":         33,
-		"EVENT_TYPE_PERMISSION_OVERRIDE_UPDATE": 34,
-		"EVENT_TYPE_PERMISSION_OVERRIDE_DELETE": 35,
-		"EVENT_TYPE_PERMISSIONS_UPDATED":        36,
-		"EVENT_TYPE_DM_REQUEST_RECEIVED":        37,
-		"EVENT_TYPE_DM_REQUEST_ACCEPTED":        38,
-		"EVENT_TYPE_DM_REQUEST_DECLINED":        39,
-		"EVENT_TYPE_USER_BLOCKED":               40,
-		"EVENT_TYPE_USER_UNBLOCKED":             41,
-		"EVENT_TYPE_FRIEND_REQUEST_RECEIVED":    43,
-		"EVENT_TYPE_FRIEND_REQUEST_ACCEPTED":    44,
-		"EVENT_TYPE_FRIEND_REQUEST_DECLINED":    45,
-		"EVENT_TYPE_FRIEND_REMOVED":             46,
-		"EVENT_TYPE_FRIEND_REQUEST_CANCELLED":   47,
-		"EVENT_TYPE_ROLES_REORDERED":            49,
-		"EVENT_TYPE_KEY_REQUEST":                51,
-		"EVENT_TYPE_DEVICE_RECOVERY_REQUEST":    52,
-		"EVENT_TYPE_SERVER_UPDATE":              53,
-		"EVENT_TYPE_USER_UPDATE":                54,
-		"EVENT_TYPE_SPACE_UPDATE":               55,
+		"EVENT_TYPE_UNSPECIFIED":                    0,
+		"EVENT_TYPE_MESSAGE_CREATE":                 1,
+		"EVENT_TYPE_MESSAGE_UPDATE":                 2,
+		"EVENT_TYPE_MESSAGE_DELETE":                 3,
+		"EVENT_TYPE_CHANNEL_CREATE":                 4,
+		"EVENT_TYPE_CHANNEL_UPDATE":                 5,
+		"EVENT_TYPE_CHANNEL_DELETE":                 6,
+		"EVENT_TYPE_MEMBER_JOIN":                    7,
+		"EVENT_TYPE_MEMBER_UPDATE":                  8,
+		"EVENT_TYPE_MEMBER_REMOVE":                  9,
+		"EVENT_TYPE_TYPING_START":                   10,
+		"EVENT_TYPE_PRESENCE_UPDATE":                11,
+		"EVENT_TYPE_ROLE_CREATE":                    12,
+		"EVENT_TYPE_ROLE_UPDATE":                    13,
+		"EVENT_TYPE_ROLE_DELETE":                    14,
+		"EVENT_TYPE_EMOJI_CREATE":                   15,
+		"EVENT_TYPE_EMOJI_UPDATE":                   16,
+		"EVENT_TYPE_EMOJI_DELETE":                   17,
+		"EVENT_TYPE_CHANNEL_MEMBER_ADD":             18,
+		"EVENT_TYPE_CHANNEL_MEMBER_REMOVE":          19,
+		"EVENT_TYPE_PIN_ADD":                        20,
+		"EVENT_TYPE_PIN_REMOVE":                     21,
+		"EVENT_TYPE_MESSAGE_BULK_DELETE":            22,
+		"EVENT_TYPE_SOUND_CREATE":                   23,
+		"EVENT_TYPE_SOUND_UPDATE":                   24,
+		"EVENT_TYPE_SOUND_DELETE":                   25,
+		"EVENT_TYPE_REACTION_ADD":                   26,
+		"EVENT_TYPE_REACTION_REMOVE":                27,
+		"EVENT_TYPE_READ_STATE_UPDATE":              28,
+		"EVENT_TYPE_EMBEDS_UPDATE":                  29,
+		"EVENT_TYPE_CHANNEL_GROUP_CREATE":           30,
+		"EVENT_TYPE_CHANNEL_GROUP_UPDATE":           31,
+		"EVENT_TYPE_CHANNEL_GROUP_DELETE":           32,
+		"EVENT_TYPE_FEDERATION_REMOVED":             33,
+		"EVENT_TYPE_PERMISSION_OVERRIDE_UPDATE":     34,
+		"EVENT_TYPE_PERMISSION_OVERRIDE_DELETE":     35,
+		"EVENT_TYPE_PERMISSIONS_UPDATED":            36,
+		"EVENT_TYPE_DM_REQUEST_RECEIVED":            37,
+		"EVENT_TYPE_DM_REQUEST_ACCEPTED":            38,
+		"EVENT_TYPE_DM_REQUEST_DECLINED":            39,
+		"EVENT_TYPE_USER_BLOCKED":                   40,
+		"EVENT_TYPE_USER_UNBLOCKED":                 41,
+		"EVENT_TYPE_FRIEND_REQUEST_RECEIVED":        43,
+		"EVENT_TYPE_FRIEND_REQUEST_ACCEPTED":        44,
+		"EVENT_TYPE_FRIEND_REQUEST_DECLINED":        45,
+		"EVENT_TYPE_FRIEND_REMOVED":                 46,
+		"EVENT_TYPE_FRIEND_REQUEST_CANCELLED":       47,
+		"EVENT_TYPE_ROLES_REORDERED":                49,
+		"EVENT_TYPE_KEY_REQUEST":                    51,
+		"EVENT_TYPE_DEVICE_RECOVERY_REQUEST":        52,
+		"EVENT_TYPE_SERVER_UPDATE":                  53,
+		"EVENT_TYPE_USER_UPDATE":                    54,
+		"EVENT_TYPE_SPACE_UPDATE":                   55,
+		"EVENT_TYPE_NOTIFICATION_PREFERENCE_UPDATE": 56,
 	}
 )
 
@@ -4166,6 +4169,7 @@ type Event struct {
 	//	*Event_ServerUpdate
 	//	*Event_UserUpdate
 	//	*Event_SpaceUpdate
+	//	*Event_NotificationPreferenceUpdate
 	Payload       isEvent_Payload `protobuf_oneof:"payload"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -4697,6 +4701,15 @@ func (x *Event) GetSpaceUpdate() *SpaceUpdateEvent {
 	return nil
 }
 
+func (x *Event) GetNotificationPreferenceUpdate() *NotificationPreferenceUpdateEvent {
+	if x != nil {
+		if x, ok := x.Payload.(*Event_NotificationPreferenceUpdate); ok {
+			return x.NotificationPreferenceUpdate
+		}
+	}
+	return nil
+}
+
 type isEvent_Payload interface {
 	isEvent_Payload()
 }
@@ -4911,6 +4924,10 @@ type Event_SpaceUpdate struct {
 	SpaceUpdate *SpaceUpdateEvent `protobuf:"bytes,64,opt,name=space_update,json=spaceUpdate,proto3,oneof"`
 }
 
+type Event_NotificationPreferenceUpdate struct {
+	NotificationPreferenceUpdate *NotificationPreferenceUpdateEvent `protobuf:"bytes,65,opt,name=notification_preference_update,json=notificationPreferenceUpdate,proto3,oneof"`
+}
+
 func (*Event_MessageCreate) isEvent_Payload() {}
 
 func (*Event_MessageUpdate) isEvent_Payload() {}
@@ -5014,6 +5031,8 @@ func (*Event_ServerUpdate) isEvent_Payload() {}
 func (*Event_UserUpdate) isEvent_Payload() {}
 
 func (*Event_SpaceUpdate) isEvent_Payload() {}
+
+func (*Event_NotificationPreferenceUpdate) isEvent_Payload() {}
 
 type MessageDeleteEvent struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -15839,7 +15858,7 @@ var File_meza_v1_chat_proto protoreflect.FileDescriptor
 
 const file_meza_v1_chat_proto_rawDesc = "" +
 	"\n" +
-	"\x12meza/v1/chat.proto\x12\ameza.v1\x1a\x14meza/v1/models.proto\x1a\x16meza/v1/presence.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\x90\x03\n" +
+	"\x12meza/v1/chat.proto\x12\ameza.v1\x1a\x14meza/v1/models.proto\x1a\x1ameza/v1/notification.proto\x1a\x16meza/v1/presence.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\x90\x03\n" +
 	"\x12SendMessageRequest\x12\x1d\n" +
 	"\n" +
 	"channel_id\x18\x01 \x01(\tR\tchannelId\x12+\n" +
@@ -16084,7 +16103,7 @@ const file_meza_v1_chat_proto_rawDesc = "" +
 	"\x1aListChannelMembersResponse\x12)\n" +
 	"\amembers\x18\x01 \x03(\v2\x0f.meza.v1.MemberR\amembers\"9\n" +
 	"\x13StreamEventsRequest\x12\"\n" +
-	"\rlast_event_id\x18\x01 \x01(\tR\vlastEventId\"\x87\x1d\n" +
+	"\rlast_event_id\x18\x01 \x01(\tR\vlastEventId\"\xfb\x1d\n" +
 	"\x05Event\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12&\n" +
 	"\x04type\x18\x02 \x01(\x0e2\x12.meza.v1.EventTypeR\x04type\x128\n" +
@@ -16148,7 +16167,8 @@ const file_meza_v1_chat_proto_rawDesc = "" +
 	"\rserver_update\x18> \x01(\v2\x1a.meza.v1.ServerUpdateEventH\x00R\fserverUpdate\x12;\n" +
 	"\vuser_update\x18? \x01(\v2\x18.meza.v1.UserUpdateEventH\x00R\n" +
 	"userUpdate\x12>\n" +
-	"\fspace_update\x18@ \x01(\v2\x19.meza.v1.SpaceUpdateEventH\x00R\vspaceUpdateB\t\n" +
+	"\fspace_update\x18@ \x01(\v2\x19.meza.v1.SpaceUpdateEventH\x00R\vspaceUpdate\x12r\n" +
+	"\x1enotification_preference_update\x18A \x01(\v2*.meza.v1.NotificationPreferenceUpdateEventH\x00R\x1cnotificationPreferenceUpdateB\t\n" +
 	"\apayload\"\x85\x01\n" +
 	"\x12MessageDeleteEvent\x12\x1d\n" +
 	"\n" +
@@ -16930,7 +16950,7 @@ const file_meza_v1_chat_proto_rawDesc = "" +
 	"channel_id\x18\x01 \x01(\tR\tchannelId\x12\x1a\n" +
 	"\brevision\x18\x02 \x01(\x03R\brevision\x12.\n" +
 	"\x13affected_folder_ids\x18\x03 \x03(\tR\x11affectedFolderIds\x12#\n" +
-	"\rspace_changed\x18\x04 \x01(\bR\fspaceChanged*\xc4\r\n" +
+	"\rspace_changed\x18\x04 \x01(\bR\fspaceChanged*\xf3\r\n" +
 	"\tEventType\x12\x1a\n" +
 	"\x16EVENT_TYPE_UNSPECIFIED\x10\x00\x12\x1d\n" +
 	"\x19EVENT_TYPE_MESSAGE_CREATE\x10\x01\x12\x1d\n" +
@@ -16985,7 +17005,8 @@ const file_meza_v1_chat_proto_rawDesc = "" +
 	"\"EVENT_TYPE_DEVICE_RECOVERY_REQUEST\x104\x12\x1c\n" +
 	"\x18EVENT_TYPE_SERVER_UPDATE\x105\x12\x1a\n" +
 	"\x16EVENT_TYPE_USER_UPDATE\x106\x12\x1b\n" +
-	"\x17EVENT_TYPE_SPACE_UPDATE\x107*\xdf\x02\n" +
+	"\x17EVENT_TYPE_SPACE_UPDATE\x107\x12-\n" +
+	")EVENT_TYPE_NOTIFICATION_PREFERENCE_UPDATE\x108*\xdf\x02\n" +
 	"\x14PermissionSourceType\x12&\n" +
 	"\"PERMISSION_SOURCE_TYPE_UNSPECIFIED\x10\x00\x12$\n" +
 	" PERMISSION_SOURCE_TYPE_BASE_ROLE\x10\x01\x12(\n" +
@@ -17497,17 +17518,18 @@ var file_meza_v1_chat_proto_goTypes = []any{
 	(*ChannelGroup)(nil),                      // 301: meza.v1.ChannelGroup
 	(*DMChannel)(nil),                         // 302: meza.v1.DMChannel
 	(*GetPresenceResponse)(nil),               // 303: meza.v1.GetPresenceResponse
-	(*Ban)(nil),                               // 304: meza.v1.Ban
-	(*AuditLogEntry)(nil),                     // 305: meza.v1.AuditLogEntry
-	(*ReactionGroup)(nil),                     // 306: meza.v1.ReactionGroup
-	(*LinkEmbed)(nil),                         // 307: meza.v1.LinkEmbed
-	(*PermissionOverride)(nil),                // 308: meza.v1.PermissionOverride
-	(*User)(nil),                              // 309: meza.v1.User
-	(MessageType)(0),                          // 310: meza.v1.MessageType
-	(*ServerSystemMessageConfig)(nil),         // 311: meza.v1.ServerSystemMessageConfig
-	(*Webhook)(nil),                           // 312: meza.v1.Webhook
-	(*WebhookDelivery)(nil),                   // 313: meza.v1.WebhookDelivery
-	(*Attachment)(nil),                        // 314: meza.v1.Attachment
+	(*NotificationPreferenceUpdateEvent)(nil), // 304: meza.v1.NotificationPreferenceUpdateEvent
+	(*Ban)(nil),                               // 305: meza.v1.Ban
+	(*AuditLogEntry)(nil),                     // 306: meza.v1.AuditLogEntry
+	(*ReactionGroup)(nil),                     // 307: meza.v1.ReactionGroup
+	(*LinkEmbed)(nil),                         // 308: meza.v1.LinkEmbed
+	(*PermissionOverride)(nil),                // 309: meza.v1.PermissionOverride
+	(*User)(nil),                              // 310: meza.v1.User
+	(MessageType)(0),                          // 311: meza.v1.MessageType
+	(*ServerSystemMessageConfig)(nil),         // 312: meza.v1.ServerSystemMessageConfig
+	(*Webhook)(nil),                           // 313: meza.v1.Webhook
+	(*WebhookDelivery)(nil),                   // 314: meza.v1.WebhookDelivery
+	(*Attachment)(nil),                        // 315: meza.v1.Attachment
 }
 var file_meza_v1_chat_proto_depIdxs = []int32{
 	287, // 0: meza.v1.SendMessageResponse.created_at:type_name -> google.protobuf.Timestamp
@@ -17589,354 +17611,355 @@ var file_meza_v1_chat_proto_depIdxs = []int32{
 	217, // 76: meza.v1.Event.server_update:type_name -> meza.v1.ServerUpdateEvent
 	218, // 77: meza.v1.Event.user_update:type_name -> meza.v1.UserUpdateEvent
 	284, // 78: meza.v1.Event.space_update:type_name -> meza.v1.SpaceUpdateEvent
-	294, // 79: meza.v1.RolesReorderedEvent.roles:type_name -> meza.v1.Role
-	304, // 80: meza.v1.ListBansResponse.bans:type_name -> meza.v1.Ban
-	294, // 81: meza.v1.ListRolesResponse.roles:type_name -> meza.v1.Role
-	297, // 82: meza.v1.PinMessageResponse.pinned_message:type_name -> meza.v1.PinnedMessage
-	297, // 83: meza.v1.GetPinnedMessagesResponse.pinned_messages:type_name -> meza.v1.PinnedMessage
-	296, // 84: meza.v1.CreateEmojiResponse.emoji:type_name -> meza.v1.CustomEmoji
-	296, // 85: meza.v1.UpdateEmojiResponse.emoji:type_name -> meza.v1.CustomEmoji
-	296, // 86: meza.v1.ListEmojisResponse.emojis:type_name -> meza.v1.CustomEmoji
-	296, // 87: meza.v1.ListUserEmojisResponse.emojis:type_name -> meza.v1.CustomEmoji
-	287, // 88: meza.v1.TimeoutMemberRequest.timed_out_until:type_name -> google.protobuf.Timestamp
-	292, // 89: meza.v1.TimeoutMemberResponse.member:type_name -> meza.v1.Member
-	292, // 90: meza.v1.RemoveTimeoutResponse.member:type_name -> meza.v1.Member
-	305, // 91: meza.v1.ListAuditLogResponse.entries:type_name -> meza.v1.AuditLogEntry
-	298, // 92: meza.v1.CreateSoundResponse.sound:type_name -> meza.v1.SoundboardSound
-	298, // 93: meza.v1.UpdateSoundResponse.sound:type_name -> meza.v1.SoundboardSound
-	298, // 94: meza.v1.ListUserSoundsResponse.sounds:type_name -> meza.v1.SoundboardSound
-	298, // 95: meza.v1.ListServerSoundsResponse.sounds:type_name -> meza.v1.SoundboardSound
-	285, // 96: meza.v1.GetReactionsResponse.reactions:type_name -> meza.v1.GetReactionsResponse.ReactionsEntry
-	286, // 97: meza.v1.GetReactionsResponse.custom_emojis:type_name -> meza.v1.GetReactionsResponse.CustomEmojisEntry
-	306, // 98: meza.v1.ReactionGroupList.groups:type_name -> meza.v1.ReactionGroup
-	300, // 99: meza.v1.AckMessageResponse.read_state:type_name -> meza.v1.ReadState
-	302, // 100: meza.v1.CreateOrGetDMChannelResponse.dm_channel:type_name -> meza.v1.DMChannel
-	302, // 101: meza.v1.CreateGroupDMChannelResponse.dm_channel:type_name -> meza.v1.DMChannel
-	302, // 102: meza.v1.ListDMChannelsResponse.dm_channels:type_name -> meza.v1.DMChannel
-	287, // 103: meza.v1.ReplyEntry.created_at:type_name -> google.protobuf.Timestamp
-	146, // 104: meza.v1.GetRepliesResponse.replies:type_name -> meza.v1.ReplyEntry
-	288, // 105: meza.v1.GetMessagesByIDsResponse.messages:type_name -> meza.v1.Message
-	287, // 106: meza.v1.AcknowledgeRulesResponse.acknowledged_at:type_name -> google.protobuf.Timestamp
-	287, // 107: meza.v1.CompleteOnboardingResponse.completed_at:type_name -> google.protobuf.Timestamp
-	307, // 108: meza.v1.EmbedsUpdateEvent.embeds:type_name -> meza.v1.LinkEmbed
-	301, // 109: meza.v1.CreateChannelGroupResponse.channel_group:type_name -> meza.v1.ChannelGroup
-	301, // 110: meza.v1.UpdateChannelGroupResponse.channel_group:type_name -> meza.v1.ChannelGroup
-	301, // 111: meza.v1.ListChannelGroupsResponse.channel_groups:type_name -> meza.v1.ChannelGroup
-	308, // 112: meza.v1.SetPermissionOverrideResponse.permission_override:type_name -> meza.v1.PermissionOverride
-	308, // 113: meza.v1.ListPermissionOverridesResponse.permission_overrides:type_name -> meza.v1.PermissionOverride
-	290, // 114: meza.v1.SyncChannelPermissionsResponse.channel:type_name -> meza.v1.Channel
-	173, // 115: meza.v1.GetEffectivePermissionsResponse.sources:type_name -> meza.v1.PermissionSource
-	1,   // 116: meza.v1.PermissionSource.source_type:type_name -> meza.v1.PermissionSourceType
-	308, // 117: meza.v1.PermissionOverrideUpdateEvent.override:type_name -> meza.v1.PermissionOverride
-	289, // 118: meza.v1.ChannelSpec.type:type_name -> meza.v1.ChannelType
-	177, // 119: meza.v1.CreateServerFromTemplateRequest.channels:type_name -> meza.v1.ChannelSpec
-	179, // 120: meza.v1.CreateServerFromTemplateRequest.roles:type_name -> meza.v1.RoleSpec
-	178, // 121: meza.v1.CreateServerFromTemplateRequest.channel_groups:type_name -> meza.v1.ChannelGroupSpec
-	291, // 122: meza.v1.CreateServerFromTemplateResponse.server:type_name -> meza.v1.Server
-	290, // 123: meza.v1.CreateServerFromTemplateResponse.channels:type_name -> meza.v1.Channel
-	294, // 124: meza.v1.CreateServerFromTemplateResponse.roles:type_name -> meza.v1.Role
-	295, // 125: meza.v1.CreateServerFromTemplateResponse.invite:type_name -> meza.v1.Invite
-	301, // 126: meza.v1.CreateServerFromTemplateResponse.channel_groups:type_name -> meza.v1.ChannelGroup
-	302, // 127: meza.v1.AcceptMessageRequestRes.dm_channel:type_name -> meza.v1.DMChannel
-	302, // 128: meza.v1.ReverseDeclineResponse.dm_channel:type_name -> meza.v1.DMChannel
-	302, // 129: meza.v1.ListMessageRequestsResponse.dm_channels:type_name -> meza.v1.DMChannel
-	309, // 130: meza.v1.ListBlocksResponse.blocked_users:type_name -> meza.v1.User
-	309, // 131: meza.v1.FriendEvent.user:type_name -> meza.v1.User
-	309, // 132: meza.v1.FriendRequestEntry.user:type_name -> meza.v1.User
-	309, // 133: meza.v1.ListFriendsResponse.friends:type_name -> meza.v1.User
-	200, // 134: meza.v1.ListFriendRequestsResponse.incoming:type_name -> meza.v1.FriendRequestEntry
-	200, // 135: meza.v1.ListFriendRequestsResponse.outgoing:type_name -> meza.v1.FriendRequestEntry
-	310, // 136: meza.v1.SearchMessagesRequest.message_types:type_name -> meza.v1.MessageType
-	288, // 137: meza.v1.SearchMessagesResponse.messages:type_name -> meza.v1.Message
-	291, // 138: meza.v1.ServerUpdateEvent.server:type_name -> meza.v1.Server
-	293, // 139: meza.v1.UserUpdateEvent.user:type_name -> meza.v1.PublicUser
-	291, // 140: meza.v1.GetMutualServersResponse.servers:type_name -> meza.v1.Server
-	309, // 141: meza.v1.GetMutualFriendsResponse.users:type_name -> meza.v1.User
-	311, // 142: meza.v1.GetSystemMessageConfigResponse.config:type_name -> meza.v1.ServerSystemMessageConfig
-	311, // 143: meza.v1.UpdateSystemMessageConfigResponse.config:type_name -> meza.v1.ServerSystemMessageConfig
-	312, // 144: meza.v1.CreateWebhookResponse.webhook:type_name -> meza.v1.Webhook
-	312, // 145: meza.v1.GetWebhookResponse.webhook:type_name -> meza.v1.Webhook
-	312, // 146: meza.v1.UpdateWebhookResponse.webhook:type_name -> meza.v1.Webhook
-	312, // 147: meza.v1.ListChannelWebhooksResponse.webhooks:type_name -> meza.v1.Webhook
-	312, // 148: meza.v1.ListServerWebhooksResponse.webhooks:type_name -> meza.v1.Webhook
-	313, // 149: meza.v1.ListWebhookDeliveriesResponse.deliveries:type_name -> meza.v1.WebhookDelivery
-	313, // 150: meza.v1.SendTestWebhookMessageResponse.delivery:type_name -> meza.v1.WebhookDelivery
-	2,   // 151: meza.v1.Report.category:type_name -> meza.v1.ReportCategory
-	3,   // 152: meza.v1.Report.status:type_name -> meza.v1.ReportStatus
-	287, // 153: meza.v1.Report.created_at:type_name -> google.protobuf.Timestamp
-	287, // 154: meza.v1.Report.acknowledged_at:type_name -> google.protobuf.Timestamp
-	2,   // 155: meza.v1.ReportMessageRequest.category:type_name -> meza.v1.ReportCategory
-	251, // 156: meza.v1.ReportMessageResponse.report:type_name -> meza.v1.Report
-	2,   // 157: meza.v1.ReportUserRequest.category:type_name -> meza.v1.ReportCategory
-	251, // 158: meza.v1.ReportUserResponse.report:type_name -> meza.v1.Report
-	3,   // 159: meza.v1.ListReportsRequest.status:type_name -> meza.v1.ReportStatus
-	251, // 160: meza.v1.ListReportsResponse.reports:type_name -> meza.v1.Report
-	4,   // 161: meza.v1.ResolveReportRequest.action:type_name -> meza.v1.ResolveAction
-	251, // 162: meza.v1.ResolveReportResponse.report:type_name -> meza.v1.Report
-	7,   // 163: meza.v1.SpaceError.reason:type_name -> meza.v1.SpaceErrorReason
-	263, // 164: meza.v1.SpaceError.current:type_name -> meza.v1.SpaceEntry
-	5,   // 165: meza.v1.SpaceEntry.kind:type_name -> meza.v1.SpaceEntryKind
-	6,   // 166: meza.v1.SpaceEntry.retention:type_name -> meza.v1.SpaceRetention
-	314, // 167: meza.v1.SpaceEntry.attachment:type_name -> meza.v1.Attachment
-	287, // 168: meza.v1.SpaceEntry.created_at:type_name -> google.protobuf.Timestamp
-	287, // 169: meza.v1.SpaceEntry.updated_at:type_name -> google.protobuf.Timestamp
-	261, // 170: meza.v1.EnableSpaceResponse.space:type_name -> meza.v1.Space
-	261, // 171: meza.v1.DisableSpaceResponse.space:type_name -> meza.v1.Space
-	261, // 172: meza.v1.GetSpaceResponse.space:type_name -> meza.v1.Space
-	262, // 173: meza.v1.GetSpaceResponse.capabilities:type_name -> meza.v1.SpaceCapabilities
-	263, // 174: meza.v1.ListSpaceFolderResponse.folder:type_name -> meza.v1.SpaceEntry
-	263, // 175: meza.v1.ListSpaceFolderResponse.entries:type_name -> meza.v1.SpaceEntry
-	263, // 176: meza.v1.ListSpaceFolderResponse.breadcrumbs:type_name -> meza.v1.SpaceEntry
-	263, // 177: meza.v1.ResolveSpaceEntriesResponse.entries:type_name -> meza.v1.SpaceEntry
-	263, // 178: meza.v1.CreateSpaceFolderResponse.entry:type_name -> meza.v1.SpaceEntry
-	263, // 179: meza.v1.AttachSpaceUploadResponse.entry:type_name -> meza.v1.SpaceEntry
-	263, // 180: meza.v1.MoveSpaceEntryResponse.entry:type_name -> meza.v1.SpaceEntry
-	263, // 181: meza.v1.RenameSpaceEntryResponse.entry:type_name -> meza.v1.SpaceEntry
-	136, // 182: meza.v1.GetReactionsResponse.ReactionsEntry.value:type_name -> meza.v1.ReactionGroupList
-	296, // 183: meza.v1.GetReactionsResponse.CustomEmojisEntry.value:type_name -> meza.v1.CustomEmoji
-	8,   // 184: meza.v1.ChatService.SendMessage:input_type -> meza.v1.SendMessageRequest
-	10,  // 185: meza.v1.ChatService.EditMessage:input_type -> meza.v1.EditMessageRequest
-	12,  // 186: meza.v1.ChatService.DeleteMessage:input_type -> meza.v1.DeleteMessageRequest
-	14,  // 187: meza.v1.ChatService.GetMessages:input_type -> meza.v1.GetMessagesRequest
-	16,  // 188: meza.v1.ChatService.CreateChannel:input_type -> meza.v1.CreateChannelRequest
-	18,  // 189: meza.v1.ChatService.UpdateChannel:input_type -> meza.v1.UpdateChannelRequest
-	20,  // 190: meza.v1.ChatService.MoveChannel:input_type -> meza.v1.MoveChannelRequest
-	22,  // 191: meza.v1.ChatService.DeleteChannel:input_type -> meza.v1.DeleteChannelRequest
-	24,  // 192: meza.v1.ChatService.GetChannel:input_type -> meza.v1.GetChannelRequest
-	26,  // 193: meza.v1.ChatService.ListChannels:input_type -> meza.v1.ListChannelsRequest
-	28,  // 194: meza.v1.ChatService.CreateServer:input_type -> meza.v1.CreateServerRequest
-	30,  // 195: meza.v1.ChatService.UpdateServer:input_type -> meza.v1.UpdateServerRequest
-	32,  // 196: meza.v1.ChatService.DeleteServer:input_type -> meza.v1.DeleteServerRequest
-	34,  // 197: meza.v1.ChatService.GetServer:input_type -> meza.v1.GetServerRequest
-	36,  // 198: meza.v1.ChatService.ListServers:input_type -> meza.v1.ListServersRequest
-	38,  // 199: meza.v1.ChatService.JoinServer:input_type -> meza.v1.JoinServerRequest
-	40,  // 200: meza.v1.ChatService.LeaveServer:input_type -> meza.v1.LeaveServerRequest
-	42,  // 201: meza.v1.ChatService.ListMembers:input_type -> meza.v1.ListMembersRequest
-	44,  // 202: meza.v1.ChatService.UpdateMember:input_type -> meza.v1.UpdateMemberRequest
-	46,  // 203: meza.v1.ChatService.SetMemberRoles:input_type -> meza.v1.SetMemberRolesRequest
-	48,  // 204: meza.v1.ChatService.KickMember:input_type -> meza.v1.KickMemberRequest
-	50,  // 205: meza.v1.ChatService.BanMember:input_type -> meza.v1.BanMemberRequest
-	52,  // 206: meza.v1.ChatService.CreateRole:input_type -> meza.v1.CreateRoleRequest
-	54,  // 207: meza.v1.ChatService.UpdateRole:input_type -> meza.v1.UpdateRoleRequest
-	56,  // 208: meza.v1.ChatService.DeleteRole:input_type -> meza.v1.DeleteRoleRequest
-	86,  // 209: meza.v1.ChatService.UnbanMember:input_type -> meza.v1.UnbanMemberRequest
-	88,  // 210: meza.v1.ChatService.ListBans:input_type -> meza.v1.ListBansRequest
-	90,  // 211: meza.v1.ChatService.ListRoles:input_type -> meza.v1.ListRolesRequest
-	58,  // 212: meza.v1.ChatService.ReorderRoles:input_type -> meza.v1.ReorderRolesRequest
-	99,  // 213: meza.v1.ChatService.CreateEmoji:input_type -> meza.v1.CreateEmojiRequest
-	101, // 214: meza.v1.ChatService.DeleteEmoji:input_type -> meza.v1.DeleteEmojiRequest
-	103, // 215: meza.v1.ChatService.UpdateEmoji:input_type -> meza.v1.UpdateEmojiRequest
-	105, // 216: meza.v1.ChatService.ListEmojis:input_type -> meza.v1.ListEmojisRequest
-	107, // 217: meza.v1.ChatService.ListUserEmojis:input_type -> meza.v1.ListUserEmojisRequest
-	60,  // 218: meza.v1.ChatService.CreateInvite:input_type -> meza.v1.CreateInviteRequest
-	62,  // 219: meza.v1.ChatService.ResolveInvite:input_type -> meza.v1.ResolveInviteRequest
-	64,  // 220: meza.v1.ChatService.RevokeInvite:input_type -> meza.v1.RevokeInviteRequest
-	66,  // 221: meza.v1.ChatService.ListInvites:input_type -> meza.v1.ListInvitesRequest
-	92,  // 222: meza.v1.ChatService.PinMessage:input_type -> meza.v1.PinMessageRequest
-	94,  // 223: meza.v1.ChatService.UnpinMessage:input_type -> meza.v1.UnpinMessageRequest
-	96,  // 224: meza.v1.ChatService.GetPinnedMessages:input_type -> meza.v1.GetPinnedMessagesRequest
-	68,  // 225: meza.v1.ChatService.AddChannelMember:input_type -> meza.v1.AddChannelMemberRequest
-	70,  // 226: meza.v1.ChatService.RemoveChannelMember:input_type -> meza.v1.RemoveChannelMemberRequest
-	72,  // 227: meza.v1.ChatService.ListChannelMembers:input_type -> meza.v1.ListChannelMembersRequest
-	119, // 228: meza.v1.ChatService.CreateSound:input_type -> meza.v1.CreateSoundRequest
-	121, // 229: meza.v1.ChatService.DeleteSound:input_type -> meza.v1.DeleteSoundRequest
-	123, // 230: meza.v1.ChatService.UpdateSound:input_type -> meza.v1.UpdateSoundRequest
-	125, // 231: meza.v1.ChatService.ListUserSounds:input_type -> meza.v1.ListUserSoundsRequest
-	127, // 232: meza.v1.ChatService.ListServerSounds:input_type -> meza.v1.ListServerSoundsRequest
-	110, // 233: meza.v1.ChatService.BulkDeleteMessages:input_type -> meza.v1.BulkDeleteMessagesRequest
-	113, // 234: meza.v1.ChatService.TimeoutMember:input_type -> meza.v1.TimeoutMemberRequest
-	115, // 235: meza.v1.ChatService.RemoveTimeout:input_type -> meza.v1.RemoveTimeoutRequest
-	117, // 236: meza.v1.ChatService.ListAuditLog:input_type -> meza.v1.ListAuditLogRequest
-	130, // 237: meza.v1.ChatService.AddReaction:input_type -> meza.v1.AddReactionRequest
-	132, // 238: meza.v1.ChatService.RemoveReaction:input_type -> meza.v1.RemoveReactionRequest
-	134, // 239: meza.v1.ChatService.GetReactions:input_type -> meza.v1.GetReactionsRequest
-	137, // 240: meza.v1.ChatService.AckMessage:input_type -> meza.v1.AckMessageRequest
-	139, // 241: meza.v1.ChatService.CreateOrGetDMChannel:input_type -> meza.v1.CreateOrGetDMChannelRequest
-	143, // 242: meza.v1.ChatService.ListDMChannels:input_type -> meza.v1.ListDMChannelsRequest
-	141, // 243: meza.v1.ChatService.CreateGroupDMChannel:input_type -> meza.v1.CreateGroupDMChannelRequest
-	145, // 244: meza.v1.ChatService.GetReplies:input_type -> meza.v1.GetRepliesRequest
-	148, // 245: meza.v1.ChatService.GetMessagesByIDs:input_type -> meza.v1.GetMessagesByIDsRequest
-	150, // 246: meza.v1.ChatService.AcknowledgeRules:input_type -> meza.v1.AcknowledgeRulesRequest
-	152, // 247: meza.v1.ChatService.CompleteOnboarding:input_type -> meza.v1.CompleteOnboardingRequest
-	155, // 248: meza.v1.ChatService.CreateChannelGroup:input_type -> meza.v1.CreateChannelGroupRequest
-	157, // 249: meza.v1.ChatService.UpdateChannelGroup:input_type -> meza.v1.UpdateChannelGroupRequest
-	159, // 250: meza.v1.ChatService.DeleteChannelGroup:input_type -> meza.v1.DeleteChannelGroupRequest
-	161, // 251: meza.v1.ChatService.ListChannelGroups:input_type -> meza.v1.ListChannelGroupsRequest
-	163, // 252: meza.v1.ChatService.SetPermissionOverride:input_type -> meza.v1.SetPermissionOverrideRequest
-	165, // 253: meza.v1.ChatService.DeletePermissionOverride:input_type -> meza.v1.DeletePermissionOverrideRequest
-	167, // 254: meza.v1.ChatService.ListPermissionOverrides:input_type -> meza.v1.ListPermissionOverridesRequest
-	169, // 255: meza.v1.ChatService.SyncChannelPermissions:input_type -> meza.v1.SyncChannelPermissionsRequest
-	171, // 256: meza.v1.ChatService.GetEffectivePermissions:input_type -> meza.v1.GetEffectivePermissionsRequest
-	183, // 257: meza.v1.ChatService.AcceptMessageRequest:input_type -> meza.v1.AcceptMessageRequestReq
-	185, // 258: meza.v1.ChatService.DeclineMessageRequest:input_type -> meza.v1.DeclineMessageRequestReq
-	187, // 259: meza.v1.ChatService.ReverseDecline:input_type -> meza.v1.ReverseDeclineRequest
-	189, // 260: meza.v1.ChatService.ListMessageRequests:input_type -> meza.v1.ListMessageRequestsRequest
-	192, // 261: meza.v1.ChatService.BlockUser:input_type -> meza.v1.BlockUserRequest
-	194, // 262: meza.v1.ChatService.UnblockUser:input_type -> meza.v1.UnblockUserRequest
-	196, // 263: meza.v1.ChatService.ListBlocks:input_type -> meza.v1.ListBlocksRequest
-	201, // 264: meza.v1.ChatService.SendFriendRequest:input_type -> meza.v1.SendFriendRequestRequest
-	203, // 265: meza.v1.ChatService.AcceptFriendRequest:input_type -> meza.v1.AcceptFriendRequestRequest
-	205, // 266: meza.v1.ChatService.DeclineFriendRequest:input_type -> meza.v1.DeclineFriendRequestRequest
-	207, // 267: meza.v1.ChatService.CancelFriendRequest:input_type -> meza.v1.CancelFriendRequestRequest
-	209, // 268: meza.v1.ChatService.RemoveFriend:input_type -> meza.v1.RemoveFriendRequest
-	211, // 269: meza.v1.ChatService.ListFriends:input_type -> meza.v1.ListFriendsRequest
-	213, // 270: meza.v1.ChatService.ListFriendRequests:input_type -> meza.v1.ListFriendRequestsRequest
-	180, // 271: meza.v1.ChatService.CreateServerFromTemplate:input_type -> meza.v1.CreateServerFromTemplateRequest
-	215, // 272: meza.v1.ChatService.SearchMessages:input_type -> meza.v1.SearchMessagesRequest
-	74,  // 273: meza.v1.ChatService.StreamEvents:input_type -> meza.v1.StreamEventsRequest
-	221, // 274: meza.v1.ChatService.GetMutualServers:input_type -> meza.v1.GetMutualServersRequest
-	223, // 275: meza.v1.ChatService.GetMutualFriends:input_type -> meza.v1.GetMutualFriendsRequest
-	225, // 276: meza.v1.ChatService.GetSystemMessageConfig:input_type -> meza.v1.GetSystemMessageConfigRequest
-	227, // 277: meza.v1.ChatService.UpdateSystemMessageConfig:input_type -> meza.v1.UpdateSystemMessageConfigRequest
-	229, // 278: meza.v1.ChatService.CreateWebhook:input_type -> meza.v1.CreateWebhookRequest
-	231, // 279: meza.v1.ChatService.GetWebhook:input_type -> meza.v1.GetWebhookRequest
-	233, // 280: meza.v1.ChatService.UpdateWebhook:input_type -> meza.v1.UpdateWebhookRequest
-	235, // 281: meza.v1.ChatService.DeleteWebhook:input_type -> meza.v1.DeleteWebhookRequest
-	237, // 282: meza.v1.ChatService.ListChannelWebhooks:input_type -> meza.v1.ListChannelWebhooksRequest
-	239, // 283: meza.v1.ChatService.ListServerWebhooks:input_type -> meza.v1.ListServerWebhooksRequest
-	241, // 284: meza.v1.ChatService.RegenerateWebhookToken:input_type -> meza.v1.RegenerateWebhookTokenRequest
-	243, // 285: meza.v1.ChatService.ListWebhookDeliveries:input_type -> meza.v1.ListWebhookDeliveriesRequest
-	245, // 286: meza.v1.ChatService.RegenerateWebhookSecret:input_type -> meza.v1.RegenerateWebhookSecretRequest
-	249, // 287: meza.v1.ChatService.RemoveWebhookSecret:input_type -> meza.v1.RemoveWebhookSecretRequest
-	247, // 288: meza.v1.ChatService.SendTestWebhookMessage:input_type -> meza.v1.SendTestWebhookMessageRequest
-	252, // 289: meza.v1.ChatService.ReportMessage:input_type -> meza.v1.ReportMessageRequest
-	254, // 290: meza.v1.ChatService.ReportUser:input_type -> meza.v1.ReportUserRequest
-	256, // 291: meza.v1.ChatService.ListReports:input_type -> meza.v1.ListReportsRequest
-	258, // 292: meza.v1.ChatService.ResolveReport:input_type -> meza.v1.ResolveReportRequest
-	264, // 293: meza.v1.ChatService.EnableSpace:input_type -> meza.v1.EnableSpaceRequest
-	266, // 294: meza.v1.ChatService.DisableSpace:input_type -> meza.v1.DisableSpaceRequest
-	268, // 295: meza.v1.ChatService.GetSpace:input_type -> meza.v1.GetSpaceRequest
-	270, // 296: meza.v1.ChatService.ListSpaceFolder:input_type -> meza.v1.ListSpaceFolderRequest
-	272, // 297: meza.v1.ChatService.ResolveSpaceEntries:input_type -> meza.v1.ResolveSpaceEntriesRequest
-	274, // 298: meza.v1.ChatService.CreateSpaceFolder:input_type -> meza.v1.CreateSpaceFolderRequest
-	276, // 299: meza.v1.ChatService.AttachSpaceUpload:input_type -> meza.v1.AttachSpaceUploadRequest
-	278, // 300: meza.v1.ChatService.MoveSpaceEntry:input_type -> meza.v1.MoveSpaceEntryRequest
-	280, // 301: meza.v1.ChatService.RenameSpaceEntry:input_type -> meza.v1.RenameSpaceEntryRequest
-	282, // 302: meza.v1.ChatService.RemoveSpaceEntry:input_type -> meza.v1.RemoveSpaceEntryRequest
-	9,   // 303: meza.v1.ChatService.SendMessage:output_type -> meza.v1.SendMessageResponse
-	11,  // 304: meza.v1.ChatService.EditMessage:output_type -> meza.v1.EditMessageResponse
-	13,  // 305: meza.v1.ChatService.DeleteMessage:output_type -> meza.v1.DeleteMessageResponse
-	15,  // 306: meza.v1.ChatService.GetMessages:output_type -> meza.v1.GetMessagesResponse
-	17,  // 307: meza.v1.ChatService.CreateChannel:output_type -> meza.v1.CreateChannelResponse
-	19,  // 308: meza.v1.ChatService.UpdateChannel:output_type -> meza.v1.UpdateChannelResponse
-	21,  // 309: meza.v1.ChatService.MoveChannel:output_type -> meza.v1.MoveChannelResponse
-	23,  // 310: meza.v1.ChatService.DeleteChannel:output_type -> meza.v1.DeleteChannelResponse
-	25,  // 311: meza.v1.ChatService.GetChannel:output_type -> meza.v1.GetChannelResponse
-	27,  // 312: meza.v1.ChatService.ListChannels:output_type -> meza.v1.ListChannelsResponse
-	29,  // 313: meza.v1.ChatService.CreateServer:output_type -> meza.v1.CreateServerResponse
-	31,  // 314: meza.v1.ChatService.UpdateServer:output_type -> meza.v1.UpdateServerResponse
-	33,  // 315: meza.v1.ChatService.DeleteServer:output_type -> meza.v1.DeleteServerResponse
-	35,  // 316: meza.v1.ChatService.GetServer:output_type -> meza.v1.GetServerResponse
-	37,  // 317: meza.v1.ChatService.ListServers:output_type -> meza.v1.ListServersResponse
-	39,  // 318: meza.v1.ChatService.JoinServer:output_type -> meza.v1.JoinServerResponse
-	41,  // 319: meza.v1.ChatService.LeaveServer:output_type -> meza.v1.LeaveServerResponse
-	43,  // 320: meza.v1.ChatService.ListMembers:output_type -> meza.v1.ListMembersResponse
-	45,  // 321: meza.v1.ChatService.UpdateMember:output_type -> meza.v1.UpdateMemberResponse
-	47,  // 322: meza.v1.ChatService.SetMemberRoles:output_type -> meza.v1.SetMemberRolesResponse
-	49,  // 323: meza.v1.ChatService.KickMember:output_type -> meza.v1.KickMemberResponse
-	51,  // 324: meza.v1.ChatService.BanMember:output_type -> meza.v1.BanMemberResponse
-	53,  // 325: meza.v1.ChatService.CreateRole:output_type -> meza.v1.CreateRoleResponse
-	55,  // 326: meza.v1.ChatService.UpdateRole:output_type -> meza.v1.UpdateRoleResponse
-	57,  // 327: meza.v1.ChatService.DeleteRole:output_type -> meza.v1.DeleteRoleResponse
-	87,  // 328: meza.v1.ChatService.UnbanMember:output_type -> meza.v1.UnbanMemberResponse
-	89,  // 329: meza.v1.ChatService.ListBans:output_type -> meza.v1.ListBansResponse
-	91,  // 330: meza.v1.ChatService.ListRoles:output_type -> meza.v1.ListRolesResponse
-	59,  // 331: meza.v1.ChatService.ReorderRoles:output_type -> meza.v1.ReorderRolesResponse
-	100, // 332: meza.v1.ChatService.CreateEmoji:output_type -> meza.v1.CreateEmojiResponse
-	102, // 333: meza.v1.ChatService.DeleteEmoji:output_type -> meza.v1.DeleteEmojiResponse
-	104, // 334: meza.v1.ChatService.UpdateEmoji:output_type -> meza.v1.UpdateEmojiResponse
-	106, // 335: meza.v1.ChatService.ListEmojis:output_type -> meza.v1.ListEmojisResponse
-	108, // 336: meza.v1.ChatService.ListUserEmojis:output_type -> meza.v1.ListUserEmojisResponse
-	61,  // 337: meza.v1.ChatService.CreateInvite:output_type -> meza.v1.CreateInviteResponse
-	63,  // 338: meza.v1.ChatService.ResolveInvite:output_type -> meza.v1.ResolveInviteResponse
-	65,  // 339: meza.v1.ChatService.RevokeInvite:output_type -> meza.v1.RevokeInviteResponse
-	67,  // 340: meza.v1.ChatService.ListInvites:output_type -> meza.v1.ListInvitesResponse
-	93,  // 341: meza.v1.ChatService.PinMessage:output_type -> meza.v1.PinMessageResponse
-	95,  // 342: meza.v1.ChatService.UnpinMessage:output_type -> meza.v1.UnpinMessageResponse
-	97,  // 343: meza.v1.ChatService.GetPinnedMessages:output_type -> meza.v1.GetPinnedMessagesResponse
-	69,  // 344: meza.v1.ChatService.AddChannelMember:output_type -> meza.v1.AddChannelMemberResponse
-	71,  // 345: meza.v1.ChatService.RemoveChannelMember:output_type -> meza.v1.RemoveChannelMemberResponse
-	73,  // 346: meza.v1.ChatService.ListChannelMembers:output_type -> meza.v1.ListChannelMembersResponse
-	120, // 347: meza.v1.ChatService.CreateSound:output_type -> meza.v1.CreateSoundResponse
-	122, // 348: meza.v1.ChatService.DeleteSound:output_type -> meza.v1.DeleteSoundResponse
-	124, // 349: meza.v1.ChatService.UpdateSound:output_type -> meza.v1.UpdateSoundResponse
-	126, // 350: meza.v1.ChatService.ListUserSounds:output_type -> meza.v1.ListUserSoundsResponse
-	128, // 351: meza.v1.ChatService.ListServerSounds:output_type -> meza.v1.ListServerSoundsResponse
-	111, // 352: meza.v1.ChatService.BulkDeleteMessages:output_type -> meza.v1.BulkDeleteMessagesResponse
-	114, // 353: meza.v1.ChatService.TimeoutMember:output_type -> meza.v1.TimeoutMemberResponse
-	116, // 354: meza.v1.ChatService.RemoveTimeout:output_type -> meza.v1.RemoveTimeoutResponse
-	118, // 355: meza.v1.ChatService.ListAuditLog:output_type -> meza.v1.ListAuditLogResponse
-	131, // 356: meza.v1.ChatService.AddReaction:output_type -> meza.v1.AddReactionResponse
-	133, // 357: meza.v1.ChatService.RemoveReaction:output_type -> meza.v1.RemoveReactionResponse
-	135, // 358: meza.v1.ChatService.GetReactions:output_type -> meza.v1.GetReactionsResponse
-	138, // 359: meza.v1.ChatService.AckMessage:output_type -> meza.v1.AckMessageResponse
-	140, // 360: meza.v1.ChatService.CreateOrGetDMChannel:output_type -> meza.v1.CreateOrGetDMChannelResponse
-	144, // 361: meza.v1.ChatService.ListDMChannels:output_type -> meza.v1.ListDMChannelsResponse
-	142, // 362: meza.v1.ChatService.CreateGroupDMChannel:output_type -> meza.v1.CreateGroupDMChannelResponse
-	147, // 363: meza.v1.ChatService.GetReplies:output_type -> meza.v1.GetRepliesResponse
-	149, // 364: meza.v1.ChatService.GetMessagesByIDs:output_type -> meza.v1.GetMessagesByIDsResponse
-	151, // 365: meza.v1.ChatService.AcknowledgeRules:output_type -> meza.v1.AcknowledgeRulesResponse
-	153, // 366: meza.v1.ChatService.CompleteOnboarding:output_type -> meza.v1.CompleteOnboardingResponse
-	156, // 367: meza.v1.ChatService.CreateChannelGroup:output_type -> meza.v1.CreateChannelGroupResponse
-	158, // 368: meza.v1.ChatService.UpdateChannelGroup:output_type -> meza.v1.UpdateChannelGroupResponse
-	160, // 369: meza.v1.ChatService.DeleteChannelGroup:output_type -> meza.v1.DeleteChannelGroupResponse
-	162, // 370: meza.v1.ChatService.ListChannelGroups:output_type -> meza.v1.ListChannelGroupsResponse
-	164, // 371: meza.v1.ChatService.SetPermissionOverride:output_type -> meza.v1.SetPermissionOverrideResponse
-	166, // 372: meza.v1.ChatService.DeletePermissionOverride:output_type -> meza.v1.DeletePermissionOverrideResponse
-	168, // 373: meza.v1.ChatService.ListPermissionOverrides:output_type -> meza.v1.ListPermissionOverridesResponse
-	170, // 374: meza.v1.ChatService.SyncChannelPermissions:output_type -> meza.v1.SyncChannelPermissionsResponse
-	172, // 375: meza.v1.ChatService.GetEffectivePermissions:output_type -> meza.v1.GetEffectivePermissionsResponse
-	184, // 376: meza.v1.ChatService.AcceptMessageRequest:output_type -> meza.v1.AcceptMessageRequestRes
-	186, // 377: meza.v1.ChatService.DeclineMessageRequest:output_type -> meza.v1.DeclineMessageRequestRes
-	188, // 378: meza.v1.ChatService.ReverseDecline:output_type -> meza.v1.ReverseDeclineResponse
-	190, // 379: meza.v1.ChatService.ListMessageRequests:output_type -> meza.v1.ListMessageRequestsResponse
-	193, // 380: meza.v1.ChatService.BlockUser:output_type -> meza.v1.BlockUserResponse
-	195, // 381: meza.v1.ChatService.UnblockUser:output_type -> meza.v1.UnblockUserResponse
-	197, // 382: meza.v1.ChatService.ListBlocks:output_type -> meza.v1.ListBlocksResponse
-	202, // 383: meza.v1.ChatService.SendFriendRequest:output_type -> meza.v1.SendFriendRequestResponse
-	204, // 384: meza.v1.ChatService.AcceptFriendRequest:output_type -> meza.v1.AcceptFriendRequestResponse
-	206, // 385: meza.v1.ChatService.DeclineFriendRequest:output_type -> meza.v1.DeclineFriendRequestResponse
-	208, // 386: meza.v1.ChatService.CancelFriendRequest:output_type -> meza.v1.CancelFriendRequestResponse
-	210, // 387: meza.v1.ChatService.RemoveFriend:output_type -> meza.v1.RemoveFriendResponse
-	212, // 388: meza.v1.ChatService.ListFriends:output_type -> meza.v1.ListFriendsResponse
-	214, // 389: meza.v1.ChatService.ListFriendRequests:output_type -> meza.v1.ListFriendRequestsResponse
-	181, // 390: meza.v1.ChatService.CreateServerFromTemplate:output_type -> meza.v1.CreateServerFromTemplateResponse
-	216, // 391: meza.v1.ChatService.SearchMessages:output_type -> meza.v1.SearchMessagesResponse
-	75,  // 392: meza.v1.ChatService.StreamEvents:output_type -> meza.v1.Event
-	222, // 393: meza.v1.ChatService.GetMutualServers:output_type -> meza.v1.GetMutualServersResponse
-	224, // 394: meza.v1.ChatService.GetMutualFriends:output_type -> meza.v1.GetMutualFriendsResponse
-	226, // 395: meza.v1.ChatService.GetSystemMessageConfig:output_type -> meza.v1.GetSystemMessageConfigResponse
-	228, // 396: meza.v1.ChatService.UpdateSystemMessageConfig:output_type -> meza.v1.UpdateSystemMessageConfigResponse
-	230, // 397: meza.v1.ChatService.CreateWebhook:output_type -> meza.v1.CreateWebhookResponse
-	232, // 398: meza.v1.ChatService.GetWebhook:output_type -> meza.v1.GetWebhookResponse
-	234, // 399: meza.v1.ChatService.UpdateWebhook:output_type -> meza.v1.UpdateWebhookResponse
-	236, // 400: meza.v1.ChatService.DeleteWebhook:output_type -> meza.v1.DeleteWebhookResponse
-	238, // 401: meza.v1.ChatService.ListChannelWebhooks:output_type -> meza.v1.ListChannelWebhooksResponse
-	240, // 402: meza.v1.ChatService.ListServerWebhooks:output_type -> meza.v1.ListServerWebhooksResponse
-	242, // 403: meza.v1.ChatService.RegenerateWebhookToken:output_type -> meza.v1.RegenerateWebhookTokenResponse
-	244, // 404: meza.v1.ChatService.ListWebhookDeliveries:output_type -> meza.v1.ListWebhookDeliveriesResponse
-	246, // 405: meza.v1.ChatService.RegenerateWebhookSecret:output_type -> meza.v1.RegenerateWebhookSecretResponse
-	250, // 406: meza.v1.ChatService.RemoveWebhookSecret:output_type -> meza.v1.RemoveWebhookSecretResponse
-	248, // 407: meza.v1.ChatService.SendTestWebhookMessage:output_type -> meza.v1.SendTestWebhookMessageResponse
-	253, // 408: meza.v1.ChatService.ReportMessage:output_type -> meza.v1.ReportMessageResponse
-	255, // 409: meza.v1.ChatService.ReportUser:output_type -> meza.v1.ReportUserResponse
-	257, // 410: meza.v1.ChatService.ListReports:output_type -> meza.v1.ListReportsResponse
-	259, // 411: meza.v1.ChatService.ResolveReport:output_type -> meza.v1.ResolveReportResponse
-	265, // 412: meza.v1.ChatService.EnableSpace:output_type -> meza.v1.EnableSpaceResponse
-	267, // 413: meza.v1.ChatService.DisableSpace:output_type -> meza.v1.DisableSpaceResponse
-	269, // 414: meza.v1.ChatService.GetSpace:output_type -> meza.v1.GetSpaceResponse
-	271, // 415: meza.v1.ChatService.ListSpaceFolder:output_type -> meza.v1.ListSpaceFolderResponse
-	273, // 416: meza.v1.ChatService.ResolveSpaceEntries:output_type -> meza.v1.ResolveSpaceEntriesResponse
-	275, // 417: meza.v1.ChatService.CreateSpaceFolder:output_type -> meza.v1.CreateSpaceFolderResponse
-	277, // 418: meza.v1.ChatService.AttachSpaceUpload:output_type -> meza.v1.AttachSpaceUploadResponse
-	279, // 419: meza.v1.ChatService.MoveSpaceEntry:output_type -> meza.v1.MoveSpaceEntryResponse
-	281, // 420: meza.v1.ChatService.RenameSpaceEntry:output_type -> meza.v1.RenameSpaceEntryResponse
-	283, // 421: meza.v1.ChatService.RemoveSpaceEntry:output_type -> meza.v1.RemoveSpaceEntryResponse
-	303, // [303:422] is the sub-list for method output_type
-	184, // [184:303] is the sub-list for method input_type
-	184, // [184:184] is the sub-list for extension type_name
-	184, // [184:184] is the sub-list for extension extendee
-	0,   // [0:184] is the sub-list for field type_name
+	304, // 79: meza.v1.Event.notification_preference_update:type_name -> meza.v1.NotificationPreferenceUpdateEvent
+	294, // 80: meza.v1.RolesReorderedEvent.roles:type_name -> meza.v1.Role
+	305, // 81: meza.v1.ListBansResponse.bans:type_name -> meza.v1.Ban
+	294, // 82: meza.v1.ListRolesResponse.roles:type_name -> meza.v1.Role
+	297, // 83: meza.v1.PinMessageResponse.pinned_message:type_name -> meza.v1.PinnedMessage
+	297, // 84: meza.v1.GetPinnedMessagesResponse.pinned_messages:type_name -> meza.v1.PinnedMessage
+	296, // 85: meza.v1.CreateEmojiResponse.emoji:type_name -> meza.v1.CustomEmoji
+	296, // 86: meza.v1.UpdateEmojiResponse.emoji:type_name -> meza.v1.CustomEmoji
+	296, // 87: meza.v1.ListEmojisResponse.emojis:type_name -> meza.v1.CustomEmoji
+	296, // 88: meza.v1.ListUserEmojisResponse.emojis:type_name -> meza.v1.CustomEmoji
+	287, // 89: meza.v1.TimeoutMemberRequest.timed_out_until:type_name -> google.protobuf.Timestamp
+	292, // 90: meza.v1.TimeoutMemberResponse.member:type_name -> meza.v1.Member
+	292, // 91: meza.v1.RemoveTimeoutResponse.member:type_name -> meza.v1.Member
+	306, // 92: meza.v1.ListAuditLogResponse.entries:type_name -> meza.v1.AuditLogEntry
+	298, // 93: meza.v1.CreateSoundResponse.sound:type_name -> meza.v1.SoundboardSound
+	298, // 94: meza.v1.UpdateSoundResponse.sound:type_name -> meza.v1.SoundboardSound
+	298, // 95: meza.v1.ListUserSoundsResponse.sounds:type_name -> meza.v1.SoundboardSound
+	298, // 96: meza.v1.ListServerSoundsResponse.sounds:type_name -> meza.v1.SoundboardSound
+	285, // 97: meza.v1.GetReactionsResponse.reactions:type_name -> meza.v1.GetReactionsResponse.ReactionsEntry
+	286, // 98: meza.v1.GetReactionsResponse.custom_emojis:type_name -> meza.v1.GetReactionsResponse.CustomEmojisEntry
+	307, // 99: meza.v1.ReactionGroupList.groups:type_name -> meza.v1.ReactionGroup
+	300, // 100: meza.v1.AckMessageResponse.read_state:type_name -> meza.v1.ReadState
+	302, // 101: meza.v1.CreateOrGetDMChannelResponse.dm_channel:type_name -> meza.v1.DMChannel
+	302, // 102: meza.v1.CreateGroupDMChannelResponse.dm_channel:type_name -> meza.v1.DMChannel
+	302, // 103: meza.v1.ListDMChannelsResponse.dm_channels:type_name -> meza.v1.DMChannel
+	287, // 104: meza.v1.ReplyEntry.created_at:type_name -> google.protobuf.Timestamp
+	146, // 105: meza.v1.GetRepliesResponse.replies:type_name -> meza.v1.ReplyEntry
+	288, // 106: meza.v1.GetMessagesByIDsResponse.messages:type_name -> meza.v1.Message
+	287, // 107: meza.v1.AcknowledgeRulesResponse.acknowledged_at:type_name -> google.protobuf.Timestamp
+	287, // 108: meza.v1.CompleteOnboardingResponse.completed_at:type_name -> google.protobuf.Timestamp
+	308, // 109: meza.v1.EmbedsUpdateEvent.embeds:type_name -> meza.v1.LinkEmbed
+	301, // 110: meza.v1.CreateChannelGroupResponse.channel_group:type_name -> meza.v1.ChannelGroup
+	301, // 111: meza.v1.UpdateChannelGroupResponse.channel_group:type_name -> meza.v1.ChannelGroup
+	301, // 112: meza.v1.ListChannelGroupsResponse.channel_groups:type_name -> meza.v1.ChannelGroup
+	309, // 113: meza.v1.SetPermissionOverrideResponse.permission_override:type_name -> meza.v1.PermissionOverride
+	309, // 114: meza.v1.ListPermissionOverridesResponse.permission_overrides:type_name -> meza.v1.PermissionOverride
+	290, // 115: meza.v1.SyncChannelPermissionsResponse.channel:type_name -> meza.v1.Channel
+	173, // 116: meza.v1.GetEffectivePermissionsResponse.sources:type_name -> meza.v1.PermissionSource
+	1,   // 117: meza.v1.PermissionSource.source_type:type_name -> meza.v1.PermissionSourceType
+	309, // 118: meza.v1.PermissionOverrideUpdateEvent.override:type_name -> meza.v1.PermissionOverride
+	289, // 119: meza.v1.ChannelSpec.type:type_name -> meza.v1.ChannelType
+	177, // 120: meza.v1.CreateServerFromTemplateRequest.channels:type_name -> meza.v1.ChannelSpec
+	179, // 121: meza.v1.CreateServerFromTemplateRequest.roles:type_name -> meza.v1.RoleSpec
+	178, // 122: meza.v1.CreateServerFromTemplateRequest.channel_groups:type_name -> meza.v1.ChannelGroupSpec
+	291, // 123: meza.v1.CreateServerFromTemplateResponse.server:type_name -> meza.v1.Server
+	290, // 124: meza.v1.CreateServerFromTemplateResponse.channels:type_name -> meza.v1.Channel
+	294, // 125: meza.v1.CreateServerFromTemplateResponse.roles:type_name -> meza.v1.Role
+	295, // 126: meza.v1.CreateServerFromTemplateResponse.invite:type_name -> meza.v1.Invite
+	301, // 127: meza.v1.CreateServerFromTemplateResponse.channel_groups:type_name -> meza.v1.ChannelGroup
+	302, // 128: meza.v1.AcceptMessageRequestRes.dm_channel:type_name -> meza.v1.DMChannel
+	302, // 129: meza.v1.ReverseDeclineResponse.dm_channel:type_name -> meza.v1.DMChannel
+	302, // 130: meza.v1.ListMessageRequestsResponse.dm_channels:type_name -> meza.v1.DMChannel
+	310, // 131: meza.v1.ListBlocksResponse.blocked_users:type_name -> meza.v1.User
+	310, // 132: meza.v1.FriendEvent.user:type_name -> meza.v1.User
+	310, // 133: meza.v1.FriendRequestEntry.user:type_name -> meza.v1.User
+	310, // 134: meza.v1.ListFriendsResponse.friends:type_name -> meza.v1.User
+	200, // 135: meza.v1.ListFriendRequestsResponse.incoming:type_name -> meza.v1.FriendRequestEntry
+	200, // 136: meza.v1.ListFriendRequestsResponse.outgoing:type_name -> meza.v1.FriendRequestEntry
+	311, // 137: meza.v1.SearchMessagesRequest.message_types:type_name -> meza.v1.MessageType
+	288, // 138: meza.v1.SearchMessagesResponse.messages:type_name -> meza.v1.Message
+	291, // 139: meza.v1.ServerUpdateEvent.server:type_name -> meza.v1.Server
+	293, // 140: meza.v1.UserUpdateEvent.user:type_name -> meza.v1.PublicUser
+	291, // 141: meza.v1.GetMutualServersResponse.servers:type_name -> meza.v1.Server
+	310, // 142: meza.v1.GetMutualFriendsResponse.users:type_name -> meza.v1.User
+	312, // 143: meza.v1.GetSystemMessageConfigResponse.config:type_name -> meza.v1.ServerSystemMessageConfig
+	312, // 144: meza.v1.UpdateSystemMessageConfigResponse.config:type_name -> meza.v1.ServerSystemMessageConfig
+	313, // 145: meza.v1.CreateWebhookResponse.webhook:type_name -> meza.v1.Webhook
+	313, // 146: meza.v1.GetWebhookResponse.webhook:type_name -> meza.v1.Webhook
+	313, // 147: meza.v1.UpdateWebhookResponse.webhook:type_name -> meza.v1.Webhook
+	313, // 148: meza.v1.ListChannelWebhooksResponse.webhooks:type_name -> meza.v1.Webhook
+	313, // 149: meza.v1.ListServerWebhooksResponse.webhooks:type_name -> meza.v1.Webhook
+	314, // 150: meza.v1.ListWebhookDeliveriesResponse.deliveries:type_name -> meza.v1.WebhookDelivery
+	314, // 151: meza.v1.SendTestWebhookMessageResponse.delivery:type_name -> meza.v1.WebhookDelivery
+	2,   // 152: meza.v1.Report.category:type_name -> meza.v1.ReportCategory
+	3,   // 153: meza.v1.Report.status:type_name -> meza.v1.ReportStatus
+	287, // 154: meza.v1.Report.created_at:type_name -> google.protobuf.Timestamp
+	287, // 155: meza.v1.Report.acknowledged_at:type_name -> google.protobuf.Timestamp
+	2,   // 156: meza.v1.ReportMessageRequest.category:type_name -> meza.v1.ReportCategory
+	251, // 157: meza.v1.ReportMessageResponse.report:type_name -> meza.v1.Report
+	2,   // 158: meza.v1.ReportUserRequest.category:type_name -> meza.v1.ReportCategory
+	251, // 159: meza.v1.ReportUserResponse.report:type_name -> meza.v1.Report
+	3,   // 160: meza.v1.ListReportsRequest.status:type_name -> meza.v1.ReportStatus
+	251, // 161: meza.v1.ListReportsResponse.reports:type_name -> meza.v1.Report
+	4,   // 162: meza.v1.ResolveReportRequest.action:type_name -> meza.v1.ResolveAction
+	251, // 163: meza.v1.ResolveReportResponse.report:type_name -> meza.v1.Report
+	7,   // 164: meza.v1.SpaceError.reason:type_name -> meza.v1.SpaceErrorReason
+	263, // 165: meza.v1.SpaceError.current:type_name -> meza.v1.SpaceEntry
+	5,   // 166: meza.v1.SpaceEntry.kind:type_name -> meza.v1.SpaceEntryKind
+	6,   // 167: meza.v1.SpaceEntry.retention:type_name -> meza.v1.SpaceRetention
+	315, // 168: meza.v1.SpaceEntry.attachment:type_name -> meza.v1.Attachment
+	287, // 169: meza.v1.SpaceEntry.created_at:type_name -> google.protobuf.Timestamp
+	287, // 170: meza.v1.SpaceEntry.updated_at:type_name -> google.protobuf.Timestamp
+	261, // 171: meza.v1.EnableSpaceResponse.space:type_name -> meza.v1.Space
+	261, // 172: meza.v1.DisableSpaceResponse.space:type_name -> meza.v1.Space
+	261, // 173: meza.v1.GetSpaceResponse.space:type_name -> meza.v1.Space
+	262, // 174: meza.v1.GetSpaceResponse.capabilities:type_name -> meza.v1.SpaceCapabilities
+	263, // 175: meza.v1.ListSpaceFolderResponse.folder:type_name -> meza.v1.SpaceEntry
+	263, // 176: meza.v1.ListSpaceFolderResponse.entries:type_name -> meza.v1.SpaceEntry
+	263, // 177: meza.v1.ListSpaceFolderResponse.breadcrumbs:type_name -> meza.v1.SpaceEntry
+	263, // 178: meza.v1.ResolveSpaceEntriesResponse.entries:type_name -> meza.v1.SpaceEntry
+	263, // 179: meza.v1.CreateSpaceFolderResponse.entry:type_name -> meza.v1.SpaceEntry
+	263, // 180: meza.v1.AttachSpaceUploadResponse.entry:type_name -> meza.v1.SpaceEntry
+	263, // 181: meza.v1.MoveSpaceEntryResponse.entry:type_name -> meza.v1.SpaceEntry
+	263, // 182: meza.v1.RenameSpaceEntryResponse.entry:type_name -> meza.v1.SpaceEntry
+	136, // 183: meza.v1.GetReactionsResponse.ReactionsEntry.value:type_name -> meza.v1.ReactionGroupList
+	296, // 184: meza.v1.GetReactionsResponse.CustomEmojisEntry.value:type_name -> meza.v1.CustomEmoji
+	8,   // 185: meza.v1.ChatService.SendMessage:input_type -> meza.v1.SendMessageRequest
+	10,  // 186: meza.v1.ChatService.EditMessage:input_type -> meza.v1.EditMessageRequest
+	12,  // 187: meza.v1.ChatService.DeleteMessage:input_type -> meza.v1.DeleteMessageRequest
+	14,  // 188: meza.v1.ChatService.GetMessages:input_type -> meza.v1.GetMessagesRequest
+	16,  // 189: meza.v1.ChatService.CreateChannel:input_type -> meza.v1.CreateChannelRequest
+	18,  // 190: meza.v1.ChatService.UpdateChannel:input_type -> meza.v1.UpdateChannelRequest
+	20,  // 191: meza.v1.ChatService.MoveChannel:input_type -> meza.v1.MoveChannelRequest
+	22,  // 192: meza.v1.ChatService.DeleteChannel:input_type -> meza.v1.DeleteChannelRequest
+	24,  // 193: meza.v1.ChatService.GetChannel:input_type -> meza.v1.GetChannelRequest
+	26,  // 194: meza.v1.ChatService.ListChannels:input_type -> meza.v1.ListChannelsRequest
+	28,  // 195: meza.v1.ChatService.CreateServer:input_type -> meza.v1.CreateServerRequest
+	30,  // 196: meza.v1.ChatService.UpdateServer:input_type -> meza.v1.UpdateServerRequest
+	32,  // 197: meza.v1.ChatService.DeleteServer:input_type -> meza.v1.DeleteServerRequest
+	34,  // 198: meza.v1.ChatService.GetServer:input_type -> meza.v1.GetServerRequest
+	36,  // 199: meza.v1.ChatService.ListServers:input_type -> meza.v1.ListServersRequest
+	38,  // 200: meza.v1.ChatService.JoinServer:input_type -> meza.v1.JoinServerRequest
+	40,  // 201: meza.v1.ChatService.LeaveServer:input_type -> meza.v1.LeaveServerRequest
+	42,  // 202: meza.v1.ChatService.ListMembers:input_type -> meza.v1.ListMembersRequest
+	44,  // 203: meza.v1.ChatService.UpdateMember:input_type -> meza.v1.UpdateMemberRequest
+	46,  // 204: meza.v1.ChatService.SetMemberRoles:input_type -> meza.v1.SetMemberRolesRequest
+	48,  // 205: meza.v1.ChatService.KickMember:input_type -> meza.v1.KickMemberRequest
+	50,  // 206: meza.v1.ChatService.BanMember:input_type -> meza.v1.BanMemberRequest
+	52,  // 207: meza.v1.ChatService.CreateRole:input_type -> meza.v1.CreateRoleRequest
+	54,  // 208: meza.v1.ChatService.UpdateRole:input_type -> meza.v1.UpdateRoleRequest
+	56,  // 209: meza.v1.ChatService.DeleteRole:input_type -> meza.v1.DeleteRoleRequest
+	86,  // 210: meza.v1.ChatService.UnbanMember:input_type -> meza.v1.UnbanMemberRequest
+	88,  // 211: meza.v1.ChatService.ListBans:input_type -> meza.v1.ListBansRequest
+	90,  // 212: meza.v1.ChatService.ListRoles:input_type -> meza.v1.ListRolesRequest
+	58,  // 213: meza.v1.ChatService.ReorderRoles:input_type -> meza.v1.ReorderRolesRequest
+	99,  // 214: meza.v1.ChatService.CreateEmoji:input_type -> meza.v1.CreateEmojiRequest
+	101, // 215: meza.v1.ChatService.DeleteEmoji:input_type -> meza.v1.DeleteEmojiRequest
+	103, // 216: meza.v1.ChatService.UpdateEmoji:input_type -> meza.v1.UpdateEmojiRequest
+	105, // 217: meza.v1.ChatService.ListEmojis:input_type -> meza.v1.ListEmojisRequest
+	107, // 218: meza.v1.ChatService.ListUserEmojis:input_type -> meza.v1.ListUserEmojisRequest
+	60,  // 219: meza.v1.ChatService.CreateInvite:input_type -> meza.v1.CreateInviteRequest
+	62,  // 220: meza.v1.ChatService.ResolveInvite:input_type -> meza.v1.ResolveInviteRequest
+	64,  // 221: meza.v1.ChatService.RevokeInvite:input_type -> meza.v1.RevokeInviteRequest
+	66,  // 222: meza.v1.ChatService.ListInvites:input_type -> meza.v1.ListInvitesRequest
+	92,  // 223: meza.v1.ChatService.PinMessage:input_type -> meza.v1.PinMessageRequest
+	94,  // 224: meza.v1.ChatService.UnpinMessage:input_type -> meza.v1.UnpinMessageRequest
+	96,  // 225: meza.v1.ChatService.GetPinnedMessages:input_type -> meza.v1.GetPinnedMessagesRequest
+	68,  // 226: meza.v1.ChatService.AddChannelMember:input_type -> meza.v1.AddChannelMemberRequest
+	70,  // 227: meza.v1.ChatService.RemoveChannelMember:input_type -> meza.v1.RemoveChannelMemberRequest
+	72,  // 228: meza.v1.ChatService.ListChannelMembers:input_type -> meza.v1.ListChannelMembersRequest
+	119, // 229: meza.v1.ChatService.CreateSound:input_type -> meza.v1.CreateSoundRequest
+	121, // 230: meza.v1.ChatService.DeleteSound:input_type -> meza.v1.DeleteSoundRequest
+	123, // 231: meza.v1.ChatService.UpdateSound:input_type -> meza.v1.UpdateSoundRequest
+	125, // 232: meza.v1.ChatService.ListUserSounds:input_type -> meza.v1.ListUserSoundsRequest
+	127, // 233: meza.v1.ChatService.ListServerSounds:input_type -> meza.v1.ListServerSoundsRequest
+	110, // 234: meza.v1.ChatService.BulkDeleteMessages:input_type -> meza.v1.BulkDeleteMessagesRequest
+	113, // 235: meza.v1.ChatService.TimeoutMember:input_type -> meza.v1.TimeoutMemberRequest
+	115, // 236: meza.v1.ChatService.RemoveTimeout:input_type -> meza.v1.RemoveTimeoutRequest
+	117, // 237: meza.v1.ChatService.ListAuditLog:input_type -> meza.v1.ListAuditLogRequest
+	130, // 238: meza.v1.ChatService.AddReaction:input_type -> meza.v1.AddReactionRequest
+	132, // 239: meza.v1.ChatService.RemoveReaction:input_type -> meza.v1.RemoveReactionRequest
+	134, // 240: meza.v1.ChatService.GetReactions:input_type -> meza.v1.GetReactionsRequest
+	137, // 241: meza.v1.ChatService.AckMessage:input_type -> meza.v1.AckMessageRequest
+	139, // 242: meza.v1.ChatService.CreateOrGetDMChannel:input_type -> meza.v1.CreateOrGetDMChannelRequest
+	143, // 243: meza.v1.ChatService.ListDMChannels:input_type -> meza.v1.ListDMChannelsRequest
+	141, // 244: meza.v1.ChatService.CreateGroupDMChannel:input_type -> meza.v1.CreateGroupDMChannelRequest
+	145, // 245: meza.v1.ChatService.GetReplies:input_type -> meza.v1.GetRepliesRequest
+	148, // 246: meza.v1.ChatService.GetMessagesByIDs:input_type -> meza.v1.GetMessagesByIDsRequest
+	150, // 247: meza.v1.ChatService.AcknowledgeRules:input_type -> meza.v1.AcknowledgeRulesRequest
+	152, // 248: meza.v1.ChatService.CompleteOnboarding:input_type -> meza.v1.CompleteOnboardingRequest
+	155, // 249: meza.v1.ChatService.CreateChannelGroup:input_type -> meza.v1.CreateChannelGroupRequest
+	157, // 250: meza.v1.ChatService.UpdateChannelGroup:input_type -> meza.v1.UpdateChannelGroupRequest
+	159, // 251: meza.v1.ChatService.DeleteChannelGroup:input_type -> meza.v1.DeleteChannelGroupRequest
+	161, // 252: meza.v1.ChatService.ListChannelGroups:input_type -> meza.v1.ListChannelGroupsRequest
+	163, // 253: meza.v1.ChatService.SetPermissionOverride:input_type -> meza.v1.SetPermissionOverrideRequest
+	165, // 254: meza.v1.ChatService.DeletePermissionOverride:input_type -> meza.v1.DeletePermissionOverrideRequest
+	167, // 255: meza.v1.ChatService.ListPermissionOverrides:input_type -> meza.v1.ListPermissionOverridesRequest
+	169, // 256: meza.v1.ChatService.SyncChannelPermissions:input_type -> meza.v1.SyncChannelPermissionsRequest
+	171, // 257: meza.v1.ChatService.GetEffectivePermissions:input_type -> meza.v1.GetEffectivePermissionsRequest
+	183, // 258: meza.v1.ChatService.AcceptMessageRequest:input_type -> meza.v1.AcceptMessageRequestReq
+	185, // 259: meza.v1.ChatService.DeclineMessageRequest:input_type -> meza.v1.DeclineMessageRequestReq
+	187, // 260: meza.v1.ChatService.ReverseDecline:input_type -> meza.v1.ReverseDeclineRequest
+	189, // 261: meza.v1.ChatService.ListMessageRequests:input_type -> meza.v1.ListMessageRequestsRequest
+	192, // 262: meza.v1.ChatService.BlockUser:input_type -> meza.v1.BlockUserRequest
+	194, // 263: meza.v1.ChatService.UnblockUser:input_type -> meza.v1.UnblockUserRequest
+	196, // 264: meza.v1.ChatService.ListBlocks:input_type -> meza.v1.ListBlocksRequest
+	201, // 265: meza.v1.ChatService.SendFriendRequest:input_type -> meza.v1.SendFriendRequestRequest
+	203, // 266: meza.v1.ChatService.AcceptFriendRequest:input_type -> meza.v1.AcceptFriendRequestRequest
+	205, // 267: meza.v1.ChatService.DeclineFriendRequest:input_type -> meza.v1.DeclineFriendRequestRequest
+	207, // 268: meza.v1.ChatService.CancelFriendRequest:input_type -> meza.v1.CancelFriendRequestRequest
+	209, // 269: meza.v1.ChatService.RemoveFriend:input_type -> meza.v1.RemoveFriendRequest
+	211, // 270: meza.v1.ChatService.ListFriends:input_type -> meza.v1.ListFriendsRequest
+	213, // 271: meza.v1.ChatService.ListFriendRequests:input_type -> meza.v1.ListFriendRequestsRequest
+	180, // 272: meza.v1.ChatService.CreateServerFromTemplate:input_type -> meza.v1.CreateServerFromTemplateRequest
+	215, // 273: meza.v1.ChatService.SearchMessages:input_type -> meza.v1.SearchMessagesRequest
+	74,  // 274: meza.v1.ChatService.StreamEvents:input_type -> meza.v1.StreamEventsRequest
+	221, // 275: meza.v1.ChatService.GetMutualServers:input_type -> meza.v1.GetMutualServersRequest
+	223, // 276: meza.v1.ChatService.GetMutualFriends:input_type -> meza.v1.GetMutualFriendsRequest
+	225, // 277: meza.v1.ChatService.GetSystemMessageConfig:input_type -> meza.v1.GetSystemMessageConfigRequest
+	227, // 278: meza.v1.ChatService.UpdateSystemMessageConfig:input_type -> meza.v1.UpdateSystemMessageConfigRequest
+	229, // 279: meza.v1.ChatService.CreateWebhook:input_type -> meza.v1.CreateWebhookRequest
+	231, // 280: meza.v1.ChatService.GetWebhook:input_type -> meza.v1.GetWebhookRequest
+	233, // 281: meza.v1.ChatService.UpdateWebhook:input_type -> meza.v1.UpdateWebhookRequest
+	235, // 282: meza.v1.ChatService.DeleteWebhook:input_type -> meza.v1.DeleteWebhookRequest
+	237, // 283: meza.v1.ChatService.ListChannelWebhooks:input_type -> meza.v1.ListChannelWebhooksRequest
+	239, // 284: meza.v1.ChatService.ListServerWebhooks:input_type -> meza.v1.ListServerWebhooksRequest
+	241, // 285: meza.v1.ChatService.RegenerateWebhookToken:input_type -> meza.v1.RegenerateWebhookTokenRequest
+	243, // 286: meza.v1.ChatService.ListWebhookDeliveries:input_type -> meza.v1.ListWebhookDeliveriesRequest
+	245, // 287: meza.v1.ChatService.RegenerateWebhookSecret:input_type -> meza.v1.RegenerateWebhookSecretRequest
+	249, // 288: meza.v1.ChatService.RemoveWebhookSecret:input_type -> meza.v1.RemoveWebhookSecretRequest
+	247, // 289: meza.v1.ChatService.SendTestWebhookMessage:input_type -> meza.v1.SendTestWebhookMessageRequest
+	252, // 290: meza.v1.ChatService.ReportMessage:input_type -> meza.v1.ReportMessageRequest
+	254, // 291: meza.v1.ChatService.ReportUser:input_type -> meza.v1.ReportUserRequest
+	256, // 292: meza.v1.ChatService.ListReports:input_type -> meza.v1.ListReportsRequest
+	258, // 293: meza.v1.ChatService.ResolveReport:input_type -> meza.v1.ResolveReportRequest
+	264, // 294: meza.v1.ChatService.EnableSpace:input_type -> meza.v1.EnableSpaceRequest
+	266, // 295: meza.v1.ChatService.DisableSpace:input_type -> meza.v1.DisableSpaceRequest
+	268, // 296: meza.v1.ChatService.GetSpace:input_type -> meza.v1.GetSpaceRequest
+	270, // 297: meza.v1.ChatService.ListSpaceFolder:input_type -> meza.v1.ListSpaceFolderRequest
+	272, // 298: meza.v1.ChatService.ResolveSpaceEntries:input_type -> meza.v1.ResolveSpaceEntriesRequest
+	274, // 299: meza.v1.ChatService.CreateSpaceFolder:input_type -> meza.v1.CreateSpaceFolderRequest
+	276, // 300: meza.v1.ChatService.AttachSpaceUpload:input_type -> meza.v1.AttachSpaceUploadRequest
+	278, // 301: meza.v1.ChatService.MoveSpaceEntry:input_type -> meza.v1.MoveSpaceEntryRequest
+	280, // 302: meza.v1.ChatService.RenameSpaceEntry:input_type -> meza.v1.RenameSpaceEntryRequest
+	282, // 303: meza.v1.ChatService.RemoveSpaceEntry:input_type -> meza.v1.RemoveSpaceEntryRequest
+	9,   // 304: meza.v1.ChatService.SendMessage:output_type -> meza.v1.SendMessageResponse
+	11,  // 305: meza.v1.ChatService.EditMessage:output_type -> meza.v1.EditMessageResponse
+	13,  // 306: meza.v1.ChatService.DeleteMessage:output_type -> meza.v1.DeleteMessageResponse
+	15,  // 307: meza.v1.ChatService.GetMessages:output_type -> meza.v1.GetMessagesResponse
+	17,  // 308: meza.v1.ChatService.CreateChannel:output_type -> meza.v1.CreateChannelResponse
+	19,  // 309: meza.v1.ChatService.UpdateChannel:output_type -> meza.v1.UpdateChannelResponse
+	21,  // 310: meza.v1.ChatService.MoveChannel:output_type -> meza.v1.MoveChannelResponse
+	23,  // 311: meza.v1.ChatService.DeleteChannel:output_type -> meza.v1.DeleteChannelResponse
+	25,  // 312: meza.v1.ChatService.GetChannel:output_type -> meza.v1.GetChannelResponse
+	27,  // 313: meza.v1.ChatService.ListChannels:output_type -> meza.v1.ListChannelsResponse
+	29,  // 314: meza.v1.ChatService.CreateServer:output_type -> meza.v1.CreateServerResponse
+	31,  // 315: meza.v1.ChatService.UpdateServer:output_type -> meza.v1.UpdateServerResponse
+	33,  // 316: meza.v1.ChatService.DeleteServer:output_type -> meza.v1.DeleteServerResponse
+	35,  // 317: meza.v1.ChatService.GetServer:output_type -> meza.v1.GetServerResponse
+	37,  // 318: meza.v1.ChatService.ListServers:output_type -> meza.v1.ListServersResponse
+	39,  // 319: meza.v1.ChatService.JoinServer:output_type -> meza.v1.JoinServerResponse
+	41,  // 320: meza.v1.ChatService.LeaveServer:output_type -> meza.v1.LeaveServerResponse
+	43,  // 321: meza.v1.ChatService.ListMembers:output_type -> meza.v1.ListMembersResponse
+	45,  // 322: meza.v1.ChatService.UpdateMember:output_type -> meza.v1.UpdateMemberResponse
+	47,  // 323: meza.v1.ChatService.SetMemberRoles:output_type -> meza.v1.SetMemberRolesResponse
+	49,  // 324: meza.v1.ChatService.KickMember:output_type -> meza.v1.KickMemberResponse
+	51,  // 325: meza.v1.ChatService.BanMember:output_type -> meza.v1.BanMemberResponse
+	53,  // 326: meza.v1.ChatService.CreateRole:output_type -> meza.v1.CreateRoleResponse
+	55,  // 327: meza.v1.ChatService.UpdateRole:output_type -> meza.v1.UpdateRoleResponse
+	57,  // 328: meza.v1.ChatService.DeleteRole:output_type -> meza.v1.DeleteRoleResponse
+	87,  // 329: meza.v1.ChatService.UnbanMember:output_type -> meza.v1.UnbanMemberResponse
+	89,  // 330: meza.v1.ChatService.ListBans:output_type -> meza.v1.ListBansResponse
+	91,  // 331: meza.v1.ChatService.ListRoles:output_type -> meza.v1.ListRolesResponse
+	59,  // 332: meza.v1.ChatService.ReorderRoles:output_type -> meza.v1.ReorderRolesResponse
+	100, // 333: meza.v1.ChatService.CreateEmoji:output_type -> meza.v1.CreateEmojiResponse
+	102, // 334: meza.v1.ChatService.DeleteEmoji:output_type -> meza.v1.DeleteEmojiResponse
+	104, // 335: meza.v1.ChatService.UpdateEmoji:output_type -> meza.v1.UpdateEmojiResponse
+	106, // 336: meza.v1.ChatService.ListEmojis:output_type -> meza.v1.ListEmojisResponse
+	108, // 337: meza.v1.ChatService.ListUserEmojis:output_type -> meza.v1.ListUserEmojisResponse
+	61,  // 338: meza.v1.ChatService.CreateInvite:output_type -> meza.v1.CreateInviteResponse
+	63,  // 339: meza.v1.ChatService.ResolveInvite:output_type -> meza.v1.ResolveInviteResponse
+	65,  // 340: meza.v1.ChatService.RevokeInvite:output_type -> meza.v1.RevokeInviteResponse
+	67,  // 341: meza.v1.ChatService.ListInvites:output_type -> meza.v1.ListInvitesResponse
+	93,  // 342: meza.v1.ChatService.PinMessage:output_type -> meza.v1.PinMessageResponse
+	95,  // 343: meza.v1.ChatService.UnpinMessage:output_type -> meza.v1.UnpinMessageResponse
+	97,  // 344: meza.v1.ChatService.GetPinnedMessages:output_type -> meza.v1.GetPinnedMessagesResponse
+	69,  // 345: meza.v1.ChatService.AddChannelMember:output_type -> meza.v1.AddChannelMemberResponse
+	71,  // 346: meza.v1.ChatService.RemoveChannelMember:output_type -> meza.v1.RemoveChannelMemberResponse
+	73,  // 347: meza.v1.ChatService.ListChannelMembers:output_type -> meza.v1.ListChannelMembersResponse
+	120, // 348: meza.v1.ChatService.CreateSound:output_type -> meza.v1.CreateSoundResponse
+	122, // 349: meza.v1.ChatService.DeleteSound:output_type -> meza.v1.DeleteSoundResponse
+	124, // 350: meza.v1.ChatService.UpdateSound:output_type -> meza.v1.UpdateSoundResponse
+	126, // 351: meza.v1.ChatService.ListUserSounds:output_type -> meza.v1.ListUserSoundsResponse
+	128, // 352: meza.v1.ChatService.ListServerSounds:output_type -> meza.v1.ListServerSoundsResponse
+	111, // 353: meza.v1.ChatService.BulkDeleteMessages:output_type -> meza.v1.BulkDeleteMessagesResponse
+	114, // 354: meza.v1.ChatService.TimeoutMember:output_type -> meza.v1.TimeoutMemberResponse
+	116, // 355: meza.v1.ChatService.RemoveTimeout:output_type -> meza.v1.RemoveTimeoutResponse
+	118, // 356: meza.v1.ChatService.ListAuditLog:output_type -> meza.v1.ListAuditLogResponse
+	131, // 357: meza.v1.ChatService.AddReaction:output_type -> meza.v1.AddReactionResponse
+	133, // 358: meza.v1.ChatService.RemoveReaction:output_type -> meza.v1.RemoveReactionResponse
+	135, // 359: meza.v1.ChatService.GetReactions:output_type -> meza.v1.GetReactionsResponse
+	138, // 360: meza.v1.ChatService.AckMessage:output_type -> meza.v1.AckMessageResponse
+	140, // 361: meza.v1.ChatService.CreateOrGetDMChannel:output_type -> meza.v1.CreateOrGetDMChannelResponse
+	144, // 362: meza.v1.ChatService.ListDMChannels:output_type -> meza.v1.ListDMChannelsResponse
+	142, // 363: meza.v1.ChatService.CreateGroupDMChannel:output_type -> meza.v1.CreateGroupDMChannelResponse
+	147, // 364: meza.v1.ChatService.GetReplies:output_type -> meza.v1.GetRepliesResponse
+	149, // 365: meza.v1.ChatService.GetMessagesByIDs:output_type -> meza.v1.GetMessagesByIDsResponse
+	151, // 366: meza.v1.ChatService.AcknowledgeRules:output_type -> meza.v1.AcknowledgeRulesResponse
+	153, // 367: meza.v1.ChatService.CompleteOnboarding:output_type -> meza.v1.CompleteOnboardingResponse
+	156, // 368: meza.v1.ChatService.CreateChannelGroup:output_type -> meza.v1.CreateChannelGroupResponse
+	158, // 369: meza.v1.ChatService.UpdateChannelGroup:output_type -> meza.v1.UpdateChannelGroupResponse
+	160, // 370: meza.v1.ChatService.DeleteChannelGroup:output_type -> meza.v1.DeleteChannelGroupResponse
+	162, // 371: meza.v1.ChatService.ListChannelGroups:output_type -> meza.v1.ListChannelGroupsResponse
+	164, // 372: meza.v1.ChatService.SetPermissionOverride:output_type -> meza.v1.SetPermissionOverrideResponse
+	166, // 373: meza.v1.ChatService.DeletePermissionOverride:output_type -> meza.v1.DeletePermissionOverrideResponse
+	168, // 374: meza.v1.ChatService.ListPermissionOverrides:output_type -> meza.v1.ListPermissionOverridesResponse
+	170, // 375: meza.v1.ChatService.SyncChannelPermissions:output_type -> meza.v1.SyncChannelPermissionsResponse
+	172, // 376: meza.v1.ChatService.GetEffectivePermissions:output_type -> meza.v1.GetEffectivePermissionsResponse
+	184, // 377: meza.v1.ChatService.AcceptMessageRequest:output_type -> meza.v1.AcceptMessageRequestRes
+	186, // 378: meza.v1.ChatService.DeclineMessageRequest:output_type -> meza.v1.DeclineMessageRequestRes
+	188, // 379: meza.v1.ChatService.ReverseDecline:output_type -> meza.v1.ReverseDeclineResponse
+	190, // 380: meza.v1.ChatService.ListMessageRequests:output_type -> meza.v1.ListMessageRequestsResponse
+	193, // 381: meza.v1.ChatService.BlockUser:output_type -> meza.v1.BlockUserResponse
+	195, // 382: meza.v1.ChatService.UnblockUser:output_type -> meza.v1.UnblockUserResponse
+	197, // 383: meza.v1.ChatService.ListBlocks:output_type -> meza.v1.ListBlocksResponse
+	202, // 384: meza.v1.ChatService.SendFriendRequest:output_type -> meza.v1.SendFriendRequestResponse
+	204, // 385: meza.v1.ChatService.AcceptFriendRequest:output_type -> meza.v1.AcceptFriendRequestResponse
+	206, // 386: meza.v1.ChatService.DeclineFriendRequest:output_type -> meza.v1.DeclineFriendRequestResponse
+	208, // 387: meza.v1.ChatService.CancelFriendRequest:output_type -> meza.v1.CancelFriendRequestResponse
+	210, // 388: meza.v1.ChatService.RemoveFriend:output_type -> meza.v1.RemoveFriendResponse
+	212, // 389: meza.v1.ChatService.ListFriends:output_type -> meza.v1.ListFriendsResponse
+	214, // 390: meza.v1.ChatService.ListFriendRequests:output_type -> meza.v1.ListFriendRequestsResponse
+	181, // 391: meza.v1.ChatService.CreateServerFromTemplate:output_type -> meza.v1.CreateServerFromTemplateResponse
+	216, // 392: meza.v1.ChatService.SearchMessages:output_type -> meza.v1.SearchMessagesResponse
+	75,  // 393: meza.v1.ChatService.StreamEvents:output_type -> meza.v1.Event
+	222, // 394: meza.v1.ChatService.GetMutualServers:output_type -> meza.v1.GetMutualServersResponse
+	224, // 395: meza.v1.ChatService.GetMutualFriends:output_type -> meza.v1.GetMutualFriendsResponse
+	226, // 396: meza.v1.ChatService.GetSystemMessageConfig:output_type -> meza.v1.GetSystemMessageConfigResponse
+	228, // 397: meza.v1.ChatService.UpdateSystemMessageConfig:output_type -> meza.v1.UpdateSystemMessageConfigResponse
+	230, // 398: meza.v1.ChatService.CreateWebhook:output_type -> meza.v1.CreateWebhookResponse
+	232, // 399: meza.v1.ChatService.GetWebhook:output_type -> meza.v1.GetWebhookResponse
+	234, // 400: meza.v1.ChatService.UpdateWebhook:output_type -> meza.v1.UpdateWebhookResponse
+	236, // 401: meza.v1.ChatService.DeleteWebhook:output_type -> meza.v1.DeleteWebhookResponse
+	238, // 402: meza.v1.ChatService.ListChannelWebhooks:output_type -> meza.v1.ListChannelWebhooksResponse
+	240, // 403: meza.v1.ChatService.ListServerWebhooks:output_type -> meza.v1.ListServerWebhooksResponse
+	242, // 404: meza.v1.ChatService.RegenerateWebhookToken:output_type -> meza.v1.RegenerateWebhookTokenResponse
+	244, // 405: meza.v1.ChatService.ListWebhookDeliveries:output_type -> meza.v1.ListWebhookDeliveriesResponse
+	246, // 406: meza.v1.ChatService.RegenerateWebhookSecret:output_type -> meza.v1.RegenerateWebhookSecretResponse
+	250, // 407: meza.v1.ChatService.RemoveWebhookSecret:output_type -> meza.v1.RemoveWebhookSecretResponse
+	248, // 408: meza.v1.ChatService.SendTestWebhookMessage:output_type -> meza.v1.SendTestWebhookMessageResponse
+	253, // 409: meza.v1.ChatService.ReportMessage:output_type -> meza.v1.ReportMessageResponse
+	255, // 410: meza.v1.ChatService.ReportUser:output_type -> meza.v1.ReportUserResponse
+	257, // 411: meza.v1.ChatService.ListReports:output_type -> meza.v1.ListReportsResponse
+	259, // 412: meza.v1.ChatService.ResolveReport:output_type -> meza.v1.ResolveReportResponse
+	265, // 413: meza.v1.ChatService.EnableSpace:output_type -> meza.v1.EnableSpaceResponse
+	267, // 414: meza.v1.ChatService.DisableSpace:output_type -> meza.v1.DisableSpaceResponse
+	269, // 415: meza.v1.ChatService.GetSpace:output_type -> meza.v1.GetSpaceResponse
+	271, // 416: meza.v1.ChatService.ListSpaceFolder:output_type -> meza.v1.ListSpaceFolderResponse
+	273, // 417: meza.v1.ChatService.ResolveSpaceEntries:output_type -> meza.v1.ResolveSpaceEntriesResponse
+	275, // 418: meza.v1.ChatService.CreateSpaceFolder:output_type -> meza.v1.CreateSpaceFolderResponse
+	277, // 419: meza.v1.ChatService.AttachSpaceUpload:output_type -> meza.v1.AttachSpaceUploadResponse
+	279, // 420: meza.v1.ChatService.MoveSpaceEntry:output_type -> meza.v1.MoveSpaceEntryResponse
+	281, // 421: meza.v1.ChatService.RenameSpaceEntry:output_type -> meza.v1.RenameSpaceEntryResponse
+	283, // 422: meza.v1.ChatService.RemoveSpaceEntry:output_type -> meza.v1.RemoveSpaceEntryResponse
+	304, // [304:423] is the sub-list for method output_type
+	185, // [185:304] is the sub-list for method input_type
+	185, // [185:185] is the sub-list for extension type_name
+	185, // [185:185] is the sub-list for extension extendee
+	0,   // [0:185] is the sub-list for field type_name
 }
 
 func init() { file_meza_v1_chat_proto_init() }
@@ -17945,6 +17968,7 @@ func file_meza_v1_chat_proto_init() {
 		return
 	}
 	file_meza_v1_models_proto_init()
+	file_meza_v1_notification_proto_init()
 	file_meza_v1_presence_proto_init()
 	file_meza_v1_chat_proto_msgTypes[0].OneofWrappers = []any{}
 	file_meza_v1_chat_proto_msgTypes[8].OneofWrappers = []any{}
@@ -18008,6 +18032,7 @@ func file_meza_v1_chat_proto_init() {
 		(*Event_ServerUpdate)(nil),
 		(*Event_UserUpdate)(nil),
 		(*Event_SpaceUpdate)(nil),
+		(*Event_NotificationPreferenceUpdate)(nil),
 	}
 	file_meza_v1_chat_proto_msgTypes[68].OneofWrappers = []any{}
 	file_meza_v1_chat_proto_msgTypes[95].OneofWrappers = []any{}
