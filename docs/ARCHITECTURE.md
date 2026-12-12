@@ -30,7 +30,7 @@ It supports text messaging, voice, and video — with end-to-end encryption by d
 | Primary database | PostgreSQL | 16+ | Relational data: users, servers, channels, roles, permissions |
 | Message store | ScyllaDB | 6.x | High write throughput, horizontal scaling, CQL compatible |
 | Cache/Presence | Redis | 7+ | In-memory presence tracking, session state, cross-node pub/sub |
-| Object storage | S3-compatible | MinIO or AWS S3 | File uploads, avatars, attachments |
+| Object storage | S3-compatible | SeaweedFS (dev) or any S3 service | File uploads, avatars, attachments |
 
 ---
 
@@ -75,7 +75,7 @@ It supports text messaging, voice, and video — with end-to-end encryption by d
          │         │          │           │           │            │            │
     ┌────▼───┐┌────▼──┐ ┌────▼─────┐┌────▼─────┐┌────▼───┐  ┌────▼───┐   ┌────▼───┐
     │ScyllaDB││ Redis │ │   S3 /   ││ LiveKit  ││Postgres│  │Postgres│   │Postgres│
-    │        ││       │ │  MinIO   ││  (SFU)   ││        │  │        │   │        │
+    │        ││       │ │SeaweedFS ││  (SFU)   ││        │  │        │   │        │
     └────────┘└───────┘ └──────────┘└──────────┘└────────┘  └────────┘   └────────┘
 ```
 
@@ -134,7 +134,7 @@ It supports text messaging, voice, and video — with end-to-end encryption by d
 - Handles typing indicators (ephemeral, not persisted)
 
 ### Media Service
-- Handles file upload/download via S3-compatible storage (MinIO in dev)
+- Handles file upload/download via S3-compatible storage (SeaweedFS in dev)
 - Generates thumbnails and micro-thumbnails for images (via libvips/govips)
 - Supports multiple upload purposes: chat attachments, profile avatars/banners, server icons, emojis, soundboard
 - Serves pre-signed URLs for uploads and downloads

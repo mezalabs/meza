@@ -56,6 +56,7 @@ import {
   Fragment,
   lazy,
   memo,
+  type RefObject,
   Suspense,
   useCallback,
   useEffect,
@@ -90,6 +91,7 @@ import { MemberList } from './MemberList.tsx';
 import { MessageComposer } from './MessageComposer.tsx';
 import { MessageContextMenu } from './MessageContextMenu.tsx';
 import { MobileEmojiPanel } from './MobileEmojiPanel.tsx';
+import { type Focusable, neighborMessageRow } from './messageFocus.ts';
 
 const ComposerEditor = lazy(() =>
   import('./composer/ComposerEditor.tsx').then((m) => ({
@@ -318,6 +320,8 @@ export function ChannelView({
 
   // Ref to the composer's insertEmoji callback (set by MessageComposer)
   const insertEmojiRef = useRef<((text: string) => void) | null>(null);
+  // The composer's focus, while it is mounted (set by MessageComposer)
+  const composerFocusRef = useRef<Focusable | null>(null);
 
   const handleMobileEmojiToggle = useCallback(() => {
     setMobileEmojiOpen((prev) => {
@@ -413,7 +417,9 @@ export function ChannelView({
   useEffect(() => {
     if (!editingMessageId || discardDialogOpen) return;
     function handleKeyDown(e: globalThis.KeyboardEvent) {
-      if (e.key === 'Escape') {
+      // An open dialog or menu dismissing itself claims the Escape (Radix
+      // marks it defaultPrevented); it is not also meant for the editor.
+      if (e.key === 'Escape' && !e.defaultPrevented) {
         if (editDirtyRef.current) {
           setPendingEditId(null);
           setDiscardDialogOpen(true);
@@ -457,7 +463,7 @@ export function ChannelView({
   useEffect(() => {
     if (!unreadSnapshot || editingMessageId) return;
     function handleKeyDown(e: globalThis.KeyboardEvent) {
-      if (e.key === 'Escape') {
+      if (e.key === 'Escape' && !e.defaultPrevented) {
         setUnreadSnapshot(null);
       }
     }
@@ -877,6 +883,7 @@ export function ChannelView({
                       onReply={() => handleReply(msg)}
                       onJumpToMessage={scrollToMessage}
                       canManageMessages={canManageMessages}
+                      composerFocusRef={composerFocusRef}
                     />
                   )}
                 </Fragment>
@@ -946,6 +953,7 @@ export function ChannelView({
             onMobileEmojiToggle={handleMobileEmojiToggle}
             onMobileEmojiClose={handleMobileEmojiClose}
             insertEmojiRef={insertEmojiRef}
+            focusRef={composerFocusRef}
           />
         )}
 
@@ -1228,6 +1236,7 @@ const MessageItem = memo(function MessageItem({
   onJumpToMessage,
   canManageMessages,
   webhookGrouped = false,
+  composerFocusRef,
 }: {
   msg: Message;
   channelId: string;
@@ -1244,6 +1253,8 @@ const MessageItem = memo(function MessageItem({
   canManageMessages: boolean;
   /** A webhook message continuing the previous one's group. */
   webhookGrouped?: boolean;
+  /** Where focus goes after deleting a message with no neighbor to land on. */
+  composerFocusRef: RefObject<Focusable | null>;
 }) {
   const isOwn = msg.authorId === currentUserId;
   const isPinned = usePinStore((s) => !!s.pinnedIds[msg.channelId]?.[msg.id]);
@@ -1284,6 +1295,15 @@ const MessageItem = memo(function MessageItem({
   const [editError, setEditError] = useState('');
   const [isSaving, setIsSaving] = useState(false);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
+  // The message row, and whatever opened the delete dialog: the toolbar's
+  // Delete button, or the row itself when the context menu or the mobile
+  // action sheet did (their items are gone by the time the dialog closes).
+  const rowRef = useRef<HTMLDivElement>(null);
+  const deleteOpenerRef = useRef<HTMLElement | null>(null);
+  const openDeleteDialog = (opener: HTMLElement | null) => {
+    deleteOpenerRef.current = opener;
+    setDeleteDialogOpen(true);
+  };
   const [reactionsDialogOpen, setReactionsDialogOpen] = useState(false);
   const [reactionPickerOpen, setReactionPickerOpen] = useState(false);
   const [quickReactionAnchor, setQuickReactionAnchor] =
@@ -1336,7 +1356,11 @@ const MessageItem = memo(function MessageItem({
 
   const messageBody = (
     <div
-      className="group relative rounded-md px-2 py-1 hover:bg-bg-surface/50 transition-colors"
+      ref={rowRef}
+      // Focusable from script only: where focus returns from this message's
+      // menu and dialogs, so a keyboard user stays on the message.
+      tabIndex={-1}
+      className="group relative rounded-md px-2 py-1 outline-none hover:bg-bg-surface/50 focus-visible:bg-bg-surface/50 focus-visible:ring-1 focus-visible:ring-border transition-colors"
       data-message-id={msg.id}
       {...(isMobile ? longPressHandlers : {})}
     >
@@ -1356,7 +1380,7 @@ const MessageItem = memo(function MessageItem({
       {/* Hover action buttons (desktop only) */}
       {!isMobile && (
         <div
-          className={`absolute -top-2 right-4 flex items-center gap-0.5 rounded-md border border-border bg-bg-elevated px-1 py-0.5 shadow-sm transition-opacity ${reactionPickerOpen ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'}`}
+          className={`absolute -top-2 right-4 flex items-center gap-0.5 rounded-md border border-border bg-bg-elevated px-1 py-0.5 shadow-sm transition-opacity ${reactionPickerOpen ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 focus-within:opacity-100'}`}
           style={{ shapeRendering: 'geometricPrecision' }}
         >
           <button
@@ -1408,7 +1432,7 @@ const MessageItem = memo(function MessageItem({
               <button
                 type="button"
                 className="p-1 text-text-muted hover:text-error rounded"
-                onClick={() => setDeleteDialogOpen(true)}
+                onClick={(e) => openDeleteDialog(e.currentTarget)}
                 title="Delete"
               >
                 <TrashIcon size={20} weight="fill" aria-hidden="true" />
@@ -1430,7 +1454,7 @@ const MessageItem = memo(function MessageItem({
                 <button
                   type="button"
                   className="p-1 text-text-muted hover:text-error rounded"
-                  onClick={() => setDeleteDialogOpen(true)}
+                  onClick={(e) => openDeleteDialog(e.currentTarget)}
                   title="Delete"
                 >
                   <TrashIcon size={20} weight="fill" aria-hidden="true" />
@@ -1635,7 +1659,7 @@ const MessageItem = memo(function MessageItem({
           hasReactions={hasReactions}
           onReply={onReply}
           onEdit={onStartEdit}
-          onDelete={() => setDeleteDialogOpen(true)}
+          onDelete={() => openDeleteDialog(rowRef.current)}
           onPin={() => pinMessage(msg.channelId, msg.id)}
           onUnpin={() => unpinMessage(msg.channelId, msg.id)}
           onReport={() => setReportModalOpen(true)}
@@ -1672,7 +1696,7 @@ const MessageItem = memo(function MessageItem({
           onClose={() => setMobileActionsOpen(false)}
           onReply={onReply}
           onEdit={onStartEdit}
-          onDelete={() => setDeleteDialogOpen(true)}
+          onDelete={() => openDeleteDialog(rowRef.current)}
           onPin={() => pinMessage(msg.channelId, msg.id)}
           onUnpin={() => unpinMessage(msg.channelId, msg.id)}
           onReport={() => setReportModalOpen(true)}
@@ -1713,6 +1737,10 @@ const MessageItem = memo(function MessageItem({
         hasAttachments={msg.attachments.length > 0}
         open={deleteDialogOpen}
         onOpenChange={setDeleteDialogOpen}
+        returnFocusTo={() => [deleteOpenerRef.current, rowRef.current]}
+        focusAfterDelete={() =>
+          neighborMessageRow(rowRef.current) ?? composerFocusRef.current
+        }
       />
 
       <ReactionsDialog

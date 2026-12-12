@@ -68,6 +68,3 @@ updates:
     schedule:
       interval: monthly
     open-pull-requests-limit: 3
-    ignore:
-      # No longer published; see the comment on the minio service.
-      - dependency-name: "minio/minio"

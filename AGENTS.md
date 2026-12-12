@@ -9,7 +9,7 @@ references are in [docs/](docs/).
 Meza is an end-to-end encrypted, real-time chat platform. Go backend (8
 microservices over NATS), TypeScript/React frontend (web, desktop via Electron,
 mobile via Capacitor). Infrastructure: PostgreSQL, ScyllaDB, Redis, NATS,
-MinIO, LiveKit.
+SeaweedFS (S3), LiveKit.
 
 Read the actual implementation before reasoning about crypto: Meza uses a
 static per-channel key model with ECIES key wrapping (see

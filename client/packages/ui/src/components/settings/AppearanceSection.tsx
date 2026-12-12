@@ -2,6 +2,7 @@ import { updateProfile, useAuthStore } from '@meza/core';
 import { useState } from 'react';
 import { useTilingStore } from '../../stores/tiling.ts';
 import { EMOJI_BASE_SIZE_PX } from '../shared/emojiConstants.ts';
+import { Switch } from '../shared/Switch.tsx';
 import { TwemojiImg } from '../shared/TwemojiImg.tsx';
 
 export function AppearanceSection() {
@@ -76,23 +77,12 @@ export function AppearanceSection() {
           Layout Mode
         </label>
         <div className="flex items-center gap-3">
-          <button
+          <Switch
             id="settings-simple-mode"
-            type="button"
-            role="switch"
-            aria-checked={simpleMode}
+            checked={simpleMode}
+            onChange={handleSimpleModeToggle}
             disabled={simpleModeSaving}
-            onClick={handleSimpleModeToggle}
-            className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full transition-colors disabled:opacity-50 ${
-              simpleMode ? 'bg-accent' : 'bg-bg-surface'
-            }`}
-          >
-            <span
-              className={`pointer-events-none inline-block h-5 w-5 rounded-full bg-white shadow-sm transition-transform ${
-                simpleMode ? 'translate-x-5' : 'translate-x-0.5'
-              } mt-0.5`}
-            />
-          </button>
+          />
           <span className="text-sm text-text-muted">
             Simple — single pane, no splitting
           </span>

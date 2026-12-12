@@ -15,6 +15,7 @@ import type { AutoReason } from '../../utils/screenShareAuto.ts';
 import { SHARE_AUDIO_WITH_CALL_HINT } from '../../utils/screenShareOwnAudio.ts';
 import { collectStreamStats } from '../../utils/streamStats.ts';
 import { getVoiceRoom } from '../../utils/voiceControls.ts';
+import { Switch } from '../shared/Switch.tsx';
 
 const PRESET_OPTIONS: { value: ScreenSharePresetKey; label: string }[] = [
   { value: 'h360fps3', label: '360p \u00B7 3 fps (Low bandwidth)' },
@@ -120,24 +121,13 @@ export function StreamingSection() {
         {/* Simulcast toggle */}
         <div className="space-y-1.5">
           <div className="flex items-center gap-3">
-            <button
+            <Switch
               id="simulcast-toggle"
-              type="button"
-              role="switch"
-              aria-checked={simulcast}
-              onClick={() =>
-                useStreamSettingsStore.getState().setSimulcast(!simulcast)
+              checked={simulcast}
+              onChange={(v) =>
+                useStreamSettingsStore.getState().setSimulcast(v)
               }
-              className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full transition-colors ${
-                simulcast ? 'bg-accent' : 'bg-bg-surface'
-              }`}
-            >
-              <span
-                className={`pointer-events-none inline-block h-5 w-5 rounded-full bg-white shadow-sm transition-transform ${
-                  simulcast ? 'translate-x-5' : 'translate-x-0.5'
-                } mt-0.5`}
-              />
-            </button>
+            />
             <label
               htmlFor="simulcast-toggle"
               className="text-sm text-text-muted cursor-pointer"
@@ -205,23 +195,12 @@ function ShareAudioRow() {
   return (
     <div className="space-y-1.5">
       <div className="flex items-center gap-3">
-        <button
+        <Switch
           id="share-audio-toggle"
-          type="button"
-          role="switch"
-          aria-checked={checked}
+          checked={checked}
+          onChange={toggle}
           disabled={canExclude === null}
-          onClick={toggle}
-          className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full transition-colors disabled:cursor-default disabled:opacity-50 ${
-            checked ? 'bg-accent' : 'bg-bg-surface'
-          }`}
-        >
-          <span
-            className={`pointer-events-none inline-block h-5 w-5 rounded-full bg-white shadow-sm transition-transform ${
-              checked ? 'translate-x-5' : 'translate-x-0.5'
-            } mt-0.5`}
-          />
-        </button>
+        />
         <label
           htmlFor="share-audio-toggle"
           className="text-sm text-text-muted cursor-pointer"

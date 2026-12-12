@@ -15,6 +15,7 @@ import {
 } from '@meza/core';
 import { useEffect, useMemo, useState } from 'react';
 import { roleColorHex } from '../../utils/color.ts';
+import { Switch } from '../shared/Switch.tsx';
 
 interface OnboardingSectionProps {
   serverId: string;
@@ -156,21 +157,11 @@ export function OnboardingSection({ serverId }: OnboardingSectionProps) {
             Show a welcome wizard to new members when they join
           </div>
         </div>
-        <button
-          type="button"
-          role="switch"
-          aria-checked={onboardingEnabled}
-          onClick={() => setOnboardingEnabled(!onboardingEnabled)}
-          className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors ${
-            onboardingEnabled ? 'bg-accent' : 'bg-bg-surface'
-          }`}
-        >
-          <span
-            className={`inline-block h-4 w-4 rounded-full bg-white transition-transform ${
-              onboardingEnabled ? 'translate-x-6' : 'translate-x-1'
-            }`}
-          />
-        </button>
+        <Switch
+          checked={onboardingEnabled}
+          onChange={setOnboardingEnabled}
+          aria-label="Enable Onboarding"
+        />
       </div>
 
       {/* Welcome Message */}
@@ -229,22 +220,12 @@ export function OnboardingSection({ serverId }: OnboardingSectionProps) {
             Block messaging until members acknowledge the rules
           </div>
         </div>
-        <button
-          type="button"
-          role="switch"
-          aria-checked={rulesRequired}
-          onClick={() => setRulesRequired(!rulesRequired)}
+        <Switch
+          checked={rulesRequired}
+          onChange={setRulesRequired}
           disabled={!onboardingEnabled}
-          className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors disabled:opacity-50 ${
-            rulesRequired ? 'bg-accent' : 'bg-bg-surface'
-          }`}
-        >
-          <span
-            className={`inline-block h-4 w-4 rounded-full bg-white transition-transform ${
-              rulesRequired ? 'translate-x-6' : 'translate-x-1'
-            }`}
-          />
-        </button>
+          aria-label="Require Rules Acknowledgement"
+        />
       </div>
 
       {/* Default Channels */}

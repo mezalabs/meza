@@ -42,6 +42,7 @@ import { EmojiAutocomplete } from './EmojiAutocomplete.tsx';
 import { EmojiPickerButton } from './EmojiPickerButton.tsx';
 import { GifPicker } from './GifPicker.tsx';
 import { MentionAutocomplete } from './MentionAutocomplete.tsx';
+import type { Focusable } from './messageFocus.ts';
 import { SlashCommandAutocomplete } from './SlashCommandAutocomplete.tsx';
 
 // Lazy-load ProseMirror chunk (~50KB gzipped)
@@ -91,6 +92,8 @@ interface MessageComposerProps {
   onMobileEmojiClose?: () => void;
   /** Ref that ChannelView uses to call insertEmoji from the mobile panel. */
   insertEmojiRef?: React.MutableRefObject<((text: string) => void) | null>;
+  /** Set while the composer is mounted: focuses its editor. */
+  focusRef?: React.MutableRefObject<Focusable | null>;
 }
 
 export function MessageComposer({
@@ -102,6 +105,7 @@ export function MessageComposer({
   onMobileEmojiToggle,
   onMobileEmojiClose,
   insertEmojiRef,
+  focusRef,
 }: MessageComposerProps) {
   const [sending, setSending] = useState(false);
   const [pendingFiles, setPendingFiles] = useState<PendingFile[]>([]);
@@ -154,6 +158,18 @@ export function MessageComposer({
       if (insertEmojiRef) insertEmojiRef.current = null;
     };
   }, [insertEmojiRef]);
+
+  // Let ChannelView hand focus here when a message it was on goes away
+  useEffect(() => {
+    if (!focusRef) return;
+    focusRef.current = {
+      isConnected: true,
+      focus: () => editorRef.current?.focus(),
+    };
+    return () => {
+      focusRef.current = null;
+    };
+  }, [focusRef]);
 
   // Revoke outstanding object URLs on unmount
   const pendingFilesRef = useRef(pendingFiles);

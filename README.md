@@ -58,7 +58,7 @@ cp .env.example .env
 task start           # also enables the pre-push hook if core.hooksPath is unset
 ```
 
-This starts all infrastructure (Postgres, ScyllaDB, Redis, NATS, MinIO, LiveKit), runs migrations, and launches all services + the Vite dev server. The app is available at `http://localhost:4080` (in a worktree, see [Git Worktrees](#git-worktrees) for its port).
+This starts all infrastructure (Postgres, ScyllaDB, Redis, NATS, SeaweedFS for S3, LiveKit), runs migrations, and launches all services + the Vite dev server. The app is available at `http://localhost:4080` (in a worktree, see [Git Worktrees](#git-worktrees) for its port).
 
 The media service also needs a C compiler and libvips headers, and E2E tests need a Playwright browser. See [CONTRIBUTING.md](CONTRIBUTING.md#prerequisites) for the full list.
 
