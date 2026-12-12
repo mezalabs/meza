@@ -156,6 +156,13 @@ func TestChannelAudienceAndRoleHolders(t *testing.T) {
 	if !eq(ids, []string{bob, carol}) {
 		t.Errorf("mods or artists = %v (bob must appear once)", ids)
 	}
+	byServer, err := cs.ListMemberRoleIDsForUser(ctx, bob)
+	if err != nil || !eq(byServer[f.serverID], []string{mods, artists}) || len(byServer) != 1 {
+		t.Errorf("bob's roles = %v, %v", byServer, err)
+	}
+	if byServer, _ := cs.ListMemberRoleIDsForUser(ctx, f.ownerID); len(byServer) != 0 {
+		t.Errorf("owner has no extra roles, got %v", byServer)
+	}
 	ids, _ = cs.ListUserIDsWithAnyRole(ctx, "other-server", []string{mods}, []string{bob})
 	if len(ids) != 0 {
 		t.Errorf("roles matched in another server: %v", ids)

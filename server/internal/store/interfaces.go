@@ -107,13 +107,6 @@ type ChatStorer interface {
 	GetUserChannels(ctx context.Context, userID string) ([]string, error)
 	GetMember(ctx context.Context, userID, serverID string) (*models.Member, error)
 	ListMemberUserIDs(ctx context.Context, serverID string) ([]string, error)
-	// ListChannelAudienceUserIDs returns the members who can see a server
-	// channel: every member for a public channel; channel members and the
-	// owner for a private one (the rule GetUserChannels applies).
-	ListChannelAudienceUserIDs(ctx context.Context, channelID string) ([]string, error)
-	// ListUserIDsWithAnyRole returns which of userIDs hold at least one of
-	// roleIDs in serverID.
-	ListUserIDsWithAnyRole(ctx context.Context, serverID string, roleIDs, userIDs []string) ([]string, error)
 	// DM channel operations.
 	CreateDMChannel(ctx context.Context, userID1, userID2, dmStatus, dmInitiatorID string) (*models.Channel, bool, error)
 	ListDMChannelsWithParticipants(ctx context.Context, userID string) ([]*models.DMChannelWithParticipants, error)

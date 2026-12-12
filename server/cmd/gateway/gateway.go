@@ -94,6 +94,14 @@ type Gateway struct {
 	heartbeatBatch map[string]struct{} // userIDs to flush
 }
 
+// memberRoleLister is an optional capability of the chat store: the role IDs
+// the user holds in each server they belong to. *store.ChatStore has it.
+type memberRoleLister interface {
+	ListMemberRoleIDsForUser(ctx context.Context, userID string) (map[string][]string, error)
+}
+
+var _ memberRoleLister = (*store.ChatStore)(nil)
+
 // NewGatewayWithOrigins creates a Gateway with pre-parsed origin patterns.
 func NewGatewayWithOrigins(chatStore store.ChatStorer, readStateStore store.ReadStateStorer, messageStore store.MessageStorer, chatClient mezav1connect.ChatServiceClient, nc *nats.Conn, origins []string, tokenBlocklist *auth.TokenBlocklist) *Gateway {
 	return &Gateway{
@@ -575,13 +583,29 @@ func (gw *Gateway) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 		g.Wait()
 	}
 
+	// The user's own role IDs per server, so the client can tell when a role
+	// mention is for them (notification sounds, badges, desktop notifications)
+	// in servers whose member list it has not loaded. Optional: stores that
+	// cannot list them leave it out and the client treats role mentions as
+	// ordinary messages there.
+	var memberRoles map[string][]string
+	if lister, ok := gw.chatStore.(memberRoleLister); ok {
+		if mr, err := lister.ListMemberRoleIDsForUser(ctx, claims.UserID); err != nil {
+			slog.Error("list member roles for ready", "err", err, "user", claims.UserID)
+		} else {
+			memberRoles = mr
+		}
+	}
+
 	// Send READY — V1 simplification: payload is JSON text encoded as bytes
 	// inside the protobuf envelope (same JSON-in-protobuf pattern as IDENTIFY).
-	// Contains { user_id, channel_ids, read_states } for the client's initial state.
+	// Contains { user_id, channel_ids, read_states, member_roles } for the
+	// client's initial state.
 	readyPayload, _ := json.Marshal(map[string]any{
-		"user_id":     claims.UserID,
-		"channel_ids": channelIDs,
-		"read_states": readStates,
+		"user_id":      claims.UserID,
+		"channel_ids":  channelIDs,
+		"read_states":  readStates,
+		"member_roles": memberRoles,
 	})
 	readyEnvelope, err := makeEnvelope(v1.GatewayOpCode_GATEWAY_OP_READY, readyPayload)
 	if err != nil {

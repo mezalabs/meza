@@ -863,6 +863,32 @@ func (s *ChatStore) ListChannelAudienceUserIDs(ctx context.Context, channelID st
 	return ids, rows.Err()
 }
 
+// ListMemberRoleIDsForUser returns the role IDs the user holds in each server,
+// keyed by server ID. Servers where they hold no role beyond @everyone are
+// absent.
+func (s *ChatStore) ListMemberRoleIDsForUser(ctx context.Context, userID string) (map[string][]string, error) {
+	ctx, cancel := context.WithTimeout(ctx, defaultQueryTimeout)
+	defer cancel()
+
+	rows, err := s.pool.Query(ctx,
+		`SELECT server_id, role_id FROM member_roles WHERE user_id = $1`, userID,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("query member roles for user: %w", err)
+	}
+	defer rows.Close()
+
+	out := make(map[string][]string)
+	for rows.Next() {
+		var serverID, roleID string
+		if err := rows.Scan(&serverID, &roleID); err != nil {
+			return nil, fmt.Errorf("scan member role: %w", err)
+		}
+		out[serverID] = append(out[serverID], roleID)
+	}
+	return out, rows.Err()
+}
+
 // ListUserIDsWithAnyRole returns which of userIDs hold at least one of roleIDs
 // in serverID. Role IDs from another server match nothing.
 func (s *ChatStore) ListUserIDsWithAnyRole(ctx context.Context, serverID string, roleIDs, userIDs []string) ([]string, error) {

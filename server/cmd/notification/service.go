@@ -73,11 +73,27 @@ type channelGroupGetter interface {
 	GetChannelGroup(ctx context.Context, groupID string) (*models.ChannelGroup, error)
 }
 
+// recipientStore answers who a server channel message can reach. Implemented
+// by *store.ChatStore; kept off ChatStorer so other services' mocks need not
+// grow.
+type recipientStore interface {
+	// ListChannelAudienceUserIDs returns the members who can see a server
+	// channel: every member for a public channel; channel members and the
+	// owner for a private one (the rule GetUserChannels applies).
+	ListChannelAudienceUserIDs(ctx context.Context, channelID string) ([]string, error)
+	// ListUserIDsWithAnyRole returns which of userIDs hold at least one of
+	// roleIDs in serverID.
+	ListUserIDsWithAnyRole(ctx context.Context, serverID string, roleIDs, userIDs []string) ([]string, error)
+}
+
+var _ recipientStore = (*store.ChatStore)(nil)
+
 type notificationService struct {
 	deviceStore store.DeviceStorer
 	prefStore   store.NotificationPreferenceStorer
 	chatStore   store.ChatStorer
 	groupStore  channelGroupGetter
+	recipients  recipientStore
 	userStore   userResolver
 	rdb         *redis.Client
 	nc          *nats.Conn
@@ -99,6 +115,7 @@ func newNotificationService(
 	prefStore store.NotificationPreferenceStorer,
 	chatStore store.ChatStorer,
 	groupStore channelGroupGetter,
+	recipients recipientStore,
 	userStore userResolver,
 	rdb *redis.Client,
 	nc *nats.Conn,
@@ -110,6 +127,7 @@ func newNotificationService(
 		prefStore:   prefStore,
 		chatStore:   chatStore,
 		groupStore:  groupStore,
+		recipients:  recipients,
 		userStore:   userStore,
 		rdb:         rdb,
 		nc:          nc,
@@ -351,7 +369,7 @@ func (s *notificationService) handleChannelEvent(ctx context.Context, msg *nats.
 
 	// Only members who can see the channel: a private channel's name and
 	// activity must not reach the rest of the server through a push.
-	memberIDs, err := s.chatStore.ListChannelAudienceUserIDs(ctx, channelID)
+	memberIDs, err := s.recipients.ListChannelAudienceUserIDs(ctx, channelID)
 	if err != nil {
 		slog.Error("list channel audience", "err", err, "channel", channelID)
 		return
@@ -492,7 +510,7 @@ func (s *notificationService) processServerNotifications(ctx context.Context, us
 	// when the message mentions roles at all.
 	var roleHolders map[string]struct{}
 	if len(sm.roleIDs) > 0 {
-		ids, err := s.chatStore.ListUserIDsWithAnyRole(ctx, serverID, sm.roleIDs, userIDs)
+		ids, err := s.recipients.ListUserIDsWithAnyRole(ctx, serverID, sm.roleIDs, userIDs)
 		if err != nil {
 			// Degrade to treating role mentions as plain messages rather than
 			// dropping the whole fan-out.

@@ -298,6 +298,7 @@ func newPrefTestService(t *testing.T) (*notificationService, *memPrefStore, *mem
 	}
 	s, _ := newDeferTestService(t, &countingUserStore{user: &models.User{DisplayName: "Alice"}}, cs,
 		&fakeDeviceStore{devices: map[string][]*models.Device{}}, ps)
+	s.recipients = cs
 	s.groupStore = memGroupStore{
 		"cat1":  {ID: "cat1", ServerID: "srv1"},
 		"other": {ID: "other", ServerID: "srv2"},
