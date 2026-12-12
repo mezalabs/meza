@@ -12,7 +12,8 @@ import { stripMarkdown } from '../shared/stripMarkdown.ts';
 interface PinnedMessagesPanelProps {
   channelId: string;
   serverId?: string;
-  canUnpin: boolean;
+  /** Unpin is shown for this message; the same rule as the message menu. */
+  canUnpin: (authorId: string) => boolean;
   onClose: () => void;
   onJumpToMessage: (messageId: string) => void;
 }
@@ -116,7 +117,7 @@ export function PinnedMessagesPanel({
                 {text}
               </p>
             </button>
-            {canUnpin && (
+            {canUnpin(msg.authorId) && (
               <button
                 type="button"
                 className="px-3 pb-2 text-[10px] text-text-muted hover:text-text"

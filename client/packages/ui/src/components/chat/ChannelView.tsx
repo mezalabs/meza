@@ -13,7 +13,6 @@ import {
   getMessagesByIDs,
   getPublicKeys,
   getReactions,
-  hasPermission,
   hideKeyboard,
   isSessionReady,
   listEmojis,
@@ -22,7 +21,6 @@ import {
   listUserEmojis,
   MessageType,
   onKeyboardWillShow,
-  Permissions,
   pinMessage,
   safeParseMessageText,
   toISO,
@@ -37,7 +35,6 @@ import {
   useReactionStore,
   useReadStateStore,
   useRoleStore,
-  useServerStore,
   useUsersStore,
 } from '@meza/core';
 import {
@@ -65,6 +62,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { useCanManageMessages } from '../../hooks/useCanManageMessages.ts';
 import { useChannelEncryption } from '../../hooks/useChannelEncryption.ts';
 import { useDisplayColor } from '../../hooks/useDisplayColor.ts';
 import { useDisplayName } from '../../hooks/useDisplayName.ts';
@@ -91,6 +89,7 @@ import { MemberList } from './MemberList.tsx';
 import { MessageComposer } from './MessageComposer.tsx';
 import { MessageContextMenu } from './MessageContextMenu.tsx';
 import { MobileEmojiPanel } from './MobileEmojiPanel.tsx';
+import { messageActions } from './messageActions.ts';
 import { type Focusable, neighborMessageRow } from './messageFocus.ts';
 
 const ComposerEditor = lazy(() =>
@@ -220,31 +219,6 @@ function highlightAndScroll(
   highlightRef.current = { el, timer };
 }
 
-function useCanManageMessages(
-  serverId: string | undefined,
-  currentUserId: string | undefined,
-): boolean {
-  const ownerId = useServerStore((s) =>
-    serverId ? s.servers[serverId]?.ownerId : undefined,
-  );
-  const isOwner = !!(currentUserId && currentUserId === ownerId);
-  return useMemberStore((s) => {
-    if (!serverId || !currentUserId) return false;
-    if (isOwner) return true;
-    const member = s.byServer[serverId]?.find(
-      (m) => m.userId === currentUserId,
-    );
-    if (!member) return false;
-    const roles = useRoleStore.getState().byServer[serverId];
-    if (!roles) return false;
-    let combined = 0n;
-    for (const role of roles) {
-      if (member.roleIds.includes(role.id)) combined |= role.permissions;
-    }
-    return hasPermission(combined, Permissions.MANAGE_MESSAGES);
-  });
-}
-
 interface ChannelViewProps {
   channelId: string;
   showMembers?: boolean;
@@ -297,7 +271,11 @@ export function ChannelView({
   );
 
   // Compute whether the current user can manage (delete) other users' messages
-  const canManageMessages = useCanManageMessages(serverId, currentUser?.id);
+  const canManageMessages = useCanManageMessages(
+    serverId,
+    channelId,
+    currentUser?.id,
+  );
 
   // Mobile emoji panel state
   const isMobile = useMobile();
@@ -979,7 +957,14 @@ export function ChannelView({
         <PinnedMessagesPanel
           channelId={channelId}
           serverId={serverId}
-          canUnpin
+          canUnpin={(authorId) =>
+            messageActions({
+              isOwn: authorId === currentUser?.id,
+              isSystem: false,
+              inServer: !!serverId,
+              canManageMessages,
+            }).canPin
+          }
           onClose={() => onTogglePins?.()}
           onJumpToMessage={scrollToMessage}
         />
@@ -1257,6 +1242,12 @@ const MessageItem = memo(function MessageItem({
   composerFocusRef: RefObject<Focusable | null>;
 }) {
   const isOwn = msg.authorId === currentUserId;
+  const actions = messageActions({
+    isOwn,
+    isSystem: msg.type !== 0,
+    inServer: !!serverId,
+    canManageMessages,
+  });
   const isPinned = usePinStore((s) => !!s.pinnedIds[msg.channelId]?.[msg.id]);
   // Resolve message text. Gateway pre-decrypts real-time messages (keyVersion→0).
   // Historical messages are decrypted in the fetch effect above.
@@ -1450,7 +1441,7 @@ const MessageItem = memo(function MessageItem({
               >
                 <CopyIcon size={20} weight="fill" aria-hidden="true" />
               </button>
-              {canManageMessages && (
+              {actions.canDelete && (
                 <button
                   type="button"
                   className="p-1 text-text-muted hover:text-error rounded"
@@ -1652,10 +1643,8 @@ const MessageItem = memo(function MessageItem({
       ) : (
         <MessageContextMenu
           encryptedContent={msg.encryptedContent}
-          isOwn={isOwn}
-          isSystem={msg.type !== 0}
+          actions={actions}
           isPinned={isPinned}
-          canPin
           hasReactions={hasReactions}
           onReply={onReply}
           onEdit={onStartEdit}
@@ -1686,11 +1675,8 @@ const MessageItem = memo(function MessageItem({
       {/* Mobile message actions bottom sheet */}
       {mobileActionsOpen && (
         <MobileMessageActions
-          isOwn={isOwn}
-          isSystem={msg.type !== 0}
+          actions={actions}
           isPinned={isPinned}
-          canPin
-          canManageMessages={canManageMessages}
           hasReactions={hasReactions}
           encryptedContent={msg.encryptedContent}
           onClose={() => setMobileActionsOpen(false)}

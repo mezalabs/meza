@@ -1,5 +1,6 @@
 import { Code, ConnectError } from '@connectrpc/connect';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import * as crypto from '../crypto/index.ts';
 import { useAuthStore } from '../store/auth.ts';
 import { useChannelStore } from '../store/channels.ts';
 import { useEmojiStore } from '../store/emojis.ts';
@@ -10,6 +11,7 @@ import { useReactionStore } from '../store/reactions.ts';
 import { useRoleStore } from '../store/roles.ts';
 import { useServerStore } from '../store/servers.ts';
 import { useSoundStore } from '../store/sounds.ts';
+import * as keys from './keys.ts';
 
 // ---------------------------------------------------------------------------
 // Mock the ConnectRPC client
@@ -59,6 +61,8 @@ const { mockClient } = vi.hoisted(() => {
     addReaction: fn(),
     removeReaction: fn(),
     getReactions: fn(),
+    getEffectivePermissions: fn(),
+    moveChannel: fn(),
   };
   return { mockClient };
 });
@@ -89,9 +93,12 @@ vi.mock('../crypto/index.ts', () => ({
     key: new Uint8Array(32),
     version: 1,
   })),
+  distributeKeyToMember: vi.fn(async () => {}),
   getIdentity: vi.fn(() => null),
+  hasChannelKey: vi.fn(() => false),
   isSessionReady: vi.fn(() => false),
   provisionChannelKeyBatched: vi.fn(),
+  redistributeChannelKeys: vi.fn(async () => {}),
   wrapKeyForMembers: vi.fn(async () => []),
 }));
 
@@ -994,5 +1001,111 @@ describe('error mapping', () => {
     expect(useServerStore.getState().error).toBe(
       'Network error. Please check your connection.',
     );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// E2EE key distribution after role and category changes
+// ---------------------------------------------------------------------------
+describe('key distribution', () => {
+  const VIEW = 1n << 13n;
+
+  function member(roleIds: string[]) {
+    useMemberStore.setState({
+      byServer: { s1: [{ userId: 'u1', serverId: 's1', roleIds }] },
+    } as never);
+  }
+
+  function channels(...specs: [id: string, group: string][]) {
+    return specs.map(([id, channelGroupId], position) => ({
+      id,
+      serverId: 's1',
+      type: 1,
+      position,
+      channelGroupId,
+      permissionsSynced: true,
+    }));
+  }
+
+  beforeEach(() => {
+    vi.mocked(crypto.isSessionReady).mockReturnValue(true);
+    vi.mocked(keys.getPublicKeys).mockResolvedValue({
+      u1: new Uint8Array([1]),
+    });
+  });
+
+  it('hands an added member the keys to channels they can now view', async () => {
+    const { setMemberRoles } = await import('./chat.ts');
+    member(['s1']);
+    useChannelStore.setState({
+      byServer: { s1: channels(['seen', ''], ['hidden', ''], ['nokey', '']) },
+    } as never);
+    vi.mocked(crypto.hasChannelKey).mockImplementation((id) => id !== 'nokey');
+    mockClient.setMemberRoles.mockResolvedValue({});
+    mockClient.getEffectivePermissions.mockImplementation(
+      async ({ channelId }: { channelId: string }) => ({
+        permissions: channelId === 'seen' ? VIEW : 0n,
+      }),
+    );
+
+    await setMemberRoles('s1', 'u1', ['mods']);
+
+    await vi.waitFor(() =>
+      expect(crypto.distributeKeyToMember).toHaveBeenCalledWith(
+        'seen',
+        'u1',
+        new Uint8Array([1]),
+      ),
+    );
+    expect(crypto.distributeKeyToMember).toHaveBeenCalledTimes(1);
+    // Asks only about channels whose key this client holds.
+    expect(mockClient.getEffectivePermissions).not.toHaveBeenCalledWith(
+      expect.objectContaining({ channelId: 'nokey' }),
+    );
+  });
+
+  it('hands out nothing when roles are only removed', async () => {
+    const { setMemberRoles } = await import('./chat.ts');
+    member(['mods', 'helpers']);
+    useChannelStore.setState({
+      byServer: { s1: channels(['seen', '']) },
+    } as never);
+    vi.mocked(crypto.hasChannelKey).mockReturnValue(true);
+    mockClient.setMemberRoles.mockResolvedValue({});
+
+    await setMemberRoles('s1', 'u1', ['mods']);
+
+    expect(keys.getPublicKeys).not.toHaveBeenCalled();
+    expect(mockClient.getEffectivePermissions).not.toHaveBeenCalled();
+  });
+
+  it('redistributes the key of a channel moved to another category', async () => {
+    const { moveChannel } = await import('./chat.ts');
+    useChannelStore.setState({
+      byServer: { s1: channels(['a', 'g1'], ['b', 'g2']) },
+      channelToServer: { a: 's1', b: 's1' },
+    } as never);
+    mockClient.moveChannel.mockResolvedValue({
+      channels: channels(['b', 'g2'], ['a', 'g2']),
+    });
+
+    await moveChannel('s1', 'a', { groupId: 'g2', beforeChannelId: 'b' });
+
+    expect(crypto.redistributeChannelKeys).toHaveBeenCalledWith(['a']);
+  });
+
+  it('redistributes nothing for a reorder within a category', async () => {
+    const { moveChannel } = await import('./chat.ts');
+    useChannelStore.setState({
+      byServer: { s1: channels(['a', 'g1'], ['b', 'g1']) },
+      channelToServer: { a: 's1', b: 's1' },
+    } as never);
+    mockClient.moveChannel.mockResolvedValue({
+      channels: channels(['b', 'g1'], ['a', 'g1']),
+    });
+
+    await moveChannel('s1', 'b', { groupId: 'g1', beforeChannelId: 'a' });
+
+    expect(crypto.redistributeChannelKeys).not.toHaveBeenCalled();
   });
 });

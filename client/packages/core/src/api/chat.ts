@@ -17,6 +17,7 @@ import {
 import {
   createChannelKey,
   createInviteKeyBundle,
+  distributeKeyToMember,
   getIdentity,
   hasChannelKey,
   importInviteKeyBundle,
@@ -36,7 +37,7 @@ import { useInviteStore } from '../store/invite.ts';
 import { useMemberStore } from '../store/members.ts';
 import { useMessageStore } from '../store/messages.ts';
 import { usePermissionOverrideStore } from '../store/permission-overrides.ts';
-import { Permissions } from '../store/permissions.ts';
+import { hasPermission, Permissions } from '../store/permissions.ts';
 import { usePinStore } from '../store/pins.ts';
 import { useReactionStore } from '../store/reactions.ts';
 import { useRoleStore } from '../store/roles.ts';
@@ -378,6 +379,20 @@ export async function moveChannel(
     });
     for (const ch of res.channels) {
       useChannelStore.getState().updateChannel(ch);
+    }
+    // A channel that changed category takes on that category's overrides,
+    // which can let new members see it; hand them its key.
+    const regrouped = res.channels
+      .filter(
+        (ch) =>
+          (before.find((b) => b.id === ch.id)?.channelGroupId ?? '') !==
+          (ch.channelGroupId ?? ''),
+      )
+      .map((ch) => ch.id);
+    if (regrouped.length > 0 && isSessionReady()) {
+      redistributeChannelKeys(regrouped).catch((err: unknown) =>
+        console.error('[E2EE] key distribution after move failed:', err),
+      );
     }
   } catch (err) {
     if (seq === channelMoveSeq) {
@@ -864,10 +879,19 @@ export async function setMemberRoles(
   userId: string,
   roleIds: string[],
 ) {
+  const before =
+    useMemberStore
+      .getState()
+      .byServer[serverId]?.find((m) => m.userId === userId)?.roleIds ?? [];
   try {
     await chatClient.setMemberRoles({ serverId, userId, roleIds });
   } catch (err) {
     throw new Error(mapChatError(err), { cause: err });
+  }
+  // A role added can grant ViewChannel; whoever makes the change hands the
+  // member the keys (docs/ENCRYPTION.md, Key Distribution Model).
+  if (roleIds.some((id) => !before.includes(id)) && isSessionReady()) {
+    distributeKeysToMember(serverId, userId);
   }
 }
 
@@ -1858,6 +1882,41 @@ function distributeKeysForServer(serverId: string): void {
   if (channelIds.length === 0) return;
   redistributeChannelKeys(channelIds).catch((err: unknown) =>
     console.error('[E2EE] distributeKeysForServer failed:', err),
+  );
+}
+
+/**
+ * Wrap this server's cached channel keys for one member, for each channel the
+ * server says they can now view. Called after roles are added to them.
+ * Asking about another member needs ManageRoles, which the caller has just
+ * used. Runs in the background; errors are logged, not thrown.
+ */
+function distributeKeysToMember(serverId: string, userId: string): void {
+  const channelIds = (useChannelStore.getState().byServer[serverId] ?? [])
+    .filter((ch) => hasChannelKey(ch.id))
+    .map((ch) => ch.id);
+  if (channelIds.length === 0) return;
+  (async () => {
+    const pk = (await getPublicKeys([userId]))[userId];
+    if (!pk) return;
+    for (const channelId of channelIds) {
+      try {
+        const res = await chatClient.getEffectivePermissions({
+          serverId,
+          channelId,
+          userId,
+        });
+        if (!hasPermission(res.permissions, Permissions.VIEW_CHANNEL)) continue;
+        await distributeKeyToMember(channelId, userId, pk);
+      } catch (err) {
+        console.error(
+          `[E2EE] distributeKeysToMember failed for ${channelId}:`,
+          err,
+        );
+      }
+    }
+  })().catch((err: unknown) =>
+    console.error('[E2EE] distributeKeysToMember failed:', err),
   );
 }
 

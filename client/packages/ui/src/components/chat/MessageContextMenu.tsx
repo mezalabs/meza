@@ -1,13 +1,12 @@
 import { safeParseMessageText } from '@meza/core';
 import * as ContextMenu from '@radix-ui/react-context-menu';
 import type { ReactNode } from 'react';
+import type { MessageActions } from './messageActions.ts';
 
 interface MessageContextMenuProps {
   encryptedContent: Uint8Array;
-  isOwn: boolean;
-  isSystem?: boolean;
+  actions: MessageActions;
   isPinned: boolean;
-  canPin: boolean;
   hasReactions: boolean;
   children: ReactNode;
   onReply: () => void;
@@ -22,10 +21,8 @@ interface MessageContextMenuProps {
 
 export function MessageContextMenu({
   encryptedContent,
-  isOwn,
-  isSystem = false,
+  actions,
   isPinned,
-  canPin,
   hasReactions,
   children,
   onReply,
@@ -78,7 +75,7 @@ export function MessageContextMenu({
           >
             Copy Text
           </ContextMenu.Item>
-          {canPin && (
+          {actions.canPin && (
             <>
               <ContextMenu.Separator className="my-1 h-px bg-border" />
               <ContextMenu.Item
@@ -89,24 +86,28 @@ export function MessageContextMenu({
               </ContextMenu.Item>
             </>
           )}
-          {isOwn && (
+          {(actions.canEdit || actions.canDelete) && (
             <>
               <ContextMenu.Separator className="my-1 h-px bg-border" />
-              <ContextMenu.Item
-                className="cursor-default rounded-md px-3 py-1.5 text-sm text-text outline-none data-[highlighted]:bg-accent-subtle"
-                onSelect={onEdit}
-              >
-                Edit Message
-              </ContextMenu.Item>
-              <ContextMenu.Item
-                className="cursor-default rounded-md px-3 py-1.5 text-sm text-error outline-none data-[highlighted]:bg-error/10"
-                onSelect={onDelete}
-              >
-                Delete Message
-              </ContextMenu.Item>
+              {actions.canEdit && (
+                <ContextMenu.Item
+                  className="cursor-default rounded-md px-3 py-1.5 text-sm text-text outline-none data-[highlighted]:bg-accent-subtle"
+                  onSelect={onEdit}
+                >
+                  Edit Message
+                </ContextMenu.Item>
+              )}
+              {actions.canDelete && (
+                <ContextMenu.Item
+                  className="cursor-default rounded-md px-3 py-1.5 text-sm text-error outline-none data-[highlighted]:bg-error/10"
+                  onSelect={onDelete}
+                >
+                  Delete Message
+                </ContextMenu.Item>
+              )}
             </>
           )}
-          {!isOwn && !isSystem && onReport && (
+          {actions.canReport && onReport && (
             <>
               <ContextMenu.Separator className="my-1 h-px bg-border" />
               <ContextMenu.Item
