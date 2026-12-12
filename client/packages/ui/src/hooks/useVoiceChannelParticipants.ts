@@ -2,9 +2,11 @@ import {
   ChannelType,
   getProfile,
   getVoiceChannelState,
+  useAuthStore,
   useChannelStore,
   useUsersStore,
   useVoiceParticipantsStore,
+  useVoiceStore,
 } from '@meza/core';
 import { useEffect, useRef } from 'react';
 
@@ -29,16 +31,29 @@ export function useVoiceChannelParticipants(
       );
 
       for (const ch of voiceChannels) {
+        // A tick taken before the request: the answer can only describe the
+        // channel as of now, so anything that changes live after this wins.
+        const requestedAt = useVoiceParticipantsStore
+          .getState()
+          .beginSnapshot();
         getVoiceChannelState(ch.id)
           .then((res) => {
-            useVoiceParticipantsStore.getState().setParticipants(
+            // The local user, while joining or in this channel: the server
+            // may not list them until their LiveKit join lands.
+            const voice = useVoiceStore.getState();
+            const pinned =
+              voice.channelId === ch.id && voice.status !== 'idle'
+                ? useAuthStore.getState().user?.id
+                : null;
+            useVoiceParticipantsStore.getState().applySnapshot(
               ch.id,
               res.participants.map((p) => ({
                 userId: p.userId,
                 isMuted: p.isMuted,
-                isDeafened: p.isDeafened,
                 isStreamingVideo: p.isStreamingVideo,
               })),
+              requestedAt,
+              pinned,
             );
 
             const profiles = useUsersStore.getState().profiles;
@@ -48,9 +63,9 @@ export function useVoiceChannelParticipants(
               }
             }
           })
-          .catch(() => {
-            useVoiceParticipantsStore.getState().clearChannel(ch.id);
-          });
+          // A failed poll says nothing about who is there; keep what we have
+          // and let the next one try again.
+          .catch(() => {});
       }
     };
 

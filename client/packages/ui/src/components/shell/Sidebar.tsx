@@ -1707,7 +1707,10 @@ function SidebarChannelItem({
       </SidebarContextMenu>
 
       {isVoice && voiceParticipants.length > 0 && (
-        <div className="flex flex-col gap-0.5 py-0.5 pl-6">
+        <div
+          className="flex flex-col gap-0.5 py-0.5 pl-6"
+          data-voice-participants={channelName}
+        >
           <MaybeStreamPreview
             enabled={showStreamPreview}
             channelId={channelId}

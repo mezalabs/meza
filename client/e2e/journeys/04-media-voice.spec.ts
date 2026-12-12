@@ -10,9 +10,10 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import type { Page } from '@playwright/test';
+import type { Page, Route } from '@playwright/test';
 import { expect, test } from '../fixtures';
 import { ChannelPage } from '../pages/ChannelPage';
+import { channelNav } from '../pages/Shell';
 import {
   inboundDelta,
   installMediaProbe,
@@ -65,6 +66,45 @@ async function expectDecryptedAudio(page: Page, who: string) {
     heard.peakRms,
     `${who}: loudness of the decoded remote audio`,
   ).toBeGreaterThan(0.01);
+}
+
+/** The participants listed under the voice channel in the sidebar. */
+function voiceSidebarList(page: Page) {
+  return channelNav(page).locator('[data-voice-participants="voice"]');
+}
+
+/**
+ * Takes over a page's GetVoiceChannelState polls. Until deliverStale, each
+ * poll reaches the server at once but its answer is held back; deliverStale
+ * then hands the page those old answers, and holds every later poll unsent
+ * until stop. Calling deliverStale straight away holds every poll.
+ */
+async function holdVoiceStatePolls(page: Page) {
+  const url = '**/meza.v1.VoiceService/GetVoiceChannelState';
+  const stale: Array<() => Promise<void>> = [];
+  const later: Route[] = [];
+  let delivered = false;
+  await page.route(url, async (route) => {
+    if (delivered) {
+      later.push(route);
+      return;
+    }
+    const response = await route.fetch();
+    // Sent before deliverStale, answered after it: deliver it now.
+    if (delivered) await route.fulfill({ response });
+    else stale.push(() => route.fulfill({ response }));
+  });
+  return {
+    held: () => stale.length,
+    async deliverStale() {
+      delivered = true;
+      for (const answer of stale.splice(0)) await answer();
+    },
+    async stop() {
+      await page.unroute(url);
+      for (const route of later.splice(0)) await route.continue();
+    },
+  };
 }
 
 /** Create a small test text file. */
@@ -183,6 +223,106 @@ test('Journey 4: Media & Voice', async ({ browser }, testInfo) => {
     await expect(
       bobPage.locator('main').getByText('Encrypted', { exact: true }),
     ).not.toBeVisible();
+  });
+
+  // ---- Chapter: Voice Sidebar ----
+  // Both peers click the voice channel at once, and each sidebar must list
+  // both. The sidebar reads a store fed live by the LiveKit room and by a
+  // 10 s poll of GetVoiceChannelState for every voice channel. The poll is
+  // taken over here (holdVoiceStatePolls) so it can neither hide a broken
+  // live path nor arrive in a lucky order: each page's last poll before the
+  // join is answered only after both are in the room, the way a slow answer
+  // to a poll sent just before a join lands, and later polls wait until the
+  // checks are done.
+  await chapter(alicePage, testInfo, 'Voice Sidebar', async () => {
+    const polls = [
+      await holdVoiceStatePolls(alicePage),
+      await holdVoiceStatePolls(bobPage),
+    ];
+    for (const p of polls) {
+      await expect
+        .poll(() => p.held(), {
+          message: 'a voice state poll answered before the join',
+          timeout: 15_000,
+        })
+        .toBeGreaterThan(0);
+    }
+
+    await Promise.all([
+      alice.selectChannel('voice'),
+      bob.selectChannel('voice'),
+    ]);
+    const pages = [
+      ['alice', alicePage, 'e2e_bob'],
+      ['bob', bobPage, 'e2e_alice'],
+    ] as const;
+    for (const [who, page, peer] of pages) {
+      await expect(
+        page.locator('main').getByText(peer, { exact: true }),
+        `${who}: ${peer} in the room`,
+      ).toBeVisible({ timeout: 30_000 });
+    }
+    for (const p of polls) await p.deliverStale();
+
+    for (const [who, page] of pages) {
+      const sidebar = voiceSidebarList(page);
+      for (const name of ['e2e_alice', 'e2e_bob']) {
+        await expect(
+          sidebar.getByText(name, { exact: true }),
+          `${who}: ${name} under the voice channel in the sidebar`,
+        ).toBeVisible({ timeout: 3_000 });
+      }
+    }
+    for (const p of polls) await p.stop();
+
+    // Bob is still in the room, so Alice leaving reaches his sidebar live.
+    // Alice, out of the room, learns of Bob leaving from the next poll.
+    await alicePage.locator('main').getByTitle('Disconnect').click();
+    await expect(
+      voiceSidebarList(bobPage).getByText('e2e_alice', { exact: true }),
+      'bob: e2e_alice gone from the sidebar',
+    ).toHaveCount(0, { timeout: 3_000 });
+    await bobPage.locator('main').getByTitle('Disconnect').click();
+    await expect(
+      voiceSidebarList(bobPage),
+      'bob: nobody under the voice channel',
+    ).toHaveCount(0, { timeout: 3_000 });
+    await expect(
+      voiceSidebarList(alicePage),
+      'alice: nobody under the voice channel, after a poll',
+    ).toHaveCount(0, { timeout: 15_000 });
+
+    // Alice is in the room before Bob joins, so Bob gets her in LiveKit's
+    // join response, which announces no ParticipantConnected. Every poll is
+    // held, so only the room itself can put her in his sidebar.
+    const blocked = [
+      await holdVoiceStatePolls(alicePage),
+      await holdVoiceStatePolls(bobPage),
+    ];
+    for (const p of blocked) await p.deliverStale();
+    await alice.selectChannel('voice');
+    await expect
+      .poll(async () => (await readMedia(alicePage)).outboundAudioPacketsSent, {
+        message: 'alice: publishing in the room',
+        timeout: 30_000,
+      })
+      .toBeGreaterThan(0);
+    await bob.selectChannel('voice');
+    await expect(
+      bobPage.locator('main').getByText('e2e_alice', { exact: true }),
+      'bob: e2e_alice in the room',
+    ).toBeVisible({ timeout: 30_000 });
+    for (const [who, page] of pages) {
+      for (const name of ['e2e_alice', 'e2e_bob']) {
+        await expect(
+          voiceSidebarList(page).getByText(name, { exact: true }),
+          `${who}, joined in turn: ${name} in the sidebar`,
+        ).toBeVisible({ timeout: 3_000 });
+      }
+    }
+    for (const p of blocked) await p.stop();
+    await alicePage.locator('main').getByTitle('Disconnect').click();
+    await bobPage.locator('main').getByTitle('Disconnect').click();
   });
 
   // ---- Chapter: Soundboard ----

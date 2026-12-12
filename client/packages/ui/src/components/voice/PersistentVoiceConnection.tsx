@@ -5,6 +5,7 @@ import {
   useTracks,
 } from '@livekit/components-react';
 import {
+  type RoomParticipant,
   soundManager,
   useAudioSettingsStore,
   useGatewayStore,
@@ -25,6 +26,7 @@ import type {
   TrackPublication,
 } from 'livekit-client';
 import {
+  ConnectionState,
   type DataPacket_Kind,
   ExternalE2EEKeyProvider,
   RoomEvent,
@@ -123,10 +125,38 @@ function VoiceEventHandler() {
   }, [room]);
 
   useEffect(() => {
+    // Make the sidebar's list for this channel the room's own. Participants
+    // already in the room when we join come in the join response, which
+    // livekit-client deliberately does not announce with
+    // ParticipantConnected, so this is the only way a joiner learns of them;
+    // after a reconnect it also catches joins and leaves that were missed.
+    // Membership, remote mute and screen share only: deafen and the local
+    // mute have handlers of their own.
+    const syncRoomParticipants = () => {
+      const channelId = useVoiceStore.getState().channelId;
+      if (!channelId || room.state !== ConnectionState.Connected) return;
+      const participants: RoomParticipant[] = [];
+      if (room.localParticipant.identity) {
+        participants.push({ userId: room.localParticipant.identity });
+      }
+      for (const p of room.remoteParticipants.values()) {
+        if (!p.identity || p.identity.startsWith('preview:')) continue;
+        participants.push({
+          userId: p.identity,
+          isMuted: !p.isMicrophoneEnabled,
+          isStreamingVideo: p.isScreenShareEnabled,
+        });
+      }
+      useVoiceParticipantsStore.getState().syncRoom(channelId, participants);
+    };
+
+    const onConnected = () => syncRoomParticipants();
+
     const onReconnecting = () => {
       useVoiceStore.getState().setReconnecting();
     };
     const onReconnected = () => {
+      syncRoomParticipants();
       const voiceState = useVoiceStore.getState();
       if (voiceState.livekitUrl && voiceState.livekitToken) {
         voiceState.setConnected(
@@ -364,6 +394,7 @@ function VoiceEventHandler() {
       }
     };
 
+    room.on(RoomEvent.Connected, onConnected);
     room.on(RoomEvent.Reconnecting, onReconnecting);
     room.on(RoomEvent.Reconnected, onReconnected);
     room.on(RoomEvent.TrackSubscribed, onTrackSubscribed);
@@ -424,24 +455,18 @@ function VoiceEventHandler() {
     );
     room.on(RoomEvent.EncryptionError, onEncryptionError);
 
-    // Seed remote participants from current room state on mount.
-    // Local user is already handled optimistically by useVoiceConnection.
-    const channelId = useVoiceStore.getState().channelId;
-    if (channelId) {
-      for (const p of room.remoteParticipants.values()) {
-        if (!p.identity || p.identity.startsWith('preview:')) continue;
-        // Their status event may have fired before we subscribed.
-        lastEncrypted.set(p.identity, p.isEncrypted);
-        useVoiceParticipantsStore.getState().upsertParticipant(channelId, {
-          userId: p.identity,
-          isMuted: !p.isMicrophoneEnabled,
-          isDeafened: false,
-          isStreamingVideo: p.isScreenShareEnabled,
-        });
-      }
+    // This mounts as the join starts, before the room connects, so the
+    // room is usually still empty here and onConnected does the work. A
+    // remount on a connected room (React Strict Mode) has missed Connected.
+    for (const p of room.remoteParticipants.values()) {
+      if (!p.identity || p.identity.startsWith('preview:')) continue;
+      // Their status event may have fired before we subscribed.
+      lastEncrypted.set(p.identity, p.isEncrypted);
     }
+    syncRoomParticipants();
 
     return () => {
+      room.off(RoomEvent.Connected, onConnected);
       room.off(RoomEvent.Reconnecting, onReconnecting);
       room.off(RoomEvent.Reconnected, onReconnected);
       room.off(RoomEvent.TrackSubscribed, onTrackSubscribed);
