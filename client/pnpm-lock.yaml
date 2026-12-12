@@ -283,6 +283,9 @@ importers:
       livekit-client:
         specifier: 2.17.3
         version: 2.17.3(@types/dom-mediacapture-record@1.0.22)
+      lowlight:
+        specifier: 3.3.0
+        version: 3.3.0
       nanoid:
         specifier: ^5.1.16
         version: 5.1.16

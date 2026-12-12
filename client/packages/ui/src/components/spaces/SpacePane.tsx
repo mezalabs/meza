@@ -92,9 +92,10 @@ import {
   initialHistory,
   initialViewMode,
   isFile,
-  isImage,
+  isPreviewable,
   openBehavior,
   type ViewMode,
+  viewerAttachment,
 } from './spaceLogic.ts';
 
 interface SpacePaneProps {
@@ -509,21 +510,16 @@ export function SpacePane({
       : null;
   };
 
-  // Images open in the same viewer as chat attachments, as a gallery of
-  // this folder's images. Space names can differ from the original
-  // filename, so the viewer is given the name shown here.
-  const openImages = (entry: SpaceEntry) => {
-    const images = entries.filter(
-      (
-        e,
-      ): e is SpaceEntry & {
-        attachment: NonNullable<SpaceEntry['attachment']>;
-      } => isImage(e) && !!e.attachment,
-    );
-    const attachments = images.map((e) => ({
-      ...e.attachment,
-      filename: e.name,
-    }));
+  // Previewable files open in the same viewer as chat attachments, as a
+  // gallery of this folder's previewable files. Space names can differ from
+  // the original filename, so the viewer is given the name shown here, and
+  // the original to judge type and danger by too.
+  const openPreview = (entry: SpaceEntry) => {
+    const images = entries.filter(isPreviewable);
+    const attachments = images.flatMap((e) => {
+      const att = viewerAttachment(e);
+      return att ? [att] : [];
+    });
     const index = images.findIndex((e) => e.id === entry.id);
     useImageViewerStore
       .getState()
@@ -580,7 +576,7 @@ export function SpacePane({
       case 'folder':
         return go(entry.id);
       case 'view':
-        return openImages(entry);
+        return openPreview(entry);
       case 'download':
         return download(entry);
       case 'sheet':
@@ -990,7 +986,9 @@ export function SpacePane({
           entry={sheetEntry}
           list={actionsFor(sheetEntry)}
           onView={
-            isImage(sheetEntry) ? () => openImages(sheetEntry) : undefined
+            isPreviewable(sheetEntry)
+              ? () => openPreview(sheetEntry)
+              : undefined
           }
           onClose={() => setSheetEntry(null)}
         />
@@ -1612,7 +1610,7 @@ function SpaceTile({
         </ContextMenu.Trigger>
         <ContextMenu.Portal>
           <ContextMenu.Content className={menuSurface}>
-            {(covered || !file || isImage(entry)) && (
+            {(covered || !file || isPreviewable(entry)) && (
               <ContextMenu.Item
                 className={menuItemClass()}
                 onSelect={onActivate}
@@ -1626,7 +1624,7 @@ function SpaceTile({
             {list.map((a, i) => (
               <Fragment key={a.key}>
                 {(i === 0
-                  ? a.group > 0 && (covered || !file || isImage(entry))
+                  ? a.group > 0 && (covered || !file || isPreviewable(entry))
                   : a.group !== list[i - 1].group) && (
                   <ContextMenu.Separator className="mx-1 my-1 h-px bg-border" />
                 )}

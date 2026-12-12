@@ -1,0 +1,473 @@
+import { describe, expect, it } from 'vitest';
+import {
+  attachmentPreviewPlan,
+  decodePreviewText,
+  formatBytes,
+  formatJson,
+  PREVIEW_LIMITS,
+  type PreviewPlan,
+  planPreview,
+  safeImageMime,
+  svgRasterSize,
+  textView,
+  truncationPoint,
+} from './filePreview.ts';
+
+const plan = (name: string, contentType = '', alt?: string) =>
+  planPreview({ names: alt ? [name, alt] : [name], contentType });
+
+const enc = (s: string) => new TextEncoder().encode(s);
+
+describe('planPreview: exclusions', () => {
+  it('never previews programs, installers, packages and disk images', () => {
+    for (const name of [
+      'setup.exe',
+      'setup.msi',
+      'game.dmg',
+      'app.apk',
+      'App.app',
+      'tool.deb',
+      'tool.rpm',
+      'x.AppImage',
+      'lib.dll',
+      'run.jar',
+      'disk.iso',
+      'archive.zip',
+      'notes.docm',
+      'link.lnk',
+      'app.hta',
+      'tweak.reg',
+      'go.command',
+    ]) {
+      expect(plan(name, 'text/plain'), name).toEqual({
+        kind: 'none',
+        reason: 'blocked',
+      });
+    }
+  });
+
+  it('never previews shortcuts that only exist to be opened', () => {
+    for (const name of ['site.url', 'app.desktop', 'page.webloc']) {
+      expect(plan(name).kind, name).toBe('none');
+    }
+  });
+
+  it('blocks on the real extension of a double extension', () => {
+    expect(plan('invoice.pdf.exe', 'application/pdf').kind).toBe('none');
+    expect(plan('notes.exe.txt').kind).toBe('text');
+  });
+
+  it('blocks when either name of a renamed Space file is blocked', () => {
+    expect(plan('notes.txt', 'text/plain', 'setup.exe').kind).toBe('none');
+    expect(plan('setup.exe', '', 'notes.txt').kind).toBe('none');
+  });
+});
+
+describe('planPreview: scripts are shown as inert text', () => {
+  it.each([
+    ['deploy.sh', 'code', 'bash'],
+    ['build.bash', 'code', 'bash'],
+    ['run.ps1', 'plain', undefined],
+    ['start.bat', 'plain', undefined],
+    ['start.cmd', 'plain', undefined],
+    ['app.js', 'code', 'javascript'],
+    ['macro.vbs', 'code', 'vbnet'],
+  ])('%s', (name, mode, language) => {
+    expect(plan(name, 'application/x-sh')).toEqual({
+      kind: 'text',
+      mode,
+      language,
+      script: true,
+    });
+  });
+
+  it('flags a script under either name', () => {
+    expect(plan('notes.txt', 'text/plain', 'run.sh')).toMatchObject({
+      kind: 'text',
+      script: true,
+    });
+  });
+
+  it('does not flag ordinary code as a script', () => {
+    expect(plan('main.py')).toMatchObject({ kind: 'text', script: false });
+    expect(plan('index.mjs')).toMatchObject({ script: false });
+  });
+});
+
+describe('planPreview: text', () => {
+  it.each([
+    ['main.ts', 'typescript'],
+    ['App.tsx', 'typescript'],
+    ['main.go', 'go'],
+    ['app.py', 'python'],
+    ['lib.rs', 'rust'],
+    ['config.yaml', 'yaml'],
+    ['config.yml', 'yaml'],
+    ['Cargo.toml', 'ini'],
+    ['query.sql', 'sql'],
+    ['page.html', 'xml'],
+    ['fix.patch', 'diff'],
+  ])('%s is code in %s', (name, language) => {
+    expect(plan(name)).toEqual({
+      kind: 'text',
+      mode: 'code',
+      language,
+      script: false,
+    });
+  });
+
+  it('prefers a .ts extension over a video/mp2t type', () => {
+    expect(plan('index.ts', 'video/mp2t')).toMatchObject({
+      kind: 'text',
+      language: 'typescript',
+    });
+  });
+
+  it('picks markdown, json and plain modes', () => {
+    expect(plan('README.md')).toMatchObject({ mode: 'markdown' });
+    expect(plan('package.json')).toMatchObject({ mode: 'json' });
+    expect(plan('server.log')).toMatchObject({ mode: 'plain' });
+    expect(plan('data.csv', 'text/csv')).toMatchObject({ mode: 'plain' });
+  });
+
+  it('recognises well-known names without an extension', () => {
+    expect(plan('Makefile')).toMatchObject({
+      mode: 'code',
+      language: 'makefile',
+    });
+    expect(plan('LICENSE')).toMatchObject({ mode: 'plain' });
+    expect(plan('Dockerfile')).toMatchObject({ mode: 'plain' });
+    expect(plan('.env')).toMatchObject({ language: 'ini' });
+  });
+
+  it('falls back to the declared type when the extension says nothing', () => {
+    expect(plan('notes', 'text/plain')).toMatchObject({ mode: 'plain' });
+    expect(plan('data', 'application/json')).toMatchObject({ mode: 'json' });
+    expect(plan('feed', 'application/atom+xml')).toMatchObject({
+      language: 'xml',
+    });
+    expect(plan('notes', 'text/markdown; charset=utf-8')).toMatchObject({
+      mode: 'markdown',
+    });
+  });
+
+  it('uses the original filename when the shown name has no extension', () => {
+    expect(plan('My notes', '', 'notes.md')).toMatchObject({
+      mode: 'markdown',
+    });
+  });
+});
+
+describe('planPreview: media', () => {
+  it('shows raster images with their own type', () => {
+    expect(plan('a.png', 'image/png')).toEqual({
+      kind: 'image',
+      mime: 'image/png',
+    });
+    expect(plan('a.jpg', '')).toEqual({ kind: 'image', mime: 'image/jpeg' });
+  });
+
+  it('sends SVG to its own rasterizing path, by name or type', () => {
+    expect(plan('logo.svg', 'image/svg+xml').kind).toBe('svg');
+    expect(plan('logo', 'image/svg+xml').kind).toBe('svg');
+    expect(plan('logo.svg', '').kind).toBe('svg');
+  });
+
+  it('never keeps an active type for an image blob', () => {
+    expect(plan('x.png', 'image/svg+xml').kind).toBe('svg');
+    expect(plan('photo.heic', 'image/heic')).toEqual({
+      kind: 'image',
+      mime: 'image/webp',
+    });
+  });
+
+  it('plays video and audio', () => {
+    expect(plan('clip.mp4', 'video/mp4')).toEqual({
+      kind: 'video',
+      mime: 'video/mp4',
+    });
+    expect(plan('clip.mov', '')).toEqual({
+      kind: 'video',
+      mime: 'video/quicktime',
+    });
+    expect(plan('song.mp3', 'audio/mpeg')).toEqual({
+      kind: 'audio',
+      mime: 'audio/mpeg',
+    });
+    expect(plan('voice.ogg', '')).toEqual({ kind: 'audio', mime: 'audio/ogg' });
+  });
+
+  it('ignores a malformed media type', () => {
+    expect(plan('clip', 'video/<script>')).toEqual({
+      kind: 'none',
+      reason: 'unsupported',
+    });
+  });
+
+  it('leaves other binary formats to download', () => {
+    for (const [name, ct] of [
+      ['doc.pdf', 'application/pdf'],
+      ['report.docx', ''],
+      ['sheet.xlsx', ''],
+      ['blob', 'application/octet-stream'],
+      ['noext', ''],
+    ]) {
+      expect(plan(name, ct), name).toEqual({
+        kind: 'none',
+        reason: 'unsupported',
+      });
+    }
+  });
+});
+
+describe('attachmentPreviewPlan', () => {
+  const att = (filename: string, contentType: string, encrypted = true) => ({
+    filename,
+    contentType,
+    encryptedKey: new Uint8Array(encrypted ? 8 : 0),
+  });
+
+  it('previews encrypted files of any supported kind', () => {
+    expect(attachmentPreviewPlan(att('a.txt', 'text/plain')).kind).toBe('text');
+  });
+
+  it('keeps only images for legacy unencrypted attachments', () => {
+    expect(attachmentPreviewPlan(att('a.png', 'image/png', false)).kind).toBe(
+      'image',
+    );
+    expect(
+      attachmentPreviewPlan(att('a.svg', 'image/svg+xml', false)).kind,
+    ).toBe('image');
+    expect(attachmentPreviewPlan(att('a.txt', 'text/plain', false)).kind).toBe(
+      'none',
+    );
+    expect(attachmentPreviewPlan(att('a.mp4', 'video/mp4', false)).kind).toBe(
+      'none',
+    );
+  });
+
+  it('considers the alternate filename', () => {
+    expect(
+      attachmentPreviewPlan({
+        ...att('renamed', ''),
+        altFilename: 'orig.go',
+      }),
+    ).toMatchObject({ kind: 'text', language: 'go' });
+  });
+});
+
+describe('safeImageMime', () => {
+  it('keeps raster types and replaces anything else', () => {
+    expect(safeImageMime('image/png')).toBe('image/png');
+    expect(safeImageMime('IMAGE/JPEG; q=1')).toBe('image/jpeg');
+    expect(safeImageMime('image/svg+xml')).toBe('application/octet-stream');
+    expect(safeImageMime('text/html', 'image/webp')).toBe('image/webp');
+  });
+});
+
+describe('decodePreviewText', () => {
+  it('decodes UTF-8', () => {
+    expect(decodePreviewText(enc('héllo\n'))).toEqual({
+      status: 'ok',
+      text: 'héllo\n',
+      truncated: false,
+      totalBytes: 7,
+    });
+  });
+
+  it('refuses executables by their magic number', () => {
+    for (const head of [
+      [0x4d, 0x5a, 0x90, 0x00],
+      [0x7f, 0x45, 0x4c, 0x46],
+      [0xcf, 0xfa, 0xed, 0xfe],
+      [0xca, 0xfe, 0xba, 0xbe],
+    ]) {
+      expect(decodePreviewText(new Uint8Array([...head, 0x41])).status).toBe(
+        'executable',
+      );
+    }
+  });
+
+  it('refuses binary content with NUL bytes', () => {
+    expect(decodePreviewText(new Uint8Array([0x41, 0x00, 0x42])).status).toBe(
+      'binary',
+    );
+  });
+
+  it('refuses non-UTF-8 bytes full of control characters', () => {
+    const b = new Uint8Array(200).map((_, i) => (i % 3 === 0 ? 0x01 : 0xff));
+    expect(decodePreviewText(b).status).toBe('binary');
+  });
+
+  it('reads a legacy single-byte log', () => {
+    const b = new Uint8Array([0x63, 0x61, 0x66, 0xe9, 0x0a]); // "café\n" in 1252
+    expect(decodePreviewText(b)).toMatchObject({
+      status: 'ok',
+      text: 'café\n',
+    });
+  });
+
+  it('keeps ANSI colour escapes in logs', () => {
+    expect(decodePreviewText(enc('\u001b[31mred\u001b[0m\n')).status).toBe(
+      'ok',
+    );
+  });
+
+  it('reads UTF-16 with a byte-order mark (PowerShell output)', () => {
+    const le = new Uint8Array([0xff, 0xfe, 0x68, 0x00, 0x69, 0x00]);
+    expect(decodePreviewText(le)).toMatchObject({ status: 'ok', text: 'hi' });
+    const be = new Uint8Array([0xfe, 0xff, 0x00, 0x68, 0x00, 0x69]);
+    expect(decodePreviewText(be)).toMatchObject({ status: 'ok', text: 'hi' });
+  });
+
+  it('drops a UTF-8 byte-order mark', () => {
+    const b = new Uint8Array([0xef, 0xbb, 0xbf, 0x61]);
+    expect(decodePreviewText(b)).toMatchObject({ text: 'a' });
+  });
+
+  it('shows only the start of text over the limit', () => {
+    const limits = { textMax: 100, textTruncateTo: 40, sniffBytes: 8192 };
+    const line = 'abcdefghi\n'; // 10 bytes
+    const r = decodePreviewText(enc(line.repeat(20)), limits);
+    expect(r).toEqual({
+      status: 'ok',
+      text: line.repeat(4),
+      truncated: true,
+      totalBytes: 200,
+    });
+  });
+
+  it('shows text at exactly the limit in full', () => {
+    const limits = { textMax: 100, textTruncateTo: 40, sniffBytes: 8192 };
+    const r = decodePreviewText(enc('x'.repeat(100)), limits);
+    expect(r).toMatchObject({ truncated: false });
+  });
+
+  it('never splits a multi-byte character when truncating', () => {
+    const limits = { textMax: 10, textTruncateTo: 5, sniffBytes: 8192 };
+    // "aa" + three 3-byte characters: the cut at 5 lands inside the second.
+    const r = decodePreviewText(enc('aa€€€€'), limits);
+    expect(r).toMatchObject({ status: 'ok', text: 'aa€', truncated: true });
+  });
+
+  it('accepts a large file whose limit cuts through a character', () => {
+    const limits = { textMax: 4, textTruncateTo: 2, sniffBytes: 8192 };
+    expect(decodePreviewText(enc('aaa€'), limits).status).toBe('ok');
+  });
+});
+
+describe('truncationPoint', () => {
+  it('ends at a line break near the limit', () => {
+    const b = enc(`${'a'.repeat(30)}\n${'b'.repeat(30)}`);
+    expect(truncationPoint(b, 50, 'utf-8')).toBe(31);
+  });
+
+  it('cuts mid-line when no break is near', () => {
+    const b = enc('a'.repeat(10000));
+    expect(truncationPoint(b, 5000, 'utf-8')).toBe(5000);
+  });
+
+  it('keeps UTF-16 code units whole', () => {
+    const b = new Uint8Array(20).fill(0x41);
+    expect(truncationPoint(b, 7, 'utf-16le') % 2).toBe(0);
+    // "a\nb" in UTF-16LE, cut after the newline's two bytes.
+    const nl = new Uint8Array([0x61, 0, 0x0a, 0, 0x62, 0, 0x63, 0]);
+    expect(truncationPoint(nl, 6, 'utf-16le')).toBe(4);
+    const nlBe = new Uint8Array([0, 0x61, 0, 0x0a, 0, 0x62, 0, 0x63]);
+    expect(truncationPoint(nlBe, 6, 'utf-16be')).toBe(4);
+  });
+
+  it('returns the whole length when under the limit', () => {
+    expect(truncationPoint(enc('abc'), 10, 'utf-8')).toBe(3);
+  });
+});
+
+describe('textView', () => {
+  const ok = (text: string, truncated = false) =>
+    ({ status: 'ok', text, truncated, totalBytes: text.length }) as const;
+  const textPlan = (
+    mode: 'code' | 'plain' | 'markdown' | 'json',
+    language?: string,
+  ) =>
+    ({ kind: 'text', mode, language, script: false }) as Extract<
+      PreviewPlan,
+      { kind: 'text' }
+    >;
+  const limits = {
+    highlightMax: 20,
+    markdownRenderMax: 30,
+    jsonFormatMax: 40,
+  };
+
+  it('formats JSON that parses', () => {
+    const v = textView(textPlan('json', 'json'), ok('{"a":1}'), limits);
+    expect(v.formatted).toBe('{\n  "a": 1\n}');
+    expect(v.language).toBe('json');
+  });
+
+  it('shows broken or truncated JSON as it is', () => {
+    expect(
+      textView(textPlan('json', 'json'), ok('{"a":'), limits).formatted,
+    ).toBeNull();
+    expect(
+      textView(textPlan('json', 'json'), ok('{"a":1}', true), limits).formatted,
+    ).toBeNull();
+    const big = `[${'1,'.repeat(30)}1]`;
+    expect(
+      textView(textPlan('json', 'json'), ok(big), limits).formatted,
+    ).toBeNull();
+  });
+
+  it('stops highlighting past the limit and says so', () => {
+    const v = textView(textPlan('code', 'go'), ok('x'.repeat(21)), limits);
+    expect(v).toMatchObject({ language: undefined, highlightSkipped: true });
+    const small = textView(textPlan('code', 'go'), ok('x'), limits);
+    expect(small).toMatchObject({ language: 'go', highlightSkipped: false });
+  });
+
+  it('does not report skipped highlighting for plain text', () => {
+    const v = textView(textPlan('plain'), ok('x'.repeat(50)), limits);
+    expect(v.highlightSkipped).toBe(false);
+  });
+
+  it('renders markdown only up to its limit', () => {
+    expect(
+      textView(textPlan('markdown', 'markdown'), ok('# hi'), limits).canRender,
+    ).toBe(true);
+    expect(
+      textView(textPlan('markdown', 'markdown'), ok('x'.repeat(31)), limits)
+        .canRender,
+    ).toBe(false);
+    expect(textView(textPlan('code', 'go'), ok('x'), limits).canRender).toBe(
+      false,
+    );
+  });
+
+  it('uses the production limits by default', () => {
+    expect(PREVIEW_LIMITS).toMatchObject({
+      textMax: 2 * 1024 * 1024,
+      textTruncateTo: 256 * 1024,
+      highlightMax: 256 * 1024,
+    });
+  });
+});
+
+describe('helpers', () => {
+  it('formatJson', () => {
+    expect(formatJson('[1,2]')).toBe('[\n  1,\n  2\n]');
+    expect(formatJson('nope')).toBeNull();
+  });
+
+  it('formatBytes', () => {
+    expect(formatBytes(500)).toBe('500 B');
+    expect(formatBytes(256 * 1024)).toBe('256 KB');
+    expect(formatBytes(14.2 * 1024 * 1024)).toBe('14.2 MB');
+  });
+
+  it('svgRasterSize scales up for sharpness and caps the long side', () => {
+    expect(svgRasterSize(100, 50, 1)).toEqual({ width: 200, height: 100 });
+    expect(svgRasterSize(100, 50, 3)).toEqual({ width: 300, height: 150 });
+    expect(svgRasterSize(4000, 1000, 2)).toEqual({ width: 4096, height: 1024 });
+    expect(svgRasterSize(0, 0, 1)).toEqual({ width: 1024, height: 1024 });
+  });
+});

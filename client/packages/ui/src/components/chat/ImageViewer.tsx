@@ -19,26 +19,32 @@ import {
 } from '@phosphor-icons/react';
 import * as Dialog from '@radix-ui/react-dialog';
 import {
-  createContext,
+  lazy,
+  Suspense,
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from 'react';
 import { useContentWarningStore } from '../../stores/contentWarnings.ts';
-import { useImageViewerStore } from '../../stores/imageViewer.ts';
+import {
+  useImageViewerStore,
+  type ViewerAttachment,
+} from '../../stores/imageViewer.ts';
+import { downloadAttachment } from '../../utils/attachmentFile.ts';
+import {
+  attachmentPreviewPlan,
+  type PreviewPlan,
+} from '../../utils/filePreview.ts';
+import { type ViewerCache, ViewerCacheCtx } from './viewerCache.ts';
+
+const FilePreview = lazy(() => import('./FilePreview.tsx'));
 
 const SWIPE_THRESHOLD = 50;
 const DIRECTION_LOCK_THRESHOLD = 10;
 const SWIPE_ANIMATE_MS = 200;
-
-// ── Decrypted URL cache ──
-// Keeps blob URLs alive for the viewer session so swiping back
-// to a previously viewed image is instant.
-
-type DecryptCache = Map<string, string>;
-const DecryptCacheCtx = createContext<DecryptCache>(new Map());
 
 /** Check if an attachment is encrypted (has a wrapped file key). */
 function isEncrypted(attachment: Attachment): boolean {
@@ -88,11 +94,14 @@ function ViewerImage({ attachment }: { attachment: Attachment }) {
 function EncryptedViewerImage({
   attachment,
   channelId,
+  mime,
 }: {
   attachment: Attachment;
   channelId: string;
+  /** Safe type for the full image (see safeImageMime), never the sender's */
+  mime: string;
 }) {
-  const cache = useContext(DecryptCacheCtx);
+  const cache = useContext(ViewerCacheCtx).urls;
   const [thumbUrl, setThumbUrl] = useState<string | null>(null);
   const [fullUrl, setFullUrl] = useState<string | null>(null);
   const [error, setError] = useState(false);
@@ -146,9 +155,7 @@ function EncryptedViewerImage({
         if (cancelled) return;
         const fullBytes = await decryptFile(fileKey, encFull);
         if (cancelled) return;
-        const blob = new Blob([fullBytes as BlobPart], {
-          type: attachment.contentType,
-        });
+        const blob = new Blob([fullBytes as BlobPart], { type: mime });
         const url = acquireBlobURL(fullKey, blob);
         // Acquire a second ref for the session cache — the component's ref is
         // released on effect cleanup while the cache ref survives across swipes
@@ -171,7 +178,7 @@ function EncryptedViewerImage({
       releaseBlobURL(thumbKey);
       releaseBlobURL(fullKey);
     };
-  }, [attachment, channelId, thumbKey, fullKey, sessionOk, cache]);
+  }, [attachment, channelId, thumbKey, fullKey, sessionOk, cache, mime]);
 
   const displayUrl = fullUrl ?? thumbUrl;
 
@@ -212,9 +219,13 @@ function EncryptedViewerImage({
 function ViewerSpoilerGate({
   attachment,
   channelId,
+  plan,
+  onDownload,
 }: {
-  attachment: Attachment;
+  attachment: ViewerAttachment;
   channelId: string;
+  plan: PreviewPlan;
+  onDownload: () => void;
 }) {
   const revealed = useContentWarningStore((s) =>
     s.isSpoilerRevealed(attachment.id),
@@ -234,7 +245,7 @@ function ViewerSpoilerGate({
           type="button"
           onClick={() => reveal(attachment.id)}
           className="flex flex-col items-center gap-3 rounded-xl bg-bg-elevated/80 px-8 py-6 text-text-muted hover:text-text transition-colors"
-          aria-label="Reveal spoiler image"
+          aria-label={`Reveal spoiler ${plan.kind === 'image' ? 'image' : 'file'}`}
         >
           <EyeSlashIcon size={32} aria-hidden="true" />
           <span className="text-sm font-medium">Spoiler — click to reveal</span>
@@ -243,11 +254,44 @@ function ViewerSpoilerGate({
     );
   }
 
+  if (plan.kind !== 'image') {
+    return (
+      <Suspense
+        fallback={
+          <div className="text-sm text-white/70 animate-pulse">Loading…</div>
+        }
+      >
+        <FilePreview
+          attachment={attachment}
+          channelId={channelId}
+          plan={plan}
+          onDownload={onDownload}
+        />
+      </Suspense>
+    );
+  }
+
   return isEncrypted(attachment) ? (
-    <EncryptedViewerImage attachment={attachment} channelId={channelId} />
+    <EncryptedViewerImage
+      attachment={attachment}
+      channelId={channelId}
+      mime={plan.mime}
+    />
   ) : (
     <ViewerImage attachment={attachment} />
   );
+}
+
+/**
+ * Whether a gesture or key that starts at `target` belongs to the content
+ * rather than to the gallery: media controls (seeking), and text that
+ * scrolls sideways.
+ */
+function ownsHorizontalInput(target: EventTarget | null): boolean {
+  if (!(target instanceof Element)) return false;
+  if (target.closest('video, audio')) return true;
+  const scroller = target.closest<HTMLElement>('[data-viewer-pan-x]');
+  return !!scroller && scroller.scrollWidth > scroller.clientWidth;
 }
 
 export function ImageViewer() {
@@ -274,20 +318,27 @@ export function ImageViewer() {
     animating: false,
   });
 
-  // Session-scoped cache for decrypted blob URLs
-  const cacheRef = useRef<DecryptCache>(new Map());
+  // Session-scoped cache for decrypted results
+  const cacheRef = useRef<ViewerCache>({ urls: new Map(), texts: new Map() });
 
   // Release all cached blob URLs when the viewer closes
   const prevOpenRef = useRef(false);
   useEffect(() => {
     if (prevOpenRef.current && !open) {
-      for (const key of cacheRef.current.keys()) {
+      for (const key of cacheRef.current.urls.keys()) {
         releaseBlobURL(key);
       }
-      cacheRef.current.clear();
+      cacheRef.current.urls.clear();
+      cacheRef.current.texts.clear();
     }
     prevOpenRef.current = open;
   }, [open]);
+
+  const current = attachments[currentIndex] as ViewerAttachment | undefined;
+  const plan = useMemo(
+    () => (current ? attachmentPreviewPlan(current) : null),
+    [current],
+  );
 
   const animateSwipe = useCallback(
     (el: HTMLElement, direction: 'left' | 'right') => {
@@ -324,15 +375,18 @@ export function ImageViewer() {
     }
   };
 
-  if (!open || attachments.length === 0) {
+  if (!open || !current || !plan) {
     return null;
   }
 
-  const current = attachments[currentIndex];
   const hasMultiple = attachments.length > 1;
+  const onDownload = () =>
+    actions
+      ? actions.onDownload(currentIndex)
+      : downloadAttachment(channelId, current);
 
   return (
-    <DecryptCacheCtx.Provider value={cacheRef.current}>
+    <ViewerCacheCtx.Provider value={cacheRef.current}>
       <Dialog.Root open={open} onOpenChange={handleOpenChange}>
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 z-50 bg-black/80 data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out" />
@@ -343,6 +397,7 @@ export function ImageViewer() {
               (e.currentTarget as HTMLElement | null)?.focus();
             }}
             onKeyDown={(e) => {
+              if (ownsHorizontalInput(e.target)) return;
               if (e.key === 'ArrowLeft' && hasPrev) {
                 e.preventDefault();
                 setIndex(currentIndex - 1);
@@ -355,6 +410,8 @@ export function ImageViewer() {
             onTouchStart={(e) => {
               const t = touchRef.current;
               if (t.animating) return;
+              t.swiped = false;
+              if (ownsHorizontalInput(e.target)) return;
               const touch = e.touches[0];
               if (!touch) return;
               t.startX = touch.clientX;
@@ -363,9 +420,10 @@ export function ImageViewer() {
               t.directionLocked = false;
               t.swiped = false;
 
-              const imageEl = e.currentTarget.querySelector<HTMLElement>(
-                '[role="presentation"]',
-              );
+              const imageEl =
+                e.currentTarget.querySelector<HTMLElement>(
+                  '[data-viewer-body]',
+                );
               if (imageEl) imageEl.style.transition = 'none';
             }}
             onTouchMove={(e) => {
@@ -384,9 +442,10 @@ export function ImageViewer() {
                 t.directionLocked = true;
                 if (Math.abs(dy) > Math.abs(dx)) {
                   t.tracking = false;
-                  const imageEl = e.currentTarget.querySelector<HTMLElement>(
-                    '[role="presentation"]',
-                  );
+                  const imageEl =
+                    e.currentTarget.querySelector<HTMLElement>(
+                      '[data-viewer-body]',
+                    );
                   if (imageEl) {
                     imageEl.style.transition = '';
                     imageEl.style.transform = '';
@@ -396,9 +455,10 @@ export function ImageViewer() {
               }
 
               if (t.directionLocked) {
-                const imageEl = e.currentTarget.querySelector<HTMLElement>(
-                  '[role="presentation"]',
-                );
+                const imageEl =
+                  e.currentTarget.querySelector<HTMLElement>(
+                    '[data-viewer-body]',
+                  );
                 if (imageEl) {
                   let clampedDx = dx;
                   if (dx > 0 && !hasPrev) clampedDx = dx * 0.3;
@@ -413,9 +473,10 @@ export function ImageViewer() {
               t.tracking = false;
               const touch = e.changedTouches[0];
               if (!touch) {
-                const imageEl = e.currentTarget.querySelector<HTMLElement>(
-                  '[role="presentation"]',
-                );
+                const imageEl =
+                  e.currentTarget.querySelector<HTMLElement>(
+                    '[data-viewer-body]',
+                  );
                 if (imageEl) {
                   imageEl.style.transition = '';
                   imageEl.style.transform = '';
@@ -424,9 +485,10 @@ export function ImageViewer() {
               }
               const dx = touch.clientX - t.startX;
 
-              const imageEl = e.currentTarget.querySelector<HTMLElement>(
-                '[role="presentation"]',
-              );
+              const imageEl =
+                e.currentTarget.querySelector<HTMLElement>(
+                  '[data-viewer-body]',
+                );
 
               if (dx < -SWIPE_THRESHOLD && hasNext && imageEl) {
                 // Animate off to the left, then advance
@@ -448,14 +510,14 @@ export function ImageViewer() {
               }
             }}
             tabIndex={-1}
-            aria-roledescription="image viewer"
+            aria-roledescription="file viewer"
             aria-describedby={undefined}
             onClick={() => {
               if (!touchRef.current.swiped) closeViewer();
             }}
           >
             <Dialog.Title className="sr-only">
-              Viewing image: {current.filename}
+              Viewing {current.filename}
             </Dialog.Title>
             {hasMultiple && hasPrev && (
               <button
@@ -465,12 +527,23 @@ export function ImageViewer() {
                   setIndex(currentIndex - 1);
                 }}
                 className="absolute left-4 top-1/2 -translate-y-1/2 bg-black/50 hover:bg-black/70 text-white/80 hover:text-white rounded-full p-2"
-                aria-label="Previous image"
+                aria-label="Previous file"
               >
                 <CaretLeftIcon size={20} aria-hidden="true" />
               </button>
             )}
-            <ViewerSpoilerGate attachment={current} channelId={channelId} />
+            <div
+              key={current.id}
+              data-viewer-body=""
+              className="flex items-center justify-center"
+            >
+              <ViewerSpoilerGate
+                attachment={current}
+                channelId={channelId}
+                plan={plan}
+                onDownload={onDownload}
+              />
+            </div>
             {hasMultiple && hasNext && (
               <button
                 type="button"
@@ -479,23 +552,17 @@ export function ImageViewer() {
                   setIndex(currentIndex + 1);
                 }}
                 className="absolute right-4 top-1/2 -translate-y-1/2 bg-black/50 hover:bg-black/70 text-white/80 hover:text-white rounded-full p-2"
-                aria-label="Next image"
+                aria-label="Next file"
               >
                 <CaretRightIcon size={20} aria-hidden="true" />
               </button>
             )}
             {hasMultiple && (
-              <div
-                className={`absolute left-1/2 -translate-x-1/2 bg-black/50 text-white/80 text-sm px-3 py-1 rounded-full ${
-                  actions
-                    ? 'bottom-[calc(4.5rem+env(safe-area-inset-bottom,0px))]'
-                    : 'bottom-4'
-                }`}
-              >
+              <div className="absolute left-1/2 -translate-x-1/2 bg-black/50 text-white/80 text-sm px-3 py-1 rounded-full bottom-[calc(4.5rem+env(safe-area-inset-bottom,0px))]">
                 {currentIndex + 1} / {attachments.length}
               </div>
             )}
-            {actions && (
+            {
               // biome-ignore lint/a11y/noStaticElementInteractions: only stops taps on the bar from closing the viewer
               // biome-ignore lint/a11y/useKeyWithClickEvents: as above; its buttons are keyboard reachable
               <div
@@ -507,13 +574,13 @@ export function ImageViewer() {
                 </span>
                 <button
                   type="button"
-                  onClick={() => actions.onDownload(currentIndex)}
+                  onClick={onDownload}
                   className="flex h-11 w-11 items-center justify-center rounded-full bg-black/50 text-white/80 hover:bg-black/70 hover:text-white"
                   aria-label={`Download ${current.filename}`}
                 >
                   <DownloadSimpleIcon size={20} aria-hidden="true" />
                 </button>
-                {actions.onMore && (
+                {actions?.onMore && (
                   <button
                     type="button"
                     onClick={() => actions.onMore?.(currentIndex)}
@@ -524,13 +591,13 @@ export function ImageViewer() {
                   </button>
                 )}
               </div>
-            )}
+            }
             <Dialog.Close className="absolute right-4 top-[max(1rem,env(safe-area-inset-top,1rem))] bg-black/50 hover:bg-black/70 text-white/80 hover:text-white rounded-full p-2">
               <XIcon weight="regular" size={14} aria-hidden="true" />
             </Dialog.Close>
           </Dialog.Content>
         </Dialog.Portal>
       </Dialog.Root>
-    </DecryptCacheCtx.Provider>
+    </ViewerCacheCtx.Provider>
   );
 }

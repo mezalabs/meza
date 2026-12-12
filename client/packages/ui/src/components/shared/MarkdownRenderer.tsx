@@ -24,7 +24,10 @@ import { remarkMezaSpoiler } from './remarkMezaSpoiler.ts';
 import { remarkUnicodeEmoji } from './remarkUnicodeEmoji.ts';
 import { TwemojiImg } from './TwemojiImg.tsx';
 
-type MarkdownVariant = 'message' | 'full' | 'embed';
+// `document` is a Markdown file in the viewer: standard Markdown only (no
+// soft line breaks, mentions, emoji shortcodes or spoilers) and no language
+// guessing for unlabelled code blocks, which is slow on large files.
+type MarkdownVariant = 'message' | 'full' | 'embed' | 'document';
 
 /** Elements disallowed per variant. */
 const DISALLOWED_ELEMENTS: Record<MarkdownVariant, string[]> = {
@@ -33,6 +36,7 @@ const DISALLOWED_ELEMENTS: Record<MarkdownVariant, string[]> = {
   // Webhook embeds keep headings (release notes, PR templates), at the
   // embed's own scale.
   embed: ['hr'],
+  document: [],
 };
 
 /** Heading classes for h1–h6; embeds use a compact scale. */
@@ -94,26 +98,31 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
     }));
   }, []);
 
+  const isDocument = variant === 'document';
+
   const remarkPlugins = useMemo(
-    () => [
-      remarkGfm,
-      remarkBreaks,
-      remarkMezaEmoji,
-      remarkMezaMention,
-      remarkMezaSpoiler,
-      remarkUnicodeEmoji,
-    ],
-    [],
+    () =>
+      isDocument
+        ? [remarkGfm]
+        : [
+            remarkGfm,
+            remarkBreaks,
+            remarkMezaEmoji,
+            remarkMezaMention,
+            remarkMezaSpoiler,
+            remarkUnicodeEmoji,
+          ],
+    [isDocument],
   );
 
   const rehypePlugins = useMemo(() => {
     // biome-ignore lint/suspicious/noExplicitAny: rehype plugin typing requires mutable tuple
     const plugins: any[] = [
       [rehypeSanitize, MEZA_SANITIZE_SCHEMA],
-      [rehypeHighlight, { detect: true, ignoreMissing: true }],
+      [rehypeHighlight, { detect: !isDocument, ignoreMissing: true }],
     ];
     return plugins;
-  }, []);
+  }, [isDocument]);
 
   const headings = HEADING_CLASSES[variant === 'embed' ? 'embed' : 'default'];
 

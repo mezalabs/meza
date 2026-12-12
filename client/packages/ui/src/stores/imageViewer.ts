@@ -2,8 +2,16 @@ import type { Attachment } from '@meza/core';
 import { create } from 'zustand';
 
 /**
- * Actions on the image shown, for viewers opened from somewhere that has
- * them (a Space). Adds a bar with the name, Download and ⋯.
+ * An item in the viewer. `altFilename` is a second name to consider when
+ * deciding how to preview it and whether it's dangerous: a Space entry passes
+ * its shown name as `filename` and the original here.
+ */
+export type ViewerAttachment = Attachment & { altFilename?: string };
+
+/**
+ * Actions on the item shown, for viewers opened from somewhere that has them
+ * (a Space). Without them, Download decrypts and saves the file directly, and
+ * there is no ⋯.
  */
 export interface ImageViewerActions {
   onDownload: (index: number) => void;
@@ -12,7 +20,7 @@ export interface ImageViewerActions {
 
 interface ImageViewerState {
   open: boolean;
-  attachments: Attachment[];
+  attachments: ViewerAttachment[];
   channelId: string;
   currentIndex: number;
   actions: ImageViewerActions | null;
@@ -20,7 +28,7 @@ interface ImageViewerState {
 
 interface ImageViewerStoreActions {
   openViewer: (
-    attachments: Attachment[],
+    attachments: ViewerAttachment[],
     startIndex: number,
     channelId: string,
     actions?: ImageViewerActions,
