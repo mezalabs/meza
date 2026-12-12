@@ -4,6 +4,7 @@ import * as Dialog from '@radix-ui/react-dialog';
 import { useId } from 'react';
 import { useShareAudioSetting } from '../../hooks/useShareAudioSetting.ts';
 import { SHARE_AUDIO_WITH_CALL_HINT } from '../../utils/screenShareOwnAudio.ts';
+import { Switch } from '../shared/Switch.tsx';
 
 interface ScreenPickerDialogProps {
   open: boolean;
@@ -169,24 +170,14 @@ function ShareAudioToggle() {
   return (
     <div className="mr-auto flex min-w-0 flex-col gap-1">
       <div className="flex items-center gap-2">
-        <button
+        <Switch
           id={id}
-          type="button"
-          role="switch"
-          aria-checked={checked}
-          aria-describedby={echoes ? hintId : undefined}
+          checked={checked}
+          onChange={toggle}
           disabled={canExclude === null}
-          onClick={toggle}
-          className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full transition-colors disabled:cursor-default disabled:opacity-50 ${
-            checked ? 'bg-accent' : 'bg-bg-surface'
-          }`}
-        >
-          <span
-            className={`pointer-events-none mt-0.5 inline-block h-4 w-4 rounded-full bg-white shadow-sm transition-transform ${
-              checked ? 'translate-x-4.5' : 'translate-x-0.5'
-            }`}
-          />
-        </button>
+          size="sm"
+          aria-describedby={echoes ? hintId : undefined}
+        />
         <label htmlFor={id} className="cursor-pointer text-sm text-text-muted">
           {echoes ? 'Share audio, including the call' : 'Share audio'}
         </label>

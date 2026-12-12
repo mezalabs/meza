@@ -9,6 +9,7 @@ import {
   useChannelStore,
 } from '@meza/core';
 import { useEffect, useMemo, useState } from 'react';
+import { Switch } from '../shared/Switch.tsx';
 
 interface SystemMessagesSectionProps {
   serverId: string;
@@ -309,21 +310,12 @@ function EventRow({
       {/* Toggle */}
       <div className="flex items-center justify-between">
         <span className="text-sm text-text">{event.label}</span>
-        <button
-          type="button"
-          role="switch"
-          aria-checked={enabled}
-          onClick={() => onEnabledChange(!enabled)}
-          className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full transition-colors ${
-            enabled ? 'bg-accent' : 'bg-bg-surface'
-          }`}
-        >
-          <span
-            className={`inline-block h-3.5 w-3.5 rounded-full bg-white transition-transform ${
-              enabled ? 'translate-x-4.5' : 'translate-x-0.5'
-            }`}
-          />
-        </button>
+        <Switch
+          checked={enabled}
+          onChange={onEnabledChange}
+          size="sm"
+          aria-label={event.label}
+        />
       </div>
 
       {/* Template input */}
