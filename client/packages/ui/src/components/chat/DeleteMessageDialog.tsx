@@ -1,6 +1,7 @@
 import { deleteMessage, useSpaceStore } from '@meza/core';
 import * as Dialog from '@radix-ui/react-dialog';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import { type Focusable, focusFirstConnected } from './messageFocus.ts';
 
 interface DeleteMessageDialogProps {
   channelId: string;
@@ -9,6 +10,18 @@ interface DeleteMessageDialogProps {
   hasAttachments?: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /**
+   * Where focus goes back to when the dialog closes without deleting, first
+   * connected one wins. The dialog is controlled, with no Radix Trigger to
+   * return to, so without this focus falls to <body>.
+   */
+  returnFocusTo: () => readonly (Focusable | null | undefined)[];
+  /**
+   * Read when Delete is pressed, while the message is still on screen: where
+   * focus goes once it is gone. Falls back to returnFocusTo when the delete
+   * fails or this element is gone too.
+   */
+  focusAfterDelete: () => Focusable | null;
 }
 
 export function DeleteMessageDialog({
@@ -17,12 +30,16 @@ export function DeleteMessageDialog({
   hasAttachments = false,
   open,
   onOpenChange,
+  returnFocusTo,
+  focusAfterDelete,
 }: DeleteMessageDialogProps) {
   const spaceOn = useSpaceStore(
     (s) => !!s.byChannel[channelId]?.space?.enabled,
   );
   const [isDeleting, setIsDeleting] = useState(false);
   const [error, setError] = useState('');
+  // Set while a delete is confirmed: the successor focus target for the close.
+  const afterDeleteRef = useRef<Focusable | null>(null);
 
   const guardedOpenChange = (next: boolean) => {
     if (!next && isDeleting) return;
@@ -32,10 +49,14 @@ export function DeleteMessageDialog({
   async function handleDelete() {
     setIsDeleting(true);
     setError('');
+    // The gateway's delete event can unmount this message, and the dialog
+    // with it, before the request even resolves: pick the successor now.
+    afterDeleteRef.current = focusAfterDelete();
     try {
       await deleteMessage(channelId, messageId);
       onOpenChange(false);
     } catch {
+      afterDeleteRef.current = null;
       setError('Failed to delete message');
     } finally {
       setIsDeleting(false);
@@ -50,6 +71,12 @@ export function DeleteMessageDialog({
           className="fixed left-1/2 top-1/2 z-50 w-full max-w-sm -translate-x-1/2 -translate-y-1/2 rounded-xl bg-bg-elevated p-6 shadow-lg animate-scale-in"
           onEscapeKeyDown={(e) => {
             if (isDeleting) e.preventDefault();
+          }}
+          onCloseAutoFocus={(e) => {
+            e.preventDefault();
+            const afterDelete = afterDeleteRef.current;
+            afterDeleteRef.current = null;
+            focusFirstConnected([afterDelete, ...returnFocusTo()]);
           }}
         >
           <Dialog.Title className="text-lg font-semibold text-text">
