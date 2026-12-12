@@ -33,8 +33,16 @@ export interface StreamSettingsState {
   preset: ScreenSharePresetKey;
   contentHint: ContentHint;
   simulcast: boolean;
-  /** Ask for system audio along with the screen. */
+  /**
+   * Ask for system audio along with the screen, where Meza's own sound
+   * (the call, other streams) can be kept out of it.
+   */
   shareAudio: boolean;
+  /**
+   * Ask for system audio where it can't be kept out (Windows 10, older
+   * macOS, Linux): viewers would hear the call echo. Off unless chosen.
+   */
+  shareAudioWithCall: boolean;
 
   // Viewer
   defaultQuality: ViewerQuality;
@@ -45,6 +53,7 @@ export interface StreamSettingsActions {
   setContentHint: (hint: ContentHint) => void;
   setSimulcast: (enabled: boolean) => void;
   setShareAudio: (enabled: boolean) => void;
+  setShareAudioWithCall: (enabled: boolean) => void;
   setDefaultQuality: (quality: ViewerQuality) => void;
   reset: (localOnly?: boolean) => void;
 }
@@ -60,6 +69,7 @@ const initialState: StreamSettingsState = {
   contentHint: 'auto',
   simulcast: false,
   shareAudio: true,
+  shareAudioWithCall: false,
   defaultQuality: 'auto',
 };
 
@@ -121,6 +131,8 @@ function loadFromStorage(): Partial<StreamSettingsState> {
       result.simulcast = parsed.simulcast;
     if (typeof parsed.shareAudio === 'boolean')
       result.shareAudio = parsed.shareAudio;
+    if (typeof parsed.shareAudioWithCall === 'boolean')
+      result.shareAudioWithCall = parsed.shareAudioWithCall;
     if (
       typeof parsed.defaultQuality === 'string' &&
       VALID_QUALITIES.has(parsed.defaultQuality)
@@ -178,6 +190,13 @@ export const useStreamSettingsStore = create<
     setShareAudio: (enabled) => {
       set((s) => {
         s.shareAudio = enabled;
+      });
+      saveToStorage(get());
+    },
+
+    setShareAudioWithCall: (enabled) => {
+      set((s) => {
+        s.shareAudioWithCall = enabled;
       });
       saveToStorage(get());
     },

@@ -67,4 +67,19 @@ describe('useStreamSettingsStore', () => {
     });
     expect((await loadStore()).getState().contentHint).toBe('detail');
   });
+
+  it('shares audio with the call only when chosen, and remembers it', async () => {
+    const data = stubStorage({
+      'meza:stream_settings': JSON.stringify({ shareAudio: true }),
+    });
+    const store = await loadStore();
+    expect(store.getState().shareAudio).toBe(true);
+    expect(store.getState().shareAudioWithCall).toBe(false);
+    store.getState().setShareAudioWithCall(true);
+    expect(JSON.parse(data.get('meza:stream_settings') ?? '{}')).toMatchObject({
+      shareAudio: true,
+      shareAudioWithCall: true,
+    });
+    expect((await loadStore()).getState().shareAudioWithCall).toBe(true);
+  });
 });

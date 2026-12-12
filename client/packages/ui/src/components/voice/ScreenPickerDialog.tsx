@@ -1,8 +1,9 @@
 import type { ScreenSource } from '@meza/core';
-import { useStreamSettingsStore } from '@meza/core';
 import { AppWindowIcon, MonitorIcon, ShieldCheck } from '@phosphor-icons/react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { useId } from 'react';
+import { useShareAudioSetting } from '../../hooks/useShareAudioSetting.ts';
+import { SHARE_AUDIO_WITH_CALL_HINT } from '../../utils/screenShareOwnAudio.ts';
 
 interface ScreenPickerDialogProps {
   open: boolean;
@@ -156,33 +157,45 @@ export function ScreenPickerDialog({
   );
 }
 
-/** Whether to capture system audio with the screen; remembered. */
+/**
+ * Whether to capture system audio with the screen; remembered. Where Meza's
+ * own sound can't be kept out of it, it says so and is off unless chosen.
+ */
 function ShareAudioToggle() {
   const id = useId();
-  const shareAudio = useStreamSettingsStore((s) => s.shareAudio);
+  const hintId = useId();
+  const { checked, toggle, canExclude } = useShareAudioSetting();
+  const echoes = canExclude === false;
   return (
-    <div className="mr-auto flex items-center gap-2">
-      <button
-        id={id}
-        type="button"
-        role="switch"
-        aria-checked={shareAudio}
-        onClick={() =>
-          useStreamSettingsStore.getState().setShareAudio(!shareAudio)
-        }
-        className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full transition-colors ${
-          shareAudio ? 'bg-accent' : 'bg-bg-surface'
-        }`}
-      >
-        <span
-          className={`pointer-events-none mt-0.5 inline-block h-4 w-4 rounded-full bg-white shadow-sm transition-transform ${
-            shareAudio ? 'translate-x-4.5' : 'translate-x-0.5'
+    <div className="mr-auto flex min-w-0 flex-col gap-1">
+      <div className="flex items-center gap-2">
+        <button
+          id={id}
+          type="button"
+          role="switch"
+          aria-checked={checked}
+          aria-describedby={echoes ? hintId : undefined}
+          disabled={canExclude === null}
+          onClick={toggle}
+          className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full transition-colors disabled:cursor-default disabled:opacity-50 ${
+            checked ? 'bg-accent' : 'bg-bg-surface'
           }`}
-        />
-      </button>
-      <label htmlFor={id} className="cursor-pointer text-sm text-text-muted">
-        Share audio
-      </label>
+        >
+          <span
+            className={`pointer-events-none mt-0.5 inline-block h-4 w-4 rounded-full bg-white shadow-sm transition-transform ${
+              checked ? 'translate-x-4.5' : 'translate-x-0.5'
+            }`}
+          />
+        </button>
+        <label htmlFor={id} className="cursor-pointer text-sm text-text-muted">
+          {echoes ? 'Share audio, including the call' : 'Share audio'}
+        </label>
+      </div>
+      {echoes && (
+        <p id={hintId} className="max-w-xs text-xs text-text-subtle">
+          {SHARE_AUDIO_WITH_CALL_HINT}
+        </p>
+      )}
     </div>
   );
 }
