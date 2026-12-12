@@ -1,5 +1,13 @@
-import { app, type BrowserWindow, ipcMain, powerMonitor } from 'electron';
+import path from 'node:path';
+import {
+  app,
+  type BrowserWindow,
+  ipcMain,
+  powerMonitor,
+  shell,
+} from 'electron';
 import pkg from 'electron-updater';
+import { createFileLogger, describeError, releaseUrl } from './updaterLog.js';
 
 const { autoUpdater } = pkg;
 
@@ -43,6 +51,17 @@ function getUrgency(current: string, next: string): UpdateUrgency {
 // ── Main ────────────────────────────────────────────────────────────────
 
 export function initAutoUpdater(win: BrowserWindow): void {
+  // electron-updater logs to the console by default, which a packaged app
+  // throws away. The app name is the package name, so the file is at
+  // Windows: %APPDATA%\@meza\desktop\logs\updater.log
+  // macOS:   ~/Library/Logs/@meza/desktop/updater.log
+  // Linux:   ~/.config/@meza/desktop/logs/updater.log
+  const log = createFileLogger(path.join(app.getPath('logs'), 'updater.log'));
+  autoUpdater.logger = log;
+  log.info(
+    `Meza ${app.getVersion()} on ${process.platform} ${process.arch}, OS ${process.getSystemVersion()}`,
+  );
+
   // Security configuration
   autoUpdater.autoDownload = false;
   autoUpdater.autoInstallOnAppQuit = true;
@@ -71,6 +90,7 @@ export function initAutoUpdater(win: BrowserWindow): void {
     checkInFlight = autoUpdater
       .checkForUpdates()
       .catch((err: Error) => {
+        log.error(`Update check failed: ${describeError(err)}`);
         // Only forward non-network errors to renderer
         if (!isNetworkError(err)) {
           sendStatus(win, {
@@ -105,13 +125,14 @@ export function initAutoUpdater(win: BrowserWindow): void {
       state: 'available',
       version: info.version,
       urgency: currentUrgency,
-      releaseUrl: `https://github.com/mezalabs/meza/releases/tag/desktop-v${info.version}`,
+      releaseUrl: releaseUrl(info.version),
     });
 
-    // Trigger download on macOS/Windows (not Linux — can't install in-app)
+    // Trigger download on macOS/Windows (not Linux — can't install in-app).
+    // A failure here also reaches the 'error' handler, which updates the UI.
     if (process.platform !== 'linux') {
       autoUpdater.downloadUpdate().catch((err: Error) => {
-        console.error('[updater] Download failed:', err.message);
+        log.error(`Download of ${info.version} failed: ${describeError(err)}`);
       });
     }
   });
@@ -147,7 +168,7 @@ export function initAutoUpdater(win: BrowserWindow): void {
   });
 
   autoUpdater.on('error', (err: Error) => {
-    console.error('[updater] Error:', err.message);
+    log.error(`Updater error: ${describeError(err)}`);
     // Don't alarm users for transient network issues
     if (!isNetworkError(err)) {
       sendStatus(win, {
@@ -182,6 +203,13 @@ export function initAutoUpdater(win: BrowserWindow): void {
     // and immediately quits itself.
     app.releaseSingleInstanceLock();
     autoUpdater.quitAndInstall(false, true);
+  });
+
+  // Opens the release page in the browser, so a failed update is never a dead
+  // end. Takes no URL from the renderer: main picks the page.
+  ipcMain.handle('update:openRelease', async (event) => {
+    if (event.sender.id !== win.webContents.id) return;
+    await shell.openExternal(releaseUrl(currentVersion));
   });
 
   // ── Periodic checks with powerMonitor ───────────────────────────────

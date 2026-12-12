@@ -126,12 +126,41 @@ jobs:
           [ -z "$WIN_CSC_LINK" ] && unset WIN_CSC_LINK WIN_CSC_KEY_PASSWORD
           pnpm exec electron-builder --${{ matrix.platform }} --publish never
         env:
-          # macOS code signing
-          CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
-          CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
+          # macOS code signing, for the macOS job only. electron-builder falls
+          # back to CSC_LINK on Windows when WIN_CSC_LINK is unset, which signed
+          # 0.3.2-0.4.4 for Windows with the Apple Developer ID certificate.
+          # Windows doesn't trust that chain, so electron-updater rejected
+          # every update ("not signed by the application owner").
+          CSC_LINK: ${{ matrix.platform == 'mac' && secrets.MAC_CSC_LINK || '' }}
+          CSC_KEY_PASSWORD: ${{ matrix.platform == 'mac' && secrets.MAC_CSC_KEY_PASSWORD || '' }}
           # Windows code signing
-          WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
-          WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+          WIN_CSC_LINK: ${{ matrix.platform == 'win' && secrets.WIN_CSC_LINK || '' }}
+          WIN_CSC_KEY_PASSWORD: ${{ matrix.platform == 'win' && secrets.WIN_CSC_KEY_PASSWORD || '' }}
+
+      # The installed app's app-update.yml pins publisherName, and
+      # electron-updater refuses any update whose Authenticode signature
+      # Windows doesn't trust as that publisher. Unsigned builds must not pin
+      # one, and an Apple certificate must never sign for Windows.
+      - name: Check Windows update signing
+        if: matrix.platform == 'win'
+        working-directory: client/packages/desktop
+        shell: bash
+        env:
+          HAS_WIN_CERT: ${{ secrets.WIN_CSC_LINK != '' }}
+        run: |
+          set -euo pipefail
+          version=$(node -p "require('./package.json').version")
+          cfg="release/$version/win-unpacked/resources/app-update.yml"
+          cat "$cfg"
+          if grep -q 'Developer ID' "$cfg"; then
+            echo "::error::Windows build is pinned to the Apple Developer ID certificate"; exit 1
+          fi
+          if [ "$HAS_WIN_CERT" != true ] && grep -q '^publisherName:' "$cfg"; then
+            echo "::error::Unsigned Windows build pins publisherName; its updates would all fail"; exit 1
+          fi
+          if [ "$HAS_WIN_CERT" = true ]; then
+            pwsh -NoProfile -Command "\$s = Get-AuthenticodeSignature -LiteralPath 'release/$version/Meza-$version-win-x64.exe'; \$s | Format-List Status,StatusMessage; if (\$s.Status -ne 'Valid') { exit 1 }"
+          fi
 
       # Launch the packaged app and check it runs as one main process. 0.4.1
       # relaunched itself without end on every start; this would have failed.
@@ -179,6 +208,41 @@ jobs:
       - name: Cleanup notarization key
         if: always() && matrix.platform == 'mac'
         run: rm -rf ~/private_keys
+
+      # Stapling rewrites the DMGs after electron-builder wrote latest-mac.yml,
+      # so its DMG sha512/size went stale. The updater installs from the zips,
+      # but keep the manifest true to what is uploaded.
+      - name: Refresh DMG checksums in the macOS update feed
+        if: matrix.platform == 'mac'
+        working-directory: client/packages/desktop
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(node -p "require('./package.json').version")
+          cd "release/$version"
+          python3 - <<'PY'
+          import base64, hashlib, os, re
+          lines = open('latest-mac.yml').read().split('\n')
+          current = None
+          seen = set()
+          for i, line in enumerate(lines):
+              m = re.match(r'^  - url: (\S+\.dmg)$', line)
+              if m:
+                  current = m.group(1)
+                  seen.add(current)
+                  continue
+              if line.startswith('  - '):
+                  current = None
+              if current and line.startswith('    sha512: '):
+                  digest = hashlib.sha512(open(current, 'rb').read()).digest()
+                  lines[i] = '    sha512: ' + base64.b64encode(digest).decode()
+              elif current and line.startswith('    size: '):
+                  lines[i] = '    size: ' + str(os.path.getsize(current))
+          dmgs = {f for f in os.listdir('.') if f.endswith('.dmg')}
+          assert seen == dmgs, f'manifest DMGs {sorted(seen)} != files {sorted(dmgs)}'
+          open('latest-mac.yml', 'w').write('\n'.join(lines))
+          PY
+          cat latest-mac.yml
 
       - name: Protect Monterey installs in the macOS update feed
         if: matrix.platform == 'mac'

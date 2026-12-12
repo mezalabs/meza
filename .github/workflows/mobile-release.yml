@@ -303,9 +303,16 @@ jobs:
           echo "Creating draft release for $TAG"
           ls -lh release-files/
 
+          # --prerelease keeps mobile releases out of the repository's "Latest"
+          # slot. Desktop auto-update (electron-updater's GitHub provider)
+          # reads latest*.yml from /releases/latest; a mobile release there
+          # has none, so every desktop update check fails with
+          # ERR_UPDATER_CHANNEL_FILE_NOT_FOUND. GitHub never makes a
+          # prerelease Latest, even when the draft is published by hand.
           gh release create "$TAG" release-files/* \
             --title "Mobile v${VERSION}" \
             --draft \
+            --prerelease \
             --generate-notes
 
   upload-play-store:

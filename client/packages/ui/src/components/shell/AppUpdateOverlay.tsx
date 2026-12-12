@@ -96,6 +96,13 @@ function overlayContent(status: UpdateStatus): React.ReactNode {
         >
           Retry Now
         </button>
+        <button
+          type="button"
+          className="mt-2 w-full rounded-lg px-4 py-2 text-sm font-medium text-text hover:bg-bg-overlay transition-colors"
+          onClick={() => window.electronAPI?.updates.openRelease()}
+        >
+          Download manually
+        </button>
       </div>
     );
   }
