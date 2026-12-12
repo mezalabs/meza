@@ -2,38 +2,17 @@
 import MezaLogo from '../MezaLogo.astro';
 import { Image } from 'astro:assets';
 import screenshot from '../../assets/images/app-screenshot.png';
+import {
+  type DesktopOs,
+  fetchDesktopDownloads,
+  PLATFORMS,
+  RELEASES_URL,
+} from '../../lib/desktopDownloads';
 
-const GITHUB_REPO = 'mezalabs/meza';
-const RELEASES_URL = `https://github.com/${GITHUB_REPO}/releases`;
-
-const platforms = [
-  { os: 'macos', label: 'macOS', suffix: 'mac-arm64.dmg' },
-  { os: 'windows', label: 'Windows', suffix: 'win-x64.exe' },
-  { os: 'linux', label: 'Linux', suffix: 'linux-x86_64.AppImage' },
-];
-
-let version: string | null = null;
-try {
-  const res = await fetch(
-    `https://api.github.com/repos/${GITHUB_REPO}/releases`,
-    { headers: { Accept: 'application/vnd.github.v3+json' } },
-  );
-  if (res.ok) {
-    const releases: Array<{
-      tag_name: string;
-      draft: boolean;
-      prerelease: boolean;
-    }> = await res.json();
-    const desktop = releases.find(
-      (r) => r.tag_name.startsWith('desktop-v') && !r.draft && !r.prerelease,
-    );
-    if (desktop) {
-      version = desktop.tag_name.replace('desktop-v', '');
-    }
-  }
-} catch {
-  // Build-time fetch failed — fall back to generic download link
-}
+// Build-time fallback; the script below refreshes it when a visitor goes to
+// download, since the build usually runs before the release is published.
+const downloads = await fetchDesktopDownloads();
+const hrefFor = (os: DesktopOs) => downloads?.links[os] ?? RELEASES_URL;
 ---
 
 <!-- Extra height on lg creates a scroll runway that drives the animation -->
@@ -59,21 +38,6 @@ try {
         <!-- CTAs -->
         <div class="mt-10 flex flex-col items-center gap-4 lg:items-start">
           <div class="relative inline-flex w-full max-w-xs" id="download-group">
-            {platforms.map((p) => {
-              const href = version
-                ? `https://github.com/${GITHUB_REPO}/releases/download/desktop-v${version}/Meza-${version}-${p.suffix}`
-                : RELEASES_URL;
-              return (
-                <a
-                  href={href}
-                  data-os={p.os}
-                  class="download-btn hidden"
-                >
-                  Download for {p.label}
-                </a>
-              );
-            })}
-
             <a
               id="download-primary"
               href={RELEASES_URL}
@@ -98,20 +62,15 @@ try {
               id="download-dropdown"
               class="absolute top-full right-0 left-0 z-10 mt-2 hidden overflow-hidden rounded-lg border border-border bg-bg-surface shadow-lg"
             >
-              {platforms.map((p) => {
-                const href = version
-                  ? `https://github.com/${GITHUB_REPO}/releases/download/desktop-v${version}/Meza-${version}-${p.suffix}`
-                  : RELEASES_URL;
-                return (
-                  <a
-                    href={href}
-                    data-os={p.os}
-                    class="dropdown-item flex items-center px-4 py-3 text-sm text-text transition-colors hover:bg-bg-elevated"
-                  >
-                    Download for {p.label}
-                  </a>
-                );
-              })}
+              {PLATFORMS.map((p) => (
+                <a
+                  href={hrefFor(p.os)}
+                  data-download-os={p.os}
+                  class="dropdown-item flex items-center px-4 py-3 text-sm text-text transition-colors hover:bg-bg-elevated"
+                >
+                  Download for {p.label}
+                </a>
+              ))}
               <a
                 href={RELEASES_URL}
                 target="_blank"
@@ -161,6 +120,8 @@ try {
 </section>
 
 <script>
+  import { type DesktopOs, fetchDesktopDownloads } from '../../lib/desktopDownloads';
+
   // --- OS detection + download button logic ---
   const ua = navigator.userAgent.toLowerCase();
   let os = 'linux';
@@ -181,13 +142,58 @@ try {
       primary.classList.add('rounded-lg');
     }
     if (toggle) toggle.style.display = 'none';
-  } else {
-    const match = document.querySelector(`.download-btn[data-os="${os}"]`);
-    if (match instanceof HTMLAnchorElement && primary instanceof HTMLAnchorElement) {
+  } else if (primary instanceof HTMLAnchorElement) {
+    const match = document.querySelector(`#download-dropdown a[data-download-os="${os}"]`);
+    if (match instanceof HTMLAnchorElement) {
       primary.href = match.href;
       primary.textContent = match.textContent;
+      primary.dataset.downloadOs = os;
     }
   }
+
+  // --- Keep download links on the newest published release ---
+  // The build bakes in whatever release was newest when it ran, which is
+  // usually the previous one (see lib/desktopDownloads.ts). Ask GitHub again,
+  // but only once the visitor reaches for a download link, so that merely
+  // viewing the page contacts no third party.
+  let refreshed: Promise<void> | null = null;
+  let settled = false;
+  const refreshDownloads = () => {
+    refreshed ??= fetchDesktopDownloads(AbortSignal.timeout(4000))
+      .then((downloads) => {
+        if (!downloads) return;
+        for (const a of document.querySelectorAll<HTMLAnchorElement>('a[data-download-os]')) {
+          const link = downloads.links[a.dataset.downloadOs as DesktopOs];
+          if (link) a.href = link;
+        }
+      })
+      .finally(() => {
+        settled = true;
+      });
+    return refreshed;
+  };
+  const downloadLink = (target: EventTarget | null) =>
+    target instanceof Element ? target.closest<HTMLAnchorElement>('a[data-download-os]') : null;
+
+  for (const type of ['pointerover', 'focusin', 'touchstart'] as const) {
+    document.addEventListener(
+      type,
+      (e) => {
+        if (downloadLink(e.target) || (e.target instanceof Element && e.target.closest('#download-toggle'))) {
+          void refreshDownloads();
+        }
+      },
+      { passive: true },
+    );
+  }
+  document.addEventListener('click', (e) => {
+    const a = downloadLink(e.target);
+    if (!a || settled) return;
+    if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    // A click that beat the refresh waits for it, then follows the fresh link.
+    e.preventDefault();
+    void refreshDownloads().then(() => window.location.assign(a.href));
+  });
 
   if (toggle && dropdown) {
     toggle.addEventListener('click', () => {
