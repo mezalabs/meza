@@ -1396,8 +1396,8 @@ message CreateWebhookResponse {
   Webhook webhook = 1;
   string token = 2;  // shown once, never retrievable again
   string url = 3;    // full webhook execution URL
-  // Signing secret for the GitHub-compatible path ({url}/github), shown once.
-  // GitHub signs each delivery with it (X-Hub-Signature-256).
+  // Always empty: webhooks are created without a signing secret. One is
+  // optional, added with RegenerateWebhookSecret.
   string secret = 4;
 }
 

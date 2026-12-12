@@ -377,8 +377,9 @@ function Diagnosis({
   const f = deliveries.find((x) => x.outcome === 'failed') as Delivery;
   const ds = describeDelivery(f);
   const n = failureStreak(deliveries);
-  const fixInSettings =
-    f.code === 'invalid_signature' || f.code === 'invalid_token';
+  const secretFix =
+    f.code === 'invalid_signature' || f.code === 'signature_required';
+  const fixInSettings = secretFix || f.code === 'invalid_token';
   return (
     <div
       className="flex gap-3 rounded-lg border border-error/30 bg-error/[0.07] p-4"
@@ -402,12 +403,12 @@ function Diagnosis({
         <div className="flex flex-wrap gap-2 pt-1.5">
           {fixInSettings && (
             <button type="button" className={btnQuiet} onClick={onOpenSettings}>
-              {f.code === 'invalid_signature' ? (
+              {secretFix ? (
                 <ShieldCheckIcon size={14} aria-hidden="true" />
               ) : (
                 <LinkSimpleIcon size={14} aria-hidden="true" />
               )}
-              {f.code === 'invalid_signature' ? 'Signing secret' : 'New URL'}
+              {secretFix ? 'Signing secret' : 'New URL'}
             </button>
           )}
           {testButton}
@@ -889,7 +890,7 @@ function SettingsList({
               <ShieldCheckIcon
                 size={18}
                 weight={signed ? 'fill' : 'regular'}
-                className={signed ? 'text-success' : 'text-warning'}
+                className={signed ? 'text-success' : 'text-text-muted'}
                 aria-hidden="true"
               />
             }
@@ -900,7 +901,7 @@ function SettingsList({
                   className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
                     signed
                       ? 'bg-success/15 text-success'
-                      : 'bg-warning/15 text-warning'
+                      : 'bg-bg-tertiary text-text-muted'
                   }`}
                 >
                   {signed ? 'Required' : 'Off'}
@@ -910,7 +911,7 @@ function SettingsList({
             detail={
               signed
                 ? 'Deliveries without GitHub’s signature are rejected.'
-                : 'Anyone with the URL can post as GitHub. Generate a secret and add it in GitHub.'
+                : 'Optional. GitHub signs each delivery with it, so a leaked URL alone can’t post.'
             }
             action={
               pending !== 'rotate' &&

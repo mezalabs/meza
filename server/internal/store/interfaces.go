@@ -477,6 +477,9 @@ type WebhookStorer interface {
 	GetWebhook(ctx context.Context, webhookID string) (*models.Webhook, error)
 	GetWebhookWithToken(ctx context.Context, webhookID string) (*models.Webhook, error)
 	UpdateWebhook(ctx context.Context, webhookID string, name, avatarURL *string, includeExcerpts *bool) (*models.Webhook, error)
+	// RenameWebhookFrom renames a webhook only while its name is still from,
+	// so it never overwrites a name someone chose. Reports whether it did.
+	RenameWebhookFrom(ctx context.Context, webhookID, from, to string) (bool, error)
 	DeleteWebhook(ctx context.Context, webhookID string) error
 	ListByChannel(ctx context.Context, channelID string) ([]*models.Webhook, error)
 	ListByServer(ctx context.Context, serverID string) ([]*models.Webhook, error)

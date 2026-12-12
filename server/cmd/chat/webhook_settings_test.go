@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -296,11 +297,50 @@ func TestCreateWebhookSource(t *testing.T) {
 		if resp.Msg.Webhook.Source != want {
 			t.Errorf("source %q: got %q, want %q", source, resp.Msg.Webhook.Source, want)
 		}
+		// Secrets are opt-in from the webhook's settings.
+		if resp.Msg.Secret != "" || resp.Msg.Webhook.HasSigningSecret {
+			t.Errorf("source %q: created with a signing secret", source)
+		}
 	}
 	_, err := client.CreateWebhook(ctx, testutil.AuthedRequest(t, ownerID, &v1.CreateWebhookRequest{
 		ChannelId: channelID, Name: "Hook", Source: "gitlab",
 	}))
 	if connect.CodeOf(err) != connect.CodeInvalidArgument {
 		t.Errorf("unknown source: %v, want InvalidArgument", err)
+	}
+}
+
+// A webhook with a signing secret refuses the generic path, which can't check
+// a signature; one without keeps taking plain JSON there.
+func TestGenericPathRequiresNoSecret(t *testing.T) {
+	post := func(env *githubTestEnv) (*http.Response, map[string]any) {
+		t.Helper()
+		resp, err := http.Post(fmt.Sprintf("%s/webhooks/%s/%s", env.srv.URL, env.id, env.token),
+			"application/json", strings.NewReader(`{"content":"hi"}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var out map[string]any
+		_ = json.NewDecoder(resp.Body).Decode(&out)
+		return resp, out
+	}
+
+	signed := setupGitHubWebhookTest(t, "s3cret-test-secret")
+	resp, out := post(signed)
+	if resp.StatusCode != http.StatusUnauthorized || out["code"] != "signature_required" {
+		t.Fatalf("with a secret: status %d, body %v; want 401 signature_required", resp.StatusCode, out)
+	}
+	if signed.messageCount() != 0 {
+		t.Errorf("with a secret: %d messages posted, want 0", signed.messageCount())
+	}
+	d := signed.hooks.lastDelivery(t)
+	if d.Success || d.ErrorCode != "signature_required" || d.RequestBodyPreview != "" {
+		t.Errorf("delivery = %+v, want failed signature_required without a body preview", d)
+	}
+
+	unsigned := setupGitHubWebhookTest(t, "")
+	if resp, out := post(unsigned); resp.StatusCode != http.StatusOK || unsigned.messageCount() != 1 {
+		t.Fatalf("without a secret: status %d, body %v, messages %d", resp.StatusCode, out, unsigned.messageCount())
 	}
 }

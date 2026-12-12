@@ -12750,8 +12750,8 @@ type CreateWebhookResponse struct {
 	Webhook *Webhook               `protobuf:"bytes,1,opt,name=webhook,proto3" json:"webhook,omitempty"`
 	Token   string                 `protobuf:"bytes,2,opt,name=token,proto3" json:"token,omitempty"` // shown once, never retrievable again
 	Url     string                 `protobuf:"bytes,3,opt,name=url,proto3" json:"url,omitempty"`     // full webhook execution URL
-	// Signing secret for the GitHub-compatible path ({url}/github), shown once.
-	// GitHub signs each delivery with it (X-Hub-Signature-256).
+	// Always empty: webhooks are created without a signing secret. One is
+	// optional, added with RegenerateWebhookSecret.
 	Secret        string `protobuf:"bytes,4,opt,name=secret,proto3" json:"secret,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

@@ -61,6 +61,23 @@ func (m *mockWebhookStore) InsertDelivery(_ context.Context, d *models.WebhookDe
 	return nil
 }
 
+func (m *mockWebhookStore) RenameWebhookFrom(_ context.Context, id, from, to string) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	w, ok := m.webhooks[id]
+	if !ok || w.Name != from {
+		return false, nil
+	}
+	w.Name = to
+	return true, nil
+}
+
+func (m *mockWebhookStore) name(id string) string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.webhooks[id].Name
+}
+
 func (m *mockWebhookStore) CleanupOldDeliveries(context.Context, string, int) error { return nil }
 
 func (m *mockWebhookStore) lastDelivery(t *testing.T) *models.WebhookDelivery {
@@ -499,5 +516,42 @@ func TestGenericWebhookCannotClaimGitHubAvatar(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Fatalf("unknown icon: status %d, want 400", resp.StatusCode)
+	}
+}
+
+// A GitHub webhook still called "GitHub" takes the repository's or
+// organization's name from its first delivery; a name someone chose stays.
+func TestGitHubWebhookNamedFromFirstDelivery(t *testing.T) {
+	ping := func(t *testing.T, name, source, secret string, sign bool, body string) string {
+		t.Helper()
+		env := setupGitHubWebhookTest(t, secret)
+		env.hooks.mu.Lock()
+		env.hooks.webhooks[env.id].Name = name
+		env.hooks.webhooks[env.id].Source = source
+		env.hooks.mu.Unlock()
+		env.deliver(t, "ping", []byte(body), sign)
+		return env.hooks.name(env.id)
+	}
+	const repo = `{"zen":"z","hook_id":1,"repository":{"full_name":"mezalabs/meza"}}`
+	const org = `{"zen":"z","hook_id":1,"organization":{"login":"mezalabs"}}`
+
+	for _, tc := range []struct {
+		desc, name, source, secret string
+		sign                       bool
+		body, want                 string
+	}{
+		{"repository ping", "GitHub", "github", "", false, repo, "mezalabs/meza"},
+		{"organization ping", "GitHub", "github", "", false, org, "mezalabs"},
+		{"signed ping", "GitHub", "github", "s3cret-test-secret", true, repo, "mezalabs/meza"},
+		{"renamed by someone", "Deploys", "github", "", false, repo, "Deploys"},
+		{"generic webhook", "GitHub", "generic", "", false, repo, "GitHub"},
+		{"bad signature", "GitHub", "github", "s3cret-test-secret", false, repo, "GitHub"},
+		{"no repository or org", "GitHub", "github", "", false, `{"zen":"z"}`, "GitHub"},
+	} {
+		t.Run(tc.desc, func(t *testing.T) {
+			if got := ping(t, tc.name, tc.source, tc.secret, tc.sign, tc.body); got != tc.want {
+				t.Errorf("name = %q, want %q", got, tc.want)
+			}
+		})
 	}
 }

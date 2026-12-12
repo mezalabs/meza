@@ -134,6 +134,16 @@ func (s *chatService) handleWebhookExecute(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
+	// A webhook with a signing secret takes only signed deliveries, which the
+	// generic path can't check. Without this, anyone holding a leaked /github
+	// URL could skip the signature by posting here instead.
+	if webhook.SigningSecret != "" {
+		s.logDelivery(r.Context(), webhookID, false, "signature_required", "", sourceIP, "", time.Since(start))
+		writeWebhookError(w, http.StatusUnauthorized, "signature_required",
+			"this webhook has a signing secret; send signed deliveries to its /github URL")
+		return
+	}
+
 	if s.checkRateLimit(r.Context(), "webhook_rate", webhookID, 60, webhookRateLimitPerMinute) != nil {
 		s.logDelivery(r.Context(), webhookID, false, "rate_limited", "", sourceIP, "", time.Since(start))
 		w.Header().Set("Retry-After", "60")

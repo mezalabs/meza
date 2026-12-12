@@ -1960,7 +1960,6 @@ export async function createWebhook(
     webhook: res.webhook!,
     token: res.token,
     url: res.url,
-    secret: res.secret,
   };
 }
 

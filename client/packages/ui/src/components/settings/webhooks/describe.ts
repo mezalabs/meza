@@ -51,7 +51,13 @@ const FAILURES: Record<
   invalid_signature: {
     title: 'Signature didn’t match',
     detail: 'GitHub signed this with a different secret than the webhook’s.',
-    hint: 'Generate a new secret and paste it into the webhook’s Secret field in GitHub.',
+    hint: 'Generate a new secret and paste it into the webhook’s Secret field in GitHub, or remove the secret.',
+  },
+  signature_required: {
+    title: 'Unsigned post refused',
+    detail:
+      'This webhook has a signing secret, so it only takes signed deliveries to its GitHub URL.',
+    hint: 'Send it to the GitHub URL, signed, or remove the secret in Settings.',
   },
   invalid_token: {
     title: 'Old or wrong URL',
@@ -278,6 +284,7 @@ export function deliveryEvent(summary: string): string | undefined {
 const RESPONSES: Record<string, string> = {
   invalid_payload: '400 Bad Request',
   invalid_signature: '401 Unauthorized',
+  signature_required: '401 Unauthorized',
   invalid_token: '401 Unauthorized',
   rate_limited: '429 Too Many Requests',
   payload_too_large: '413 Content Too Large',
