@@ -18,7 +18,7 @@ Infrastructure services managed via `deploy/docker/docker-compose.yml`:
 | ScyllaDB | `scylladb/scylla:6.2` | 9042 |
 | Redis | `redis:7-alpine` | 6379 |
 | NATS | `nats:2.15.3-alpine` | 4222, 8222 |
-| MinIO (S3) | `minio/minio:RELEASE.2025-09-07T16-13-09Z` (see below) | 9000, 9001 |
+| MinIO (S3) | `pgsty/minio:RELEASE.2026-08-04T00-00-00Z` (see below) | 9000, 9001 |
 | LiveKit | `livekit/livekit-server:v1.13.11` | 7880, 7881, 7882/udp |
 
 All services have health checks configured. The `notification` service (port 8086) requires `MEZA_VAPID_PUBLIC_KEY` and `MEZA_VAPID_PRIVATE_KEY` for Web Push.
@@ -30,11 +30,16 @@ worktree gets its own block (see
 [Running more than one stack](#running-more-than-one-stack)).
 
 NATS, MinIO and LiveKit are pinned by tag and digest, and Dependabot's
-`docker-compose` entry proposes updates after a seven-day cooldown. MinIO no
-longer publishes community images: `minio/minio` is pinned to its last release,
-Docker Hub no longer serves it, and Dependabot ignores it. A machine without
-that image cached can't start the stack until MinIO is replaced with an S3
-server that is still published.
+`docker-compose` entry proposes updates after a seven-day cooldown.
+
+MinIO no longer publishes community images, and `minio/minio` can no longer be
+pulled. The stack runs [`pgsty/minio`](https://github.com/pgsty/minio), a
+community build of the same server with versioned `RELEASE.*` tags. Its
+entrypoint, `mc` and on-disk format match upstream, so a `minio_data` volume
+from the old image opens unchanged. `cgr.dev/chainguard/minio` was the other
+candidate, but its free tier only publishes a `latest` tag that is rebuilt
+every day, which leaves no version for Dependabot to track or to age against
+the seven-day rule.
 
 The NATS broker is the `nats:2.15.3-alpine` image above, the same release as
 the embedded test broker. The
