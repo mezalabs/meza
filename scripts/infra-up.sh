@@ -22,7 +22,7 @@ if [[ "$mode" == "e2e" ]]; then
 fi
 compose() { docker compose "${compose_args[@]}" "$@"; }
 
-INFRA_SERVICES=(postgres redis nats scylla minio livekit)
+INFRA_SERVICES=(postgres redis nats scylla s3 livekit)
 
 # If this stack's containers already run, `up -d` is a no-op for them.
 # Otherwise check the ports first: Compose would fail on a taken port anyway,
@@ -40,7 +40,10 @@ else
   # shellcheck disable=SC2046
   require_ports_free "$project infrastructure" $(infra_ports)
 fi
-compose up -d "${INFRA_SERVICES[@]}"
+# --remove-orphans drops containers of services the Compose file no longer
+# defines, such as the minio service that s3 replaced, which would otherwise
+# keep holding its port.
+compose up -d --remove-orphans "${INFRA_SERVICES[@]}"
 
 # Check over TCP: on first start the image runs initdb with a temporary
 # server on the Unix socket only, then restarts. A socket check can pass
@@ -85,5 +88,5 @@ echo "  PostgreSQL    localhost:$MEZA_POSTGRES_PORT"
 echo "  ScyllaDB      localhost:$MEZA_SCYLLA_PORT"
 echo "  Redis         localhost:$MEZA_REDIS_PORT"
 echo "  NATS          localhost:$MEZA_NATS_PORT (monitoring: localhost:$MEZA_NATS_MONITOR_PORT)"
-echo "  S3 (SeaweedFS) localhost:$MEZA_MINIO_PORT"
+echo "  S3 (SeaweedFS) localhost:$MEZA_S3_PORT"
 echo "  LiveKit       localhost:$MEZA_LIVEKIT_PORT"

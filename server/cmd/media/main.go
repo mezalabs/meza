@@ -78,7 +78,7 @@ func main() {
 
 	// Create a public-facing S3 client for presigned URL generation.
 	// When S3_PUBLIC_ENDPOINT is set, presigned URLs use that endpoint so
-	// clients on other networks (e.g. phones on LAN) can reach MinIO.
+	// clients on other networks (e.g. phones on LAN) can reach S3.
 	s3Public := s3Client
 	if cfg.S3PublicEndpoint != "" {
 		s3Public, err = s3Client.WithPublicEndpoint(cfg.S3PublicEndpoint, cfg.S3UseSSL)

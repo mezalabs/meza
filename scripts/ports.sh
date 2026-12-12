@@ -107,7 +107,7 @@ PORT_INDEX=(
   REDIS:22:6379
   NATS:23:4222
   NATS_MONITOR:24:8222
-  MINIO:25:9000
+  S3:25:9000
   LIVEKIT:27:7880
   LIVEKIT_TCP:28:7881
   LIVEKIT_UDP:29:7882
@@ -150,7 +150,7 @@ emit MEZA_POSTGRES_URL "postgres://meza:meza@localhost:${P_POSTGRES}/meza?sslmod
 emit MEZA_SCYLLA_HOSTS "localhost:${P_SCYLLA}"
 emit MEZA_REDIS_URL "redis://localhost:${P_REDIS}"
 emit MEZA_NATS_URL "nats://localhost:${P_NATS}"
-emit MEZA_S3_ENDPOINT "http://localhost:${P_MINIO}"
+emit MEZA_S3_ENDPOINT "http://localhost:${P_S3}"
 emit MEZA_LIVEKIT_HOST "http://localhost:${P_LIVEKIT}"
 emit MEZA_CHAT_SERVICE_URL "http://localhost:${P_CHAT}"
 emit MEZA_DB_HOST "localhost"

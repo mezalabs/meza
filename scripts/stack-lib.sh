@@ -51,7 +51,7 @@ require_ports_free() {
 # infra_ports prints the host ports Compose publishes for the infra services.
 infra_ports() {
   printf '%s ' "$MEZA_POSTGRES_PORT" "$MEZA_SCYLLA_PORT" "$MEZA_REDIS_PORT" \
-    "$MEZA_NATS_PORT" "$MEZA_NATS_MONITOR_PORT" "$MEZA_MINIO_PORT" \
+    "$MEZA_NATS_PORT" "$MEZA_NATS_MONITOR_PORT" "$MEZA_S3_PORT" \
     "$MEZA_LIVEKIT_PORT" "$MEZA_LIVEKIT_TCP_PORT" \
     "$MEZA_LIVEKIT_UDP_PORT/udp"
 }

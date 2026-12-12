@@ -13,7 +13,7 @@ services:
     volumes: !override
       - type: tmpfs
         target: /data
-  minio:
+  s3:
     volumes: !override
       - type: tmpfs
         target: /data

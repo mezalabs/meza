@@ -8,7 +8,7 @@ PROJECT_DIR="$(dirname "$SCRIPT_DIR")"
 cd "$PROJECT_DIR"
 
 echo "Starting Meza infrastructure..."
-docker compose -f "$COMPOSE_FILE" up -d postgres redis nats scylla minio livekit
+docker compose -f "$COMPOSE_FILE" up -d --remove-orphans postgres redis nats scylla s3 livekit
 
 echo "Waiting for services to be healthy..."
 

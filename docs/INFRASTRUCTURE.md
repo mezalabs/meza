@@ -42,10 +42,11 @@ does not change the broker that services connect to, and vice versa.
 
 The media service's S3 store in the dev and E2E stacks is
 [SeaweedFS](https://github.com/seaweedfs/seaweedfs), run as `weed mini` (master,
-volume server, filer and S3 gateway in one process). It replaced MinIO, which
-stopped publishing the `minio/minio` image. The Compose service is still
-called `minio`, and its port is still `MEZA_MINIO_PORT`; only the server
-behind them changed.
+volume server, filer and S3 gateway in one process), as the Compose service
+`s3` on `MEZA_S3_PORT`. It replaced MinIO, which stopped publishing the
+`minio/minio` image; the service was called `minio` and its port
+`MEZA_MINIO_PORT` until then. `task start` and `task teardown` remove an old
+`minio` container (`--remove-orphans`).
 
 - **Credentials** come from `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` on
   the container, the same `minioadmin` pair the media service signs with.
@@ -134,7 +135,7 @@ block, each service has a fixed offset:
 | +1 | auth | +21 | ScyllaDB |
 | +2 | chat | +22 | Redis |
 | +3 | presence | +23 | NATS (+24 monitoring) |
-| +4 | media | +25 | SeaweedFS S3 (service `minio`) |
+| +4 | media | +25 | SeaweedFS (S3) |
 | +5 | voice | +27 | LiveKit HTTP |
 | +6 | notification | +28 | LiveKit ICE/TCP |
 | +8 | keys | +29 | LiveKit ICE/UDP |
