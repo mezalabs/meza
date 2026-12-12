@@ -27,6 +27,7 @@ import type {
 import {
   type DataPacket_Kind,
   ExternalE2EEKeyProvider,
+  LocalVideoTrack,
   RoomEvent,
   Track,
 } from 'livekit-client';
@@ -35,7 +36,10 @@ import {
   preloadRnnoiseWorklet,
   RnnoiseTrackProcessor,
 } from '../../audio/rnnoise-processor.ts';
-import { viewerQualityToVideoQuality } from '../../utils/streamPresets.ts';
+import {
+  degradationPreferenceFor,
+  viewerQualityToVideoQuality,
+} from '../../utils/streamPresets.ts';
 import { setVoiceRoom } from '../../utils/voiceControls.ts';
 
 const STREAM_VIEWER_TOPIC = 'meza:stream-viewer';
@@ -621,7 +625,11 @@ function AudioSettingsSync() {
   return null;
 }
 
-/** Applies contentHint changes to the active screen share track mid-stream. */
+/**
+ * Applies contentHint changes to the active screen share track mid-stream,
+ * with the degradation preference that goes with it (see
+ * degradationPreferenceFor).
+ */
 function StreamSettingsSync() {
   const room = useRoomContext();
   const contentHint = useStreamSettingsStore((s) => s.contentHint);
@@ -630,9 +638,14 @@ function StreamSettingsSync() {
     const screenSharePub = room.localParticipant.getTrackPublication(
       Track.Source.ScreenShare,
     );
-    const mediaTrack = screenSharePub?.track?.mediaStreamTrack;
-    if (mediaTrack) {
-      mediaTrack.contentHint = contentHint;
+    const track = screenSharePub?.track;
+    if (track?.mediaStreamTrack) {
+      track.mediaStreamTrack.contentHint = contentHint;
+    }
+    if (track instanceof LocalVideoTrack) {
+      track
+        .setDegradationPreference(degradationPreferenceFor(contentHint))
+        .catch(() => {});
     }
   }, [room, contentHint]);
 

@@ -80,11 +80,19 @@ The voice store (`packages/core/src/store/voice.ts`) tracks connection state, ac
 
 Video uses the same LiveKit infrastructure. Screen share publishes a screen capture track via `localParticipant.setScreenShareEnabled()`. Viewers receive the track as `Track.Source.ScreenShare`.
 
+Capture and publish options come from `client/packages/ui/src/utils/streamPresets.ts`:
+
+- **Presets**: LiveKit's `ScreenSharePresets`, plus `h720fps60` and `h1080fps60` for games.
+- **Degradation preference** follows the "Optimize for" setting (`contentHint`): `motion` publishes with `maintain-framerate`, `detail` with `maintain-resolution`. LiveKit's own default is `maintain-resolution` for every screen share, which drops frames under CPU load and made game streams choppy. Changing the setting mid-share applies both at once (`StreamSettingsSync`).
+- **Codec**: Chromium on Windows publishes screen shares as H.264, which Media Foundation can hand to the GPU's hardware encoder; VP8 has no hardware encoder there. Elsewhere LiveKit's default (VP8) stays. The E2EE worker handles both (see [Voice E2EE](#voice-e2ee)). With E2EE on, LiveKit publishes no backup codec, so viewers must decode H.264.
+
+**Diagnostics**: Settings → Streaming → Diagnostics → *Measure stream* samples WebRTC stats for 30 seconds (encoder implementation, encode and capture frame rates, `qualityLimitationReason`, decode drops and freezes for viewers) and copies them as JSON (`utils/streamStats.ts`).
+
 ---
 
 ## Simulcast
 
-LiveKit simulcast is enabled by default — each publisher sends multiple quality layers (high, medium, low). The SFU selects which layer to forward based on subscriber bandwidth and window size.
+Screen share simulcast is off by default ("Multi-quality broadcasting" in Streaming settings). When on, the publisher encodes the extra layers from `SIMULCAST_LAYER_MAP` alongside the main one, which multiplies encode cost, and the SFU forwards a layer per viewer's choice (Stream quality in the pane).
 
 ---
 

@@ -1,13 +1,85 @@
 import { useTracks } from '@livekit/components-react';
 import { Track } from 'livekit-client';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
+import {
+  nextSpeakingState,
+  POLL_MS,
+  rms,
+  type SpeakingState,
+} from '../audio/speaking.ts';
+
+interface Monitor {
+  ctx: AudioContext;
+  source: MediaStreamAudioSourceNode;
+  timer: ReturnType<typeof setInterval>;
+  state: SpeakingState;
+  listeners: Set<(speaking: boolean) => void>;
+}
+
+/**
+ * One analyser per mic track, shared by every component that asks.
+ *
+ * This used to run per hook call: a new AudioContext and a
+ * requestAnimationFrame loop for the voice panel, the sidebar footer and
+ * every voice participant row in the sidebar. Each AudioContext is its own
+ * real-time audio stream, and a rAF loop keeps the renderer producing frames
+ * at the display's refresh rate (144 Hz or more on gaming monitors), which
+ * competes with a game for CPU and GPU. A timer does neither.
+ */
+const monitors = new Map<MediaStreamTrack, Monitor>();
+
+function subscribe(
+  track: MediaStreamTrack,
+  listener: (speaking: boolean) => void,
+): () => void {
+  let monitor = monitors.get(track);
+  if (!monitor) {
+    const ctx = new AudioContext();
+    const analyser = ctx.createAnalyser();
+    // ~43 ms at 48 kHz: each poll measures nearly the whole interval since
+    // the last one, not a 5 ms slice of it.
+    analyser.fftSize = 2048;
+    const source = ctx.createMediaStreamSource(new MediaStream([track]));
+    source.connect(analyser);
+    const data = new Float32Array(analyser.fftSize);
+
+    const m: Monitor = {
+      ctx,
+      source,
+      state: { speaking: false, silentCount: 0 },
+      listeners: new Set(),
+      timer: setInterval(() => {
+        analyser.getFloatTimeDomainData(data);
+        const next = nextSpeakingState(m.state, rms(data));
+        const changed = next.speaking !== m.state.speaking;
+        m.state = next;
+        if (changed) for (const l of m.listeners) l(next.speaking);
+      }, POLL_MS),
+    };
+    monitor = m;
+    monitors.set(track, m);
+  }
+
+  const m = monitor;
+  m.listeners.add(listener);
+  listener(m.state.speaking);
+
+  return () => {
+    m.listeners.delete(listener);
+    if (m.listeners.size > 0) return;
+    clearInterval(m.timer);
+    m.source.disconnect();
+    m.ctx.close().catch(() => {});
+    monitors.delete(track);
+  };
+}
 
 /**
  * Detects speaking state for the local participant using Web Audio API
  * (AnalyserNode) for near-instant feedback (~50ms) instead of LiveKit's
  * server-round-tripped ActiveSpeakersChanged event (~600-1500ms).
  */
-export function useLocalSpeaking(threshold = 0.015): boolean {
+export function useLocalSpeaking(): boolean {
   const tracks = useTracks([Track.Source.Microphone], {
     onlySubscribed: false,
   });
@@ -16,65 +88,14 @@ export function useLocalSpeaking(threshold = 0.015): boolean {
   const isMuted = localTrack?.publication?.isMuted ?? true;
 
   const [speaking, setSpeaking] = useState(false);
-  const rafRef = useRef(0);
 
   useEffect(() => {
     if (!mediaStreamTrack || isMuted) {
       setSpeaking(false);
       return;
     }
-
-    const ctx = new AudioContext();
-    const analyser = ctx.createAnalyser();
-    analyser.fftSize = 256;
-
-    const stream = new MediaStream([mediaStreamTrack]);
-    const source = ctx.createMediaStreamSource(stream);
-    source.connect(analyser);
-
-    const data = new Float32Array(analyser.fftSize);
-    let wasSpeaking = false;
-    // Consecutive silent frames required before we set speaking=false.
-    // At ~60fps, 8 frames ≈ 130ms — prevents flickering on brief pauses.
-    const silenceFrames = 8;
-    let silentCount = 0;
-
-    const poll = () => {
-      analyser.getFloatTimeDomainData(data);
-
-      // Compute RMS (root mean square) of the waveform
-      let sum = 0;
-      for (let i = 0; i < data.length; i++) {
-        sum += data[i] * data[i];
-      }
-      const rms = Math.sqrt(sum / data.length);
-      const nowSpeaking = rms > threshold;
-
-      if (nowSpeaking) {
-        silentCount = 0;
-        if (!wasSpeaking) {
-          wasSpeaking = true;
-          setSpeaking(true);
-        }
-      } else {
-        silentCount++;
-        if (wasSpeaking && silentCount >= silenceFrames) {
-          wasSpeaking = false;
-          setSpeaking(false);
-        }
-      }
-
-      rafRef.current = requestAnimationFrame(poll);
-    };
-
-    rafRef.current = requestAnimationFrame(poll);
-
-    return () => {
-      cancelAnimationFrame(rafRef.current);
-      source.disconnect();
-      ctx.close();
-    };
-  }, [mediaStreamTrack, isMuted, threshold]);
+    return subscribe(mediaStreamTrack, setSpeaking);
+  }, [mediaStreamTrack, isMuted]);
 
   return speaking;
 }

@@ -11,8 +11,10 @@ export type ScreenSharePresetKey =
   | 'h720fps5'
   | 'h720fps15'
   | 'h720fps30'
+  | 'h720fps60'
   | 'h1080fps15'
   | 'h1080fps30'
+  | 'h1080fps60'
   | 'original';
 
 export type ContentHint = 'detail' | 'motion';
@@ -55,8 +57,10 @@ const VALID_PRESETS: ReadonlySet<string> = new Set([
   'h720fps5',
   'h720fps15',
   'h720fps30',
+  'h720fps60',
   'h1080fps15',
   'h1080fps30',
+  'h1080fps60',
   'original',
 ]);
 const VALID_HINTS: ReadonlySet<string> = new Set(['detail', 'motion']);

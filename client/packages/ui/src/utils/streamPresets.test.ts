@@ -1,0 +1,99 @@
+import type { StreamSettingsState } from '@meza/core';
+import { describe, expect, it } from 'vitest';
+import {
+  buildPublishOptions,
+  degradationPreferenceFor,
+  getScreenSharePreset,
+  getSimulcastLayers,
+  preferredScreenShareCodec,
+} from './streamPresets.ts';
+
+const WIN_ELECTRON =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) meza/0.4.4 Chrome/142.0.0.0 Electron/45.5.0 Safari/537.36';
+const WIN_FIREFOX =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0';
+const MAC_CHROME =
+  'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36';
+const LINUX_ELECTRON =
+  'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Electron/45.5.0 Safari/537.36';
+
+const state = (
+  over: Partial<StreamSettingsState> = {},
+): StreamSettingsState => ({
+  preset: 'h1080fps30',
+  contentHint: 'detail',
+  simulcast: false,
+  defaultQuality: 'auto',
+  ...over,
+});
+
+describe('degradationPreferenceFor', () => {
+  it('keeps the frame rate for motion and the resolution for detail', () => {
+    expect(degradationPreferenceFor('motion')).toBe('maintain-framerate');
+    expect(degradationPreferenceFor('detail')).toBe('maintain-resolution');
+  });
+});
+
+describe('preferredScreenShareCodec', () => {
+  it('prefers H.264 on Chromium for Windows', () => {
+    expect(preferredScreenShareCodec(WIN_ELECTRON, true)).toBe('h264');
+  });
+
+  it('stays on the default when the browser cannot send H.264', () => {
+    expect(preferredScreenShareCodec(WIN_ELECTRON, false)).toBeUndefined();
+  });
+
+  it('leaves Firefox and other platforms on the default', () => {
+    expect(preferredScreenShareCodec(WIN_FIREFOX, true)).toBeUndefined();
+    expect(preferredScreenShareCodec(MAC_CHROME, true)).toBeUndefined();
+    expect(preferredScreenShareCodec(LINUX_ELECTRON, true)).toBeUndefined();
+  });
+});
+
+describe('buildPublishOptions', () => {
+  it('sets codec and degradation preference on Windows', () => {
+    const opts = buildPublishOptions(
+      state({ contentHint: 'motion' }),
+      WIN_ELECTRON,
+      true,
+    );
+    expect(opts.videoCodec).toBe('h264');
+    expect(opts.degradationPreference).toBe('maintain-framerate');
+    expect(opts.screenShareEncoding?.maxFramerate).toBe(30);
+    expect(opts.screenShareSimulcastLayers).toBeUndefined();
+  });
+
+  it('omits the codec elsewhere so LiveKit keeps its default', () => {
+    const opts = buildPublishOptions(state(), LINUX_ELECTRON, true);
+    expect('videoCodec' in opts).toBe(false);
+    expect(opts.degradationPreference).toBe('maintain-resolution');
+  });
+
+  it('adds simulcast layers only when enabled', () => {
+    const opts = buildPublishOptions(
+      state({ preset: 'h1080fps60', simulcast: true }),
+      LINUX_ELECTRON,
+      true,
+    );
+    expect(opts.screenShareSimulcastLayers?.map((p) => p.height)).toEqual([
+      720, 360,
+    ]);
+  });
+});
+
+describe('60 fps presets', () => {
+  it('encode at 60 fps', () => {
+    for (const key of ['h720fps60', 'h1080fps60'] as const) {
+      const preset = getScreenSharePreset(key);
+      expect(preset.encoding.maxFramerate).toBe(60);
+      expect(preset.resolution.frameRate).toBe(60);
+    }
+    expect(getScreenSharePreset('h1080fps60').height).toBe(1080);
+  });
+
+  it('have simulcast layers that resolve to presets', () => {
+    for (const p of getSimulcastLayers('h720fps60')) {
+      expect(p.encoding.maxBitrate).toBeGreaterThan(0);
+    }
+  });
+});

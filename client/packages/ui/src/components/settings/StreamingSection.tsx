@@ -5,6 +5,9 @@ import type {
   ViewerQuality,
 } from '@meza/core';
 import { useStreamSettingsStore, useVoiceStore } from '@meza/core';
+import { useState } from 'react';
+import { collectStreamStats } from '../../utils/streamStats.ts';
+import { getVoiceRoom } from '../../utils/voiceControls.ts';
 
 const PRESET_OPTIONS: { value: ScreenSharePresetKey; label: string }[] = [
   { value: 'h360fps3', label: '360p \u00B7 3 fps (Low bandwidth)' },
@@ -12,8 +15,10 @@ const PRESET_OPTIONS: { value: ScreenSharePresetKey; label: string }[] = [
   { value: 'h720fps5', label: '720p \u00B7 5 fps' },
   { value: 'h720fps15', label: '720p \u00B7 15 fps' },
   { value: 'h720fps30', label: '720p \u00B7 30 fps' },
+  { value: 'h720fps60', label: '720p \u00B7 60 fps (Games)' },
   { value: 'h1080fps15', label: '1080p \u00B7 15 fps' },
   { value: 'h1080fps30', label: '1080p \u00B7 30 fps (Recommended)' },
+  { value: 'h1080fps60', label: '1080p \u00B7 60 fps (Games, fast upload)' },
   { value: 'original', label: 'Original (Native resolution)' },
 ];
 
@@ -93,8 +98,13 @@ export function StreamingSection() {
             }
           >
             <option value="detail">Text & images (sharper)</option>
-            <option value="motion">Video & animation (smoother)</option>
+            <option value="motion">Games & video (smoother)</option>
           </select>
+          <p className="text-xs text-text-subtle">
+            When your computer or connection can't keep up, sharper drops frames
+            to keep text crisp; smoother lowers resolution to keep the frame
+            rate. Applies immediately.
+          </p>
         </div>
 
         {/* Simulcast toggle */}
@@ -127,7 +137,8 @@ export function StreamingSection() {
           </div>
           <p className="text-xs text-text-subtle pl-14">
             Publish multiple quality layers so viewers can choose their
-            preferred quality. Uses more upload bandwidth.
+            preferred quality. Encodes the stream several times, so it uses more
+            CPU or GPU and more upload bandwidth.
           </p>
         </div>
       </div>
@@ -164,6 +175,94 @@ export function StreamingSection() {
             sharer has multi-quality broadcasting enabled.
           </p>
         </div>
+      </div>
+
+      <StreamDiagnostics />
+    </div>
+  );
+}
+
+/** Long enough to cover a stretch of gameplay after switching back to the game. */
+const MEASURE_MS = 30_000;
+
+type MeasureStatus = 'idle' | 'measuring' | 'ready' | 'copied' | 'failed';
+
+/**
+ * Samples WebRTC stats for your screen share and any you're watching, then
+ * copies them as JSON for a bug report. Measuring and copying are separate
+ * clicks: the clipboard needs this window focused, and the measurement should
+ * cover time spent in the game.
+ */
+function StreamDiagnostics() {
+  const connected = useVoiceStore((s) => s.status === 'connected');
+  const [status, setStatus] = useState<MeasureStatus>('idle');
+  const [report, setReport] = useState<string | null>(null);
+
+  const measure = async () => {
+    const room = getVoiceRoom();
+    if (!room) return;
+    setStatus('measuring');
+    setReport(null);
+    try {
+      const { preset, contentHint, simulcast, defaultQuality } =
+        useStreamSettingsStore.getState();
+      const result = await collectStreamStats(
+        room,
+        { preset, contentHint, simulcast, defaultQuality },
+        MEASURE_MS,
+      );
+      setReport(JSON.stringify(result, null, 2));
+      setStatus('ready');
+    } catch {
+      setStatus('failed');
+    }
+  };
+
+  const copy = async () => {
+    if (!report) return;
+    try {
+      await navigator.clipboard.writeText(report);
+      setStatus('copied');
+    } catch {
+      setStatus('failed');
+    }
+  };
+
+  const buttonClass =
+    'rounded-md bg-bg-surface px-3 py-1.5 text-sm text-text hover:bg-bg-elevated transition-colors disabled:cursor-not-allowed disabled:opacity-50';
+
+  return (
+    <div className="space-y-4">
+      <h3 className="text-sm font-medium text-text">Diagnostics</h3>
+      <div className="space-y-1.5">
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            disabled={!connected || status === 'measuring'}
+            onClick={measure}
+            className={buttonClass}
+          >
+            {status === 'measuring'
+              ? 'Measuring for 30 seconds\u2026'
+              : 'Measure stream'}
+          </button>
+          {report && (
+            <button type="button" onClick={copy} className={buttonClass}>
+              {status === 'copied' ? 'Copied' : 'Copy stream stats'}
+            </button>
+          )}
+        </div>
+        {status === 'failed' && (
+          <p className="text-xs text-warning">
+            Couldn&apos;t collect or copy the stats. Try again.
+          </p>
+        )}
+        <p className="text-xs text-text-subtle">
+          Measures your screen share and any you&apos;re watching for 30 seconds
+          (encoder, frame rate, what&apos;s limiting it). Start it, switch back
+          to your game, then come back and copy the numbers into a report about
+          a choppy stream.
+        </p>
       </div>
     </div>
   );
