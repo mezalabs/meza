@@ -7,6 +7,10 @@ import {
   useSimpleMode,
   useTilingStore,
 } from '../../stores/tiling.ts';
+import {
+  LevelMenuItem,
+  MuteMenuItem,
+} from '../notifications/NotificationMenuItems.tsx';
 import { ChannelMembersDialog } from './ChannelMembersDialog.tsx';
 
 interface HoveredSplit {
@@ -54,6 +58,7 @@ interface SidebarContextMenuProps {
   channelId?: string;
   channelName?: string;
   serverId?: string;
+  groupId?: string;
   isPrivate?: boolean;
   /** Closes off the menu, as while the row is being dragged. */
   disabled?: boolean;
@@ -65,6 +70,7 @@ export function SidebarContextMenu({
   channelId,
   channelName,
   serverId,
+  groupId,
   isPrivate,
   disabled,
   children,
@@ -116,6 +122,18 @@ export function SidebarContextMenu({
                 >
                   Mark as Read
                 </ContextMenu.Item>
+                <ContextMenu.Separator className="my-1 h-px bg-border" />
+              </>
+            )}
+            {isChannel && serverId && channelId && (
+              <>
+                <MuteMenuItem scope="channel" id={channelId} />
+                <LevelMenuItem
+                  scope="channel"
+                  id={channelId}
+                  serverId={serverId}
+                  groupId={groupId}
+                />
                 <ContextMenu.Separator className="my-1 h-px bg-border" />
               </>
             )}

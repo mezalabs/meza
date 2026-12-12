@@ -1,3 +1,5 @@
+import { visibleUnreadCount } from '../notify/prefs.ts';
+import { useNotificationPrefsStore } from '../store/notificationPrefs.ts';
 import { useNotificationSettingsStore } from '../store/notificationSettings.ts';
 import { useReadStateStore } from '../store/read-state.ts';
 
@@ -8,6 +10,7 @@ export interface BadgeAdapter {
 let adapter: BadgeAdapter | null = null;
 let unsubReadState: (() => void) | null = null;
 let unsubSettings: (() => void) | null = null;
+let unsubPrefs: (() => void) | null = null;
 let debounceTimer: ReturnType<typeof setTimeout> | undefined;
 let syncGeneration = 0;
 
@@ -19,7 +22,12 @@ function computeBadgeCount(): number {
   if (badgeMode === 'mentions_dms') {
     return store.getTotalMentionOrDmCount();
   }
-  return store.getTotalUnreadCount();
+  // Muted channels count only the mentions that got through.
+  let total = 0;
+  for (const [channelId, data] of Object.entries(store.byChannel)) {
+    total += visibleUnreadCount(channelId, data);
+  }
+  return total;
 }
 
 function scheduleBadgeUpdate(): void {
@@ -42,6 +50,9 @@ export function startBadgeSync(badgeAdapter: BadgeAdapter): void {
   // Subscribe to read state changes
   unsubReadState = useReadStateStore.subscribe(scheduleBadgeUpdate);
 
+  // Muting or unmuting (or a mute ending) changes what counts.
+  unsubPrefs = useNotificationPrefsStore.subscribe(scheduleBadgeUpdate);
+
   // Subscribe to badge mode changes so switching settings takes effect immediately
   unsubSettings = useNotificationSettingsStore.subscribe((state, prevState) => {
     if (state.badgeMode !== prevState.badgeMode) {
@@ -54,6 +65,8 @@ export function stopBadgeSync(): void {
   clearTimeout(debounceTimer);
   unsubReadState?.();
   unsubSettings?.();
+  unsubPrefs?.();
+  unsubPrefs = null;
   unsubReadState = null;
   unsubSettings = null;
   adapter?.setBadgeCount(0);

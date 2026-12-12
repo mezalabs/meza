@@ -4,6 +4,8 @@ import {
   soundManager,
   useNotificationSettingsStore,
 } from '@meza/core';
+import { LevelOptions } from '../notifications/NotificationControls.tsx';
+import { savePref, useInheritedLevel } from '../notifications/state.ts';
 
 const SOUND_LABELS: { type: SoundType; label: string }[] = [
   { type: 'message', label: 'Channel messages' },
@@ -50,6 +52,23 @@ export function NotificationsSection() {
   return (
     <div className="mx-auto max-w-xl space-y-6">
       <h2 className="text-lg font-semibold text-text">Notifications</h2>
+
+      {/* Default level */}
+      <div className="space-y-3">
+        <h3 className="text-sm font-medium text-text-muted">
+          Default notifications
+        </h3>
+        <p className="text-xs text-text-muted">
+          Servers, categories and channels you haven't set yourself follow this.
+          Change one from its bell or right-click menu.
+        </p>
+        <DefaultLevel />
+        <p className="text-xs text-text-muted">
+          Direct and group messages always count as mentions, so they notify
+          unless this is Nothing. Mute a conversation from its right-click menu,
+          or press and hold it on a phone.
+        </p>
+      </div>
 
       {/* Badge mode */}
       <div className="space-y-3">
@@ -188,6 +207,19 @@ function ToggleSwitch({
       <label htmlFor={id} className="text-sm text-text-muted cursor-pointer">
         {label}
       </label>
+    </div>
+  );
+}
+
+function DefaultLevel() {
+  // Nothing above the global scope, so this is its own level or All.
+  const level = useInheritedLevel('server', undefined, undefined);
+  return (
+    <div className="-mx-3">
+      <LevelOptions
+        value={level}
+        onChange={(l) => l && savePref('global', '', { level: l })}
+      />
     </div>
   );
 }
