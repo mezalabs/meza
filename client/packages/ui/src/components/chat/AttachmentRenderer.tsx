@@ -790,7 +790,7 @@ export function AttachmentRenderer({
     return {
       imageAttachments: images,
       nonImageAttachments: others,
-      gallery: [...images, ...others].filter(isPreviewable),
+      gallery: [...images, ...others].filter((a) => isPreviewable(a)),
     };
   }, [attachments]);
 

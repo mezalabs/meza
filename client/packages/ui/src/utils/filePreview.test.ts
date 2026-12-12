@@ -6,6 +6,8 @@ import {
   formatJson,
   PREVIEW_LIMITS,
   type PreviewPlan,
+  pdfPageSize,
+  pdfPreviewSupported,
   planPreview,
   safeImageMime,
   svgRasterSize,
@@ -469,5 +471,136 @@ describe('helpers', () => {
     expect(svgRasterSize(100, 50, 3)).toEqual({ width: 300, height: 150 });
     expect(svgRasterSize(4000, 1000, 2)).toEqual({ width: 4096, height: 1024 });
     expect(svgRasterSize(0, 0, 1)).toEqual({ width: 1024, height: 1024 });
+  });
+});
+
+describe('PDF', () => {
+  const pdfCaps = { pdf: true };
+
+  it('previews a PDF only where pdf.js runs', () => {
+    expect(
+      planPreview({ names: ['deck.pdf'], contentType: '' }, pdfCaps),
+    ).toEqual({
+      kind: 'pdf',
+    });
+    expect(
+      planPreview({ names: ['deck'], contentType: 'application/pdf' }, pdfCaps),
+    ).toEqual({ kind: 'pdf' });
+    expect(planPreview({ names: ['deck.pdf'], contentType: '' })).toEqual({
+      kind: 'none',
+      reason: 'unsupported',
+    });
+  });
+
+  it('still blocks a program dressed as a PDF', () => {
+    expect(
+      planPreview(
+        { names: ['invoice.pdf.exe'], contentType: 'application/pdf' },
+        pdfCaps,
+      ).kind,
+    ).toBe('none');
+  });
+
+  it('never previews a legacy unencrypted PDF', () => {
+    expect(
+      attachmentPreviewPlan(
+        {
+          filename: 'a.pdf',
+          contentType: 'application/pdf',
+          encryptedKey: new Uint8Array(0),
+        },
+        pdfCaps,
+      ).kind,
+    ).toBe('none');
+    expect(
+      attachmentPreviewPlan(
+        {
+          filename: 'a.pdf',
+          contentType: 'application/pdf',
+          encryptedKey: new Uint8Array(8),
+        },
+        pdfCaps,
+      ).kind,
+    ).toBe('pdf');
+  });
+
+  const UA = {
+    chrome131:
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+    chrome119:
+      'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/119.0.0.0 Safari/537.36',
+    electron45:
+      'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) meza/0.4.6 Chrome/142.0.7444.59 Electron/45.5.0 Safari/537.36',
+    androidWebView:
+      'Mozilla/5.0 (Linux; Android 14; Pixel 8 Build/AP2A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/131.0.6778.39 Mobile Safari/537.36',
+    oldAndroidWebView:
+      'Mozilla/5.0 (Linux; Android 7.0; SM-G930F Build/NRD90M; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/119.0.6045.193 Mobile Safari/537.36',
+    firefox140:
+      'Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0',
+    firefox115:
+      'Mozilla/5.0 (Windows NT 10.0; rv:115.0) Gecko/20100101 Firefox/115.0',
+    safari18:
+      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15',
+    safari17:
+      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.6 Safari/605.1.15',
+    iosSafari18:
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.6 Mobile/15E148 Safari/604.1',
+    iosWebView17:
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148',
+    iosWebView14:
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 14_8 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148',
+    iosChrome17:
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/131.0.6778.73 Mobile/15E148 Safari/604.1',
+    iPadOs17:
+      'Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148',
+    wkWebViewDesktopMode:
+      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)',
+    node: 'Node.js/22',
+  };
+
+  it.each([
+    ['chrome131', true],
+    ['chrome119', false],
+    ['electron45', true],
+    ['androidWebView', true],
+    ['oldAndroidWebView', false],
+    ['firefox140', true],
+    ['firefox115', false],
+    ['safari18', true],
+    ['safari17', false],
+    ['iosSafari18', true],
+    ['iosWebView17', false],
+    ['iosWebView14', false],
+    ['iosChrome17', false],
+    ['iPadOs17', false],
+    ['node', false],
+  ] as const)('%s → %s', (name, expected) => {
+    expect(
+      pdfPreviewSupported({ userAgent: UA[name], contentVisibility: true }),
+    ).toBe(expected);
+  });
+
+  it('judges a WebKit with no version by content-visibility', () => {
+    const userAgent = UA.wkWebViewDesktopMode;
+    expect(pdfPreviewSupported({ userAgent, contentVisibility: true })).toBe(
+      true,
+    );
+    expect(pdfPreviewSupported({ userAgent, contentVisibility: false })).toBe(
+      false,
+    );
+  });
+
+  it('pdfPageSize fits the width and caps canvas pixels', () => {
+    const a4 = { width: 595, height: 842 };
+    const r = pdfPageSize(a4, 800, 2);
+    expect(r.scale).toBeCloseTo(800 / 595);
+    expect(r.cssHeight).toBeCloseTo(842 * (800 / 595));
+    expect(r.outputScale).toBe(2);
+    // Zoomed far in on a phone: the canvas stays under the cap.
+    const big = pdfPageSize(a4, 3000, 3);
+    const pixels =
+      big.cssWidth * big.outputScale * big.cssHeight * big.outputScale;
+    expect(pixels).toBeLessThanOrEqual(8_000_000 + 1);
+    expect(big.outputScale).toBeLessThan(1);
   });
 });
