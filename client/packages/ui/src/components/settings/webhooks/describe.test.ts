@@ -91,6 +91,21 @@ describe('describeDelivery', () => {
     expect(sig.title).toBe('Signature didn’t match');
     expect(sig.hint).toContain('new secret');
 
+    const unsigned = describeDelivery({
+      outcome: 'failed',
+      code: 'signature_required',
+      summary: '',
+    });
+    expect(unsigned.title).toBe('Unsigned post refused');
+    expect(unsigned.hint).toContain('remove the secret');
+    expect(
+      responseLabel({
+        outcome: 'failed',
+        code: 'signature_required',
+        summary: '',
+      }),
+    ).toBe('401 Unauthorized');
+
     expect(
       describeDelivery({
         outcome: 'failed',

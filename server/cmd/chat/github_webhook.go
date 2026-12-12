@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
@@ -15,6 +16,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/mezalabs/meza/internal/models"
 )
 
 const (
@@ -123,6 +126,8 @@ func (s *chatService) handleGitHubWebhook(w http.ResponseWriter, r *http.Request
 		return
 	}
 
+	s.nameGitHubWebhook(r.Context(), webhook, payload)
+
 	out := formatGitHubEvent(event, payload, githubFormatOptions{IncludeExcerpts: webhook.IncludeExcerpts})
 	if !out.Post {
 		logResult(true, "", out.Summary, "")
@@ -156,6 +161,41 @@ func (s *chatService) handleGitHubWebhook(w http.ResponseWriter, r *http.Request
 
 	logResult(true, "", out.Summary, msg.MessageID)
 	writeWebhookPosted(w, msg)
+}
+
+// githubDefaultWebhookName is what a GitHub webhook is called until its
+// first delivery says which repository or organization it belongs to.
+const githubDefaultWebhookName = "GitHub"
+
+// nameGitHubWebhook renames a GitHub webhook that still has the default name
+// after the repository or organization in a delivery, normally the ping that
+// GitHub sends when the webhook is added. A name someone chose is never
+// touched: the store renames only while the name is still the default.
+func (s *chatService) nameGitHubWebhook(ctx context.Context, webhook *models.Webhook, p *ghPayload) {
+	if webhook.Source != "github" || webhook.Name != githubDefaultWebhookName {
+		return
+	}
+	var name string
+	switch {
+	case p.Repository != nil && p.Repository.FullName != "":
+		name = p.Repository.FullName
+	case p.Organization != nil && p.Organization.Login != "":
+		name = p.Organization.Login
+	default:
+		return
+	}
+	name = ellipsize(strings.ToValidUTF8(name, "\uFFFD"), maxWebhookNameLen)
+	if validateWebhookName(name) != nil {
+		return
+	}
+	renamed, err := s.webhookStore.RenameWebhookFrom(ctx, webhook.ID, githubDefaultWebhookName, name)
+	if err != nil {
+		slog.Warn("github webhook: name from delivery", "err", err, "webhook_id", webhook.ID)
+		return
+	}
+	if renamed {
+		webhook.Name = name
+	}
 }
 
 // validGitHubSignature checks X-Hub-Signature-256 ("sha256=<hex HMAC>") over

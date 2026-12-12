@@ -155,6 +155,21 @@ func (s *WebhookStore) UpdateWebhook(ctx context.Context, webhookID string, name
 	return &w, nil
 }
 
+// RenameWebhookFrom renames a webhook only while its name is still from.
+func (s *WebhookStore) RenameWebhookFrom(ctx context.Context, webhookID, from, to string) (bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, defaultQueryTimeout)
+	defer cancel()
+
+	tag, err := s.pool.Exec(ctx,
+		`UPDATE webhooks SET name = $3, updated_at = now() WHERE id = $1 AND name = $2`,
+		webhookID, from, to,
+	)
+	if err != nil {
+		return false, fmt.Errorf("rename webhook: %w", err)
+	}
+	return tag.RowsAffected() == 1, nil
+}
+
 func (s *WebhookStore) DeleteWebhook(ctx context.Context, webhookID string) error {
 	ctx, cancel := context.WithTimeout(ctx, defaultQueryTimeout)
 	defer cancel()

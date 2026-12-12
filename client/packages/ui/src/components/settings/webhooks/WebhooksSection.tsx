@@ -1,16 +1,9 @@
 import { listChannelWebhooks, useChannelStore, type Webhook } from '@meza/core';
-import {
-  BracketsCurlyIcon,
-  CaretRightIcon,
-  GithubLogoIcon,
-  PlusIcon,
-  WebhooksLogoIcon,
-} from '@phosphor-icons/react';
+import { CaretRightIcon, PlusIcon } from '@phosphor-icons/react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useMobile } from '../../../hooks/useMobile.ts';
 import {
   btnPrimary,
-  btnQuiet,
   Pulse,
   SourceChip,
   SourceMark,
@@ -20,7 +13,6 @@ import {
   useNow,
 } from './atoms.tsx';
 import { CreateWebhookDialog } from './CreateWebhookDialog.tsx';
-import type { Source } from './describe.ts';
 import { WebhookDetail } from './WebhookDetail.tsx';
 
 interface WebhooksSectionProps {
@@ -38,7 +30,7 @@ export function WebhooksSection({ serverId, channelId }: WebhooksSectionProps) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [openId, setOpenId] = useState<string | null>(null);
-  const [creating, setCreating] = useState<Source | null>(null);
+  const [creating, setCreating] = useState(false);
 
   const load = useCallback(async () => {
     setError('');
@@ -92,16 +84,15 @@ export function WebhooksSection({ serverId, channelId }: WebhooksSectionProps) {
               Webhooks
             </h2>
           )}
-          <p className="max-w-md text-sm text-text-muted">
-            Let GitHub, CI and other services post to this channel. Webhook
-            messages aren’t end-to-end encrypted.
+          <p className="text-xs text-text-subtle">
+            Webhook messages aren’t end-to-end encrypted.
           </p>
         </div>
         {webhooks.length > 0 && (
           <button
             type="button"
             className={`${btnPrimary} shrink-0`}
-            onClick={() => setCreating('github')}
+            onClick={() => setCreating(true)}
           >
             <PlusIcon size={16} weight="bold" aria-hidden="true" />
             <span className="hidden sm:inline">New webhook</span>
@@ -123,21 +114,18 @@ export function WebhooksSection({ serverId, channelId }: WebhooksSectionProps) {
           ))}
         </div>
       ) : webhooks.length === 0 ? (
-        !error && (
-          <EmptyState channelName={channelName} onCreate={setCreating} />
-        )
+        !error && <EmptyState onCreate={() => setCreating(true)} />
       ) : (
         <WebhookList webhooks={webhooks} onOpen={setOpenId} />
       )}
 
       <CreateWebhookDialog
-        open={creating !== null}
-        initialSource={creating ?? 'github'}
+        open={creating}
         channelId={channelId}
         channelName={channelName}
         onCreated={(w) => setWebhooks((ws) => [...ws, w])}
         onClose={() => {
-          setCreating(null);
+          setCreating(false);
           load();
         }}
       />
@@ -197,48 +185,17 @@ function WebhookList({
   );
 }
 
-function EmptyState({
-  channelName,
-  onCreate,
-}: {
-  channelName: string;
-  onCreate: (s: Source) => void;
-}) {
+function EmptyState({ onCreate }: { onCreate: () => void }) {
   return (
-    <div className="rounded-lg border border-dashed border-border px-6 py-10 text-center">
-      <div className="mx-auto mb-4 flex w-fit -space-x-2">
-        <span className="flex h-10 w-10 items-center justify-center rounded-full bg-bg-tertiary text-text ring-4 ring-bg-base">
-          <GithubLogoIcon size={22} weight="fill" aria-hidden="true" />
-        </span>
-        <span className="flex h-10 w-10 items-center justify-center rounded-full bg-accent-subtle text-accent ring-4 ring-bg-base">
-          <WebhooksLogoIcon size={22} weight="fill" aria-hidden="true" />
-        </span>
+    <div className="flex flex-col items-center gap-4 rounded-lg border border-dashed border-border px-6 py-10">
+      <div className="flex gap-2" title="GitHub and JSON">
+        <SourceMark source="github" size={28} />
+        <SourceMark source="generic" size={28} />
       </div>
-      <h3 className="text-sm font-medium text-text">
-        No webhooks in {channelName ? `#${channelName}` : 'this channel'} yet
-      </h3>
-      <p className="mx-auto mt-1 max-w-xs text-sm text-text-muted">
-        Post pull requests, releases and CI failures from GitHub, or anything
-        that can send JSON.
-      </p>
-      <div className="mt-5 flex flex-wrap justify-center gap-2">
-        <button
-          type="button"
-          className={btnPrimary}
-          onClick={() => onCreate('github')}
-        >
-          <GithubLogoIcon size={16} weight="fill" aria-hidden="true" />
-          Connect GitHub
-        </button>
-        <button
-          type="button"
-          className={btnQuiet}
-          onClick={() => onCreate('generic')}
-        >
-          <BracketsCurlyIcon size={16} aria-hidden="true" />
-          Generic JSON
-        </button>
-      </div>
+      <button type="button" className={btnPrimary} onClick={onCreate}>
+        <PlusIcon size={16} weight="bold" aria-hidden="true" />
+        Add webhook
+      </button>
     </div>
   );
 }

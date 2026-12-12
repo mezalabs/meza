@@ -5207,8 +5207,8 @@ export type CreateWebhookResponse = Message<"meza.v1.CreateWebhookResponse"> & {
   url: string;
 
   /**
-   * Signing secret for the GitHub-compatible path ({url}/github), shown once.
-   * GitHub signs each delivery with it (X-Hub-Signature-256).
+   * Always empty: webhooks are created without a signing secret. One is
+   * optional, added with RegenerateWebhookSecret.
    *
    * @generated from field: string secret = 4;
    */
