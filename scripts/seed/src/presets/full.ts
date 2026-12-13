@@ -2,16 +2,15 @@ import type { SeedConfig } from '../lib/config.ts';
 import {
   S1_CH_GENERAL,
   S1_CH_RANDOM,
-  S1_CH_PRIVATE,
-  S1_CH_PREVIEWS,
   S2_CH_GENERAL,
-  S2_CH_ANNOUNCE,
+  SERVER1_ID,
+  SERVER2_ID,
 } from '../lib/ids.ts';
-import { logBlank } from '../lib/log.ts';
+import { log, logBlank } from '../lib/log.ts';
 import { seedUsers } from '../seeders/users.ts';
 import { seedServers } from '../seeders/servers.ts';
 import { seedFriends } from '../seeders/friends.ts';
-import { seedChannelKeys } from '../seeders/channel-keys.ts';
+import { seedChannelKeys, verifyChannelKeys } from '../seeders/channel-keys.ts';
 import { seedDMs } from '../seeders/dms.ts';
 import { getConversations, getDMConversations, seedMessages } from '../seeders/messages.ts';
 import { seedExtras } from '../seeders/extras.ts';
@@ -40,21 +39,11 @@ export async function runFull(config: SeedConfig): Promise<void> {
   const dmChannels = await seedDMs(config, users);
   logBlank();
 
-  // 5. Distribute channel keys for all encrypted channels
-  //    (text channels + DMs, not voice/category)
-  const channelKeys = await seedChannelKeys(config, [
-    // Server 1: Meza Dev
-    { channelId: S1_CH_GENERAL, memberNames: ['alice', 'bob', 'charlie'] },
-    { channelId: S1_CH_RANDOM, memberNames: ['alice', 'bob', 'charlie'] },
-    { channelId: S1_CH_PRIVATE, memberNames: ['alice', 'bob'] },
-    { channelId: S1_CH_PREVIEWS, memberNames: ['alice', 'bob', 'charlie'] },
-    // Server 2: Test Server
-    { channelId: S2_CH_GENERAL, memberNames: ['alice', 'bob'] },
-    { channelId: S2_CH_ANNOUNCE, memberNames: ['alice', 'bob'] },
-    // DM channels
-    { channelId: dmChannels.aliceBob, memberNames: ['alice', 'bob'] },
-    { channelId: dmChannels.aliceCharlie, memberNames: ['alice', 'charlie'] },
-  ], users);
+  // 5. Give every seeded channel a key (text, voice, private, DMs), the
+  //    way the client does when it creates a channel
+  const seedServerIds = [SERVER1_ID, SERVER2_ID];
+  const dmChannelIds = [dmChannels.aliceBob, dmChannels.aliceCharlie];
+  const channelKeys = await seedChannelKeys(config, seedServerIds, dmChannelIds, users);
   logBlank();
 
   // 6. Send encrypted messages
@@ -84,4 +73,9 @@ export async function runFull(config: SeedConfig): Promise<void> {
 
   // 10. Joins, leaves, kicks, channel edits, a key rotation, a pin
   await seedSystemEvents(config, users, channelKeys, sent.get(S1_CH_GENERAL)![0]);
+  logBlank();
+
+  // 11. Every channel still has a current key for everyone who can view it
+  log('Checking channel keys...');
+  await verifyChannelKeys(config, seedServerIds, dmChannelIds, users);
 }
