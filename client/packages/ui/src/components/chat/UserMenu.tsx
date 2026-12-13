@@ -1,0 +1,247 @@
+import {
+  acceptFriendRequest,
+  blockUser,
+  cancelFriendRequest,
+  createOrGetDMChannel,
+  declineFriendRequest,
+  listFriendRequests,
+  listFriends,
+  removeFriend,
+  removeTimeout,
+  sendFriendRequest,
+  setMemberRoles,
+  timeoutMember,
+  unblockUser,
+  useAuthStore,
+  useBlockStore,
+  useFriendStore,
+  useMemberStore,
+  useRoleStore,
+  useServerStore,
+} from '@meza/core';
+import { useEffect, useMemo, useState } from 'react';
+import { useDisplayName } from '../../hooks/useDisplayName.ts';
+import { MenuView } from '../../menus/MenuView.tsx';
+import { openMenuDialog } from '../../menus/menuDialogs.tsx';
+import { timeoutSeconds, userMenu } from '../../menus/user.ts';
+import { userServerFacts } from '../../menus/userFacts.ts';
+import { useDeveloperMode } from '../../stores/developerMode.ts';
+import { useNavigationStore } from '../../stores/navigation.ts';
+import { openProfilePane, useTilingStore } from '../../stores/tiling.ts';
+import { roleColorHex } from '../../utils/color.ts';
+import { ReportModal } from '../shared/ReportModal.tsx';
+import { BanMemberDialog } from './BanMemberDialog.tsx';
+import { KickMemberDialog } from './KickMemberDialog.tsx';
+import { NicknameDialog } from './NicknameDialog.tsx';
+
+const EMPTY: never[] = [];
+
+export interface UserMenuProps {
+  userId: string;
+  /** The server the person is seen in; omit in DMs and friends. */
+  serverId?: string;
+}
+
+/** Opens (or creates) the DM with a user and shows it in the focused pane. */
+export function openDM(userId: string) {
+  createOrGetDMChannel(userId)
+    .then((res) => {
+      const channelId = res.dmChannel?.channel?.id;
+      if (!channelId) return;
+      useNavigationStore.getState().selectDMs();
+      const tiling = useTilingStore.getState();
+      tiling.setPaneContent(tiling.focusedPaneId, {
+        type: 'dm',
+        conversationId: channelId,
+      });
+    })
+    .catch(() => {});
+}
+
+function refreshFriends() {
+  listFriends().catch(() => {});
+  listFriendRequests().catch(() => {});
+}
+
+/** A person's menu body, the same in every place they appear. */
+export function UserMenu({ userId, serverId }: UserMenuProps) {
+  const viewerId = useAuthStore((s) => s.user?.id) ?? '';
+  const displayName = useDisplayName(userId, serverId);
+  const relationship = useFriendStore((s) => s.getRelationship(userId));
+  const isBlocked = useBlockStore((s) => s.isBlocked(userId));
+  const devMode = useDeveloperMode((s) => s.enabled);
+  const ownerId = useServerStore((s) =>
+    serverId ? s.servers[serverId]?.ownerId : undefined,
+  );
+  const members = useMemberStore((s) =>
+    serverId ? (s.byServer[serverId] ?? EMPTY) : EMPTY,
+  );
+  const roles = useRoleStore((s) =>
+    serverId ? (s.byServer[serverId] ?? EMPTY) : EMPTY,
+  );
+  // Roles toggled here but not yet confirmed by the gateway.
+  const [pending, setPending] = useState<Map<string, boolean>>(new Map());
+
+  const viewer = members.find((m) => m.userId === viewerId);
+  const target = members.find((m) => m.userId === userId);
+
+  // The gateway's member update is the confirmation: show its roles again.
+  const targetRoleIds = target?.roleIds;
+  useEffect(() => {
+    if (targetRoleIds) setPending(new Map());
+  }, [targetRoleIds]);
+
+  const server = useMemo(() => {
+    if (!serverId || !viewer || !target) return undefined;
+    const facts = userServerFacts({
+      serverId,
+      ownerId,
+      viewerId,
+      viewerRoleIds: viewer.roleIds,
+      targetId: userId,
+      targetRoleIds: target.roleIds,
+      targetTimedOutUntil: target.timedOutUntil
+        ? Number(target.timedOutUntil.seconds) * 1000
+        : undefined,
+      roles: roles.map((r) => ({
+        id: r.id,
+        name: r.name,
+        permissions: r.permissions,
+        position: r.position,
+        color: r.color ? roleColorHex(r.color) : undefined,
+      })),
+    });
+    if (facts.roles) {
+      facts.roles = facts.roles.map((r) =>
+        pending.has(r.id) ? { ...r, checked: pending.get(r.id) === true } : r,
+      );
+    }
+    return facts;
+  }, [serverId, ownerId, viewerId, viewer, target, userId, roles, pending]);
+
+  const entries = userMenu({
+    isSelf: userId === viewerId,
+    relationship,
+    isBlocked,
+    server,
+    devMode,
+  });
+
+  function toggleRole(roleId: string, checked: boolean) {
+    if (!serverId) return;
+    const current = useMemberStore
+      .getState()
+      .byServer[serverId]?.find((m) => m.userId === userId);
+    if (!current) return;
+    const next = new Set(current.roleIds);
+    next.delete(serverId); // @everyone is implicit; never sent
+    for (const [id, on] of pending) on ? next.add(id) : next.delete(id);
+    checked ? next.add(roleId) : next.delete(roleId);
+    setPending((p) => new Map(p).set(roleId, checked));
+    setMemberRoles(serverId, userId, [...next]).catch(() =>
+      // Refused: the checkbox goes back to what the server has.
+      setPending((p) => {
+        const m = new Map(p);
+        m.delete(roleId);
+        return m;
+      }),
+    );
+  }
+
+  function select(id: string) {
+    const seconds = timeoutSeconds(id);
+    if (seconds !== null && serverId) {
+      void timeoutMember(
+        serverId,
+        userId,
+        new Date(Date.now() + seconds * 1000),
+      ).catch(() => {});
+      return;
+    }
+    switch (id) {
+      case 'profile':
+        return openProfilePane(userId);
+      case 'message':
+        return openDM(userId);
+      case 'friend-add':
+        return void sendFriendRequest({ userId })
+          .then(refreshFriends)
+          .catch(() => {});
+      case 'friend-cancel':
+        return void cancelFriendRequest(userId)
+          .then(refreshFriends)
+          .catch(() => {});
+      case 'friend-accept':
+        return void acceptFriendRequest(userId)
+          .then(refreshFriends)
+          .catch(() => {});
+      case 'friend-decline':
+        return void declineFriendRequest(userId)
+          .then(refreshFriends)
+          .catch(() => {});
+      case 'friend-remove':
+        return void removeFriend(userId)
+          .then(refreshFriends)
+          .catch(() => {});
+      case 'block':
+        return void blockUser(userId).catch(() => {});
+      case 'unblock':
+        return void unblockUser(userId).catch(() => {});
+      case 'copy-id':
+        return void navigator.clipboard?.writeText(userId).catch(() => {});
+      case 'timeout-remove':
+        if (serverId) void removeTimeout(serverId, userId).catch(() => {});
+        return;
+      case 'report':
+        return openMenuDialog((close) => (
+          <ReportModal open onClose={close} target={{ kind: 'user', userId }} />
+        ));
+    }
+    if (!serverId) return;
+    switch (id) {
+      case 'nickname':
+        return openMenuDialog((close) => (
+          <NicknameDialog
+            serverId={serverId}
+            userId={userId}
+            displayName={displayName}
+            current={target?.nickname ?? ''}
+            isSelf={userId === viewerId}
+            open
+            onOpenChange={(o) => !o && close()}
+          />
+        ));
+      case 'kick':
+        return openMenuDialog((close) => (
+          <KickMemberDialog
+            serverId={serverId}
+            userId={userId}
+            displayName={displayName}
+            open
+            onOpenChange={(o) => !o && close()}
+          />
+        ));
+      case 'ban':
+        return openMenuDialog((close) => (
+          <BanMemberDialog
+            serverId={serverId}
+            userId={userId}
+            displayName={displayName}
+            open
+            onOpenChange={(o) => !o && close()}
+          />
+        ));
+    }
+  }
+
+  return (
+    <MenuView
+      entries={entries}
+      title={displayName}
+      onSelect={select}
+      onCheckedChange={(id, checked) => {
+        if (id.startsWith('role:')) toggleRole(id.slice(5), checked);
+      }}
+    />
+  );
+}

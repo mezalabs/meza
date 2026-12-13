@@ -91,6 +91,7 @@ import { MessageMenu, type MessageMenuProps } from './MessageMenu.tsx';
 import { MobileEmojiPanel } from './MobileEmojiPanel.tsx';
 import { messageActions } from './messageActions.ts';
 import { type Focusable, neighborMessageRow } from './messageFocus.ts';
+import { UserMenu } from './UserMenu.tsx';
 
 const ComposerEditor = lazy(() =>
   import('./composer/ComposerEditor.tsx').then((m) => ({
@@ -1373,6 +1374,11 @@ const MessageItem = memo(function MessageItem({
     onReact: handleReactionSelect,
   };
 
+  const authorMenu = useMemo(
+    () => ({ userId: msg.authorId, serverId }),
+    [msg.authorId, serverId],
+  );
+
   const messageBody = (
     <div
       ref={rowRef}
@@ -1493,26 +1499,37 @@ const MessageItem = memo(function MessageItem({
       )}
 
       <div className="flex items-start gap-2">
-        <ProfilePopoverCard userId={msg.authorId} serverId={serverId}>
-          <button type="button" className="mt-0.5 flex-shrink-0 cursor-pointer">
-            <Avatar
-              avatarUrl={authorAvatar}
-              displayName={authorLabel}
-              size="md"
-            />
-          </button>
-        </ProfilePopoverCard>
-        <div className="min-w-0 flex-1 select-text">
-          <div className="flex items-baseline gap-2">
+        <ObjectMenu body={UserMenu} props={authorMenu} disabled={isMobile}>
+          <span className="contents">
             <ProfilePopoverCard userId={msg.authorId} serverId={serverId}>
               <button
                 type="button"
-                className="text-sm font-medium cursor-pointer hover:underline text-text"
-                style={authorColor ? { color: authorColor } : undefined}
+                className="mt-0.5 flex-shrink-0 cursor-pointer"
               >
-                {authorLabel}
+                <Avatar
+                  avatarUrl={authorAvatar}
+                  displayName={authorLabel}
+                  size="md"
+                />
               </button>
             </ProfilePopoverCard>
+          </span>
+        </ObjectMenu>
+        <div className="min-w-0 flex-1 select-text">
+          <div className="flex items-baseline gap-2">
+            <ObjectMenu body={UserMenu} props={authorMenu} disabled={isMobile}>
+              <span className="contents">
+                <ProfilePopoverCard userId={msg.authorId} serverId={serverId}>
+                  <button
+                    type="button"
+                    className="text-sm font-medium cursor-pointer hover:underline text-text"
+                    style={authorColor ? { color: authorColor } : undefined}
+                  >
+                    {authorLabel}
+                  </button>
+                </ProfilePopoverCard>
+              </span>
+            </ObjectMenu>
             {time && (
               <span className="text-xs text-text-subtle" title={toISO(time)}>
                 {formatRelativeTime(time)}

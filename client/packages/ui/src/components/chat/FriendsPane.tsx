@@ -12,8 +12,10 @@ import {
 } from '@meza/core';
 import { ClockIcon, UsersThreeIcon } from '@phosphor-icons/react';
 import { useEffect, useRef, useState } from 'react';
+import { ObjectMenu } from '../../menus/ObjectMenu.tsx';
 import { useTilingStore } from '../../stores/tiling.ts';
 import { Avatar } from '../shared/Avatar.tsx';
+import { UserMenu } from './UserMenu.tsx';
 
 type Tab = 'all' | 'pending' | 'add';
 
@@ -337,53 +339,55 @@ function FriendRow({
   const [loading, setLoading] = useState(false);
 
   return (
-    <div className="flex items-center gap-3 px-2 py-2 rounded hover:bg-bg-tertiary/50 transition-colors">
-      <Avatar
-        avatarUrl={user.avatarUrl}
-        displayName={user.displayName || user.username || '?'}
-        size="lg"
-      />
-      <div className="flex-1 min-w-0">
-        <div className="text-sm font-medium text-text-primary truncate">
-          {user.displayName || user.username}
+    <ObjectMenu body={UserMenu} props={{ userId: user.id }}>
+      <div className="flex items-center gap-3 px-2 py-2 rounded hover:bg-bg-tertiary/50 transition-colors">
+        <Avatar
+          avatarUrl={user.avatarUrl}
+          displayName={user.displayName || user.username || '?'}
+          size="lg"
+        />
+        <div className="flex-1 min-w-0">
+          <div className="text-sm font-medium text-text-primary truncate">
+            {user.displayName || user.username}
+          </div>
+          <div className="text-xs text-text-subtle truncate">
+            @{user.username}
+          </div>
         </div>
-        <div className="text-xs text-text-subtle truncate">
-          @{user.username}
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            className="px-2.5 py-1 text-xs font-medium rounded bg-bg-tertiary text-text-primary hover:bg-bg-hover transition-colors"
+            disabled={loading}
+            onClick={async () => {
+              setLoading(true);
+              try {
+                await onMessage();
+              } finally {
+                setLoading(false);
+              }
+            }}
+          >
+            Message
+          </button>
+          <button
+            type="button"
+            className="px-2.5 py-1 text-xs font-medium rounded bg-bg-tertiary text-text-subtle hover:text-red-400 hover:bg-red-500/10 transition-colors"
+            disabled={loading}
+            onClick={async () => {
+              setLoading(true);
+              try {
+                await onRemove();
+              } finally {
+                setLoading(false);
+              }
+            }}
+          >
+            Remove
+          </button>
         </div>
       </div>
-      <div className="flex items-center gap-1">
-        <button
-          type="button"
-          className="px-2.5 py-1 text-xs font-medium rounded bg-bg-tertiary text-text-primary hover:bg-bg-hover transition-colors"
-          disabled={loading}
-          onClick={async () => {
-            setLoading(true);
-            try {
-              await onMessage();
-            } finally {
-              setLoading(false);
-            }
-          }}
-        >
-          Message
-        </button>
-        <button
-          type="button"
-          className="px-2.5 py-1 text-xs font-medium rounded bg-bg-tertiary text-text-subtle hover:text-red-400 hover:bg-red-500/10 transition-colors"
-          disabled={loading}
-          onClick={async () => {
-            setLoading(true);
-            try {
-              await onRemove();
-            } finally {
-              setLoading(false);
-            }
-          }}
-        >
-          Remove
-        </button>
-      </div>
-    </div>
+    </ObjectMenu>
   );
 }
 
@@ -393,56 +397,58 @@ function IncomingRequestRow({ request }: { request: FriendRequestEntry }) {
   if (!user) return null;
 
   return (
-    <div className="flex items-center gap-3 px-2 py-2 rounded hover:bg-bg-tertiary/50 transition-colors">
-      <Avatar
-        avatarUrl={user.avatarUrl}
-        displayName={user.displayName || user.username || '?'}
-        size="lg"
-      />
-      <div className="flex-1 min-w-0">
-        <div className="text-sm font-medium text-text-primary truncate">
-          {user.displayName || user.username}
+    <ObjectMenu body={UserMenu} props={{ userId: user.id }}>
+      <div className="flex items-center gap-3 px-2 py-2 rounded hover:bg-bg-tertiary/50 transition-colors">
+        <Avatar
+          avatarUrl={user.avatarUrl}
+          displayName={user.displayName || user.username || '?'}
+          size="lg"
+        />
+        <div className="flex-1 min-w-0">
+          <div className="text-sm font-medium text-text-primary truncate">
+            {user.displayName || user.username}
+          </div>
+          <div className="text-xs text-text-subtle truncate">
+            @{user.username}
+          </div>
         </div>
-        <div className="text-xs text-text-subtle truncate">
-          @{user.username}
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            className="px-2.5 py-1 text-xs font-medium rounded bg-success text-black hover:bg-success/80 transition-colors disabled:opacity-50"
+            disabled={loading}
+            onClick={async () => {
+              setLoading(true);
+              try {
+                await acceptFriendRequest(user.id);
+                useFriendStore.getState().removeIncomingRequest(user.id);
+                useFriendStore.getState().addFriend(user);
+              } finally {
+                setLoading(false);
+              }
+            }}
+          >
+            Accept
+          </button>
+          <button
+            type="button"
+            className="px-2.5 py-1 text-xs font-medium rounded bg-bg-tertiary text-text-subtle hover:text-red-400 hover:bg-red-500/10 transition-colors disabled:opacity-50"
+            disabled={loading}
+            onClick={async () => {
+              setLoading(true);
+              try {
+                await declineFriendRequest(user.id);
+                useFriendStore.getState().removeIncomingRequest(user.id);
+              } finally {
+                setLoading(false);
+              }
+            }}
+          >
+            Decline
+          </button>
         </div>
       </div>
-      <div className="flex items-center gap-1">
-        <button
-          type="button"
-          className="px-2.5 py-1 text-xs font-medium rounded bg-success text-black hover:bg-success/80 transition-colors disabled:opacity-50"
-          disabled={loading}
-          onClick={async () => {
-            setLoading(true);
-            try {
-              await acceptFriendRequest(user.id);
-              useFriendStore.getState().removeIncomingRequest(user.id);
-              useFriendStore.getState().addFriend(user);
-            } finally {
-              setLoading(false);
-            }
-          }}
-        >
-          Accept
-        </button>
-        <button
-          type="button"
-          className="px-2.5 py-1 text-xs font-medium rounded bg-bg-tertiary text-text-subtle hover:text-red-400 hover:bg-red-500/10 transition-colors disabled:opacity-50"
-          disabled={loading}
-          onClick={async () => {
-            setLoading(true);
-            try {
-              await declineFriendRequest(user.id);
-              useFriendStore.getState().removeIncomingRequest(user.id);
-            } finally {
-              setLoading(false);
-            }
-          }}
-        >
-          Decline
-        </button>
-      </div>
-    </div>
+    </ObjectMenu>
   );
 }
 
@@ -452,36 +458,38 @@ function OutgoingRequestRow({ request }: { request: FriendRequestEntry }) {
   if (!user) return null;
 
   return (
-    <div className="flex items-center gap-3 px-2 py-2 rounded hover:bg-bg-tertiary/50 transition-colors">
-      <Avatar
-        avatarUrl={user.avatarUrl}
-        displayName={user.displayName || user.username || '?'}
-        size="lg"
-      />
-      <div className="flex-1 min-w-0">
-        <div className="text-sm font-medium text-text-primary truncate">
-          {user.displayName || user.username}
+    <ObjectMenu body={UserMenu} props={{ userId: user.id }}>
+      <div className="flex items-center gap-3 px-2 py-2 rounded hover:bg-bg-tertiary/50 transition-colors">
+        <Avatar
+          avatarUrl={user.avatarUrl}
+          displayName={user.displayName || user.username || '?'}
+          size="lg"
+        />
+        <div className="flex-1 min-w-0">
+          <div className="text-sm font-medium text-text-primary truncate">
+            {user.displayName || user.username}
+          </div>
+          <div className="text-xs text-text-subtle truncate">
+            @{user.username}
+          </div>
         </div>
-        <div className="text-xs text-text-subtle truncate">
-          @{user.username}
-        </div>
+        <button
+          type="button"
+          className="px-2.5 py-1 text-xs font-medium rounded bg-bg-tertiary text-text-subtle hover:text-red-400 hover:bg-red-500/10 transition-colors disabled:opacity-50"
+          disabled={loading}
+          onClick={async () => {
+            setLoading(true);
+            try {
+              await cancelFriendRequest(user.id);
+              useFriendStore.getState().removeOutgoingRequest(user.id);
+            } finally {
+              setLoading(false);
+            }
+          }}
+        >
+          Cancel
+        </button>
       </div>
-      <button
-        type="button"
-        className="px-2.5 py-1 text-xs font-medium rounded bg-bg-tertiary text-text-subtle hover:text-red-400 hover:bg-red-500/10 transition-colors disabled:opacity-50"
-        disabled={loading}
-        onClick={async () => {
-          setLoading(true);
-          try {
-            await cancelFriendRequest(user.id);
-            useFriendStore.getState().removeOutgoingRequest(user.id);
-          } finally {
-            setLoading(false);
-          }
-        }}
-      >
-        Cancel
-      </button>
-    </div>
+    </ObjectMenu>
   );
 }
