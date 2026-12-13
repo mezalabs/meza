@@ -32,6 +32,7 @@ import {
   useState,
 } from 'react';
 import { type SheetTarget, useNotifyUi } from '../notifications/state.ts';
+import { shouldTakeFocus } from './keepFocus.ts';
 
 /**
  * Moving channels in the sidebar: drag a channel row onto another row or a
@@ -69,7 +70,7 @@ interface ChannelReorderValue {
   reveal: { groupId: string; seq: number } | null;
   moveByKeyboard: (channelId: string, direction: -1 | 1) => void;
   /** The row a keyboard move asked to keep focused, once rendered. */
-  focusRequest: { channelId: string; seq: number } | null;
+  focusRequest: { channelId: string; seq: number; at: number } | null;
   /** True the first time it's called for a request: that row takes focus. */
   claimFocus: (seq: number) => boolean;
 }
@@ -150,6 +151,7 @@ export function ChannelReorderProvider({
   const [focusRequest, setFocusRequest] = useState<{
     channelId: string;
     seq: number;
+    at: number;
   } | null>(null);
   const claimedFocus = useRef(0);
   const claimFocus = useCallback((seq: number) => {
@@ -283,7 +285,11 @@ export function ChannelReorderProvider({
       // categories), which drops focus; the row takes it back once React
       // has committed it (useKeepFocusAfterMove).
       commit(channelId, target);
-      setFocusRequest((r) => ({ channelId, seq: (r?.seq ?? 0) + 1 }));
+      setFocusRequest((r) => ({
+        channelId,
+        seq: (r?.seq ?? 0) + 1,
+        at: performance.now(),
+      }));
     },
     [enabled, serverId, commit],
   );
@@ -327,10 +333,16 @@ export function useKeepFocusAfterMove(
 ) {
   const { focusRequest, claimFocus } = useChannelReorder();
   useLayoutEffect(() => {
+    if (!focusRequest || !row.current) return;
+    const requested = focusRequest.channelId === channelId;
+    const active = document.activeElement;
     if (
-      focusRequest?.channelId === channelId &&
-      row.current &&
-      claimFocus(focusRequest.seq)
+      shouldTakeFocus({
+        requested,
+        firstClaim: requested && claimFocus(focusRequest.seq),
+        focusLost: !active || active === document.body,
+        ageMs: performance.now() - focusRequest.at,
+      })
     ) {
       row.current.focus();
     }
