@@ -9,11 +9,12 @@ import {
 import { useEffect, useMemo } from 'react';
 import { useDisplayColor } from '../../hooks/useDisplayColor.ts';
 import { resolveDisplayName } from '../../hooks/useDisplayName.ts';
+import { ObjectMenu } from '../../menus/ObjectMenu.tsx';
 import { roleColorHex } from '../../utils/color.ts';
 import { Avatar } from '../shared/Avatar.tsx';
 import { PresenceDot } from '../shared/PresenceDot.tsx';
 import { UserProfileTrigger } from '../shared/UserProfileTrigger.tsx';
-import { MemberContextMenu } from './MemberContextMenu.tsx';
+import { UserMenu } from './UserMenu.tsx';
 
 const EMPTY_MEMBERS: never[] = [];
 const EMPTY_ROLES: never[] = [];
@@ -141,11 +142,7 @@ function MemberRow({
 }) {
   const displayColor = useDisplayColor(userId, serverId);
   return (
-    <MemberContextMenu
-      serverId={serverId}
-      userId={userId}
-      displayName={displayName}
-    >
+    <ObjectMenu body={UserMenu} props={{ userId, serverId }}>
       <UserProfileTrigger userId={userId} serverId={serverId}>
         <div className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1 hover:bg-bg-surface">
           <div className="relative">
@@ -164,6 +161,6 @@ function MemberRow({
           </span>
         </div>
       </UserProfileTrigger>
-    </MemberContextMenu>
+    </ObjectMenu>
   );
 }
