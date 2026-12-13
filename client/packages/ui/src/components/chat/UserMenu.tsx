@@ -22,7 +22,7 @@ import {
 } from '@meza/core';
 import { useEffect, useMemo, useState } from 'react';
 import { useDisplayName } from '../../hooks/useDisplayName.ts';
-import { MenuView } from '../../menus/MenuView.tsx';
+import { MenuView, type MenuViewProps } from '../../menus/MenuView.tsx';
 import { openMenuDialog } from '../../menus/menuDialogs.tsx';
 import { timeoutSeconds, userMenu } from '../../menus/user.ts';
 import { userServerFacts } from '../../menus/userFacts.ts';
@@ -69,7 +69,16 @@ function refreshFriends() {
 }
 
 /** A person's menu body, the same in every place they appear. */
-export function UserMenu({ userId, serverId, voice }: UserMenuProps) {
+export function UserMenu(props: UserMenuProps) {
+  return <MenuView {...useUserMenu(props)} />;
+}
+
+/** A person's entries and handlers, for a body that adds its own. */
+export function useUserMenu({
+  userId,
+  serverId,
+  voice,
+}: UserMenuProps): MenuViewProps {
   const viewerId = useAuthStore((s) => s.user?.id) ?? '';
   const displayName = useDisplayName(userId, serverId);
   const relationship = useFriendStore((s) => s.getRelationship(userId));
@@ -256,23 +265,20 @@ export function UserMenu({ userId, serverId, voice }: UserMenuProps) {
     }
   }
 
-  return (
-    <MenuView
-      entries={entries}
-      title={displayName}
-      onSelect={select}
-      onCheckedChange={(id, checked) => {
-        if (id.startsWith('role:')) toggleRole(id.slice(5), checked);
-        if (id === 'voice-mute')
-          useAudioSettingsStore.getState().setLocallyMuted(userId, checked);
-      }}
-      renderCustom={(id) =>
-        id === 'voice-volume' ? (
-          <VoiceVolume userId={userId} displayName={displayName} />
-        ) : null
-      }
-    />
-  );
+  return {
+    entries,
+    title: displayName,
+    onSelect: select,
+    onCheckedChange: (id, checked) => {
+      if (id.startsWith('role:')) toggleRole(id.slice(5), checked);
+      if (id === 'voice-mute')
+        useAudioSettingsStore.getState().setLocallyMuted(userId, checked);
+    },
+    renderCustom: (id) =>
+      id === 'voice-volume' ? (
+        <VoiceVolume userId={userId} displayName={displayName} />
+      ) : null,
+  };
 }
 
 /** This device's volume for one person, 0–200%. */
