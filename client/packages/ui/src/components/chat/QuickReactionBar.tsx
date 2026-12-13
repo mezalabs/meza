@@ -8,7 +8,7 @@ import { CopyIcon, DotsThreeIcon, PlusIcon } from '@phosphor-icons/react';
 import { memo, useCallback, useEffect, useRef } from 'react';
 import { TwemojiImg } from '../shared/TwemojiImg.tsx';
 
-const QUICK_EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
+export const QUICK_EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
 
 interface QuickReactionBarProps {
   messageId: string;

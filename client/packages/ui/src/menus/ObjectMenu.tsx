@@ -112,6 +112,7 @@ export function MoreMenu<P extends object>({
   label,
   className = 'flex h-7 w-7 items-center justify-center rounded text-text-subtle hover:bg-bg-surface hover:text-text',
   icon,
+  onOpenChange,
 }: {
   body: MenuBody<P>;
   props: P;
@@ -119,10 +120,18 @@ export function MoreMenu<P extends object>({
   label: string;
   className?: string;
   icon?: ReactNode;
+  onOpenChange?: (open: boolean) => void;
 }) {
   const touch = useCoarsePointer();
-  const [open, setOpen] = useState(false);
-  const close = useCallback(() => setOpen(false), []);
+  const [open, setOpenState] = useState(false);
+  const setOpen = useCallback(
+    (o: boolean) => {
+      setOpenState(o);
+      onOpenChange?.(o);
+    },
+    [onOpenChange],
+  );
+  const close = useCallback(() => setOpen(false), [setOpen]);
   const dropdown = useMemo(
     () => ({ surface: 'dropdown' as MenuSurface, close }),
     [close],
