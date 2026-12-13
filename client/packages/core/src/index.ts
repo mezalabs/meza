@@ -102,6 +102,7 @@ export {
   getWebhook,
   joinServer,
   kickMember,
+  leaveServer,
   listBans,
   listBlocks,
   listChannelGroups,
