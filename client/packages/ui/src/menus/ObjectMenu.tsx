@@ -61,6 +61,19 @@ export function ObjectMenu<P extends object>({
     [],
   );
 
+  // A disabled menu mounts no menu root or sheet: rows that pass `disabled`
+  // shouldn't pay for one. On touch it still keeps the browser's own
+  // long-press menu (the iOS callout) off the element, as an enabled one does.
+  if (disabled) {
+    if (!touch) return children;
+    return (
+      // biome-ignore lint/a11y/noStaticElementInteractions: a display:contents wrapper that only suppresses the browser's long-press menu
+      <div className="contents" onContextMenu={(e) => e.preventDefault()}>
+        {children}
+      </div>
+    );
+  }
+
   if (touch) {
     return (
       <>
@@ -88,9 +101,7 @@ export function ObjectMenu<P extends object>({
 
   return (
     <ContextMenu.Root onOpenChange={onOpenChange}>
-      <ContextMenu.Trigger asChild disabled={disabled}>
-        {children}
-      </ContextMenu.Trigger>
+      <ContextMenu.Trigger asChild>{children}</ContextMenu.Trigger>
       <ContextMenu.Portal>
         <ContextMenu.Content className={menuContentClass} collisionPadding={8}>
           <MenuSurfaceContext.Provider value={popup}>

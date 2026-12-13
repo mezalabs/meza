@@ -1,12 +1,9 @@
 import {
   type Attachment,
-  addReaction,
   getAppOrigin,
   getMediaURL,
   hasPermission,
-  memberStanding,
   Permissions,
-  removeReaction,
   setMemberRoles,
   useAuthStore,
   useInviteStore,
@@ -20,6 +17,8 @@ import * as Dialog from '@radix-ui/react-dialog';
 import type { ReactElement } from 'react';
 import { useCoarsePointer } from '../../hooks/useCoarsePointer.ts';
 import { resolveDisplayName } from '../../hooks/useDisplayName.ts';
+import { useViewerStanding } from '../../hooks/useViewerStanding.ts';
+import { copyText } from '../../menus/layout.ts';
 import { MenuView } from '../../menus/MenuView.tsx';
 import { openMenuDialog } from '../../menus/menuDialogs.tsx';
 import { type MenuBody, ObjectMenu } from '../../menus/ObjectMenu.tsx';
@@ -35,21 +34,20 @@ import { userServerFacts } from '../../menus/userFacts.ts';
 import { useContentWarningStore } from '../../stores/contentWarnings.ts';
 import { useDeveloperMode } from '../../stores/developerMode.ts';
 import { useImageViewerStore } from '../../stores/imageViewer.ts';
-import { useNavigationStore } from '../../stores/navigation.ts';
-import { openProfilePane, useTilingStore } from '../../stores/tiling.ts';
+import {
+  openProfilePane,
+  openServerSettingsPane,
+} from '../../stores/tiling.ts';
 import {
   decryptAttachmentBytes,
   downloadAttachment,
 } from '../../utils/attachmentFile.ts';
 import { roleColorHex } from '../../utils/color.ts';
+import { toggleReaction } from '../../utils/reactions.ts';
 import { ReactionsDialog } from './ReactionsDialog.tsx';
 import { UserMenu } from './UserMenu.tsx';
 
 const EMPTY: never[] = [];
-
-function copy(text: string) {
-  void navigator.clipboard?.writeText(text).catch(() => {});
-}
 
 /**
  * A menu on something inside a message, on desktop. On touch, holding a
@@ -92,7 +90,7 @@ export function LinkMenu({ href }: LinkMenuProps) {
           store.setPendingCode(invite.code);
         }
         if (id === 'open') window.open(href, '_blank', 'noopener,noreferrer');
-        if (id === 'copy-link') copy(href);
+        if (id === 'copy-link') copyText(href);
       }}
     />
   );
@@ -171,7 +169,7 @@ export function AttachmentMenu({
           case 'copy-image':
             return void copyImage(attachment, channelId);
           case 'copy-id':
-            return copy(attachment.id);
+            return copyText(attachment.id);
         }
       }}
     />
@@ -185,31 +183,6 @@ export interface ReactionMenuProps {
   channelId: string;
   messageId: string;
   serverId?: string;
-}
-
-/** Adds or removes the viewer's reaction, at once, undone if refused. */
-export function toggleReaction(
-  channelId: string,
-  messageId: string,
-  emoji: string,
-  mine: boolean,
-) {
-  const userId = useAuthStore.getState().user?.id;
-  if (!userId) return;
-  const store = useReactionStore.getState();
-  if (mine) {
-    store.removeReaction(messageId, emoji, userId, true);
-    removeReaction(channelId, messageId, emoji).catch(() =>
-      useReactionStore.getState().addReaction(messageId, emoji, userId, true),
-    );
-  } else {
-    store.addReaction(messageId, emoji, userId, true);
-    addReaction(channelId, messageId, emoji).catch(() =>
-      useReactionStore
-        .getState()
-        .removeReaction(messageId, emoji, userId, true),
-    );
-  }
 }
 
 export function ReactionMenu({
@@ -255,8 +228,8 @@ export function EmojiMenu({ emojiId, name }: EmojiMenuProps) {
       entries={emojiMenu({ devMode })}
       title={`:${name}:`}
       onSelect={(id) => {
-        if (id === 'copy-name') copy(`:${name}:`);
-        if (id === 'copy-id') copy(emojiId);
+        if (id === 'copy-name') copyText(`:${name}:`);
+        if (id === 'copy-id') copyText(emojiId);
       }}
     />
   );
@@ -277,6 +250,7 @@ export function RoleMenu({ roleId, serverId, memberId }: RoleMenuProps) {
   const ownerId = useServerStore((s) => s.servers[serverId]?.ownerId);
   const members = useMemberStore((s) => s.byServer[serverId] ?? EMPTY);
   const roles = useRoleStore((s) => s.byServer[serverId] ?? EMPTY);
+  const standing = useViewerStanding(serverId);
   const role = roles.find((r) => r.id === roleId);
   const viewer = members.find((m) => m.userId === viewerId);
   const target = memberId
@@ -284,14 +258,8 @@ export function RoleMenu({ roleId, serverId, memberId }: RoleMenuProps) {
     : undefined;
   if (!role) return null;
 
-  const standing = memberStanding({
-    serverId,
-    userId: viewerId,
-    ownerId,
-    roleIds: viewer?.roleIds ?? [],
-    roles,
-  });
   const canEdit =
+    !!standing &&
     hasPermission(standing.permissions, Permissions.MANAGE_ROLES) &&
     standing.position > role.position;
 
@@ -333,19 +301,12 @@ export function RoleMenu({ roleId, serverId, memberId }: RoleMenuProps) {
             onClose={close}
           />
         ));
-      case 'edit': {
-        useNavigationStore.getState().selectServer(serverId);
-        const tiling = useTilingStore.getState();
-        return tiling.setPaneContent(tiling.focusedPaneId, {
-          type: 'serverSettings',
-          serverId,
-          section: 'roles',
-        });
-      }
+      case 'edit':
+        return openServerSettingsPane(serverId, 'roles');
       case 'copy-name':
-        return copy(role.name);
+        return copyText(role.name);
       case 'copy-id':
-        return copy(roleId);
+        return copyText(roleId);
       case 'remove': {
         if (!target) return;
         const next = target.roleIds.filter(

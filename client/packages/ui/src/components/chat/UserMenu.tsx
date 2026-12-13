@@ -22,6 +22,7 @@ import {
 } from '@meza/core';
 import { useEffect, useMemo, useState } from 'react';
 import { useDisplayName } from '../../hooks/useDisplayName.ts';
+import { copyText } from '../../menus/layout.ts';
 import { MenuView, type MenuViewProps } from '../../menus/MenuView.tsx';
 import { openMenuDialog } from '../../menus/menuDialogs.tsx';
 import { timeoutSeconds, userMenu } from '../../menus/user.ts';
@@ -102,7 +103,9 @@ export function useUserMenu({
   // The gateway's member update is the confirmation: show its roles again.
   const targetRoleIds = target?.roleIds;
   useEffect(() => {
-    if (targetRoleIds) setPending(new Map());
+    // Keep the same Map when there's nothing to clear, so opening the menu
+    // doesn't render it twice.
+    if (targetRoleIds) setPending((p) => (p.size ? new Map() : p));
   }, [targetRoleIds]);
 
   const server = useMemo(() => {
@@ -219,7 +222,7 @@ export function useUserMenu({
       case 'unblock':
         return void unblockUser(userId).catch(() => {});
       case 'copy-id':
-        return void navigator.clipboard?.writeText(userId).catch(() => {});
+        return copyText(userId);
       case 'timeout-remove':
         if (serverId) void removeTimeout(serverId, userId).catch(() => {});
         return;

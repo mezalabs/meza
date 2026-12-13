@@ -4,9 +4,9 @@ import {
   usePinStore,
   useReactionStore,
 } from '@meza/core';
+import { copyText } from '../../menus/layout.ts';
 import { MenuView, useMenuSurface } from '../../menus/MenuView.tsx';
 import { messageMenu } from '../../menus/message.ts';
-import type { MenuSurface } from '../../menus/types.ts';
 import { useDeveloperMode } from '../../stores/developerMode.ts';
 import { TwemojiImg } from '../shared/TwemojiImg.tsx';
 import { QUICK_EMOJIS } from './QuickReactionBar.tsx';
@@ -54,10 +54,6 @@ export function MessageMenu(p: MessageMenuProps) {
     devMode,
   });
 
-  const copy = (value: string) => {
-    navigator.clipboard?.writeText(value).catch(() => {});
-  };
-
   return (
     <MenuView
       entries={entries}
@@ -77,17 +73,18 @@ export function MessageMenu(p: MessageMenuProps) {
           case 'unpin':
             return void unpinMessage(p.channelId, p.messageId).catch(() => {});
           case 'copy-text':
-            return copy(p.text);
+            return copyText(p.text);
           case 'copy-id':
-            return copy(p.messageId);
+            return copyText(p.messageId);
           case 'delete':
             return p.onDelete();
           case 'report':
             return p.onReport();
         }
       }}
-      renderCustom={(id, s: MenuSurface) =>
-        id === 'quick-reactions' && s !== 'sheet' ? (
+      // messageMenu only adds quick reactions off the sheet (see above).
+      renderCustom={(id) =>
+        id === 'quick-reactions' ? (
           <fieldset
             className="mb-1 flex items-center gap-0.5 border-0 border-b border-border px-1 pb-1"
             aria-label="Quick reactions"

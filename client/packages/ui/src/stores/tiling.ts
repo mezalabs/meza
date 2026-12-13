@@ -17,6 +17,7 @@ import { nanoid } from 'nanoid';
 import { create } from 'zustand';
 import { immer } from 'zustand/middleware/immer';
 import { useMobile } from '../hooks/useMobile.ts';
+import { useNavigationStore } from './navigation.ts';
 
 export const MAX_PANES = 8;
 const INITIAL_PANE_ID = 'initial';
@@ -312,6 +313,20 @@ export function useSimpleMode(): boolean {
  */
 export function openProfilePane(userId: string, editing?: boolean) {
   useTilingStore.getState().setOverlay({ type: 'profile', userId, editing });
+}
+
+/**
+ * Open a server's settings in the focused pane, optionally on one section,
+ * and select that server in the sidebar.
+ */
+export function openServerSettingsPane(serverId: string, section?: string) {
+  useNavigationStore.getState().selectServer(serverId);
+  const tiling = useTilingStore.getState();
+  tiling.setPaneContent(tiling.focusedPaneId, {
+    type: 'serverSettings',
+    serverId,
+    ...(section ? { section } : {}),
+  });
 }
 
 /**

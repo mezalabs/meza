@@ -1,7 +1,6 @@
 import type { Attachment, MessageState } from '@meza/core';
 import {
   ackMessage,
-  addReaction,
   backfillChannel,
   buildMessageContent,
   decryptAndUpdateMessages,
@@ -30,7 +29,6 @@ import {
   useMemberStore,
   useMessageStore,
   usePinStore,
-  useReactionStore,
   useReadStateStore,
   useRoleStore,
   useUsersStore,
@@ -71,6 +69,7 @@ import { useMobile } from '../../hooks/useMobile.ts';
 import { MenuSheet, MoreMenu, ObjectMenu } from '../../menus/ObjectMenu.tsx';
 import { useContentWarningStore } from '../../stores/contentWarnings.ts';
 import { openProfilePane } from '../../stores/tiling.ts';
+import { toggleReaction } from '../../utils/reactions.ts';
 import { ProfilePopoverCard } from '../profile/ProfilePopoverCard.tsx';
 import { Avatar } from '../shared/Avatar.tsx';
 import { MarkdownRenderer } from '../shared/MarkdownRenderer.tsx';
@@ -1327,18 +1326,9 @@ const MessageItem = memo(function MessageItem({
   const handleReactionSelect = useCallback(
     (emoji: string) => {
       setReactionPickerOpen(false);
-      if (!currentUserId) return;
-      useReactionStore
-        .getState()
-        .addReaction(msg.id, emoji, currentUserId, true);
-      addReaction(msg.channelId, msg.id, emoji).catch(() => {
-        useReactionStore
-          .getState()
-          // biome-ignore lint/style/noNonNullAssertion: guarded by early return above
-          .removeReaction(msg.id, emoji, currentUserId!, true);
-      });
+      toggleReaction(msg.channelId, msg.id, emoji, false);
     },
-    [msg.channelId, msg.id, currentUserId],
+    [msg.channelId, msg.id],
   );
 
   function cancelEdit() {
@@ -1720,10 +1710,13 @@ const MessageItem = memo(function MessageItem({
         />
       )}
 
-      {/* Mobile message actions bottom sheet */}
-      <MenuSheet open={mobileActionsOpen} onOpenChange={setMobileActionsOpen}>
-        <MessageMenu {...menuProps} />
-      </MenuSheet>
+      {/* Mobile message actions bottom sheet; mounted only while open, so a
+          long message list doesn't hold a closed dialog per row */}
+      {mobileActionsOpen && (
+        <MenuSheet open onOpenChange={setMobileActionsOpen}>
+          <MessageMenu {...menuProps} />
+        </MenuSheet>
+      )}
 
       {/* Mobile full emoji picker (bottom sheet style) */}
       {mobileEmojiPickerOpen && (

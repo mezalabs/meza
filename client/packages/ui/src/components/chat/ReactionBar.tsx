@@ -1,13 +1,9 @@
-import {
-  addReaction,
-  type ReactionState,
-  useAuthStore,
-  useReactionStore,
-} from '@meza/core';
+import { type ReactionState, useReactionStore } from '@meza/core';
 import * as Popover from '@radix-ui/react-popover';
 import { memo, useCallback, useState } from 'react';
 import { resolveDisplayName } from '../../hooks/useDisplayName.ts';
-import { InnerMenu, ReactionMenu, toggleReaction } from './ContentMenus.tsx';
+import { toggleReaction } from '../../utils/reactions.ts';
+import { InnerMenu, ReactionMenu } from './ContentMenus.tsx';
 import { EmojiDisplay } from './EmojiDisplay.tsx';
 import { EmojiPicker } from './EmojiPicker.tsx';
 
@@ -30,14 +26,7 @@ export const ReactionBar = memo(function ReactionBar({
   const handlePickerSelect = useCallback(
     (emoji: string) => {
       setPickerOpen(false);
-      const userId = useAuthStore.getState().user?.id;
-      if (!userId) return;
-      useReactionStore.getState().addReaction(messageId, emoji, userId, true);
-      addReaction(channelId, messageId, emoji).catch(() => {
-        useReactionStore
-          .getState()
-          .removeReaction(messageId, emoji, userId, true);
-      });
+      toggleReaction(channelId, messageId, emoji, false);
     },
     [channelId, messageId],
   );

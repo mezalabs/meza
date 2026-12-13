@@ -1,5 +1,4 @@
 import {
-  ALL_PERMISSIONS,
   assignableRoles,
   canModerate,
   canSetRoles,
@@ -59,15 +58,15 @@ export function userServerFacts({
     roles,
   });
 
+  // Nicknames are the one moderation check where @everyone counts: the server
+  // resolves them with it. The owner's standing already holds every bit.
   const everyone = roles.find((r) => r.id === serverId)?.permissions ?? 0n;
-  const resolved = actor.isOwner
-    ? ALL_PERMISSIONS
-    : actor.permissions | everyone;
+  const withEveryone = { ...actor, permissions: actor.permissions | everyone };
   const canNickname = self
-    ? hasPermission(resolved, Permissions.CHANGE_NICKNAME)
-    : hasPermission(resolved, Permissions.MANAGE_NICKNAMES) &&
-      !target.isOwner &&
-      actor.position > target.position;
+    ? hasPermission(withEveryone.permissions, Permissions.CHANGE_NICKNAME)
+    : canModerate(withEveryone, target, Permissions.MANAGE_NICKNAMES, {
+        self,
+      });
 
   let roleChoices: RoleChoice[] | null = null;
   if (canSetRoles(actor, target, { self })) {

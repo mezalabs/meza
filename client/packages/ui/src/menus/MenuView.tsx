@@ -8,7 +8,8 @@ import type { MenuEntry, MenuRow, MenuSurface } from './types.ts';
 
 export const menuContentClass =
   'z-50 min-w-[200px] max-w-[320px] rounded-lg bg-bg-elevated p-1 shadow-lg animate-scale-in';
-const itemClass = (danger?: boolean) =>
+/** A menu row's classes; exported for bodies that render their own Radix items. */
+export const itemClass = (danger?: boolean) =>
   `flex cursor-default items-center gap-2 rounded-md px-3 py-1.5 text-sm outline-none data-[disabled]:opacity-50 ${
     danger
       ? 'text-error data-[highlighted]:bg-error/10'
@@ -55,8 +56,8 @@ export function MenuView(props: MenuViewProps) {
   return <PopupRows {...props} rows={rows} surface={surface} />;
 }
 
-// Context and dropdown menus share Radix's menu core and part names.
-function parts(surface: MenuSurface) {
+/** Context and dropdown menus share Radix's menu core and part names. */
+export function parts(surface: MenuSurface) {
   return (
     surface === 'dropdown' ? DropdownMenu : ContextMenu
   ) as typeof ContextMenu;

@@ -46,3 +46,8 @@ export function copyIdEntry(devMode: boolean, label = 'Copy ID'): MenuEntry[] {
     ? [{ kind: 'action', id: 'copy-id', label, group: 'copy' }]
     : [];
 }
+
+/** Copy an entry's value to the clipboard; a menu has nowhere to show a failure. */
+export function copyText(text: string): void {
+  void navigator.clipboard?.writeText(text).catch(() => {});
+}

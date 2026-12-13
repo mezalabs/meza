@@ -1,7 +1,7 @@
 import {
   ChannelType,
+  hasAnyPermission,
   hasPermission,
-  memberStanding,
   moveChannel,
   type NotifyLevel,
   type NotifyScope,
@@ -12,17 +12,20 @@ import {
   useChannelGroupStore,
   useChannelStore,
   useFederationStore,
-  useMemberStore,
   useReadStateStore,
-  useRoleStore,
   useServerStore,
   useToastStore,
 } from '@meza/core';
-import * as ContextMenu from '@radix-ui/react-context-menu';
-import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { MenuView, useMenuSurface } from '../../menus/MenuView.tsx';
+import { useViewerStanding } from '../../hooks/useViewerStanding.ts';
+import { copyText } from '../../menus/layout.ts';
+import {
+  itemClass,
+  MenuView,
+  parts,
+  useMenuSurface,
+} from '../../menus/MenuView.tsx';
 import { openMenuDialog } from '../../menus/menuDialogs.tsx';
 import {
   categoryMenu,
@@ -34,10 +37,10 @@ import {
 } from '../../menus/sidebar.ts';
 import type { MenuSurface } from '../../menus/types.ts';
 import { useDeveloperMode } from '../../stores/developerMode.ts';
-import { useNavigationStore } from '../../stores/navigation.ts';
 import {
   openCategorySettingsPane,
   openChannelSettingsPane,
+  openServerSettingsPane,
   useSimpleMode,
   useTilingStore,
 } from '../../stores/tiling.ts';
@@ -65,32 +68,6 @@ import { InviteDialog } from './InviteDialog.tsx';
 import { DeleteCategoryDialog, LeaveServerDialog } from './SidebarDialogs.tsx';
 
 const EMPTY: never[] = [];
-
-/** The viewer's roles and permissions in a server, as the server reckons them. */
-function useStanding(serverId: string): Standing | undefined {
-  const viewerId = useAuthStore((s) => s.user?.id) ?? '';
-  const ownerId = useServerStore((s) => s.servers[serverId]?.ownerId);
-  const viewer = useMemberStore((s) =>
-    s.byServer[serverId]?.find((m) => m.userId === viewerId),
-  );
-  const roles = useRoleStore((s) => s.byServer[serverId] ?? EMPTY);
-  if (viewerId === ownerId)
-    return memberStanding({
-      serverId,
-      userId: viewerId,
-      ownerId,
-      roleIds: [],
-      roles,
-    });
-  if (!viewer) return undefined;
-  return memberStanding({
-    serverId,
-    userId: viewerId,
-    ownerId,
-    roleIds: viewer.roleIds,
-    roles,
-  });
-}
 
 const can = (s: Standing | undefined, perm: bigint) =>
   !!s && hasPermission(s.permissions, perm);
@@ -154,10 +131,6 @@ function useNotifications(
   return { facts, select };
 }
 
-function copy(text: string) {
-  void navigator.clipboard?.writeText(text).catch(() => {});
-}
-
 export interface ChannelMenuProps {
   channelId: string;
   serverId: string;
@@ -170,7 +143,7 @@ export function ChannelMenu({ channelId, serverId }: ChannelMenuProps) {
   );
   const groups = useChannelGroupStore((s) => s.byServer[serverId] ?? EMPTY);
   const federated = useFederationStore((s) => !!s.serverIndex[serverId]);
-  const standing = useStanding(serverId);
+  const standing = useViewerStanding(serverId);
   const devMode = useDeveloperMode((s) => s.enabled);
   const simpleMode = useSimpleMode();
   const { surface } = useMenuSurface();
@@ -246,7 +219,7 @@ export function ChannelMenu({ channelId, serverId }: ChannelMenuProps) {
           />
         ));
       case 'copy-id':
-        return copy(channelId);
+        return copyText(channelId);
       case 'delete':
         return openMenuDialog((close) => (
           <DeleteChannelDialog
@@ -285,9 +258,6 @@ const SPLITS: { label: string; split: HoveredSplit }[] = [
   { label: 'Split down', split: { direction: 'vertical', before: false } },
 ];
 
-const splitItemClass =
-  'flex cursor-default items-center gap-2 rounded-md px-3 py-1.5 text-sm text-text outline-none data-[highlighted]:bg-accent-subtle';
-
 /** Open the channel beside the focused pane, previewing where it goes. */
 function SplitItems({
   content,
@@ -297,15 +267,13 @@ function SplitItems({
   surface: MenuSurface;
 }) {
   const [hovered, setHovered] = useState<HoveredSplit | null>(null);
-  const M = (
-    surface === 'dropdown' ? DropdownMenu : ContextMenu
-  ) as typeof ContextMenu;
+  const M = parts(surface);
   return (
     <>
       {SPLITS.map(({ label, split }) => (
         <M.Item
           key={label}
-          className={splitItemClass}
+          className={itemClass()}
           onSelect={() =>
             useTilingStore
               .getState()
@@ -362,7 +330,7 @@ export function CategoryMenu({ groupId, serverId }: CategoryMenuProps) {
     s.byServer[serverId]?.find((g) => g.id === groupId),
   );
   const federated = useFederationStore((s) => !!s.serverIndex[serverId]);
-  const standing = useStanding(serverId);
+  const standing = useViewerStanding(serverId);
   const devMode = useDeveloperMode((s) => s.enabled);
   const notifications = useNotifications('category', groupId, 'category', {
     serverId,
@@ -393,7 +361,7 @@ export function CategoryMenu({ groupId, serverId }: CategoryMenuProps) {
       case 'settings':
         return openCategorySettingsPane(serverId, groupId);
       case 'copy-id':
-        return copy(groupId);
+        return copyText(groupId);
       case 'delete':
         return openMenuDialog((close) => (
           <DeleteCategoryDialog groupId={groupId} name={name} onClose={close} />
@@ -420,7 +388,7 @@ export function ServerMenu({ serverId }: ServerMenuProps) {
   const server = useServerStore((s) => s.servers[serverId]);
   const viewerId = useAuthStore((s) => s.user?.id);
   const federated = useFederationStore((s) => !!s.serverIndex[serverId]);
-  const standing = useStanding(serverId);
+  const standing = useViewerStanding(serverId);
   const devMode = useDeveloperMode((s) => s.enabled);
   const notifications = useNotifications('server', serverId, 'server');
   const name = server?.name ?? 'Server';
@@ -433,14 +401,16 @@ export function ServerMenu({ serverId }: ServerMenuProps) {
     canOpenSettings:
       !federated &&
       (isOwner ||
-        [
-          Permissions.MANAGE_SERVER,
-          Permissions.MANAGE_ROLES,
-          Permissions.MANAGE_CHANNELS,
-          Permissions.MANAGE_EMOJIS,
-          Permissions.BAN_MEMBERS,
-          Permissions.MANAGE_REPORTS,
-        ].some((p) => can(standing, p))),
+        (!!standing &&
+          hasAnyPermission(
+            standing.permissions,
+            Permissions.MANAGE_SERVER |
+              Permissions.MANAGE_ROLES |
+              Permissions.MANAGE_CHANNELS |
+              Permissions.MANAGE_EMOJIS |
+              Permissions.BAN_MEMBERS |
+              Permissions.MANAGE_REPORTS,
+          ))),
     isOwner,
     devMode,
   });
@@ -458,16 +428,10 @@ export function ServerMenu({ serverId }: ServerMenuProps) {
         ));
       case 'notification-settings':
         return useNotifyUi.getState().openServerDialog(serverId);
-      case 'settings': {
-        useNavigationStore.getState().selectServer(serverId);
-        const tiling = useTilingStore.getState();
-        return tiling.setPaneContent(tiling.focusedPaneId, {
-          type: 'serverSettings',
-          serverId,
-        });
-      }
+      case 'settings':
+        return openServerSettingsPane(serverId);
       case 'copy-id':
-        return copy(serverId);
+        return copyText(serverId);
       case 'leave':
         return openMenuDialog((close) => (
           <LeaveServerDialog
@@ -479,14 +443,7 @@ export function ServerMenu({ serverId }: ServerMenuProps) {
     }
   }
 
-  return (
-    <MenuView
-      entries={entries}
-      title={name}
-      onSelect={select}
-      onCheckedChange={(id) => select(id)}
-    />
-  );
+  return <MenuView entries={entries} title={name} onSelect={select} />;
 }
 
 export interface DmMenuProps {
@@ -521,7 +478,7 @@ function useConversation({ channelId, group }: DmMenuProps) {
     select(id: string) {
       if (notifications.select(id)) return;
       if (id === 'mark-read') markChannelRead(channelId);
-      if (id === 'copy-id') copy(channelId);
+      if (id === 'copy-id') copyText(channelId);
     },
   };
 }
