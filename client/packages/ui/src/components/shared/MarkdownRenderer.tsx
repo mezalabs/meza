@@ -14,6 +14,7 @@ import rehypeHighlight from 'rehype-highlight';
 import rehypeSanitize from 'rehype-sanitize';
 import remarkBreaks from 'remark-breaks';
 import remarkGfm from 'remark-gfm';
+import { EmojiMenu, InnerMenu, LinkMenu } from '../chat/ContentMenus.tsx';
 import { MentionBadge } from '../chat/MentionBadge.tsx';
 import { EMOJI_BASE_SIZE_PX } from './emojiConstants.ts';
 import { markdownListComponents } from './markdownListComponents.tsx';
@@ -132,27 +133,34 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
       // rel come after the spread so attributes from the message can't
       // override them.
       a: ({ href, children, ...props }: ComponentPropsWithoutRef<'a'>) => (
-        <a
-          {...props}
-          href={href}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="text-accent hover:underline"
-        >
-          {children}
-        </a>
+        <InnerMenu body={LinkMenu} props={{ href: href ?? '' }}>
+          <a
+            {...props}
+            href={href}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-accent hover:underline"
+          >
+            {children}
+          </a>
+        </InnerMenu>
       ),
 
       // Convert images to links (prevent tracking pixels, bypass media proxy)
       img: ({ alt, src }: ComponentPropsWithoutRef<'img'>) => (
-        <a
-          href={src}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="text-accent hover:underline"
+        <InnerMenu
+          body={LinkMenu}
+          props={{ href: typeof src === 'string' ? src : '' }}
         >
-          {alt || src}
-        </a>
+          <a
+            href={src}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-accent hover:underline"
+          >
+            {alt || src}
+          </a>
+        </InnerMenu>
       ),
 
       // Headings as styled divs (not semantic h1-h6 inside messages)
@@ -268,15 +276,17 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
           (retryCount > 0 ? `&_r=${retryCount}` : '');
         const size = EMOJI_BASE_SIZE_PX * emojiScale;
         return (
-          <img
-            src={url}
-            alt={`:${emojiName}:`}
-            title={`:${emojiName}:`}
-            className="inline-block align-text-bottom"
-            style={{ width: size, height: size }}
-            loading="lazy"
-            onError={() => handleEmojiError(emojiId)}
-          />
+          <InnerMenu body={EmojiMenu} props={{ emojiId, name: emojiName }}>
+            <img
+              src={url}
+              alt={`:${emojiName}:`}
+              title={`:${emojiName}:`}
+              className="inline-block align-text-bottom"
+              style={{ width: size, height: size }}
+              loading="lazy"
+              onError={() => handleEmojiError(emojiId)}
+            />
+          </InnerMenu>
         );
       },
       // Native Unicode emoji → Twemoji SVG

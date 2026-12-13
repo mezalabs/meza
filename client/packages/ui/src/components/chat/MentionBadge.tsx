@@ -3,6 +3,7 @@ import { useMemo } from 'react';
 import { useDisplayColor } from '../../hooks/useDisplayColor.ts';
 import { resolveDisplayName } from '../../hooks/useDisplayName.ts';
 import { roleColorHex } from '../../utils/color.ts';
+import { MentionMenu } from './ContentMenus.tsx';
 
 interface MentionBadgeProps {
   type: 'user' | 'role' | 'everyone';
@@ -61,21 +62,23 @@ export function MentionBadge({ type, userId, serverId }: MentionBadgeProps) {
     type === 'role' ? colorHex : type === 'user' ? userDisplayColor : undefined;
 
   return (
-    <span
-      className={`rounded px-0.5 cursor-pointer ${
-        isCurrentUser
-          ? 'bg-accent/25 text-accent font-medium'
-          : mentionColor
-            ? 'font-medium'
-            : 'bg-accent/15 text-accent'
-      }`}
-      style={
-        !isCurrentUser && mentionColor
-          ? { backgroundColor: `${mentionColor}20`, color: mentionColor }
-          : undefined
-      }
-    >
-      @{displayName}
-    </span>
+    <MentionMenu type={type} id={userId} serverId={serverId}>
+      <span
+        className={`rounded px-0.5 cursor-pointer ${
+          isCurrentUser
+            ? 'bg-accent/25 text-accent font-medium'
+            : mentionColor
+              ? 'font-medium'
+              : 'bg-accent/15 text-accent'
+        }`}
+        style={
+          !isCurrentUser && mentionColor
+            ? { backgroundColor: `${mentionColor}20`, color: mentionColor }
+            : undefined
+        }
+      >
+        @{displayName}
+      </span>
+    </MentionMenu>
   );
 }

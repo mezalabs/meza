@@ -10,6 +10,8 @@ interface ReactionsDialogProps {
   serverId?: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** The emoji whose people show first. */
+  initialEmoji?: string;
 }
 
 export function ReactionsDialog({
@@ -17,9 +19,12 @@ export function ReactionsDialog({
   serverId,
   open,
   onOpenChange,
+  initialEmoji,
 }: ReactionsDialogProps) {
   const groups = useReactionStore((s) => s.byMessage[messageId]);
-  const [selectedEmoji, setSelectedEmoji] = useState<string | null>(null);
+  const [selectedEmoji, setSelectedEmoji] = useState<string | null>(
+    initialEmoji ?? null,
+  );
 
   // Default to first emoji when dialog opens or selection is invalid
   const activeEmoji =

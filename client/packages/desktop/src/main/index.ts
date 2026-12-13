@@ -17,6 +17,7 @@ import {
   handleDeepLink,
   setupDeepLinks,
 } from './deeplink.js';
+import { installEditMenu } from './editMenu.js';
 import { registerIpcHandlers } from './ipc.js';
 import { installLinkGuard } from './linkGuard.js';
 import { createLinkPolicy } from './linkPolicy.js';
@@ -160,6 +161,8 @@ app.whenReady().then(() => {
       mediaUrls: [apiServerUrl(), startUrl],
     }),
   );
+  // Text fields get spelling suggestions and Cut / Copy / Paste.
+  installEditMenu();
 
   // Serve bundled web files under meza:// so they have a proper origin.
   // Uses direct fs.readFile instead of net.fetch(file://) to avoid the

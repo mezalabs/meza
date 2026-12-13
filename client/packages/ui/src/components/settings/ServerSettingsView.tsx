@@ -25,12 +25,18 @@ type SectionId = (typeof SERVER_SETTINGS_SECTIONS)[number]['id'];
 
 interface ServerSettingsViewProps {
   serverId: string;
+  /** The section to open on, such as "roles". */
+  section?: string;
 }
 
-export function ServerSettingsView({ serverId }: ServerSettingsViewProps) {
+export function ServerSettingsView({
+  serverId,
+  section,
+}: ServerSettingsViewProps) {
   const isMobile = useMobile();
+  const initial = SERVER_SETTINGS_SECTIONS.find((s) => s.id === section)?.id;
   const [activeSection, setActiveSection] = useState<SectionId | null>(
-    isMobile ? null : 'overview',
+    initial ?? (isMobile ? null : 'overview'),
   );
 
   const activeSectionLabel = SERVER_SETTINGS_SECTIONS.find(

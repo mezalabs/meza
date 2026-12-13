@@ -1,13 +1,13 @@
 import {
   addReaction,
   type ReactionState,
-  removeReaction,
   useAuthStore,
   useReactionStore,
 } from '@meza/core';
 import * as Popover from '@radix-ui/react-popover';
 import { memo, useCallback, useState } from 'react';
 import { resolveDisplayName } from '../../hooks/useDisplayName.ts';
+import { InnerMenu, ReactionMenu, toggleReaction } from './ContentMenus.tsx';
 import { EmojiDisplay } from './EmojiDisplay.tsx';
 import { EmojiPicker } from './EmojiPicker.tsx';
 
@@ -95,29 +95,10 @@ function ReactionPill({
   messageId: string;
   serverId?: string;
 }) {
-  const handleClick = useCallback(() => {
-    const userId = useAuthStore.getState().user?.id;
-    if (!userId) return;
-    if (group.me) {
-      useReactionStore
-        .getState()
-        .removeReaction(messageId, group.emoji, userId, true);
-      removeReaction(channelId, messageId, group.emoji).catch(() => {
-        useReactionStore
-          .getState()
-          .addReaction(messageId, group.emoji, userId, true);
-      });
-    } else {
-      useReactionStore
-        .getState()
-        .addReaction(messageId, group.emoji, userId, true);
-      addReaction(channelId, messageId, group.emoji).catch(() => {
-        useReactionStore
-          .getState()
-          .removeReaction(messageId, group.emoji, userId, true);
-      });
-    }
-  }, [channelId, messageId, group.emoji, group.me]);
+  const handleClick = useCallback(
+    () => toggleReaction(channelId, messageId, group.emoji, group.me),
+    [channelId, messageId, group.emoji, group.me],
+  );
 
   const tooltip =
     group.userIds.length <= 10
@@ -130,18 +111,23 @@ function ReactionPill({
           .join(', ')} and ${group.userIds.length - 10} others`;
 
   return (
-    <button
-      type="button"
-      onClick={handleClick}
-      title={tooltip}
-      className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs border transition-colors ${
-        group.me
-          ? 'bg-accent/10 border-accent/30 text-text hover:bg-accent/20'
-          : 'bg-bg-surface border-border text-text-muted hover:bg-bg-elevated'
-      }`}
+    <InnerMenu
+      body={ReactionMenu}
+      props={{ emoji: group.emoji, channelId, messageId, serverId }}
     >
-      <EmojiDisplay emoji={group.emoji} serverId={serverId} />
-      <span>{group.userIds.length}</span>
-    </button>
+      <button
+        type="button"
+        onClick={handleClick}
+        title={tooltip}
+        className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs border transition-colors ${
+          group.me
+            ? 'bg-accent/10 border-accent/30 text-text hover:bg-accent/20'
+            : 'bg-bg-surface border-border text-text-muted hover:bg-bg-elevated'
+        }`}
+      >
+        <EmojiDisplay emoji={group.emoji} serverId={serverId} />
+        <span>{group.userIds.length}</span>
+      </button>
+    </InnerMenu>
   );
 }
