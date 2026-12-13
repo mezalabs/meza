@@ -1865,8 +1865,9 @@ setKeyRecipientGuard(async (channelId) => {
     const res = await chatClient.listChannelMembers({ channelId });
     memberIds = new Set(res.members.map((m) => m.userId));
   } catch (err) {
-    // Not a channel member ourselves (an owner or administrator outside
-    // it): only the owner and administrators pass.
+    // Can't tell who the members are (rate limited, offline): fail safe,
+    // letting only the owner and administrators through. Members missed
+    // here get the key on their next key request.
     console.warn(`[E2EE] listChannelMembers failed for ${channelId}:`, err);
   }
   const roles = useRoleStore.getState().byServer[serverId] ?? [];

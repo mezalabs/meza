@@ -66,10 +66,11 @@ func (s *ChannelPermissionStore) FilterChannelAccess(ctx context.Context, channe
 // ListChannelAccessMembers returns, a page at a time, the users with channel
 // access and their signing public keys: who a channel key is wrapped for.
 // cursor is the last user_id of the previous page ("" for the first); limit
-// is capped at 1000.
+// is capped at 1001, so a caller serving pages of 1000 can ask for one more
+// row to learn whether another page follows.
 func (s *ChannelPermissionStore) ListChannelAccessMembers(ctx context.Context, channelID, cursor string, limit int) ([]MemberPublicKey, error) {
-	if limit <= 0 || limit > 1000 {
-		limit = 1000
+	if limit <= 0 || limit > 1001 {
+		limit = 1001
 	}
 	return s.channelAccess(ctx, channelID, accessQuery{cursor: cursor, limit: limit})
 }

@@ -145,12 +145,19 @@ test('Journey 3: Moderation & Privacy', async ({ browser }, testInfo) => {
       alicePage.evaluate(
         async ({ u, f, args }) => {
           const core = await import(/* @vite-ignore */ u);
-          const revive = (a: unknown) =>
-            typeof a === 'string' && a.startsWith('date:')
-              ? new Date(Number(a.slice(5)))
-              : typeof a === 'string' && a.startsWith('bigint:')
-                ? BigInt(a.slice(7))
-                : a;
+          // Dates and bigints don't survive evaluate(); revive them, nested too.
+          const revive = (a: unknown): unknown => {
+            if (typeof a === 'string' && a.startsWith('date:'))
+              return new Date(Number(a.slice(5)));
+            if (typeof a === 'string' && a.startsWith('bigint:'))
+              return BigInt(a.slice(7));
+            if (Array.isArray(a)) return a.map(revive);
+            if (a && typeof a === 'object')
+              return Object.fromEntries(
+                Object.entries(a).map(([k, v]) => [k, revive(v)]),
+              );
+            return a;
+          };
           const out = await core[f](...args.map(revive));
           return out === undefined
             ? null

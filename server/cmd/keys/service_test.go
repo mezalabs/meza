@@ -262,8 +262,8 @@ func (m *mockPermStore) ListChannelAccessMembers(_ context.Context, channelID, c
 		}
 	}
 
-	if limit <= 0 || limit > 1000 {
-		limit = 1000
+	if limit <= 0 || limit > 1001 { // as the store clamps
+		limit = 1001
 	}
 	if len(ids) > limit {
 		ids = ids[:limit]
@@ -1106,6 +1106,31 @@ func TestRotateChannelKey_ConcurrentRotation(t *testing.T) {
 // ---------------------------------------------------------------------------
 // ListMembersWithViewChannel tests
 // ---------------------------------------------------------------------------
+
+// A full page of 1000 says another page follows, so clients wrap the key for
+// everyone past the first 1000 too.
+func TestListMembersWithViewChannel_SecondPage(t *testing.T) {
+	env := setupTestEnv(t)
+	for i := range 1001 {
+		env.permStore.grantAccess("ch-1", fmt.Sprintf("user-%04d", i))
+	}
+	list := func(cursor string) *v1.ListMembersWithViewChannelResponse {
+		resp, err := env.client.ListMembersWithViewChannel(context.Background(),
+			testutil.AuthedRequest(t, "user-0000", &v1.ListMembersWithViewChannelRequest{ChannelId: "ch-1", Cursor: cursor}))
+		if err != nil {
+			t.Fatalf("ListMembersWithViewChannel: %v", err)
+		}
+		return resp.Msg
+	}
+	first := list("")
+	if len(first.Members) != 1000 || first.NextCursor == "" {
+		t.Fatalf("first page: %d members, cursor %q; want 1000 and a cursor", len(first.Members), first.NextCursor)
+	}
+	second := list(first.NextCursor)
+	if len(second.Members) != 1 || second.Members[0].UserId != "user-1000" || second.NextCursor != "" {
+		t.Fatalf("second page = %v, cursor %q; want only user-1000", second.Members, second.NextCursor)
+	}
+}
 
 func TestListMembersWithViewChannel_ReturnsMembers(t *testing.T) {
 	env := setupTestEnv(t)
