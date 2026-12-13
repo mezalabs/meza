@@ -520,6 +520,13 @@ export type {
   KeybindOverridesState,
 } from './store/keybindOverrides.ts';
 export { useKeybindOverridesStore } from './store/keybindOverrides.ts';
+export type { RoleLike, Standing } from './store/memberPermissions.ts';
+export {
+  assignableRoles,
+  canModerate,
+  canSetRoles,
+  memberStanding,
+} from './store/memberPermissions.ts';
 export type { MemberActions, MemberState } from './store/members.ts';
 export { useMemberStore } from './store/members.ts';
 export type { MessageActions, MessageState } from './store/messages.ts';

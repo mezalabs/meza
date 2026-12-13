@@ -73,6 +73,7 @@ import { useLongPress } from '../../hooks/useLongPress.ts';
 import { useMobile } from '../../hooks/useMobile.ts';
 import { useVoiceChannelParticipants } from '../../hooks/useVoiceChannelParticipants.ts';
 import { useVoiceConnection } from '../../hooks/useVoiceConnection.ts';
+import { MenuDialogHost } from '../../menus/menuDialogs.tsx';
 import { useNavigationStore } from '../../stores/navigation.ts';
 import {
   openCategorySettingsPane,
@@ -457,6 +458,7 @@ export function Sidebar({ style }: { style?: React.CSSProperties }) {
     >
       <ServerNotificationsDialog />
       <NotificationSheet />
+      <MenuDialogHost />
       {/* Two-column layout: server icons | channel list */}
       <div className="flex flex-1 min-h-0 overflow-hidden">
         {/* Server list */}
