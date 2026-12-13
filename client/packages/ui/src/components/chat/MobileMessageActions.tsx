@@ -1,12 +1,10 @@
 import { safeParseMessageText } from '@meza/core';
 import { memo, useEffect } from 'react';
+import type { MessageActions } from './messageActions.ts';
 
 interface MobileMessageActionsProps {
-  isOwn: boolean;
-  isSystem?: boolean;
+  actions: MessageActions;
   isPinned: boolean;
-  canPin: boolean;
-  canManageMessages: boolean;
   hasReactions: boolean;
   encryptedContent: Uint8Array;
   onClose: () => void;
@@ -25,11 +23,8 @@ interface MobileMessageActionsProps {
  * Triggered from the "..." button on the QuickReactionBar.
  */
 export const MobileMessageActions = memo(function MobileMessageActions({
-  isOwn,
-  isSystem = false,
+  actions,
   isPinned,
-  canPin,
-  canManageMessages,
   hasReactions,
   encryptedContent,
   onClose,
@@ -105,15 +100,13 @@ export const MobileMessageActions = memo(function MobileMessageActions({
               .writeText(safeParseMessageText(encryptedContent))
               .catch(() => {});
           })}
-          {canPin &&
+          {actions.canPin &&
             (isPinned
               ? action('Unpin Message', onUnpin)
               : action('Pin Message', onPin))}
-          {isOwn && action('Edit Message', onEdit)}
-          {(isOwn || canManageMessages) &&
-            action('Delete Message', onDelete, true)}
-          {!isOwn &&
-            !isSystem &&
+          {actions.canEdit && action('Edit Message', onEdit)}
+          {actions.canDelete && action('Delete Message', onDelete, true)}
+          {actions.canReport &&
             onReport &&
             action('Report Message', onReport, true)}
         </div>
