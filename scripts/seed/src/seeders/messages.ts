@@ -4,6 +4,7 @@ import {
   PURPOSE_MESSAGE,
   signMessage,
   encryptPayload,
+  type AttachmentMetaInput,
 } from '../lib/crypto.ts';
 import type { SeedConfig } from '../lib/config.ts';
 import { createChatClient } from '../lib/rpc.ts';
@@ -105,17 +106,65 @@ export function getDMConversations(dmChannels: {
   ];
 }
 
+export interface SendOptions {
+  attachments?: Array<{ attachmentId: string; meta: AttachmentMetaInput }>;
+  replyToId?: string;
+  mentionedUserIds?: string[];
+  mentionedRoleIds?: string[];
+}
+
+/**
+ * Sign, encrypt and send one message as `sender`, the way the client does:
+ * content → Ed25519 signature → AES-256-GCM over signature || content with
+ * the channel key (AAD: PURPOSE_MESSAGE, channel, key version).
+ * Returns the message ID.
+ */
+export async function sendEncrypted(
+  config: SeedConfig,
+  sender: SeededUser,
+  keyInfo: ChannelKeyInfo,
+  text: string,
+  opts: SendOptions = {},
+): Promise<string> {
+  const attachmentMeta = new Map(opts.attachments?.map((a) => [a.attachmentId, a.meta]));
+  const content = buildMessageContent(text, attachmentMeta);
+  const signature = signMessage(sender.identity.secretKey, content);
+
+  const payload = new Uint8Array(SIGNATURE_SIZE + content.length);
+  payload.set(signature, 0);
+  payload.set(content, SIGNATURE_SIZE);
+
+  const aad = buildContextAAD(PURPOSE_MESSAGE, keyInfo.channelId, keyInfo.version);
+  const encryptedContent = await encryptPayload(keyInfo.key, payload, aad);
+
+  // Send via ChatService — match the client's sendMessage call exactly
+  const chatClient = createChatClient(config, sender.accessToken);
+  const res = await chatClient.sendMessage({
+    channelId: keyInfo.channelId,
+    encryptedContent,
+    keyVersion: keyInfo.version,
+    nonce: crypto.randomUUID(),
+    attachmentIds: opts.attachments?.map((a) => a.attachmentId) ?? [],
+    replyToId: opts.replyToId,
+    mentionedUserIds: opts.mentionedUserIds ?? [],
+    mentionedRoleIds: opts.mentionedRoleIds ?? [],
+    mentionEveryone: false,
+  });
+  return res.messageId;
+}
+
 /**
  * Encrypt and send messages for a list of channel conversations.
- * Returns sent message IDs keyed by channelId for reaction seeding.
+ * Returns the sent message IDs, in script order, keyed by channel ID.
  */
 export async function seedMessages(
   config: SeedConfig,
   conversations: ChannelConversation[],
   users: Record<string, SeededUser>,
   channelKeys: Map<string, ChannelKeyInfo>,
-): Promise<void> {
+): Promise<Map<string, string[]>> {
   log('Sending messages...');
+  const sent = new Map<string, string[]>();
 
   for (const conv of conversations) {
     const keyInfo = channelKeys.get(conv.channelId);
@@ -125,40 +174,11 @@ export async function seedMessages(
 
     const sentMessageIds: string[] = [];
 
-    for (let i = 0; i < conv.messages.length; i++) {
-      const msg = conv.messages[i];
-      const sender = users[msg.sender];
-
-      // Build content → sign → encrypt
-      const content = buildMessageContent(msg.text);
-      const signature = signMessage(sender.identity.secretKey, content);
-
-      const payload = new Uint8Array(SIGNATURE_SIZE + content.length);
-      payload.set(signature, 0);
-      payload.set(content, SIGNATURE_SIZE);
-
-      const aad = buildContextAAD(PURPOSE_MESSAGE, conv.channelId, keyInfo.version);
-      const encryptedContent = await encryptPayload(keyInfo.key, payload, aad);
-
-      // Resolve reply-to
+    for (const msg of conv.messages) {
       const replyToId =
         msg.replyToIndex !== undefined ? sentMessageIds[msg.replyToIndex] : undefined;
-
-      // Send via ChatService — match the client's sendMessage call exactly
-      const chatClient = createChatClient(config, sender.accessToken);
-      const res = await chatClient.sendMessage({
-        channelId: conv.channelId,
-        encryptedContent,
-        keyVersion: keyInfo.version,
-        nonce: crypto.randomUUID(),
-        attachmentIds: [],
-        replyToId,
-        mentionedUserIds: [],
-        mentionedRoleIds: [],
-        mentionEveryone: false,
-      });
-
-      sentMessageIds.push(res.messageId);
+      const messageId = await sendEncrypted(config, users[msg.sender], keyInfo, msg.text, { replyToId });
+      sentMessageIds.push(messageId);
 
       // Add reactions if specified
       if (msg.reactions) {
@@ -167,13 +187,15 @@ export async function seedMessages(
           const reactorChat = createChatClient(config, reactor.accessToken);
           await reactorChat.addReaction({
             channelId: conv.channelId,
-            messageId: res.messageId,
+            messageId,
             emoji: reaction.emoji,
           });
         }
       }
     }
 
+    sent.set(conv.channelId, sentMessageIds);
     logIndent(`${conv.channelName} ... ${conv.messages.length} messages`);
   }
+  return sent;
 }

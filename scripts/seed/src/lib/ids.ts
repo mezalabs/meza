@@ -31,6 +31,9 @@ export const S1_CH_GENERAL = '01SEED000CH1GENERAL0000000'; // text, default
 export const S1_CH_RANDOM = '01SEED000CH1RANDOM00000000'; // text
 export const S1_CH_VOICE = '01SEED000CH1VOICE000000000'; // voice
 export const S1_CH_PRIVATE = '01SEED000CH1PRIVATE0000000'; // private text
+// Attachments of every preview type. Seeded as "files", then renamed to
+// "previews" through the API so the rename leaves a system message.
+export const S1_CH_PREVIEWS = '01SEED000CH1PREVIEWS000000'; // text
 
 // Channels (server 2)
 export const S2_CH_GENERAL = '01SEED000CH2GENERAL0000000'; // text, default
