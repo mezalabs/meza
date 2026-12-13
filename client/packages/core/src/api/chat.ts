@@ -12,6 +12,7 @@ import {
   ChannelType,
   type CustomEmoji,
   type DMChannel,
+  type Member,
   MessageSchema,
 } from '@meza/gen/meza/v1/models_pb.ts';
 import {
@@ -885,15 +886,24 @@ export async function setMemberRoles(
     useMemberStore
       .getState()
       .byServer[serverId]?.find((m) => m.userId === userId)?.roleIds ?? [];
+  let member: Member | undefined;
   try {
-    await chatClient.setMemberRoles({ serverId, userId, roleIds });
+    ({ member } = await chatClient.setMemberRoles({
+      serverId,
+      userId,
+      roleIds,
+    }));
   } catch (err) {
     throw new Error(mapChatError(err), { cause: err });
   }
+  // The key recipient guard reads roles from the store, so store the new ones
+  // now rather than waiting for the gateway's update.
+  if (member) useMemberStore.getState().updateMember(member);
   // A role added can grant ViewChannel; whoever makes the change hands the
   // member the keys (docs/ENCRYPTION.md, Key Distribution Model).
-  if (roleIds.some((id) => !before.includes(id)) && isSessionReady()) {
-    distributeKeysToMember(serverId, userId);
+  const added = roleIds.filter((id) => !before.includes(id));
+  if (added.length > 0 && isSessionReady()) {
+    distributeKeysToMember(serverId, userId, added);
   }
 }
 
@@ -1928,10 +1938,24 @@ function distributeKeysForServer(serverId: string): void {
  * server says they can now view. Called after roles are added to them.
  * Asking about another member needs ManageRoles, which the caller has just
  * used. Runs in the background; errors are logged, not thrown.
+ *
+ * ViewChannel ignores private channel membership, so private channels are
+ * skipped unless an added role grants Administrator: that is the only way a
+ * role opens a private channel (mayHoldPrivateChannelKey). Anyone else would
+ * be refused by the recipient guard and the server alike.
  */
-function distributeKeysToMember(serverId: string, userId: string): void {
+function distributeKeysToMember(
+  serverId: string,
+  userId: string,
+  addedRoleIds: string[],
+): void {
+  const grantsAdmin = (useRoleStore.getState().byServer[serverId] ?? []).some(
+    (r) =>
+      addedRoleIds.includes(r.id) &&
+      (r.permissions & Permissions.ADMINISTRATOR) !== 0n,
+  );
   const channelIds = (useChannelStore.getState().byServer[serverId] ?? [])
-    .filter((ch) => hasChannelKey(ch.id))
+    .filter((ch) => hasChannelKey(ch.id) && (grantsAdmin || !ch.isPrivate))
     .map((ch) => ch.id);
   if (channelIds.length === 0) return;
   (async () => {

@@ -1153,6 +1153,77 @@ describe('key distribution', () => {
     );
   });
 
+  it('skips private channels unless an added role grants Administrator', async () => {
+    const { setMemberRoles } = await import('./chat.ts');
+    member(['s1']);
+    useChannelStore.setState({
+      byServer: {
+        s1: [
+          ...channels(['open', '']),
+          { ...channels(['secret', ''])[0], isPrivate: true },
+        ],
+      },
+    } as never);
+    useRoleStore.setState({
+      byServer: {
+        s1: [
+          { id: 'mods', serverId: 's1', permissions: VIEW },
+          { id: 'admins', serverId: 's1', permissions: 1n << 3n },
+        ],
+      },
+    } as never);
+    vi.mocked(crypto.hasChannelKey).mockReturnValue(true);
+    // ViewChannel says yes everywhere, as it does through an override.
+    mockClient.getEffectivePermissions.mockResolvedValue({
+      permissions: VIEW,
+    });
+    mockClient.setMemberRoles.mockResolvedValue({});
+
+    await setMemberRoles('s1', 'u1', ['s1', 'mods']);
+
+    await vi.waitFor(() =>
+      expect(crypto.distributeKeyToMember).toHaveBeenCalledWith(
+        'open',
+        'u1',
+        new Uint8Array([1]),
+      ),
+    );
+    expect(crypto.distributeKeyToMember).toHaveBeenCalledTimes(1);
+    expect(mockClient.getEffectivePermissions).not.toHaveBeenCalledWith(
+      expect.objectContaining({ channelId: 'secret' }),
+    );
+
+    vi.mocked(crypto.distributeKeyToMember).mockClear();
+    member(['s1', 'mods']);
+    const updated = {
+      userId: 'u1',
+      serverId: 's1',
+      roleIds: ['mods', 'admins'],
+    };
+    mockClient.setMemberRoles.mockResolvedValue({ member: updated });
+
+    await setMemberRoles('s1', 'u1', ['mods', 'admins']);
+
+    // The store has the new roles before any key is handed out, for the
+    // recipient guard.
+    expect(useMemberStore.getState().byServer.s1?.[0]?.roleIds).toEqual([
+      'mods',
+      'admins',
+    ]);
+    await vi.waitFor(() =>
+      expect(crypto.distributeKeyToMember).toHaveBeenCalledWith(
+        'secret',
+        'u1',
+        new Uint8Array([1]),
+      ),
+    );
+    expect(crypto.distributeKeyToMember).toHaveBeenCalledWith(
+      'open',
+      'u1',
+      new Uint8Array([1]),
+    );
+  });
+
   it('hands out nothing when roles are only removed', async () => {
     const { setMemberRoles } = await import('./chat.ts');
     member(['mods', 'helpers']);
