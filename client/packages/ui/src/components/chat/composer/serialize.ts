@@ -1,4 +1,8 @@
-import type { Node as ProseMirrorNode, Schema } from 'prosemirror-model';
+import type {
+  Fragment,
+  Node as ProseMirrorNode,
+  Schema,
+} from 'prosemirror-model';
 import type {
   ChannelLinkAttrs,
   CustomEmojiAttrs,
@@ -33,46 +37,67 @@ const TOKEN_RE =
 /*  serializeDoc                                                      */
 /* ------------------------------------------------------------------ */
 
+/** One inline node in the wire format; `null` for a node that isn't inline. */
+function inlineText(node: ProseMirrorNode): string | null {
+  if (node.isText) return node.text ?? '';
+  switch (node.type.name) {
+    case 'mention': {
+      const { id, type } = node.attrs as MentionAttrs;
+      if (type === 'everyone') return '@everyone';
+      if (type === 'role') return `<@&${id}>`;
+      return `<@${id}>`;
+    }
+    case 'customEmoji': {
+      const { id, name, animated } = node.attrs as CustomEmojiAttrs;
+      return animated ? `<a:${name}:${id}>` : `<:${name}:${id}>`;
+    }
+    case 'channelLink': {
+      const { id } = node.attrs as ChannelLinkAttrs;
+      return `<#${id}>`;
+    }
+    default:
+      return null;
+  }
+}
+
+function paragraphText(para: ProseMirrorNode): string {
+  let text = '';
+  para.descendants((node) => {
+    const t = inlineText(node);
+    if (t === null) return true;
+    text += t;
+    return false;
+  });
+  return text;
+}
+
 export function serializeDoc(doc: ProseMirrorNode): string {
   const paragraphs: string[] = [];
-
   for (let i = 0; i < doc.childCount; i++) {
-    const para = doc.child(i);
-    let text = '';
-
-    para.descendants((node) => {
-      if (node.isText) {
-        text += node.text;
-        return false;
-      }
-
-      switch (node.type.name) {
-        case 'mention': {
-          const { id, type } = node.attrs as MentionAttrs;
-          if (type === 'everyone') text += '@everyone';
-          else if (type === 'role') text += `<@&${id}>`;
-          else text += `<@${id}>`;
-          return false;
-        }
-        case 'customEmoji': {
-          const { id, name, animated } = node.attrs as CustomEmojiAttrs;
-          text += animated ? `<a:${name}:${id}>` : `<:${name}:${id}>`;
-          return false;
-        }
-        case 'channelLink': {
-          const { id } = node.attrs as ChannelLinkAttrs;
-          text += `<#${id}>`;
-          return false;
-        }
-        default:
-          return true;
-      }
-    });
-
-    paragraphs.push(text);
+    paragraphs.push(paragraphText(doc.child(i)));
   }
-
   return paragraphs.join('\n');
+}
+
+/**
+ * A fragment in the wire format, one line per paragraph. A slice of the
+ * composer holds paragraphs, or bare inline nodes when a single mention or
+ * emoji is selected.
+ */
+export function serializeFragment(fragment: Fragment): string {
+  const lines: string[] = [];
+  let inline: string | null = null;
+  fragment.forEach((node) => {
+    if (node.isBlock) {
+      if (inline !== null) lines.push(inline);
+      inline = null;
+      lines.push(paragraphText(node));
+    } else {
+      inline = (inline ?? '') + (inlineText(node) ?? '');
+    }
+  });
+  if (inline !== null) lines.push(inline);
+  return lines.join('\n');
 }
 
 /* ------------------------------------------------------------------ */

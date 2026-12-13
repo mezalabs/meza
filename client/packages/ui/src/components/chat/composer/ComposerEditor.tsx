@@ -1,3 +1,4 @@
+import { useToastStore } from '@meza/core';
 import { useNodeViewFactory } from '@prosemirror-adapter/react';
 import { closeAutocomplete as closeAcPlugin } from 'prosemirror-autocomplete';
 import { baseKeymap } from 'prosemirror-commands';
@@ -13,6 +14,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { clipboardText, planPaste } from './clipboard.ts';
 import { ChannelLinkNodeView } from './nodeviews/ChannelLinkNodeView.tsx';
 import { CustomEmojiNodeView } from './nodeviews/CustomEmojiNodeView.tsx';
 import { MentionNodeView } from './nodeviews/MentionNodeView.tsx';
@@ -50,6 +52,14 @@ function maxLengthPlugin(): Plugin {
       return wireFormatLength(tr.doc) <= MAX_LENGTH;
     },
   });
+}
+
+/** The text of an HTML clipboard entry, parsed inert (no scripts, no loads). */
+function htmlText(html: string | undefined): string {
+  if (!html) return '';
+  return (
+    new DOMParser().parseFromString(html, 'text/html').body.textContent ?? ''
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -382,25 +392,30 @@ export const ComposerEditor = forwardRef<
       handlePaste(view, event) {
         // Always extract plain text — never allow HTML parseDOM path
         // SECURITY: prevents HTML paste injection of fake mention nodes
-        const text = event.clipboardData?.getData('text/plain');
-        if (!text) return false;
-        const fragment = deserializeText(text, composerSchema);
-        // Insert the parsed fragment content at the current selection
-        const { from, to } = view.state.selection;
-        const firstParagraph = fragment.firstChild;
-        if (firstParagraph) {
-          let tr = view.state.tr;
-          // For single paragraph, insert inline content
-          if (fragment.childCount === 1) {
-            tr = tr.replaceWith(from, to, firstParagraph.content);
-          } else {
-            // Multi-paragraph: insert all
-            tr = tr.replaceWith(from, to, fragment.content);
-          }
-          view.dispatch(tr.scrollIntoView());
+        const data = event.clipboardData;
+        // Some apps offer only HTML; take its text, never its markup.
+        const text =
+          data?.getData('text/plain') || htmlText(data?.getData('text/html'));
+        // Nothing as text (an image, a file): claim it all the same, so
+        // ProseMirror never falls back to parsing text/html.
+        if (!text) return true;
+        const plan = planPaste(view.state, text, MAX_LENGTH);
+        if (!plan.ok) {
+          // The length filter would drop it without a word; say why.
+          useToastStore
+            .getState()
+            .addToast(
+              `That paste is ${plan.overBy.toLocaleString()} characters over the ${MAX_LENGTH.toLocaleString()}-character limit.`,
+              'error',
+            );
+          return true;
         }
+        view.dispatch(plan.tr);
         return true; // Signal to ProseMirror that we handled the paste
       },
+      // One line per paragraph, mentions as wire tokens: what handlePaste
+      // reads back. ProseMirror's default doubles every line break.
+      clipboardTextSerializer: clipboardText,
       attributes: {
         class:
           'flex-1 resize-none rounded-none border-none bg-transparent text-text leading-[22px] focus:outline-none overflow-y-auto px-3 py-[18px]',

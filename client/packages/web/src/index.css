@@ -188,8 +188,10 @@ html {
 }
 
 /* On touch devices, suppress long-press text selection and the iOS callout
-   menu. Selection is re-enabled below for editable fields. */
-@media (pointer: coarse) {
+   menu. Selection is re-enabled below for editable fields. The same query
+   as useCoarsePointer: a touchscreen laptop with a mouse or touchpad gets
+   the desktop menus, so it keeps desktop text selection too. */
+@media (hover: none) and (pointer: coarse) {
   *,
   *::before,
   *::after {
@@ -198,9 +200,11 @@ html {
     -webkit-touch-callout: none;
   }
 
+  /* The editor's paragraphs too: `*` above reaches them. */
   input,
   textarea,
-  [contenteditable="true"] {
+  [contenteditable="true"],
+  [contenteditable="true"] * {
     -webkit-user-select: text;
     user-select: text;
   }

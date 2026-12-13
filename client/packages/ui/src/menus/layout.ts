@@ -1,3 +1,4 @@
+import { copyText as writeClipboard } from '../utils/clipboard.ts';
 import { MENU_GROUPS, type MenuEntry, type MenuRow } from './types.ts';
 
 const RANK = new Map(MENU_GROUPS.map((g, i) => [g, i]));
@@ -49,5 +50,5 @@ export function copyIdEntry(devMode: boolean, label = 'Copy ID'): MenuEntry[] {
 
 /** Copy an entry's value to the clipboard; a menu has nowhere to show a failure. */
 export function copyText(text: string): void {
-  void navigator.clipboard?.writeText(text).catch(() => {});
+  void writeClipboard(text);
 }
