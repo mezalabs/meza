@@ -12,6 +12,7 @@ import {
   setMemberRoles,
   timeoutMember,
   unblockUser,
+  useAudioSettingsStore,
   useAuthStore,
   useBlockStore,
   useFriendStore,
@@ -25,11 +26,13 @@ import { MenuView } from '../../menus/MenuView.tsx';
 import { openMenuDialog } from '../../menus/menuDialogs.tsx';
 import { timeoutSeconds, userMenu } from '../../menus/user.ts';
 import { userServerFacts } from '../../menus/userFacts.ts';
+import { voiceEntries } from '../../menus/voice.ts';
 import { useDeveloperMode } from '../../stores/developerMode.ts';
 import { useNavigationStore } from '../../stores/navigation.ts';
 import { openProfilePane, useTilingStore } from '../../stores/tiling.ts';
 import { roleColorHex } from '../../utils/color.ts';
 import { ReportModal } from '../shared/ReportModal.tsx';
+import { useWatchStream } from '../voice/StreamPreviewHoverCard.tsx';
 import { BanMemberDialog } from './BanMemberDialog.tsx';
 import { KickMemberDialog } from './KickMemberDialog.tsx';
 import { NicknameDialog } from './NicknameDialog.tsx';
@@ -40,6 +43,8 @@ export interface UserMenuProps {
   userId: string;
   /** The server the person is seen in; omit in DMs and friends. */
   serverId?: string;
+  /** Set where the person is shown in a voice channel. */
+  voice?: { channelId: string; channelName?: string; streaming: boolean };
 }
 
 /** Opens (or creates) the DM with a user and shows it in the focused pane. */
@@ -64,7 +69,7 @@ function refreshFriends() {
 }
 
 /** A person's menu body, the same in every place they appear. */
-export function UserMenu({ userId, serverId }: UserMenuProps) {
+export function UserMenu({ userId, serverId, voice }: UserMenuProps) {
   const viewerId = useAuthStore((s) => s.user?.id) ?? '';
   const displayName = useDisplayName(userId, serverId);
   const relationship = useFriendStore((s) => s.getRelationship(userId));
@@ -119,13 +124,28 @@ export function UserMenu({ userId, serverId }: UserMenuProps) {
     return facts;
   }, [serverId, ownerId, viewerId, viewer, target, userId, roles, pending]);
 
-  const entries = userMenu({
-    isSelf: userId === viewerId,
-    relationship,
-    isBlocked,
-    server,
-    devMode,
-  });
+  const locallyMuted = useAudioSettingsStore((s) => !!s.locallyMuted[userId]);
+  const watchStream = useWatchStream(
+    voice?.channelId ?? '',
+    voice?.channelName ?? voice?.channelId ?? '',
+  );
+
+  const entries = [
+    ...userMenu({
+      isSelf: userId === viewerId,
+      relationship,
+      isBlocked,
+      server,
+      devMode,
+    }),
+    ...(voice
+      ? voiceEntries({
+          isSelf: userId === viewerId,
+          streaming: voice.streaming,
+          locallyMuted,
+        })
+      : []),
+  ];
 
   function toggleRole(roleId: string, checked: boolean) {
     if (!serverId) return;
@@ -159,6 +179,8 @@ export function UserMenu({ userId, serverId }: UserMenuProps) {
       return;
     }
     switch (id) {
+      case 'watch-stream':
+        return void watchStream(userId).catch(() => {});
       case 'profile':
         return openProfilePane(userId);
       case 'message':
@@ -241,7 +263,50 @@ export function UserMenu({ userId, serverId }: UserMenuProps) {
       onSelect={select}
       onCheckedChange={(id, checked) => {
         if (id.startsWith('role:')) toggleRole(id.slice(5), checked);
+        if (id === 'voice-mute')
+          useAudioSettingsStore.getState().setLocallyMuted(userId, checked);
       }}
+      renderCustom={(id) =>
+        id === 'voice-volume' ? (
+          <VoiceVolume userId={userId} displayName={displayName} />
+        ) : null
+      }
     />
+  );
+}
+
+/** This device's volume for one person, 0–200%. */
+function VoiceVolume({
+  userId,
+  displayName,
+}: {
+  userId: string;
+  displayName: string;
+}) {
+  const volume = useAudioSettingsStore((s) => s.perUserVolumes[userId] ?? 1);
+  const percent = Math.round(volume * 100);
+  return (
+    <div className="px-3 py-1.5">
+      <div className="flex items-center justify-between text-xs text-text-muted">
+        <span>User Volume</span>
+        <span className="tabular-nums">{percent}%</span>
+      </div>
+      <input
+        type="range"
+        min={0}
+        max={200}
+        step={1}
+        value={percent}
+        onChange={(e) =>
+          useAudioSettingsStore
+            .getState()
+            .setPerUserVolume(userId, Number(e.target.value) / 100)
+        }
+        // Arrow keys move the slider, not the menu's highlight.
+        onKeyDown={(e) => e.stopPropagation()}
+        className="mt-1 w-full accent-accent"
+        aria-label={`Volume for ${displayName}`}
+      />
+    </div>
   );
 }

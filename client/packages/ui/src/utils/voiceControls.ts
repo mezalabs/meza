@@ -1,4 +1,5 @@
 import {
+  participantGain,
   useAudioSettingsStore,
   useVoiceParticipantsStore,
   useVoiceStore,
@@ -75,11 +76,10 @@ export function toggleDeafen(): boolean | null {
       roomRef.localParticipant.setMicrophoneEnabled(true).catch(() => {});
     }
     // Restore remote audio to per-user/global volumes
-    const { outputVolume, perUserVolumes } = useAudioSettingsStore.getState();
+    const audio = useAudioSettingsStore.getState();
     for (const p of roomRef.remoteParticipants.values()) {
-      const perUser = perUserVolumes[p.identity] ?? 1.0;
       try {
-        p.setVolume(outputVolume * perUser);
+        p.setVolume(participantGain(audio, p.identity, false));
       } catch {
         // GainNode may not be ready
       }

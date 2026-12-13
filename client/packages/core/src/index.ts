@@ -467,7 +467,10 @@ export type {
   AudioSettingsState,
   NoiseCancellationMode,
 } from './store/audioSettings.ts';
-export { useAudioSettingsStore } from './store/audioSettings.ts';
+export {
+  participantGain,
+  useAudioSettingsStore,
+} from './store/audioSettings.ts';
 export type {
   AuthActions,
   AuthState,
