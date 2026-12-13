@@ -70,9 +70,16 @@ export function ProfilePopoverCard({
           sideOffset={8}
           collisionPadding={16}
           // React events bubble out of the portal to the row that opened
-          // the card. Take its touches, so a long-press on the card doesn't
-          // open that row's menu behind it. A role's own menu claims first.
+          // the card, so a long-press or right-click on the card would open
+          // that row's menu behind it. A role's own menu handles them first.
+          // Touch screens: our long-press (ObjectMenu's sheet).
           onTouchStart={(e) => claimTouch(e.nativeEvent)}
+          // Desktop: stop at the card, leaving the browser's own menu.
+          onContextMenu={(e) => e.stopPropagation()}
+          // Desktop with a touchscreen or pen: Radix's long-press timer.
+          onPointerDown={(e) => {
+            if (e.pointerType !== 'mouse') e.stopPropagation();
+          }}
         >
           {open && (
             <ProfileCardContent
