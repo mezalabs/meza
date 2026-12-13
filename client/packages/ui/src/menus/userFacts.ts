@@ -1,11 +1,12 @@
 import {
-  assignableRoles,
   canModerate,
   canSetRoles,
   hasPermission,
   memberStanding,
   Permissions,
   type RoleLike,
+  roleAssignBlock,
+  unassignableHeldRole,
 } from '@meza/core';
 import type { RoleChoice, ServerFacts } from './user.ts';
 
@@ -70,24 +71,30 @@ export function userServerFacts({
 
   let roleChoices: RoleChoice[] | null = null;
   if (canSetRoles(actor, target, { self })) {
-    const allowed = new Set(
-      assignableRoles(actor, roles, serverId).map((r) => r.id),
-    );
+    // The server checks every role the target holds, not only the one being
+    // toggled: one they hold that the viewer couldn't assign blocks them all.
+    const blocker = unassignableHeldRole(actor, targetRoleIds, roles, serverId);
     const has = new Set(targetRoleIds);
     roleChoices = roles
       .filter((r) => r.id !== serverId)
       .sort((a, b) => b.position - a.position)
-      .map((r) => ({
-        id: r.id,
-        name: r.name,
-        color: r.color,
-        checked: has.has(r.id),
-        disabledReason: allowed.has(r.id)
-          ? undefined
-          : r.position >= actor.position
-            ? 'Above your highest role'
-            : "Grants permissions you don't have",
-      }));
+      .map((r) => {
+        const block = roleAssignBlock(actor, r);
+        return {
+          id: r.id,
+          name: r.name,
+          color: r.color,
+          checked: has.has(r.id),
+          disabledReason:
+            block === 'position'
+              ? 'Above your highest role'
+              : block === 'permissions'
+                ? "Grants permissions you don't have"
+                : blocker
+                  ? `They have ${blocker.name}, which you can't assign`
+                  : undefined,
+        };
+      });
   }
 
   return {

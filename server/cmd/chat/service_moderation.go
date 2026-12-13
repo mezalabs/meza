@@ -16,6 +16,7 @@ import (
 	"github.com/mezalabs/meza/internal/auth"
 	"github.com/mezalabs/meza/internal/models"
 	"github.com/mezalabs/meza/internal/permissions"
+	"github.com/mezalabs/meza/internal/store"
 	"github.com/mezalabs/meza/internal/subjects"
 )
 
@@ -288,9 +289,10 @@ func (s *chatService) SetMemberRoles(ctx context.Context, req *connect.Request[v
 		}
 	}
 
-	// Hierarchy — batch fetch roles; verify all exist and all are below caller.
+	// Hierarchy — batch fetch roles; verify all exist.
+	var roles []*models.Role
 	if len(dedupedRoleIDs) > 0 {
-		roles, err := s.roleStore.GetRolesByIDs(ctx, dedupedRoleIDs, req.Msg.ServerId)
+		roles, err = s.roleStore.GetRolesByIDs(ctx, dedupedRoleIDs, req.Msg.ServerId)
 		if err != nil {
 			slog.Error("getting roles by ids", "err", err, "server", req.Msg.ServerId)
 			return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
@@ -298,33 +300,52 @@ func (s *chatService) SetMemberRoles(ctx context.Context, req *connect.Request[v
 		if len(roles) != len(dedupedRoleIDs) {
 			return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("one or more role_ids are invalid"))
 		}
+	}
 
-		// Owner bypasses hierarchy and escalation checks (callerPos is math.MaxInt32).
-		if userID != srv.OwnerID {
-			for _, r := range roles {
-				if r.Position >= callerPos {
-					return nil, connect.NewError(connect.CodePermissionDenied, errors.New("cannot assign a role with equal or higher position"))
-				}
+	// Owner bypasses hierarchy and escalation checks (callerPos is math.MaxInt32).
+	// Everyone else may only touch a member whose every role, held now or
+	// requested, they could assign: below their highest role and granting
+	// nothing they lack. Checking the held roles too means a caller can't
+	// strip a role they couldn't have given by sending a set without it.
+	// client/packages/core/src/store/memberPermissions.ts mirrors this rule.
+	var expected []string // nil: the owner's change applies whatever is held
+	if userID != srv.OwnerID {
+		effectiveCallerPerms := callerPerms
+		if permissions.Has(callerPerms, permissions.Administrator) {
+			effectiveCallerPerms = permissions.AllPermissions
+		}
+		held, err := s.roleStore.GetMemberRoles(ctx, req.Msg.UserId, req.Msg.ServerId)
+		if err != nil {
+			slog.Error("getting member roles", "err", err, "user", req.Msg.UserId, "server", req.Msg.ServerId)
+			return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
+		}
+		expected = make([]string, 0, len(held))
+		for _, r := range held {
+			expected = append(expected, r.ID)
+			if r.Position >= callerPos || r.Permissions&^effectiveCallerPerms != 0 {
+				return nil, connect.NewError(connect.CodePermissionDenied, errors.New("member holds a role you cannot assign"))
 			}
-
-			// No-escalation — assigned permissions must be a subset of caller's permissions.
-			var assignedPerms int64
-			for _, r := range roles {
-				assignedPerms |= r.Permissions
+		}
+		for _, r := range roles {
+			if r.Position >= callerPos {
+				return nil, connect.NewError(connect.CodePermissionDenied, errors.New("cannot assign a role with equal or higher position"))
 			}
-			effectiveCallerPerms := callerPerms
-			if permissions.Has(callerPerms, permissions.Administrator) {
-				effectiveCallerPerms = permissions.AllPermissions
-			}
-			escalated := assignedPerms & ^effectiveCallerPerms
-			if escalated != 0 {
-				return nil, connect.NewError(connect.CodePermissionDenied, errors.New("cannot assign roles with permissions you do not have"))
-			}
+		}
+		// No-escalation — assigned permissions must be a subset of caller's permissions.
+		var assignedPerms int64
+		for _, r := range roles {
+			assignedPerms |= r.Permissions
+		}
+		if assignedPerms&^effectiveCallerPerms != 0 {
+			return nil, connect.NewError(connect.CodePermissionDenied, errors.New("cannot assign roles with permissions you do not have"))
 		}
 	}
 
 	// Mutation — set member roles.
-	if err := s.roleStore.SetMemberRoles(ctx, req.Msg.UserId, req.Msg.ServerId, dedupedRoleIDs); err != nil {
+	if err := s.roleStore.SetMemberRoles(ctx, req.Msg.UserId, req.Msg.ServerId, expected, dedupedRoleIDs); err != nil {
+		if errors.Is(err, store.ErrRolesChanged) {
+			return nil, connect.NewError(connect.CodeAborted, errors.New("member's roles changed; try again"))
+		}
 		slog.Error("setting member roles", "err", err, "user", req.Msg.UserId, "server", req.Msg.ServerId)
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}

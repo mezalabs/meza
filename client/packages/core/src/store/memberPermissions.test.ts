@@ -4,6 +4,8 @@ import {
   canModerate,
   canSetRoles,
   memberStanding,
+  roleAssignBlock,
+  unassignableHeldRole,
 } from './memberPermissions.ts';
 import { ALL_PERMISSIONS, Permissions as P } from './permissions.ts';
 
@@ -89,6 +91,37 @@ describe('assignableRoles', () => {
       'helper',
       'banner',
     ]);
+  });
+});
+
+describe('roleAssignBlock', () => {
+  const mod = as('m', ['mod']);
+  const role = (id: string) => {
+    const r = roles.find((x) => x.id === id);
+    if (!r) throw new Error(`no role ${id}`);
+    return r;
+  };
+  it('names why a role is out of reach', () => {
+    expect(roleAssignBlock(mod, role('helper'))).toBeUndefined();
+    expect(roleAssignBlock(mod, role('banner'))).toBe('permissions');
+    expect(roleAssignBlock(mod, role('mod'))).toBe('position');
+    expect(roleAssignBlock(as('owner', []), role('admin'))).toBeUndefined();
+  });
+});
+
+describe('unassignableHeldRole', () => {
+  const mod = as('m', ['mod']);
+  it('finds a held role the actor couldn’t assign, as the server checks the whole set', () => {
+    expect(unassignableHeldRole(mod, ['banner'], roles, S)?.id).toBe('banner');
+    expect(
+      unassignableHeldRole(mod, ['helper', 'admin', 'banner'], roles, S)?.id,
+    ).toBe('admin');
+  });
+  it('is undefined when every held role is assignable, @everyone aside', () => {
+    expect(unassignableHeldRole(mod, [S, 'helper'], roles, S)).toBeUndefined();
+    expect(
+      unassignableHeldRole(as('owner', []), ['admin'], roles, S),
+    ).toBeUndefined();
   });
 });
 

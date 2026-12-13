@@ -179,6 +179,36 @@ describe('userServerFacts', () => {
     ]);
   });
 
+  it('a target holding a role the viewer couldn’t assign: no role can change', () => {
+    // The server checks the whole new set, which keeps Pings in it.
+    const modNoMention = roles.map((r) =>
+      r.id === 'mod'
+        ? { ...r, permissions: P.KICK_MEMBERS | P.MANAGE_ROLES }
+        : r,
+    );
+    const f = facts(['mod'], ['pings'], { roles: modNoMention });
+    expect(f.roles?.map((r) => [r.id, r.checked, r.disabledReason])).toEqual([
+      ['admin', false, 'Above your highest role'],
+      ['mod', false, 'Above your highest role'],
+      ['helper', false, "They have Pings, which you can't assign"],
+      ['pings', true, "Grants permissions you don't have"],
+    ]);
+  });
+
+  it('a target holding a role above the viewer: no role can change', () => {
+    const f = facts(['helper', 'pings'], ['helper'], {
+      roles: roles.map((r) =>
+        r.id === 'pings'
+          ? { ...r, permissions: P.MANAGE_ROLES | P.MENTION_EVERYONE }
+          : r,
+      ),
+    });
+    // Viewer's highest is helper (2); the target holds helper too.
+    expect(f.roles?.find((r) => r.id === 'pings')?.disabledReason).toBe(
+      "They have Helper, which you can't assign",
+    );
+  });
+
   it('nobody moderates an equal or higher member', () => {
     const f = facts(['mod'], ['mod']);
     expect(f).toMatchObject({

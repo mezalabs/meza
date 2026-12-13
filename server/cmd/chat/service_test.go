@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"sort"
 	"sync"
 	"testing"
@@ -778,8 +779,17 @@ func (m *mockInviteStore) ListInvites(_ context.Context, serverID string) ([]*mo
 // mockRoleStore implements store.RoleStorer for testing.
 type mockRoleStore struct {
 	mu          sync.Mutex
-	roles       map[string]*models.Role              // roleID -> role
-	memberRoles map[string]map[string][]string        // serverID -> userID -> []roleID
+	roles       map[string]*models.Role        // roleID -> role
+	memberRoles map[string]map[string][]string // serverID -> userID -> []roleID
+	// beforeSetMemberRoles, when set, runs once inside the next SetMemberRoles
+	// before its check, standing in for a change that lands concurrently.
+	beforeSetMemberRoles func(serverID, userID string)
+}
+
+func sortedCopy(ids []string) []string {
+	out := slices.Clone(ids)
+	slices.Sort(out)
+	return out
 }
 
 func newMockRoleStore() *mockRoleStore {
@@ -874,9 +884,16 @@ func (s *mockRoleStore) GetRolesByIDs(_ context.Context, roleIDs []string, serve
 	return roles, nil
 }
 
-func (s *mockRoleStore) SetMemberRoles(_ context.Context, userID, serverID string, roleIDs []string) error {
+func (s *mockRoleStore) SetMemberRoles(_ context.Context, userID, serverID string, expected, roleIDs []string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.beforeSetMemberRoles != nil {
+		s.beforeSetMemberRoles(serverID, userID)
+		s.beforeSetMemberRoles = nil
+	}
+	if expected != nil && !slices.Equal(sortedCopy(s.memberRoles[serverID][userID]), sortedCopy(expected)) {
+		return store.ErrRolesChanged
+	}
 	if s.memberRoles[serverID] == nil {
 		s.memberRoles[serverID] = make(map[string][]string)
 	}
@@ -2760,6 +2777,92 @@ func TestSetMemberRolesEscalationBlocked(t *testing.T) {
 	}
 }
 
+// A member holding a role the caller couldn't assign is out of the caller's
+// reach entirely: adding an assignable role keeps the held one in the set, and
+// leaving it out of the set would strip it.
+func TestSetMemberRolesHeldUnassignableRoleBlocks(t *testing.T) {
+	cases := []struct {
+		name     string
+		heldRole models.Role
+		request  func(lowRoleID string) []string
+	}{
+		{
+			name:     "escalation role kept while adding",
+			heldRole: models.Role{Name: "Banner", Position: 2, Permissions: permissions.BanMembers},
+			request:  func(low string) []string { return []string{"HELD", low} },
+		},
+		{
+			name:     "escalation role stripped",
+			heldRole: models.Role{Name: "Banner", Position: 2, Permissions: permissions.BanMembers},
+			request:  func(string) []string { return nil },
+		},
+		{
+			name:     "higher role stripped",
+			heldRole: models.Role{Name: "Senior", Position: 20, Permissions: permissions.KickMembers},
+			request:  func(low string) []string { return []string{low} },
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			client, _, roleStore, serverID, ownerID, adminID, targetID, _, lowRoleID := setupUpdateMemberTest(t)
+			heldID := models.NewID()
+			held := tc.heldRole
+			held.ID = heldID
+			held.ServerID = serverID
+			roleStore.CreateRole(context.Background(), &held)
+			roleStore.assignRoles(serverID, targetID, []string{heldID})
+
+			ids := tc.request(lowRoleID)
+			for i, id := range ids {
+				if id == "HELD" {
+					ids[i] = heldID
+				}
+			}
+			_, err := client.SetMemberRoles(context.Background(), testutil.AuthedRequest(t, adminID, &v1.SetMemberRolesRequest{
+				ServerId: serverID,
+				UserId:   targetID,
+				RoleIds:  ids,
+			}))
+			if connect.CodeOf(err) != connect.CodePermissionDenied {
+				t.Fatalf("admin: err = %v, want PermissionDenied", err)
+			}
+
+			// The owner is not bound by it.
+			if _, err := client.SetMemberRoles(context.Background(), testutil.AuthedRequest(t, ownerID, &v1.SetMemberRolesRequest{
+				ServerId: serverID,
+				UserId:   targetID,
+				RoleIds:  ids,
+			})); err != nil {
+				t.Fatalf("owner: %v", err)
+			}
+		})
+	}
+}
+
+// A role given to the target after the caller's check, and before its write,
+// is not silently overwritten.
+func TestSetMemberRolesConcurrentChangeAborts(t *testing.T) {
+	client, _, roleStore, serverID, _, adminID, targetID, adminRoleID, lowRoleID := setupUpdateMemberTest(t)
+
+	roleStore.beforeSetMemberRoles = func(serverID, userID string) {
+		// The owner gives the target a role the admin couldn't assign.
+		roleStore.memberRoles[serverID][userID] = []string{adminRoleID}
+	}
+	roleStore.assignRoles(serverID, targetID, nil)
+
+	_, err := client.SetMemberRoles(context.Background(), testutil.AuthedRequest(t, adminID, &v1.SetMemberRolesRequest{
+		ServerId: serverID,
+		UserId:   targetID,
+		RoleIds:  []string{lowRoleID},
+	}))
+	if connect.CodeOf(err) != connect.CodeAborted {
+		t.Fatalf("err = %v, want Aborted", err)
+	}
+	if got := roleStore.memberRoles[serverID][targetID]; !slices.Equal(got, []string{adminRoleID}) {
+		t.Errorf("target roles = %v, want the concurrent change kept", got)
+	}
+}
+
 func TestSetMemberRolesInvalidRoleIDs(t *testing.T) {
 	client, _, _, serverID, ownerID, _, targetID, _, _ := setupUpdateMemberTest(t)
 
@@ -3174,8 +3277,8 @@ func TestGetMessagesMultipleCursors(t *testing.T) {
 	channelID, msgIDs := setupMessagesForAroundTests(t, client, chatStore, userID, 3)
 
 	tests := []struct {
-		name   string
-		req    *v1.GetMessagesRequest
+		name string
+		req  *v1.GetMessagesRequest
 	}{
 		{
 			name: "before+after",

@@ -5,10 +5,10 @@ import (
 	"errors"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/mezalabs/meza/internal/models"
 	"github.com/mezalabs/meza/internal/notifyprefs"
 	"github.com/mezalabs/meza/internal/permissions"
-	"github.com/jackc/pgx/v5"
 )
 
 // ErrNotFound is a sentinel error returned when a requested entity does not exist.
@@ -20,6 +20,10 @@ var ErrAlreadyExists = errors.New("already exists")
 // ErrInvalidTransition is a sentinel error returned when a state-machine
 // transition is rejected (e.g. resolving an already-resolved report).
 var ErrInvalidTransition = errors.New("invalid state transition")
+
+// ErrRolesChanged is returned by SetMemberRoles when the member's roles are no
+// longer the ones the caller checked its permission against.
+var ErrRolesChanged = errors.New("member roles changed")
 
 // UpdateUserParams holds parameters for updating a user's profile.
 type UpdateUserParams struct {
@@ -180,7 +184,10 @@ type RoleStorer interface {
 	DeleteRole(ctx context.Context, roleID string) error
 	ReorderRoles(ctx context.Context, serverID string, roleIDs []string, callerPosition int) ([]*models.Role, error)
 	GetMemberRoles(ctx context.Context, userID, serverID string) ([]*models.Role, error)
-	SetMemberRoles(ctx context.Context, userID, serverID string, roleIDs []string) error
+	// SetMemberRoles replaces the member's roles with roleIDs. When expected is
+	// non-nil, it first checks, under the member's row lock, that the member
+	// holds exactly those roles, and returns ErrRolesChanged if not.
+	SetMemberRoles(ctx context.Context, userID, serverID string, expected, roleIDs []string) error
 }
 
 // BlockStorer provides access to user block data in Postgres.

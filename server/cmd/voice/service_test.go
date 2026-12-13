@@ -291,7 +291,7 @@ func (m *mockRoleStore) UpdateRole(context.Context, string, *string, *int64, *in
 	panic("not implemented")
 }
 func (m *mockRoleStore) DeleteRole(context.Context, string) error { panic("not implemented") }
-func (m *mockRoleStore) SetMemberRoles(context.Context, string, string, []string) error {
+func (m *mockRoleStore) SetMemberRoles(context.Context, string, string, []string, []string) error {
 	panic("not implemented")
 }
 func (m *mockRoleStore) ReorderRoles(context.Context, string, []string, int) ([]*models.Role, error) {

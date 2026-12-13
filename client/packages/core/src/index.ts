@@ -530,6 +530,8 @@ export {
   canModerate,
   canSetRoles,
   memberStanding,
+  roleAssignBlock,
+  unassignableHeldRole,
 } from './store/memberPermissions.ts';
 export type { MemberActions, MemberState } from './store/members.ts';
 export { useMemberStore } from './store/members.ts';
