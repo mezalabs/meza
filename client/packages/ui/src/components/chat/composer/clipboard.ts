@@ -43,6 +43,48 @@ export function planPaste(
   return { ok: true, tr };
 }
 
+/** The file a paste too long for a message becomes. */
+export const PASTE_FILENAME = 'message.txt';
+
+export interface PasteContext {
+  /** The message's length limit, in wire-format characters. */
+  maxLength: number;
+  /** A file can be attached here: the main composer, with ATTACH_FILES and room. */
+  canAttach: boolean;
+  /** The largest attachment, in bytes. */
+  maxFileBytes: number;
+}
+
+export type PasteDecision =
+  /** It fits: insert it with this transaction. */
+  | { kind: 'insert'; tr: Transaction }
+  /** It doesn't fit: attach it as a text file, and leave the composer be. */
+  | { kind: 'attach'; filename: string; text: string }
+  /** It doesn't fit and can't be attached: say how far over it is. */
+  | { kind: 'too-long'; overBy: number };
+
+/**
+ * What a paste does. One that would take the message over the limit, with
+ * the text already there, becomes a text file when attaching is possible,
+ * the whole paste and nothing else: the composer's text stays as it was.
+ */
+export function decidePaste(
+  state: EditorState,
+  text: string,
+  ctx: PasteContext,
+): PasteDecision {
+  const plan = planPaste(state, text, ctx.maxLength);
+  if (plan.ok) return { kind: 'insert', tr: plan.tr };
+  if (ctx.canAttach && utf8Length(text) <= ctx.maxFileBytes) {
+    return { kind: 'attach', filename: PASTE_FILENAME, text };
+  }
+  return { kind: 'too-long', overBy: plan.overBy };
+}
+
+function utf8Length(text: string): number {
+  return new TextEncoder().encode(text).length;
+}
+
 /**
  * The plain text the composer puts on the clipboard: one line per paragraph,
  * mentions and emoji in the wire format that pasting turns back into them.

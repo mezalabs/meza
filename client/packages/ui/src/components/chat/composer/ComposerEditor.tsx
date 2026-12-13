@@ -14,7 +14,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { clipboardText, planPaste } from './clipboard.ts';
+import { clipboardText, decidePaste } from './clipboard.ts';
 import { ChannelLinkNodeView } from './nodeviews/ChannelLinkNodeView.tsx';
 import { CustomEmojiNodeView } from './nodeviews/CustomEmojiNodeView.tsx';
 import { MentionNodeView } from './nodeviews/MentionNodeView.tsx';
@@ -104,6 +104,14 @@ interface ComposerEditorProps {
   onSend: (wireText: string) => void | Promise<void>;
   onCancel?: () => void;
   onTyping?: () => void;
+  /** Files the paste produced: a paste too long for a message, as a text file. */
+  onFilesPasted?: (files: File[]) => void;
+  /**
+   * Set where a paste may become an attachment (the main composer, with
+   * ATTACH_FILES and room for one more file): the largest file, in bytes.
+   * Unset, an over-long paste is refused with a toast.
+   */
+  attachLimit?: number;
   placeholder?: string;
   channelId: string;
   autoFocus?: boolean;
@@ -137,6 +145,8 @@ export const ComposerEditor = forwardRef<
     onSend,
     onCancel,
     onTyping,
+    onFilesPasted,
+    attachLimit,
     placeholder = 'Type a message\u2026',
     channelId,
     autoFocus,
@@ -159,6 +169,10 @@ export const ComposerEditor = forwardRef<
   // Stable refs for callbacks to avoid stale closures in EditorView
   const onTypingRef = useRef(onTyping);
   onTypingRef.current = onTyping;
+  const onFilesPastedRef = useRef(onFilesPasted);
+  onFilesPastedRef.current = onFilesPasted;
+  const attachLimitRef = useRef(attachLimit);
+  attachLimitRef.current = attachLimit;
   const onCancelRef = useRef(onCancel);
   onCancelRef.current = onCancel;
   const onAutocompleteChangeRef = useRef(onAutocompleteChange);
@@ -399,18 +413,36 @@ export const ComposerEditor = forwardRef<
         // Nothing as text (an image, a file): claim it all the same, so
         // ProseMirror never falls back to parsing text/html.
         if (!text) return true;
-        const plan = planPaste(view.state, text, MAX_LENGTH);
-        if (!plan.ok) {
-          // The length filter would drop it without a word; say why.
-          useToastStore
-            .getState()
-            .addToast(
-              `That paste is ${plan.overBy.toLocaleString()} characters over the ${MAX_LENGTH.toLocaleString()}-character limit.`,
+        const attachBytes = attachLimitRef.current;
+        const onFiles = onFilesPastedRef.current;
+        const decision = decidePaste(view.state, text, {
+          maxLength: MAX_LENGTH,
+          canAttach: attachBytes !== undefined && !!onFiles,
+          maxFileBytes: attachBytes ?? 0,
+        });
+        const { addToast } = useToastStore.getState();
+        switch (decision.kind) {
+          case 'insert':
+            view.dispatch(decision.tr);
+            break;
+          case 'attach':
+            // The composer keeps its text; the paste goes up as a file,
+            // through the same upload as any other attachment.
+            onFiles?.([
+              new File([decision.text], decision.filename, {
+                type: 'text/plain',
+              }),
+            ]);
+            addToast(`Pasted text attached as ${decision.filename}.`, 'info');
+            break;
+          case 'too-long':
+            // The length filter would drop it without a word; say why.
+            addToast(
+              `That paste is ${decision.overBy.toLocaleString()} characters over the ${MAX_LENGTH.toLocaleString()}-character limit.`,
               'error',
             );
-          return true;
+            break;
         }
-        view.dispatch(plan.tr);
         return true; // Signal to ProseMirror that we handled the paste
       },
       // One line per paragraph, mentions as wire tokens: what handlePaste

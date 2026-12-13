@@ -2,6 +2,7 @@ import { EditorState, NodeSelection, TextSelection } from 'prosemirror-state';
 import { describe, expect, it } from 'vitest';
 import {
   clipboardText,
+  decidePaste,
   normalizeNewlines,
   pastedSlice,
   planPaste,
@@ -135,5 +136,66 @@ describe('pastedSlice', () => {
   it('is open at both ends', () => {
     const slice = pastedSlice('a\nb', composerSchema);
     expect([slice.openStart, slice.openEnd]).toEqual([1, 1]);
+  });
+});
+
+describe('decidePaste', () => {
+  const ctx = { maxLength: 10, canAttach: true, maxFileBytes: 1000 };
+
+  it('inserts a paste that fits', () => {
+    const d = decidePaste(stateWith('abc', 3), 'defg', ctx);
+    expect(d.kind).toBe('insert');
+    if (d.kind === 'insert') expect(serializeDoc(d.tr.doc)).toBe('abcdefg');
+  });
+
+  it('inserts a paste that lands exactly on the limit', () => {
+    expect(decidePaste(stateWith('abc', 3), 'x'.repeat(7), ctx).kind).toBe(
+      'insert',
+    );
+  });
+
+  it('attaches a paste longer than the limit as message.txt, verbatim', () => {
+    const text = 'line one\r\nline two that is long';
+    expect(decidePaste(stateWith('', 0), text, ctx)).toEqual({
+      kind: 'attach',
+      filename: 'message.txt',
+      text,
+    });
+  });
+
+  it('attaches a short paste that the existing text pushes over', () => {
+    const state = stateWith('12345678', 8);
+    const d = decidePaste(state, 'abcde', ctx);
+    expect(d).toEqual({
+      kind: 'attach',
+      filename: 'message.txt',
+      text: 'abcde',
+    });
+    // The decision changes nothing: the composer keeps its text.
+    expect(serializeDoc(state.doc)).toBe('12345678');
+  });
+
+  it('inserts when the paste replaces enough selected text to fit', () => {
+    const d = decidePaste(stateWith('12345678', 0, 8), 'x'.repeat(10), ctx);
+    expect(d.kind).toBe('insert');
+  });
+
+  it('keeps the over-limit toast where attaching is not possible', () => {
+    expect(
+      decidePaste(stateWith('abc', 3), 'x'.repeat(12), {
+        ...ctx,
+        canAttach: false,
+      }),
+    ).toEqual({ kind: 'too-long', overBy: 5 });
+  });
+
+  it('keeps the toast for a paste bigger than an attachment may be', () => {
+    // 12 characters, 24 bytes in UTF-8.
+    expect(
+      decidePaste(stateWith('', 0), 'éééééééééééé', {
+        ...ctx,
+        maxFileBytes: 20,
+      }),
+    ).toEqual({ kind: 'too-long', overBy: 2 });
   });
 });
