@@ -2,6 +2,7 @@ import {
   allPaneIds,
   type DropPosition,
   movePane as movePaneInTree,
+  onServerForgotten,
   type PaneContent,
   type PaneId,
   paneCount,
@@ -445,6 +446,40 @@ export function closeCategoryPanes(channelGroupId: string) {
       content.channelGroupId === channelGroupId,
   );
 }
+
+/**
+ * Close everything showing a server or one of its channels: panes, the
+ * overlay, and on mobile the slide-over with what's open over it. If the
+ * server was selected, go to DMs.
+ */
+export function closeServerScreens(
+  serverId: string,
+  channelIds: ReadonlySet<string>,
+) {
+  const belongs = (content: PaneContent) =>
+    ('serverId' in content && content.serverId === serverId) ||
+    ('channelId' in content &&
+      content.channelId !== undefined &&
+      channelIds.has(content.channelId));
+
+  const tiling = useTilingStore.getState();
+  tiling.closePanesMatching(belongs);
+  if (tiling.overlayContent && belongs(tiling.overlayContent))
+    tiling.closeOverlay();
+
+  const nav = useNavigationStore.getState();
+  if (nav.mobileActiveChannel && belongs(nav.mobileActiveChannel)) {
+    nav.closeMobileChannel();
+    // Members, pins, search and Space belong to that channel; user settings don't.
+    if (nav.mobileOverlay && nav.mobileOverlay !== 'settings')
+      nav.closeMobileOverlay();
+  }
+  if (nav.selectedServerId === serverId) nav.selectDMs();
+}
+
+// Leaving, being kicked or banned, and losing a federated server all end in
+// core's forgetServer.
+onServerForgotten(closeServerScreens);
 
 /**
  * Open a search pane. If a search pane already exists, focus it and

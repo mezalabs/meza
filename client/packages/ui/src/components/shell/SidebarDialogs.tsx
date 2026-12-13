@@ -1,8 +1,7 @@
-import { deleteChannelGroup, leaveServer, useChannelStore } from '@meza/core';
+import { deleteChannelGroup, leaveServer } from '@meza/core';
 import * as Dialog from '@radix-ui/react-dialog';
 import { type ReactNode, useState } from 'react';
-import { useNavigationStore } from '../../stores/navigation.ts';
-import { closeCategoryPanes, useTilingStore } from '../../stores/tiling.ts';
+import { closeCategoryPanes } from '../../stores/tiling.ts';
 
 /** A confirmation for something that can't be undone. */
 function DangerConfirm({
@@ -79,23 +78,9 @@ export function LeaveServerDialog({
   async function run() {
     setBusy(true);
     setFailure('');
-    // Leaving drops the server's channels from the store; note them first.
-    const channelIds = new Set(
-      (useChannelStore.getState().byServer[serverId] ?? []).map((c) => c.id),
-    );
     try {
+      // Closes the server's panes and overlays too (closeServerScreens).
       await leaveServer(serverId);
-      // Nothing of the server is left to show.
-      const tiling = useTilingStore.getState();
-      for (const [paneId, content] of Object.entries(tiling.panes)) {
-        if (
-          ('serverId' in content && content.serverId === serverId) ||
-          ('channelId' in content && channelIds.has(content.channelId ?? ''))
-        )
-          tiling.setPaneContent(paneId, { type: 'empty' });
-      }
-      if (useNavigationStore.getState().selectedServerId === serverId)
-        useNavigationStore.getState().selectDMs();
       onClose();
     } catch (err) {
       setFailure(

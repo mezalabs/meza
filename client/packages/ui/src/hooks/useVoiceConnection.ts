@@ -6,6 +6,7 @@ import {
   joinVoiceChannel,
   leaveVoiceChannel,
   mapVoiceError,
+  onServerForgotten,
   soundManager,
   useAuthStore,
   useNotificationSettingsStore,
@@ -144,6 +145,13 @@ export function voiceDisconnect() {
 }
 
 /** Stable hook — returns the same function references across renders. */
+// Leaving a server, or being removed from it, also ends a call in one of its
+// channels.
+onServerForgotten((_serverId, channelIds) => {
+  const { channelId } = useVoiceStore.getState();
+  if (channelId && channelIds.has(channelId)) voiceDisconnect();
+});
+
 export function useVoiceConnection() {
   return { connect: voiceConnect, disconnect: voiceDisconnect };
 }
