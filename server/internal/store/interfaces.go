@@ -5,10 +5,10 @@ import (
 	"errors"
 	"time"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/mezalabs/meza/internal/models"
 	"github.com/mezalabs/meza/internal/notifyprefs"
 	"github.com/mezalabs/meza/internal/permissions"
+	"github.com/jackc/pgx/v5"
 )
 
 // ErrNotFound is a sentinel error returned when a requested entity does not exist.
@@ -21,9 +21,22 @@ var ErrAlreadyExists = errors.New("already exists")
 // transition is rejected (e.g. resolving an already-resolved report).
 var ErrInvalidTransition = errors.New("invalid state transition")
 
-// ErrRolesChanged is returned by SetMemberRoles when the member's roles are no
-// longer the ones the caller checked its permission against.
-var ErrRolesChanged = errors.New("member roles changed")
+// ErrUnknownRole is returned by SetMemberRoles when a requested role is not
+// one of the server's roles.
+var ErrUnknownRole = errors.New("unknown role")
+
+// ErrRolesChanged is returned by SetMemberRoles when it loses a lock conflict
+// with a concurrent change; retrying is safe.
+var ErrRolesChanged = errors.New("roles changed concurrently")
+
+// RoleChange is what SetMemberRoles authorizes, read inside its transaction
+// with the server's roles and both members locked, so no role edit, reorder or
+// role assignment can land between the check and the write.
+type RoleChange struct {
+	Caller    []*models.Role // the caller's roles (@everyone is never among them)
+	Held      []*models.Role // the target's roles now
+	Requested []*models.Role // the target's roles after the change
+}
 
 // UpdateUserParams holds parameters for updating a user's profile.
 type UpdateUserParams struct {
@@ -184,10 +197,10 @@ type RoleStorer interface {
 	DeleteRole(ctx context.Context, roleID string) error
 	ReorderRoles(ctx context.Context, serverID string, roleIDs []string, callerPosition int) ([]*models.Role, error)
 	GetMemberRoles(ctx context.Context, userID, serverID string) ([]*models.Role, error)
-	// SetMemberRoles replaces the member's roles with roleIDs. When expected is
-	// non-nil, it first checks, under the member's row lock, that the member
-	// holds exactly those roles, and returns ErrRolesChanged if not.
-	SetMemberRoles(ctx context.Context, userID, serverID string, expected, roleIDs []string) error
+	// SetMemberRoles replaces userID's roles with roleIDs on behalf of
+	// callerID. A non-nil authorize runs inside the transaction, against the
+	// locked state; its error is returned as is and nothing is written.
+	SetMemberRoles(ctx context.Context, callerID, userID, serverID string, roleIDs []string, authorize func(RoleChange) error) error
 }
 
 // BlockStorer provides access to user block data in Postgres.

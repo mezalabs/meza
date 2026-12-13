@@ -260,8 +260,9 @@ func (s *chatService) SetMemberRoles(ctx context.Context, req *connect.Request[v
 		return nil, connect.NewError(connect.CodeNotFound, errors.New("user is not a member of this server"))
 	}
 
-	// Permission — require ManageRoles; returns callerPos, callerPerms.
-	callerPos, callerPerms, srv, permErr := s.requirePermission(ctx, userID, req.Msg.ServerId, permissions.ManageRoles)
+	// Permission — require ManageRoles. An early refusal; authorizeRoleChange
+	// checks it again under lock.
+	_, _, srv, permErr := s.requirePermission(ctx, userID, req.Msg.ServerId, permissions.ManageRoles)
 	if permErr != nil {
 		return nil, permErr
 	}
@@ -289,62 +290,25 @@ func (s *chatService) SetMemberRoles(ctx context.Context, req *connect.Request[v
 		}
 	}
 
-	// Hierarchy — batch fetch roles; verify all exist.
-	var roles []*models.Role
-	if len(dedupedRoleIDs) > 0 {
-		roles, err = s.roleStore.GetRolesByIDs(ctx, dedupedRoleIDs, req.Msg.ServerId)
-		if err != nil {
-			slog.Error("getting roles by ids", "err", err, "server", req.Msg.ServerId)
-			return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
-		}
-		if len(roles) != len(dedupedRoleIDs) {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("one or more role_ids are invalid"))
-		}
-	}
-
-	// Owner bypasses hierarchy and escalation checks (callerPos is math.MaxInt32).
-	// Everyone else may only touch a member whose every role, held now or
-	// requested, they could assign: below their highest role and granting
-	// nothing they lack. Checking the held roles too means a caller can't
-	// strip a role they couldn't have given by sending a set without it.
-	// client/packages/core/src/store/memberPermissions.ts mirrors this rule.
-	var expected []string // nil: the owner's change applies whatever is held
+	// Hierarchy and escalation are checked inside the store's transaction, on
+	// the roles as they are with the server's roles and both members locked,
+	// so a role edit, reorder or assignment can't land between check and write.
+	// The owner bypasses them.
+	var authorize func(store.RoleChange) error
 	if userID != srv.OwnerID {
-		effectiveCallerPerms := callerPerms
-		if permissions.Has(callerPerms, permissions.Administrator) {
-			effectiveCallerPerms = permissions.AllPermissions
-		}
-		held, err := s.roleStore.GetMemberRoles(ctx, req.Msg.UserId, req.Msg.ServerId)
-		if err != nil {
-			slog.Error("getting member roles", "err", err, "user", req.Msg.UserId, "server", req.Msg.ServerId)
-			return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
-		}
-		expected = make([]string, 0, len(held))
-		for _, r := range held {
-			expected = append(expected, r.ID)
-			if r.Position >= callerPos || r.Permissions&^effectiveCallerPerms != 0 {
-				return nil, connect.NewError(connect.CodePermissionDenied, errors.New("member holds a role you cannot assign"))
-			}
-		}
-		for _, r := range roles {
-			if r.Position >= callerPos {
-				return nil, connect.NewError(connect.CodePermissionDenied, errors.New("cannot assign a role with equal or higher position"))
-			}
-		}
-		// No-escalation — assigned permissions must be a subset of caller's permissions.
-		var assignedPerms int64
-		for _, r := range roles {
-			assignedPerms |= r.Permissions
-		}
-		if assignedPerms&^effectiveCallerPerms != 0 {
-			return nil, connect.NewError(connect.CodePermissionDenied, errors.New("cannot assign roles with permissions you do not have"))
-		}
+		authorize = authorizeRoleChange
 	}
-
-	// Mutation — set member roles.
-	if err := s.roleStore.SetMemberRoles(ctx, req.Msg.UserId, req.Msg.ServerId, expected, dedupedRoleIDs); err != nil {
-		if errors.Is(err, store.ErrRolesChanged) {
-			return nil, connect.NewError(connect.CodeAborted, errors.New("member's roles changed; try again"))
+	if err := s.roleStore.SetMemberRoles(ctx, userID, req.Msg.UserId, req.Msg.ServerId, dedupedRoleIDs, authorize); err != nil {
+		var cerr *connect.Error
+		switch {
+		case errors.As(err, &cerr):
+			return nil, cerr
+		case errors.Is(err, store.ErrUnknownRole):
+			return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("one or more role_ids are invalid"))
+		case errors.Is(err, store.ErrNotFound):
+			return nil, connect.NewError(connect.CodeNotFound, errors.New("user is not a member of this server"))
+		case errors.Is(err, store.ErrRolesChanged):
+			return nil, connect.NewError(connect.CodeAborted, errors.New("roles changed while saving; try again"))
 		}
 		slog.Error("setting member roles", "err", err, "user", req.Msg.UserId, "server", req.Msg.ServerId)
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
@@ -383,6 +347,45 @@ func (s *chatService) SetMemberRoles(ctx context.Context, req *connect.Request[v
 	return connect.NewResponse(&v1.SetMemberRolesResponse{
 		Member: memberProto,
 	}), nil
+}
+
+// authorizeRoleChange is SetMemberRoles' rule for everyone but the owner. The
+// caller needs Manage Roles, and may only touch a member whose every role,
+// held now or requested, they could assign: below their highest role and
+// granting nothing they lack. Checking the held roles too means a caller can't
+// strip a role they couldn't have given by sending a set without it.
+// client/packages/core/src/store/memberPermissions.ts mirrors this rule.
+func authorizeRoleChange(c store.RoleChange) error {
+	var callerPerms int64
+	var callerPos int
+	for _, r := range c.Caller {
+		callerPerms |= r.Permissions
+		if r.Position > callerPos {
+			callerPos = r.Position
+		}
+	}
+	if !permissions.Has(callerPerms, permissions.ManageRoles) {
+		return connect.NewError(connect.CodePermissionDenied, errors.New("missing permission"))
+	}
+	if permissions.Has(callerPerms, permissions.Administrator) {
+		callerPerms = permissions.AllPermissions
+	}
+	for _, r := range c.Held {
+		if r.Position >= callerPos || r.Permissions&^callerPerms != 0 {
+			return connect.NewError(connect.CodePermissionDenied, errors.New("member holds a role you cannot assign"))
+		}
+	}
+	for _, r := range c.Requested {
+		if r.Position >= callerPos {
+			return connect.NewError(connect.CodePermissionDenied, errors.New("cannot assign a role with equal or higher position"))
+		}
+	}
+	for _, r := range c.Requested {
+		if r.Permissions&^callerPerms != 0 {
+			return connect.NewError(connect.CodePermissionDenied, errors.New("cannot assign roles with permissions you do not have"))
+		}
+	}
+	return nil
 }
 
 func (s *chatService) KickMember(ctx context.Context, req *connect.Request[v1.KickMemberRequest]) (*connect.Response[v1.KickMemberResponse], error) {

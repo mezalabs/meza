@@ -3,46 +3,190 @@ package store
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
+	"time"
 
 	"github.com/mezalabs/meza/internal/models"
+	"github.com/mezalabs/meza/internal/permissions"
 )
 
-// SetMemberRoles refuses when the member's roles are no longer the ones the
-// caller checked, so a change that lands between the check and the write
-// isn't overwritten.
-func TestSetMemberRolesExpected(t *testing.T) {
+type roleHarness struct {
+	*fixture
+	roles                *RoleStore
+	caller, target       string
+	callerRole, low, mid string
+}
+
+func newRoleHarness(t *testing.T) *roleHarness {
+	t.Helper()
 	pool := newTestPool(t)
 	f := newFixture(t, pool)
-	roles := NewRoleStore(pool)
+	h := &roleHarness{
+		fixture: f, roles: NewRoleStore(pool),
+		caller: f.addMember(t, "caller"), target: f.addMember(t, "target"),
+		callerRole: models.NewID(), low: models.NewID(), mid: models.NewID(),
+	}
+	for _, r := range []struct {
+		id    string
+		pos   int
+		perms int64
+	}{
+		{h.low, 1, permissions.KickMembers},
+		{h.mid, 2, permissions.KickMembers},
+		{h.callerRole, 3, permissions.ManageRoles | permissions.KickMembers},
+	} {
+		f.exec(t, `INSERT INTO roles (id, server_id, name, position, permissions) VALUES ($1, $2, $1, $3, $4)`,
+			r.id, f.serverID, r.pos, r.perms)
+	}
+	f.exec(t, `INSERT INTO member_roles (user_id, server_id, role_id) VALUES ($1, $2, $3)`, h.caller, f.serverID, h.callerRole)
+	f.exec(t, `INSERT INTO member_roles (user_id, server_id, role_id) VALUES ($1, $2, $3)`, h.target, f.serverID, h.mid)
+	return h
+}
+
+func roleIDsOf(rs []*models.Role) []string {
+	out := make([]string, 0, len(rs))
+	for _, r := range rs {
+		out = append(out, r.ID)
+	}
+	slices.Sort(out)
+	return out
+}
+
+func sorted(s ...string) []string { slices.Sort(s); return s }
+
+func TestSetMemberRolesAuthorize(t *testing.T) {
+	h := newRoleHarness(t)
 	ctx := context.Background()
 
-	target := f.addMember(t, "target")
-	a, b := models.NewID(), models.NewID()
-	for i, id := range []string{a, b} {
-		f.exec(t, `INSERT INTO roles (id, server_id, name, position) VALUES ($1, $2, $3, $4)`, id, f.serverID, id, i+1)
+	var seen RoleChange
+	err := h.roles.SetMemberRoles(ctx, h.caller, h.target, h.serverID, []string{h.low, h.mid},
+		func(c RoleChange) error { seen = c; return nil })
+	if err != nil {
+		t.Fatalf("set: %v", err)
+	}
+	if got := roleIDsOf(seen.Caller); !slices.Equal(got, []string{h.callerRole}) {
+		t.Errorf("Caller = %v", got)
+	}
+	if got := roleIDsOf(seen.Held); !slices.Equal(got, []string{h.mid}) {
+		t.Errorf("Held = %v", got)
+	}
+	if got := roleIDsOf(seen.Requested); !slices.Equal(got, sorted(h.low, h.mid)) {
+		t.Errorf("Requested = %v", got)
 	}
 
-	// From no roles: nil skips the check, an empty set matches.
-	if err := roles.SetMemberRoles(ctx, target, f.serverID, []string{}, []string{a}); err != nil {
-		t.Fatalf("set from empty: %v", err)
+	// A refusal is returned as is, and nothing is written.
+	refused := errors.New("refused")
+	if err := h.roles.SetMemberRoles(ctx, h.caller, h.target, h.serverID, nil,
+		func(RoleChange) error { return refused }); err != refused {
+		t.Fatalf("refusal: err = %v", err)
 	}
-	// Stale: the caller thinks the member has none.
-	if err := roles.SetMemberRoles(ctx, target, f.serverID, []string{}, nil); !errors.Is(err, ErrRolesChanged) {
-		t.Fatalf("stale expected: err = %v, want ErrRolesChanged", err)
+	held, _ := h.roles.GetMemberRoles(ctx, h.target, h.serverID)
+	if got := roleIDsOf(held); !slices.Equal(got, sorted(h.low, h.mid)) {
+		t.Errorf("roles after refusal = %v", got)
 	}
-	// Current, in any order with duplicates.
-	if err := roles.SetMemberRoles(ctx, target, f.serverID, []string{a, a}, []string{b, a}); err != nil {
-		t.Fatalf("current expected: %v", err)
+
+	for name, roleIDs := range map[string][]string{
+		"unknown":   {"nope"},
+		"@everyone": {h.serverID},
+	} {
+		if err := h.roles.SetMemberRoles(ctx, h.caller, h.target, h.serverID, roleIDs, nil); !errors.Is(err, ErrUnknownRole) {
+			t.Errorf("%s: err = %v, want ErrUnknownRole", name, err)
+		}
 	}
-	if err := roles.SetMemberRoles(ctx, target, f.serverID, []string{a}, nil); !errors.Is(err, ErrRolesChanged) {
-		t.Fatalf("subset expected: err = %v, want ErrRolesChanged", err)
+	if err := h.roles.SetMemberRoles(ctx, h.caller, models.NewID(), h.serverID, nil, nil); !errors.Is(err, ErrNotFound) {
+		t.Errorf("non-member: err = %v, want ErrNotFound", err)
 	}
-	if err := roles.SetMemberRoles(ctx, target, f.serverID, nil, nil); err != nil {
-		t.Fatalf("unchecked: %v", err)
+}
+
+// While SetMemberRoles is between its check and its commit, role edits,
+// reorders and changes to the caller's own roles wait for it.
+func TestSetMemberRolesHoldsRolesStill(t *testing.T) {
+	h := newRoleHarness(t)
+	ctx := context.Background()
+	other := h.addMember(t, "other")
+
+	concurrent := map[string]func() error{
+		"UpdateRole": func() error {
+			p := permissions.BanMembers
+			_, err := h.roles.UpdateRole(ctx, h.low, nil, &p, nil, nil)
+			return err
+		},
+		"ReorderRoles": func() error {
+			_, err := h.roles.ReorderRoles(ctx, h.serverID, []string{h.mid, h.low}, 3)
+			return err
+		},
+		"SetMemberRoles on the caller": func() error {
+			return h.roles.SetMemberRoles(ctx, other, h.caller, h.serverID, nil, nil)
+		},
 	}
-	got, err := roles.GetMemberRoles(ctx, target, f.serverID)
-	if err != nil || len(got) != 0 {
-		t.Fatalf("roles after clear = %v, err %v", got, err)
+	for name, run := range concurrent {
+		t.Run(name, func(t *testing.T) {
+			done := make(chan error, 1)
+			err := h.roles.SetMemberRoles(ctx, h.caller, h.target, h.serverID, []string{h.low},
+				func(RoleChange) error {
+					go func() { done <- run() }()
+					select {
+					case err := <-done:
+						t.Errorf("%s finished while the check was in flight (err %v)", name, err)
+					case <-time.After(300 * time.Millisecond):
+					}
+					return nil
+				})
+			if err != nil {
+				t.Fatalf("set: %v", err)
+			}
+			select {
+			case err := <-done:
+				if err != nil {
+					t.Fatalf("%s after commit: %v", name, err)
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatalf("%s still blocked after commit", name)
+			}
+		})
+	}
+}
+
+// A role edit that is mid-transaction when SetMemberRoles starts is waited
+// for, and the check sees the edited role.
+func TestSetMemberRolesSeesCommittedRoleEdit(t *testing.T) {
+	h := newRoleHarness(t)
+	ctx := context.Background()
+
+	tx, err := h.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, `UPDATE roles SET permissions = $1, position = 5 WHERE id = $2`, permissions.BanMembers, h.low); err != nil {
+		t.Fatal(err)
+	}
+
+	type result struct {
+		seen *models.Role
+		err  error
+	}
+	out := make(chan result, 1)
+	go func() {
+		var r result
+		r.err = h.roles.SetMemberRoles(ctx, h.caller, h.target, h.serverID, []string{h.low},
+			func(c RoleChange) error { r.seen = c.Requested[0]; return nil })
+		out <- r
+	}()
+	select {
+	case r := <-out:
+		t.Fatalf("SetMemberRoles ran past an uncommitted role edit: %+v", r)
+	case <-time.After(300 * time.Millisecond):
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	r := <-out
+	if r.err != nil {
+		t.Fatalf("set: %v", r.err)
+	}
+	if r.seen.Permissions != permissions.BanMembers || r.seen.Position != 5 {
+		t.Errorf("check saw %+v, want the committed edit", r.seen)
 	}
 }
