@@ -25,6 +25,7 @@ import {
 import * as Popover from '@radix-ui/react-popover';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { useDisplayColor } from '../../hooks/useDisplayColor.ts';
+import { claimTouch } from '../../hooks/useLongPress.ts';
 import { useMobile } from '../../hooks/useMobile.ts';
 import { voiceConnect } from '../../hooks/useVoiceConnection.ts';
 import { ObjectMenu } from '../../menus/ObjectMenu.tsx';
@@ -68,6 +69,10 @@ export function ProfilePopoverCard({
           align="center"
           sideOffset={8}
           collisionPadding={16}
+          // React events bubble out of the portal to the row that opened
+          // the card. Take its touches, so a long-press on the card doesn't
+          // open that row's menu behind it. A role's own menu claims first.
+          onTouchStart={(e) => claimTouch(e.nativeEvent)}
         >
           {open && (
             <ProfileCardContent

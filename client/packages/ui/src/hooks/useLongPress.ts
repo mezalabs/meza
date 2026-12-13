@@ -6,6 +6,23 @@ const DEFAULT_MOVE_THRESHOLD = 10;
 interface UseLongPressOptions {
   delay?: number;
   moveThreshold?: number;
+  /** Neither starts a press nor claims the touch, so an outer one gets it. */
+  disabled?: boolean;
+}
+
+// Touches already taken by a long-press handler. React touch events bubble,
+// through portals too, so one inside another (a role inside a profile popover
+// inside a member row) would otherwise open both. The innermost claims it.
+const claimed = new WeakSet<object>();
+
+/**
+ * Claims `event` for the first long-press handler it reaches. `false` when an
+ * inner handler already did.
+ */
+export function claimTouch(event: object): boolean {
+  if (claimed.has(event)) return false;
+  claimed.add(event);
+  return true;
 }
 
 /**
@@ -15,6 +32,7 @@ interface UseLongPressOptions {
  * Triggers haptic feedback via navigator.vibrate on activation.
  *
  * Returns React touch event handlers to spread onto the target element.
+ * Nested handlers don't both fire: the innermost enabled one takes the touch.
  */
 export function useLongPress(
   onLongPress: (rect: DOMRect) => void,
@@ -22,6 +40,7 @@ export function useLongPress(
 ) {
   const delay = options?.delay ?? DEFAULT_DELAY;
   const moveThreshold = options?.moveThreshold ?? DEFAULT_MOVE_THRESHOLD;
+  const disabled = options?.disabled ?? false;
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const startRef = useRef({ x: 0, y: 0 });
   const firedRef = useRef(false);
@@ -35,10 +54,15 @@ export function useLongPress(
 
   const onTouchStart = useCallback(
     (e: React.TouchEvent) => {
+      // Reset first: a touch we skip mustn't inherit the last press's state,
+      // or its touchend would swallow the tap.
+      clear();
+      firedRef.current = false;
+      if (disabled) return;
       const touch = e.touches[0];
       if (!touch) return;
+      if (!claimTouch(e.nativeEvent)) return;
       startRef.current = { x: touch.clientX, y: touch.clientY };
-      firedRef.current = false;
 
       const target = e.currentTarget;
       timerRef.current = setTimeout(() => {
@@ -48,7 +72,7 @@ export function useLongPress(
         onLongPress(target.getBoundingClientRect());
       }, delay);
     },
-    [onLongPress, delay],
+    [onLongPress, delay, disabled, clear],
   );
 
   const onTouchMove = useCallback(
