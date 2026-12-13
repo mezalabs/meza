@@ -20,6 +20,7 @@ import {
   type SpokeConnectionStatus,
   useFederationStore,
 } from '../store/federation.ts';
+import { forgetServer } from '../store/forget-server.ts';
 import { useGatewayStore } from '../store/gateway.ts';
 import { useMemberStore } from '../store/members.ts';
 import { useMessageStore } from '../store/messages.ts';
@@ -250,10 +251,7 @@ export function cleanupSpoke(
     .getState()
     .removeSpoke(instanceUrl)
     .catch(() => {});
-  useServerStore.getState().removeServer(serverId);
-  useChannelStore.getState().removeServerChannels(serverId);
-  useRoleStore.getState().removeServerRoles(serverId);
-  useChannelGroupStore.getState().removeServerGroups(serverId);
+  forgetServer(serverId);
   if (reason) {
     console.info(`[SpokeGateway] Removed from ${instanceUrl}: ${reason}`);
   }

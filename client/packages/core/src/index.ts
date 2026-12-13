@@ -509,6 +509,7 @@ export type {
   SpokeConnectionStatus,
 } from './store/federation.ts';
 export { useFederationStore } from './store/federation.ts';
+export { onServerForgotten } from './store/forget-server.ts';
 export type { FriendActions, FriendState } from './store/friends.ts';
 export { useFriendStore } from './store/friends.ts';
 export type {

@@ -13,6 +13,7 @@ export interface MemberActions {
   addMember: (member: Member) => void;
   updateMember: (member: Member) => void;
   removeMember: (serverId: string, userId: string) => void;
+  removeServerMembers: (serverId: string) => void;
   stripRoleFromAll: (serverId: string, roleId: string) => void;
   setLoading: (loading: boolean) => void;
   setError: (error: string | null) => void;
@@ -62,6 +63,12 @@ export const useMemberStore = create<MemberState & MemberActions>()(
         if (idx !== -1) {
           list.splice(idx, 1);
         }
+      });
+    },
+
+    removeServerMembers: (serverId) => {
+      set((state) => {
+        delete state.byServer[serverId];
       });
     },
 
