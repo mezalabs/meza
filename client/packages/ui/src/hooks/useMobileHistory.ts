@@ -1,14 +1,53 @@
 import { useEffect, useRef } from 'react';
 import { useImageViewerStore } from '../stores/imageViewer.ts';
 import { mobileSpaceBack, useMobileSpaceStore } from '../stores/mobileSpace.ts';
-import { useNavigationStore } from '../stores/navigation.ts';
+import {
+  type NavigationState,
+  useNavigationStore,
+} from '../stores/navigation.ts';
+import {
+  createMobileHistorySync,
+  type MobileHistorySync,
+} from './mobileHistory.helpers.ts';
+
+/**
+ * History entries the open mobile layers own: one per layer, plus one per
+ * folder level of an open Space (each is one more Back press).
+ */
+function layerDepth(
+  nav: Pick<
+    NavigationState,
+    'mobileActiveChannel' | 'mobileVoiceFullscreen' | 'mobileOverlay'
+  >,
+  imageViewerOpen: boolean,
+  spaceDepth: number,
+): number {
+  return (
+    (nav.mobileActiveChannel ? 1 : 0) +
+    (nav.mobileVoiceFullscreen ? 1 : 0) +
+    (nav.mobileOverlay ? 1 : 0) +
+    (nav.mobileOverlay === 'space' ? spaceDepth : 0) +
+    (imageViewerOpen ? 1 : 0)
+  );
+}
+
+function currentLayerDepth(): number {
+  return layerDepth(
+    useNavigationStore.getState(),
+    useImageViewerStore.getState().open,
+    useMobileSpaceStore.getState().depth,
+  );
+}
 
 /**
  * Syncs mobile navigation state with the browser history stack.
- * Pushes synthetic history entries when navigating into channel view,
- * overlays, voice fullscreen, or image viewer. Listens for `popstate`
- * to dismiss them, making the Android back button and browser back
- * work correctly.
+ * Pushes a synthetic history entry for each layer opened (channel view,
+ * overlays, voice fullscreen, image viewer, each Space folder level) and listens for `popstate` to
+ * dismiss them, so the Android back button and browser back work.
+ *
+ * Layers closed from the UI (swipe-back, back arrows, voice disconnect) close
+ * through the stores directly; this hook then pops their now-surplus entries,
+ * so the stack never holds a stale entry that swallows the next back press.
  */
 export function useMobileHistory(): void {
   const mobileActiveChannel = useNavigationStore((s) => s.mobileActiveChannel);
@@ -17,37 +56,29 @@ export function useMobileHistory(): void {
     (s) => s.mobileVoiceFullscreen,
   );
   const imageViewerOpen = useImageViewerStore((s) => s.open);
-  // Each folder level of an open Space is one more Back press.
   const spaceDepth = useMobileSpaceStore((s) => s.depth);
   const closeMobileChannel = useNavigationStore((s) => s.closeMobileChannel);
   const closeMobileOverlay = useNavigationStore((s) => s.closeMobileOverlay);
   const closeMobileVoice = useNavigationStore((s) => s.closeMobileVoice);
 
-  // Track the depth we've pushed so we don't double-push
-  const depthRef = useRef(0);
+  const syncRef = useRef<MobileHistorySync | null>(null);
+  if (!syncRef.current) syncRef.current = createMobileHistorySync(history);
 
-  // Compute target depth based on current mobile nav state
-  const targetDepth =
-    (mobileActiveChannel ? 1 : 0) +
-    (mobileVoiceFullscreen ? 1 : 0) +
-    (mobileOverlay ? 1 : 0) +
-    (mobileOverlay === 'space' ? spaceDepth : 0) +
-    (imageViewerOpen ? 1 : 0);
+  const targetDepth = layerDepth(
+    { mobileActiveChannel, mobileVoiceFullscreen, mobileOverlay },
+    imageViewerOpen,
+    spaceDepth,
+  );
 
-  // Push/pop history entries to match target depth
+  // Push or pop history entries to match the open layers
   useEffect(() => {
-    while (depthRef.current < targetDepth) {
-      history.pushState({ mobileNav: depthRef.current + 1 }, '');
-      depthRef.current++;
-    }
-    // If depth decreased, we don't need to pop — the popstate handler already did
+    syncRef.current?.sync(targetDepth);
   }, [targetDepth]);
 
   // Handle popstate (Android back / browser back)
   useEffect(() => {
     function handlePopState(_e: PopStateEvent) {
-      if (depthRef.current <= 0) return;
-      depthRef.current--;
+      if (!syncRef.current?.onPopState(currentLayerDepth())) return;
 
       // Dismiss in priority order: image viewer → overlay → voice → channel
       if (useImageViewerStore.getState().open) {
