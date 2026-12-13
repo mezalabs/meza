@@ -2,14 +2,22 @@ import { useSyncExternalStore } from 'react';
 
 const TOUCH_QUERY = '(hover: none) and (pointer: coarse)';
 
+// One MediaQueryList for the app: every menu trigger reads this hook, so
+// building a list per call (and per render) adds up in long message lists.
+let mql: MediaQueryList | undefined;
+function query(): MediaQueryList {
+  mql ??= window.matchMedia(TOUCH_QUERY);
+  return mql;
+}
+
 function subscribe(callback: () => void): () => void {
-  const mql = window.matchMedia(TOUCH_QUERY);
-  mql.addEventListener('change', callback);
-  return () => mql.removeEventListener('change', callback);
+  const list = query();
+  list.addEventListener('change', callback);
+  return () => list.removeEventListener('change', callback);
 }
 
 function getSnapshot(): boolean {
-  return window.matchMedia(TOUCH_QUERY).matches;
+  return query().matches;
 }
 
 /**

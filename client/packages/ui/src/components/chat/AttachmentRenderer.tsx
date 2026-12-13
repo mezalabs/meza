@@ -24,6 +24,7 @@ import {
   attachmentPreviewPlan,
   isPreviewable,
 } from '../../utils/filePreview.ts';
+import { AttachmentMenu, InnerMenu } from './ContentMenus.tsx';
 
 function formatFileSize(bytes: bigint): string {
   const n = Number(bytes);
@@ -222,10 +223,19 @@ function ImageGrid({
         channelId={channelId}
       />
     );
-    return att.isSpoiler ? (
-      <SpoilerOverlay attachmentId={att.id}>{inner}</SpoilerOverlay>
-    ) : (
-      inner
+    return (
+      <InnerMenu
+        body={AttachmentMenu}
+        props={{ attachment: att, gallery, channelId, kind: 'image' }}
+      >
+        <div className="contents">
+          {att.isSpoiler ? (
+            <SpoilerOverlay attachmentId={att.id}>{inner}</SpoilerOverlay>
+          ) : (
+            inner
+          )}
+        </div>
+      </InnerMenu>
     );
   }
 
@@ -265,10 +275,21 @@ function ImageGrid({
                 cover
               />
             );
-            return img.isSpoiler ? (
-              <SpoilerOverlay attachmentId={img.id}>{inner}</SpoilerOverlay>
-            ) : (
-              inner
+            return (
+              <InnerMenu
+                body={AttachmentMenu}
+                props={{ attachment: img, gallery, channelId, kind: 'image' }}
+              >
+                <div className="contents">
+                  {img.isSpoiler ? (
+                    <SpoilerOverlay attachmentId={img.id}>
+                      {inner}
+                    </SpoilerOverlay>
+                  ) : (
+                    inner
+                  )}
+                </div>
+              </InnerMenu>
             );
           })()}
         </div>
@@ -819,14 +840,26 @@ export function AttachmentRenderer({
       <FileAttachment attachment={att} />
     );
 
-    if (att.isSpoiler && video) {
-      return (
-        <SpoilerOverlay key={att.id} attachmentId={att.id}>
-          {inner}
-        </SpoilerOverlay>
-      );
-    }
-    return <div key={att.id}>{inner}</div>;
+    return (
+      <InnerMenu
+        key={att.id}
+        body={AttachmentMenu}
+        props={{
+          attachment: att,
+          gallery,
+          channelId,
+          kind: video ? 'video' : 'file',
+        }}
+      >
+        {att.isSpoiler && video ? (
+          <div className="contents">
+            <SpoilerOverlay attachmentId={att.id}>{inner}</SpoilerOverlay>
+          </div>
+        ) : (
+          <div>{inner}</div>
+        )}
+      </InnerMenu>
+    );
   }
 
   return (

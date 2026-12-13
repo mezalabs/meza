@@ -222,7 +222,13 @@ function renderPaneContent(
     case 'settings':
       return <SettingsView section={content.section} />;
     case 'serverSettings':
-      return <ServerSettingsView serverId={content.serverId} />;
+      return (
+        <ServerSettingsView
+          key={content.section ?? ''}
+          serverId={content.serverId}
+          section={content.section}
+        />
+      );
     case 'channelSettings':
       return (
         <div className="flex min-h-0 min-w-0 flex-1">

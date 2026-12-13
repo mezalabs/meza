@@ -1,14 +1,11 @@
-import {
-  addReaction,
-  safeParseMessageText,
-  useAuthStore,
-  useReactionStore,
-} from '@meza/core';
+import { safeParseMessageText } from '@meza/core';
 import { CopyIcon, DotsThreeIcon, PlusIcon } from '@phosphor-icons/react';
 import { memo, useCallback, useEffect, useRef } from 'react';
+import { copyText } from '../../menus/layout.ts';
+import { toggleReaction } from '../../utils/reactions.ts';
 import { TwemojiImg } from '../shared/TwemojiImg.tsx';
 
-const QUICK_EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
+export const QUICK_EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
 
 interface QuickReactionBarProps {
   messageId: string;
@@ -33,23 +30,14 @@ export const QuickReactionBar = memo(function QuickReactionBar({
 
   const handleReaction = useCallback(
     (emoji: string) => {
-      const userId = useAuthStore.getState().user?.id;
-      if (!userId) return;
-      useReactionStore.getState().addReaction(messageId, emoji, userId, true);
-      addReaction(channelId, messageId, emoji).catch(() => {
-        useReactionStore
-          .getState()
-          .removeReaction(messageId, emoji, userId, true);
-      });
+      toggleReaction(channelId, messageId, emoji, false);
       onClose();
     },
     [channelId, messageId, onClose],
   );
 
   const handleCopy = useCallback(() => {
-    navigator.clipboard
-      .writeText(safeParseMessageText(encryptedContent))
-      .catch(() => {});
+    copyText(safeParseMessageText(encryptedContent));
     onClose();
   }, [encryptedContent, onClose]);
 

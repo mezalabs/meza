@@ -27,9 +27,11 @@ import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { useDisplayColor } from '../../hooks/useDisplayColor.ts';
 import { useMobile } from '../../hooks/useMobile.ts';
 import { voiceConnect } from '../../hooks/useVoiceConnection.ts';
+import { ObjectMenu } from '../../menus/ObjectMenu.tsx';
 import { useNavigationStore } from '../../stores/navigation.ts';
 import { openProfilePane, useTilingStore } from '../../stores/tiling.ts';
 import { roleColorHex } from '../../utils/color.ts';
+import { RoleMenu } from '../chat/ContentMenus.tsx';
 import { Avatar } from '../shared/Avatar.tsx';
 import { PresenceDot } from '../shared/PresenceDot.tsx';
 
@@ -230,18 +232,29 @@ function ProfileCardContent({
         {memberRoles.length > 0 && (
           <div className="flex items-center gap-1.5 text-sm text-text-muted mb-2">
             {memberRoles.map((role, i) => (
-              <span key={role.id} className="flex items-center gap-1">
-                <span
-                  className="inline-block h-2 w-2 rounded-full flex-shrink-0"
-                  style={{
-                    backgroundColor: roleColorHex(role.color),
-                  }}
-                />
-                {role.name}
-                {i < memberRoles.length - 1 && (
-                  <span className="text-text-subtle ml-0.5">&middot;</span>
-                )}
-              </span>
+              <ObjectMenu
+                key={role.id}
+                body={RoleMenu}
+                props={{
+                  roleId: role.id,
+                  serverId: serverId ?? '',
+                  memberId: userId,
+                }}
+                disabled={!serverId}
+              >
+                <span className="flex items-center gap-1">
+                  <span
+                    className="inline-block h-2 w-2 rounded-full flex-shrink-0"
+                    style={{
+                      backgroundColor: roleColorHex(role.color),
+                    }}
+                  />
+                  {role.name}
+                  {i < memberRoles.length - 1 && (
+                    <span className="text-text-subtle ml-0.5">&middot;</span>
+                  )}
+                </span>
+              </ObjectMenu>
             ))}
           </div>
         )}

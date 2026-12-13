@@ -429,7 +429,13 @@ function renderMobileContent(
     case 'settings':
       return <SettingsView section={content.section} />;
     case 'serverSettings':
-      return <ServerSettingsView serverId={content.serverId} />;
+      return (
+        <ServerSettingsView
+          key={content.section ?? ''}
+          serverId={content.serverId}
+          section={content.section}
+        />
+      );
     case 'channelSettings':
       return (
         <ChannelSettingsView

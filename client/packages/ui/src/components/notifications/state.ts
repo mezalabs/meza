@@ -18,11 +18,18 @@ import {
 } from '@meza/core';
 import { create } from 'zustand';
 
-/** What a phone's long-press sheet is about. */
+/** Which sidebar row a phone's long-press sheet is for. */
 export type SheetTarget =
   | { kind: 'channel'; id: string; serverId: string; groupId?: string }
   | { kind: 'category'; id: string; serverId: string }
-  | { kind: 'dm'; id: string; name: string; group: boolean };
+  | {
+      kind: 'dm';
+      id: string;
+      name: string;
+      group: boolean;
+      /** The other person, in a 1:1 conversation. */
+      userId?: string;
+    };
 
 interface NotifyUiState {
   serverDialog: string | null;

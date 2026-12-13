@@ -1,7 +1,6 @@
 import type { Attachment, MessageState } from '@meza/core';
 import {
   ackMessage,
-  addReaction,
   backfillChannel,
   buildMessageContent,
   decryptAndUpdateMessages,
@@ -21,10 +20,8 @@ import {
   listUserEmojis,
   MessageType,
   onKeyboardWillShow,
-  pinMessage,
   safeParseMessageText,
   toISO,
-  unpinMessage,
   useAuthStore,
   useChannelStore,
   useEmojiStore,
@@ -32,7 +29,6 @@ import {
   useMemberStore,
   useMessageStore,
   usePinStore,
-  useReactionStore,
   useReadStateStore,
   useRoleStore,
   useUsersStore,
@@ -40,6 +36,7 @@ import {
 import {
   ArrowBendUpLeftIcon,
   CopyIcon,
+  DotsThreeIcon,
   LockKeyIcon,
   PencilSimpleIcon,
   PushPinIcon,
@@ -69,8 +66,10 @@ import { useDisplayName } from '../../hooks/useDisplayName.ts';
 import { useKeyboardHeight } from '../../hooks/useKeyboardHeight.ts';
 import { useLongPress } from '../../hooks/useLongPress.ts';
 import { useMobile } from '../../hooks/useMobile.ts';
+import { MenuSheet, MoreMenu, ObjectMenu } from '../../menus/ObjectMenu.tsx';
 import { useContentWarningStore } from '../../stores/contentWarnings.ts';
 import { openProfilePane } from '../../stores/tiling.ts';
+import { toggleReaction } from '../../utils/reactions.ts';
 import { ProfilePopoverCard } from '../profile/ProfilePopoverCard.tsx';
 import { Avatar } from '../shared/Avatar.tsx';
 import { MarkdownRenderer } from '../shared/MarkdownRenderer.tsx';
@@ -87,10 +86,11 @@ import { EmojiPicker } from './EmojiPicker.tsx';
 import { LinkPreviewCard } from './LinkPreviewCard.tsx';
 import { MemberList } from './MemberList.tsx';
 import { MessageComposer } from './MessageComposer.tsx';
-import { MessageContextMenu } from './MessageContextMenu.tsx';
+import { MessageMenu, type MessageMenuProps } from './MessageMenu.tsx';
 import { MobileEmojiPanel } from './MobileEmojiPanel.tsx';
 import { messageActions } from './messageActions.ts';
 import { type Focusable, neighborMessageRow } from './messageFocus.ts';
+import { UserMenu } from './UserMenu.tsx';
 
 const ComposerEditor = lazy(() =>
   import('./composer/ComposerEditor.tsx').then((m) => ({
@@ -98,7 +98,6 @@ const ComposerEditor = lazy(() =>
   })),
 );
 
-import { MobileMessageActions } from './MobileMessageActions.tsx';
 import { PinnedMessagesPanel } from './PinnedMessagesPanel.tsx';
 import { QuickReactionBar } from './QuickReactionBar.tsx';
 import { ReactionBar } from './ReactionBar.tsx';
@@ -106,7 +105,10 @@ import { ReactionsDialog } from './ReactionsDialog.tsx';
 import { GroupedJoinMessage, SystemMessage } from './SystemMessage.tsx';
 import { TypingIndicator } from './TypingIndicator.tsx';
 import { WebhookMessage } from './WebhookMessage.tsx';
-import { continuesWebhookGroup } from './webhookContent.ts';
+import {
+  continuesWebhookGroup,
+  parseWebhookContent,
+} from './webhookContent.ts';
 
 type Message = MessageState['byChannel'][string][number];
 
@@ -1262,9 +1264,6 @@ const MessageItem = memo(function MessageItem({
     }
     return { text: '', spaceRefs: undefined };
   }, [msg.encryptedContent, isStillEncrypted]);
-  const hasReactions = useReactionStore(
-    (s) => (s.byMessage[msg.id]?.length ?? 0) > 0,
-  );
   const memberName = useAuthorName(msg.authorId, serverId);
   const authorAvatar = useAuthorAvatar(msg.authorId);
   const authorLabel = memberName;
@@ -1300,6 +1299,7 @@ const MessageItem = memo(function MessageItem({
   const [quickReactionAnchor, setQuickReactionAnchor] =
     useState<DOMRect | null>(null);
   const [mobileActionsOpen, setMobileActionsOpen] = useState(false);
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [mobileEmojiPickerOpen, setMobileEmojiPickerOpen] = useState(false);
   const [reportModalOpen, setReportModalOpen] = useState(false);
   const editEditorRef = useRef<ComposerEditorHandle>(null);
@@ -1326,24 +1326,48 @@ const MessageItem = memo(function MessageItem({
   const handleReactionSelect = useCallback(
     (emoji: string) => {
       setReactionPickerOpen(false);
-      if (!currentUserId) return;
-      useReactionStore
-        .getState()
-        .addReaction(msg.id, emoji, currentUserId, true);
-      addReaction(msg.channelId, msg.id, emoji).catch(() => {
-        useReactionStore
-          .getState()
-          // biome-ignore lint/style/noNonNullAssertion: guarded by early return above
-          .removeReaction(msg.id, emoji, currentUserId!, true);
-      });
+      toggleReaction(msg.channelId, msg.id, emoji, false);
     },
-    [msg.channelId, msg.id, currentUserId],
+    [msg.channelId, msg.id],
   );
 
   function cancelEdit() {
     setEditError('');
     onCancelEdit();
   }
+
+  const kind: MessageMenuProps['kind'] =
+    msg.type === MessageType.WEBHOOK
+      ? 'webhook'
+      : msg.type > 0
+        ? 'system'
+        : 'user';
+  const menuProps: MessageMenuProps = {
+    messageId: msg.id,
+    channelId: msg.channelId,
+    kind,
+    isOwn,
+    inServer: !!serverId,
+    canManageMessages,
+    text:
+      kind === 'webhook'
+        ? (parseWebhookContent(msg.encryptedContent)?.content ?? '')
+        : kind === 'user'
+          ? text
+          : '',
+    onReply,
+    onEdit: onStartEdit,
+    onDelete: () => openDeleteDialog(rowRef.current),
+    onReport: () => setReportModalOpen(true),
+    onViewProfile: () => openProfilePane(msg.authorId),
+    onViewReactions: () => setReactionsDialogOpen(true),
+    onReact: handleReactionSelect,
+  };
+
+  const authorMenu = useMemo(
+    () => ({ userId: msg.authorId, serverId }),
+    [msg.authorId, serverId],
+  );
 
   const messageBody = (
     <div
@@ -1371,7 +1395,7 @@ const MessageItem = memo(function MessageItem({
       {/* Hover action buttons (desktop only) */}
       {!isMobile && (
         <div
-          className={`absolute -top-2 right-4 flex items-center gap-0.5 rounded-md border border-border bg-bg-elevated px-1 py-0.5 shadow-sm transition-opacity ${reactionPickerOpen ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 focus-within:opacity-100'}`}
+          className={`absolute -top-2 right-4 flex items-center gap-0.5 rounded-md border border-border bg-bg-elevated px-1 py-0.5 shadow-sm transition-opacity ${reactionPickerOpen || moreMenuOpen ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 focus-within:opacity-100'}`}
           style={{ shapeRendering: 'geometricPrecision' }}
         >
           <button
@@ -1453,30 +1477,49 @@ const MessageItem = memo(function MessageItem({
               )}
             </>
           )}
+          <MoreMenu
+            body={MessageMenu}
+            props={menuProps}
+            label="More actions"
+            className="p-1 text-text-muted hover:text-text rounded"
+            icon={<DotsThreeIcon size={20} weight="bold" aria-hidden="true" />}
+            onOpenChange={setMoreMenuOpen}
+          />
         </div>
       )}
 
       <div className="flex items-start gap-2">
-        <ProfilePopoverCard userId={msg.authorId} serverId={serverId}>
-          <button type="button" className="mt-0.5 flex-shrink-0 cursor-pointer">
-            <Avatar
-              avatarUrl={authorAvatar}
-              displayName={authorLabel}
-              size="md"
-            />
-          </button>
-        </ProfilePopoverCard>
-        <div className="min-w-0 flex-1 select-text">
-          <div className="flex items-baseline gap-2">
+        <ObjectMenu body={UserMenu} props={authorMenu} disabled={isMobile}>
+          <span className="contents">
             <ProfilePopoverCard userId={msg.authorId} serverId={serverId}>
               <button
                 type="button"
-                className="text-sm font-medium cursor-pointer hover:underline text-text"
-                style={authorColor ? { color: authorColor } : undefined}
+                className="mt-0.5 flex-shrink-0 cursor-pointer"
               >
-                {authorLabel}
+                <Avatar
+                  avatarUrl={authorAvatar}
+                  displayName={authorLabel}
+                  size="md"
+                />
               </button>
             </ProfilePopoverCard>
+          </span>
+        </ObjectMenu>
+        <div className="min-w-0 flex-1 select-text">
+          <div className="flex items-baseline gap-2">
+            <ObjectMenu body={UserMenu} props={authorMenu} disabled={isMobile}>
+              <span className="contents">
+                <ProfilePopoverCard userId={msg.authorId} serverId={serverId}>
+                  <button
+                    type="button"
+                    className="text-sm font-medium cursor-pointer hover:underline text-text"
+                    style={authorColor ? { color: authorColor } : undefined}
+                  >
+                    {authorLabel}
+                  </button>
+                </ProfilePopoverCard>
+              </span>
+            </ObjectMenu>
             {time && (
               <span className="text-xs text-text-subtle" title={toISO(time)}>
                 {formatRelativeTime(time)}
@@ -1612,52 +1655,47 @@ const MessageItem = memo(function MessageItem({
     </div>
   );
 
-  // Webhook messages render like regular messages but with a BOT badge.
-  if (msg.type === MessageType.WEBHOOK) {
-    return (
-      <WebhookMessage
-        encryptedContent={msg.encryptedContent}
-        createdAt={msg.createdAt}
-        serverId={serverId}
-        grouped={webhookGrouped}
-      />
+  // Webhook and system messages keep their own layouts, wrapped in a row
+  // that carries the same menu and dialogs as a user's message.
+  const row =
+    kind === 'user' ? (
+      isMobile ? (
+        messageBody
+      ) : (
+        <ObjectMenu body={MessageMenu} props={menuProps}>
+          {messageBody}
+        </ObjectMenu>
+      )
+    ) : (
+      <ObjectMenu body={MessageMenu} props={menuProps}>
+        <div
+          ref={rowRef}
+          tabIndex={-1}
+          className="rounded-md outline-none focus-visible:ring-1 focus-visible:ring-border"
+          data-message-id={msg.id}
+        >
+          {kind === 'webhook' ? (
+            <WebhookMessage
+              encryptedContent={msg.encryptedContent}
+              createdAt={msg.createdAt}
+              serverId={serverId}
+              grouped={webhookGrouped}
+            />
+          ) : (
+            <SystemMessage
+              type={msg.type}
+              encryptedContent={msg.encryptedContent}
+              createdAt={msg.createdAt}
+              serverId={serverId}
+            />
+          )}
+        </div>
+      </ObjectMenu>
     );
-  }
-
-  // System messages get a distinct centered layout — no avatar, actions, or reactions.
-  if (msg.type > 0) {
-    return (
-      <SystemMessage
-        type={msg.type}
-        encryptedContent={msg.encryptedContent}
-        createdAt={msg.createdAt}
-        serverId={serverId}
-      />
-    );
-  }
 
   return (
     <>
-      {isMobile ? (
-        messageBody
-      ) : (
-        <MessageContextMenu
-          encryptedContent={msg.encryptedContent}
-          actions={actions}
-          isPinned={isPinned}
-          hasReactions={hasReactions}
-          onReply={onReply}
-          onEdit={onStartEdit}
-          onDelete={() => openDeleteDialog(rowRef.current)}
-          onPin={() => pinMessage(msg.channelId, msg.id)}
-          onUnpin={() => unpinMessage(msg.channelId, msg.id)}
-          onReport={() => setReportModalOpen(true)}
-          onViewProfile={() => openProfilePane(msg.authorId)}
-          onViewReactions={() => setReactionsDialogOpen(true)}
-        >
-          {messageBody}
-        </MessageContextMenu>
-      )}
+      {row}
 
       {/* Mobile quick reaction bar */}
       {quickReactionAnchor && (
@@ -1672,23 +1710,12 @@ const MessageItem = memo(function MessageItem({
         />
       )}
 
-      {/* Mobile message actions bottom sheet */}
+      {/* Mobile message actions bottom sheet; mounted only while open, so a
+          long message list doesn't hold a closed dialog per row */}
       {mobileActionsOpen && (
-        <MobileMessageActions
-          actions={actions}
-          isPinned={isPinned}
-          hasReactions={hasReactions}
-          encryptedContent={msg.encryptedContent}
-          onClose={() => setMobileActionsOpen(false)}
-          onReply={onReply}
-          onEdit={onStartEdit}
-          onDelete={() => openDeleteDialog(rowRef.current)}
-          onPin={() => pinMessage(msg.channelId, msg.id)}
-          onUnpin={() => unpinMessage(msg.channelId, msg.id)}
-          onReport={() => setReportModalOpen(true)}
-          onViewProfile={() => openProfilePane(msg.authorId)}
-          onViewReactions={() => setReactionsDialogOpen(true)}
-        />
+        <MenuSheet open onOpenChange={setMobileActionsOpen}>
+          <MessageMenu {...menuProps} />
+        </MenuSheet>
       )}
 
       {/* Mobile full emoji picker (bottom sheet style) */}

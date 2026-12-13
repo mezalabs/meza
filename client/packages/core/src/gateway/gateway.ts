@@ -60,6 +60,7 @@ import { useChannelGroupStore } from '../store/channel-groups.ts';
 import { useChannelStore } from '../store/channels.ts';
 import { useDMStore } from '../store/dms.ts';
 import { useEmojiStore } from '../store/emojis.ts';
+import { forgetServer } from '../store/forget-server.ts';
 import { useFriendStore } from '../store/friends.ts';
 import { useGatewayStore } from '../store/gateway.ts';
 import { useMemberStore } from '../store/members.ts';
@@ -916,20 +917,7 @@ function dispatch(op: GatewayOpCode, payload: Uint8Array) {
         const { serverId, userId } = event.payload.value;
         useMemberStore.getState().removeMember(serverId, userId);
         // If the removed user is us, clean up all server-related state.
-        if (userId === currentUserId) {
-          // Drop the server's channel keys first, while its channels are
-          // still in the store.
-          forgetChannelKeys(
-            (useChannelStore.getState().byServer[serverId] ?? []).map(
-              (ch) => ch.id,
-            ),
-          );
-          useServerStore.getState().removeServer(serverId);
-          useChannelStore.getState().removeServerChannels(serverId);
-          useRoleStore.getState().removeServerRoles(serverId);
-          useChannelGroupStore.getState().removeServerGroups(serverId);
-          useEmojiStore.getState().removeServerEmojis(serverId);
-        }
+        if (userId === currentUserId) forgetServer(serverId);
       } else if (event.payload.case === 'roleCreate' && event.payload.value) {
         useRoleStore.getState().addRole(event.payload.value);
       } else if (event.payload.case === 'roleUpdate' && event.payload.value) {

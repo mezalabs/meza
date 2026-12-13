@@ -28,6 +28,7 @@ import {
   MonitorIcon,
   PhoneSlashIcon,
   SpeakerHighIcon,
+  SpeakerSlashIcon,
   VideoCameraIcon,
 } from '@phosphor-icons/react';
 import type { Participant } from 'livekit-client';
@@ -41,10 +42,12 @@ import { useLocalSpeaking } from '../../hooks/useLocalSpeaking.ts';
 import { useMobile } from '../../hooks/useMobile.ts';
 import { useScreenShareToggle } from '../../hooks/useScreenShareToggle.ts';
 import { useVoiceConnection } from '../../hooks/useVoiceConnection.ts';
+import { ObjectMenu } from '../../menus/ObjectMenu.tsx';
 import { useShareButtonTitle } from '../../stores/screenShareMode.ts';
 import { MAX_PANES, useTilingStore } from '../../stores/tiling.ts';
 import { toggleDeafen, toggleMute } from '../../utils/voiceControls.ts';
 import { ChannelView } from '../chat/ChannelView.tsx';
+import { UserMenu } from '../chat/UserMenu.tsx';
 import { ProfilePopoverCard } from '../profile/ProfilePopoverCard.tsx';
 import { Avatar } from '../shared/Avatar.tsx';
 import { PresenceDot } from '../shared/PresenceDot.tsx';
@@ -290,90 +293,113 @@ function ParticipantRow({
   const perUserVolume = useAudioSettingsStore(
     (s) => s.perUserVolumes[userId] ?? 1.0,
   );
-  const outputVolume = useAudioSettingsStore((s) => s.outputVolume);
+  const mutedForMe = useAudioSettingsStore((s) => !!s.locallyMuted[userId]);
 
   return (
     <div>
-      <div
-        className={`flex items-center gap-2 rounded-md px-2 py-1.5 transition-colors ${
-          isSpeaking ? 'bg-bg-surface' : ''
-        }`}
+      <ObjectMenu
+        body={UserMenu}
+        props={{
+          userId,
+          serverId,
+          voice: { channelId, streaming: isScreenSharing },
+        }}
       >
-        {/* Avatar with speaking ring + presence dot */}
-        <ProfilePopoverCard userId={userId} serverId={serverId}>
-          <button type="button" className="relative cursor-pointer">
-            <div
-              className={`rounded-full transition-shadow ${
-                isSpeaking
-                  ? 'ring-[2.5px] ring-success shadow-[0_0_6px_rgba(0,196,118,0.4)]'
-                  : ''
-              }`}
-            >
-              <Avatar
-                avatarUrl={avatarUrl}
-                displayName={displayName}
-                size="lg"
-              />
-            </div>
-            <PresenceDot
-              userId={userId}
-              size="sm"
-              className="absolute -bottom-0.5 -right-0.5 ring-2 ring-bg-base"
-            />
-          </button>
-        </ProfilePopoverCard>
-
-        {/* Name */}
-        <span
-          className={`flex-1 truncate text-sm ${isMuted || isDeafened ? 'text-text-muted' : 'text-text'}`}
+        <div
+          className={`flex items-center gap-2 rounded-md px-2 py-1.5 transition-colors ${
+            isSpeaking ? 'bg-bg-surface' : ''
+          }`}
         >
-          {displayName}
-          {isLocal && <span className="ml-1 text-text-subtle">(you)</span>}
-        </span>
+          {/* Avatar with speaking ring + presence dot */}
+          <ProfilePopoverCard userId={userId} serverId={serverId}>
+            <button type="button" className="relative cursor-pointer">
+              <div
+                className={`rounded-full transition-shadow ${
+                  isSpeaking
+                    ? 'ring-[2.5px] ring-success shadow-[0_0_6px_rgba(0,196,118,0.4)]'
+                    : ''
+                }`}
+              >
+                <Avatar
+                  avatarUrl={avatarUrl}
+                  displayName={displayName}
+                  size="lg"
+                />
+              </div>
+              <PresenceDot
+                userId={userId}
+                size="sm"
+                className="absolute -bottom-0.5 -right-0.5 ring-2 ring-bg-base"
+              />
+            </button>
+          </ProfilePopoverCard>
 
-        {/* Encryption indicator */}
-        {isEncrypted && (
-          <span className="text-success" title="End-to-end encrypted">
-            <LockKey size={12} weight="fill" aria-hidden="true" />
+          {/* Name */}
+          <span
+            className={`flex-1 truncate text-sm ${isMuted || isDeafened ? 'text-text-muted' : 'text-text'}`}
+          >
+            {displayName}
+            {isLocal && <span className="ml-1 text-text-subtle">(you)</span>}
           </span>
-        )}
 
-        {/* Screen share indicator */}
-        {isScreenSharing && (
-          <span className="text-error" title="Sharing screen">
-            <VideoCameraIcon weight="fill" size={14} aria-hidden="true" />
-          </span>
-        )}
+          {/* Encryption indicator */}
+          {isEncrypted && (
+            <span className="text-success" title="End-to-end encrypted">
+              <LockKey size={12} weight="fill" aria-hidden="true" />
+            </span>
+          )}
 
-        {/* Deafened indicator (implies muted, so hide mute icon) */}
-        {isDeafened ? (
-          <span title="Deafened">
-            <EarSlashIcon size={14} className="text-error" aria-hidden="true" />
-          </span>
-        ) : (
-          isMuted && (
-            <span title="Muted">
-              <MicrophoneSlashIcon
+          {/* Screen share indicator */}
+          {isScreenSharing && (
+            <span className="text-error" title="Sharing screen">
+              <VideoCameraIcon weight="fill" size={14} aria-hidden="true" />
+            </span>
+          )}
+
+          {/* Deafened indicator (implies muted, so hide mute icon) */}
+          {isDeafened ? (
+            <span title="Deafened">
+              <EarSlashIcon
+                size={14}
+                className="text-error"
+                aria-hidden="true"
+              />
+            </span>
+          ) : (
+            isMuted && (
+              <span title="Muted">
+                <MicrophoneSlashIcon
+                  size={14}
+                  className="text-text-subtle"
+                  aria-hidden="true"
+                />
+              </span>
+            )
+          )}
+
+          {mutedForMe && (
+            <span title="Muted for you">
+              <SpeakerSlashIcon
                 size={14}
                 className="text-text-subtle"
                 aria-hidden="true"
               />
             </span>
-          )
-        )}
+          )}
 
-        {/* Per-user volume button (remote participants only) */}
-        {!isLocal && (
-          <button
-            type="button"
-            onClick={() => setShowVolume(!showVolume)}
-            className="rounded-sm p-0.5 text-text-subtle hover:text-text transition-colors"
-            title="Adjust volume"
-          >
-            <SpeakerHighIcon size={14} aria-hidden="true" />
-          </button>
-        )}
-      </div>
+          {/* Per-user volume button (remote participants only) */}
+          {!isLocal && (
+            <button
+              type="button"
+              onClick={() => setShowVolume(!showVolume)}
+              className="rounded-sm p-0.5 text-text-subtle hover:text-text transition-colors"
+              title="Adjust volume"
+            >
+              <SpeakerHighIcon size={14} aria-hidden="true" />
+            </button>
+          )}
+        </div>
+      </ObjectMenu>
 
       {/* Per-user volume slider */}
       {showVolume && !isLocal && (
@@ -389,22 +415,12 @@ function ParticipantRow({
             max={200}
             step={1}
             value={Math.round(perUserVolume * 100)}
-            onChange={(e) => {
-              const newVolume = Number(e.target.value) / 100;
+            onChange={(e) =>
+              // PersistentVoiceConnection applies it to the participant.
               useAudioSettingsStore
                 .getState()
-                .setPerUserVolume(userId, newVolume);
-              // Apply immediately via LiveKit
-              if ('setVolume' in participant) {
-                try {
-                  (participant as { setVolume: (v: number) => void }).setVolume(
-                    outputVolume * newVolume,
-                  );
-                } catch {
-                  // GainNode may not be ready if the track is still attaching
-                }
-              }
-            }}
+                .setPerUserVolume(userId, Number(e.target.value) / 100)
+            }
             className="flex-1 accent-accent [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-accent"
             aria-label={`Volume for ${displayName}`}
             aria-valuemin={0}

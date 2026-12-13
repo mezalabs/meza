@@ -35,6 +35,7 @@ import { useChannelGroupStore } from '../store/channel-groups.ts';
 import { useChannelStore } from '../store/channels.ts';
 import { useDMStore } from '../store/dms.ts';
 import { useEmojiStore } from '../store/emojis.ts';
+import { forgetServer } from '../store/forget-server.ts';
 import { useFriendStore } from '../store/friends.ts';
 import { useInviteStore } from '../store/invite.ts';
 import { useMemberStore } from '../store/members.ts';
@@ -570,6 +571,19 @@ export async function getMessagesByIDs(params: {
 }
 
 // --- Moderation API ---
+
+/**
+ * Leaves a server. The owner can't. The gateway's member-remove event does
+ * the same cleanup, but it may not arrive once the subscription is dropped.
+ */
+export async function leaveServer(serverId: string) {
+  try {
+    await chatClient.leaveServer({ serverId });
+  } catch (err) {
+    throw new Error(mapChatError(err), { cause: err });
+  }
+  forgetServer(serverId);
+}
 
 export async function kickMember(serverId: string, userId: string) {
   try {
