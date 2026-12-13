@@ -3,10 +3,12 @@ import {
   buildMessageContent,
   gatewaySendTyping,
   MAX_SPACE_REFS,
+  Permissions,
   type SpaceEntry,
   safeParseMessageText,
   sendMessage,
   uploadEncryptedFile,
+  useAuthStore,
   useChannelStore,
   useMessageStore,
 } from '@meza/core';
@@ -31,6 +33,7 @@ import {
 import { flushSync } from 'react-dom';
 import { getCommand } from '../../commands/index.ts';
 import { useChannelEncryption } from '../../hooks/useChannelEncryption.ts';
+import { useChannelPermission } from '../../hooks/useChannelPermission.ts';
 import { useDisplayName } from '../../hooks/useDisplayName.ts';
 import { useMobile } from '../../hooks/useMobile.ts';
 import { useComposerDropStore } from '../../stores/composerDrops.ts';
@@ -133,6 +136,15 @@ export function MessageComposer({
       : undefined,
   );
   const channelName = channel?.name;
+  const currentUserId = useAuthStore((s) => s.user?.id);
+  // The server checks ATTACH_FILES in server channels only, not in DMs.
+  const mayAttach = useChannelPermission(
+    resolvedServerId,
+    channelId,
+    currentUserId,
+    Permissions.ATTACH_FILES,
+    true,
+  );
   const isMobile = useMobile();
   const ownEncryption = useChannelEncryption(encryptionProp ? '' : channelId);
   const {
@@ -475,6 +487,14 @@ export function MessageComposer({
   const encryptionPending = needsEncryption && !encryptionReady;
   const encryptionUnavailable =
     needsEncryption && encryptionReady && !isEncrypted;
+  // One more file can go on this message: what the paperclip and a paste
+  // too long for a message both need.
+  const canAttachMore =
+    mayAttach &&
+    !sending &&
+    !disabled &&
+    !encryptionPending &&
+    pendingFiles.length < MAX_FILES;
 
   const placeholderText = encryptionPending
     ? 'Setting up encryption\u2026'
@@ -716,14 +736,13 @@ export function MessageComposer({
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
-            disabled={
-              sending ||
-              disabled ||
-              encryptionPending ||
-              pendingFiles.length >= MAX_FILES
-            }
+            disabled={!canAttachMore}
             className="flex-shrink-0 ml-5 text-text-muted hover:text-text transition-colors disabled:opacity-50"
-            title="Attach files"
+            title={
+              mayAttach
+                ? 'Attach files'
+                : 'You can’t attach files in this channel'
+            }
           >
             <PaperclipIcon weight="regular" size={22} aria-hidden="true" />
           </button>
@@ -750,6 +769,8 @@ export function MessageComposer({
                   onSend={handleEditorSend}
                   onCancel={handleCancel}
                   onTyping={handleTyping}
+                  onFilesPasted={addFiles}
+                  attachLimit={canAttachMore ? MAX_FILE_SIZE : undefined}
                   placeholder={placeholderText}
                   autoFocus={!isMobile}
                   hasFiles={pendingFiles.length > 0 || pendingRefs.length > 0}

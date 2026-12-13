@@ -1,3 +1,4 @@
+import { useToastStore } from '@meza/core';
 import { useNodeViewFactory } from '@prosemirror-adapter/react';
 import { closeAutocomplete as closeAcPlugin } from 'prosemirror-autocomplete';
 import { baseKeymap } from 'prosemirror-commands';
@@ -13,6 +14,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { clipboardText, decidePaste } from './clipboard.ts';
 import { ChannelLinkNodeView } from './nodeviews/ChannelLinkNodeView.tsx';
 import { CustomEmojiNodeView } from './nodeviews/CustomEmojiNodeView.tsx';
 import { MentionNodeView } from './nodeviews/MentionNodeView.tsx';
@@ -50,6 +52,14 @@ function maxLengthPlugin(): Plugin {
       return wireFormatLength(tr.doc) <= MAX_LENGTH;
     },
   });
+}
+
+/** The text of an HTML clipboard entry, parsed inert (no scripts, no loads). */
+function htmlText(html: string | undefined): string {
+  if (!html) return '';
+  return (
+    new DOMParser().parseFromString(html, 'text/html').body.textContent ?? ''
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -94,6 +104,14 @@ interface ComposerEditorProps {
   onSend: (wireText: string) => void | Promise<void>;
   onCancel?: () => void;
   onTyping?: () => void;
+  /** Files the paste produced: a paste too long for a message, as a text file. */
+  onFilesPasted?: (files: File[]) => void;
+  /**
+   * Set where a paste may become an attachment (the main composer, with
+   * ATTACH_FILES and room for one more file): the largest file, in bytes.
+   * Unset, an over-long paste is refused with a toast.
+   */
+  attachLimit?: number;
   placeholder?: string;
   channelId: string;
   autoFocus?: boolean;
@@ -127,6 +145,8 @@ export const ComposerEditor = forwardRef<
     onSend,
     onCancel,
     onTyping,
+    onFilesPasted,
+    attachLimit,
     placeholder = 'Type a message\u2026',
     channelId,
     autoFocus,
@@ -149,6 +169,10 @@ export const ComposerEditor = forwardRef<
   // Stable refs for callbacks to avoid stale closures in EditorView
   const onTypingRef = useRef(onTyping);
   onTypingRef.current = onTyping;
+  const onFilesPastedRef = useRef(onFilesPasted);
+  onFilesPastedRef.current = onFilesPasted;
+  const attachLimitRef = useRef(attachLimit);
+  attachLimitRef.current = attachLimit;
   const onCancelRef = useRef(onCancel);
   onCancelRef.current = onCancel;
   const onAutocompleteChangeRef = useRef(onAutocompleteChange);
@@ -382,25 +406,48 @@ export const ComposerEditor = forwardRef<
       handlePaste(view, event) {
         // Always extract plain text — never allow HTML parseDOM path
         // SECURITY: prevents HTML paste injection of fake mention nodes
-        const text = event.clipboardData?.getData('text/plain');
-        if (!text) return false;
-        const fragment = deserializeText(text, composerSchema);
-        // Insert the parsed fragment content at the current selection
-        const { from, to } = view.state.selection;
-        const firstParagraph = fragment.firstChild;
-        if (firstParagraph) {
-          let tr = view.state.tr;
-          // For single paragraph, insert inline content
-          if (fragment.childCount === 1) {
-            tr = tr.replaceWith(from, to, firstParagraph.content);
-          } else {
-            // Multi-paragraph: insert all
-            tr = tr.replaceWith(from, to, fragment.content);
-          }
-          view.dispatch(tr.scrollIntoView());
+        const data = event.clipboardData;
+        // Some apps offer only HTML; take its text, never its markup.
+        const text =
+          data?.getData('text/plain') || htmlText(data?.getData('text/html'));
+        // Nothing as text (an image, a file): claim it all the same, so
+        // ProseMirror never falls back to parsing text/html.
+        if (!text) return true;
+        const attachBytes = attachLimitRef.current;
+        const onFiles = onFilesPastedRef.current;
+        const decision = decidePaste(view.state, text, {
+          maxLength: MAX_LENGTH,
+          canAttach: attachBytes !== undefined && !!onFiles,
+          maxFileBytes: attachBytes ?? 0,
+        });
+        const { addToast } = useToastStore.getState();
+        switch (decision.kind) {
+          case 'insert':
+            view.dispatch(decision.tr);
+            break;
+          case 'attach':
+            // The composer keeps its text; the paste goes up as a file,
+            // through the same upload as any other attachment.
+            onFiles?.([
+              new File([decision.text], decision.filename, {
+                type: 'text/plain',
+              }),
+            ]);
+            addToast(`Pasted text attached as ${decision.filename}.`, 'info');
+            break;
+          case 'too-long':
+            // The length filter would drop it without a word; say why.
+            addToast(
+              `That paste is ${decision.overBy.toLocaleString()} characters over the ${MAX_LENGTH.toLocaleString()}-character limit.`,
+              'error',
+            );
+            break;
         }
         return true; // Signal to ProseMirror that we handled the paste
       },
+      // One line per paragraph, mentions as wire tokens: what handlePaste
+      // reads back. ProseMirror's default doubles every line break.
+      clipboardTextSerializer: clipboardText,
       attributes: {
         class:
           'flex-1 resize-none rounded-none border-none bg-transparent text-text leading-[22px] focus:outline-none overflow-y-auto px-3 py-[18px]',

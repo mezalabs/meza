@@ -1,4 +1,5 @@
 import { useCallback, useRef } from 'react';
+import { isEditableTarget } from '../menus/nativeMenu.ts';
 
 const DEFAULT_DELAY = 400;
 const DEFAULT_MOVE_THRESHOLD = 10;
@@ -61,6 +62,8 @@ export function useLongPress(
       if (disabled) return;
       const touch = e.touches[0];
       if (!touch) return;
+      // Holding a text field selects and pastes; it doesn't open a menu.
+      if (isEditableTarget(e.target)) return;
       if (!claimTouch(e.nativeEvent)) return;
       startRef.current = { x: touch.clientX, y: touch.clientY };
 

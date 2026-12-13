@@ -14,6 +14,11 @@ import { sheetClass } from '../components/spaces/SpaceDialogs.tsx';
 import { useCoarsePointer } from '../hooks/useCoarsePointer.ts';
 import { useLongPress } from '../hooks/useLongPress.ts';
 import { MenuSurfaceContext, menuContentClass } from './MenuView.tsx';
+import {
+  isEditableTarget,
+  nativeMenuFacts,
+  wantsNativeMenu,
+} from './nativeMenu.ts';
 import type { MenuSurface } from './types.ts';
 
 /**
@@ -22,6 +27,16 @@ import type { MenuSurface } from './types.ts';
  * so a long list of rows costs nothing until one is right-clicked.
  */
 export type MenuBody<P> = ComponentType<P>;
+
+/**
+ * Runs before the trigger's own handler. A right-click in a text field or on
+ * selected text is left to the platform's menu (Cut / Copy / Paste): stopping
+ * it here keeps Radix from calling preventDefault on it, so the browser or
+ * the desktop app's edit menu shows instead of the object's.
+ */
+function yieldToNativeMenu(e: React.MouseEvent) {
+  if (wantsNativeMenu(nativeMenuFacts(e.target))) e.stopPropagation();
+}
 
 // A right-click menu has no `open` prop; Escape is how Radix closes it.
 function closeContextMenu() {
@@ -69,8 +84,11 @@ export function ObjectMenu<P extends object>({
         <div
           className="contents"
           {...longPress}
-          // Long-press is ours: no browser menu, no iOS callout.
-          onContextMenu={(e) => e.preventDefault()}
+          // Long-press is ours: no browser menu, no iOS callout. In a text
+          // field it stays the platform's, for selecting and pasting.
+          onContextMenu={(e) => {
+            if (!isEditableTarget(e.target)) e.preventDefault();
+          }}
         >
           {children}
         </div>
@@ -89,7 +107,11 @@ export function ObjectMenu<P extends object>({
 
   return (
     <ContextMenu.Root onOpenChange={onOpenChange}>
-      <ContextMenu.Trigger asChild disabled={disabled}>
+      <ContextMenu.Trigger
+        asChild
+        disabled={disabled}
+        onContextMenuCapture={yieldToNativeMenu}
+      >
         {children}
       </ContextMenu.Trigger>
       <ContextMenu.Portal>

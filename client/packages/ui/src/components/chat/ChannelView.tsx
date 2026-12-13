@@ -70,6 +70,7 @@ import { useMobile } from '../../hooks/useMobile.ts';
 import { MenuSheet, MoreMenu, ObjectMenu } from '../../menus/ObjectMenu.tsx';
 import { useContentWarningStore } from '../../stores/contentWarnings.ts';
 import { openProfilePane } from '../../stores/tiling.ts';
+import { copyText } from '../../utils/clipboard.ts';
 import { toggleReaction } from '../../utils/reactions.ts';
 import { ProfilePopoverCard } from '../profile/ProfilePopoverCard.tsx';
 import { Avatar } from '../shared/Avatar.tsx';
@@ -1438,48 +1439,37 @@ const MessageItem = memo(function MessageItem({
               </Popover.Content>
             </Popover.Portal>
           </Popover.Root>
-          {isOwn ? (
-            <>
-              <button
-                type="button"
-                className="p-1 text-text-muted hover:text-text rounded"
-                onClick={onStartEdit}
-                title="Edit"
-              >
-                <PencilSimpleIcon size={20} weight="fill" aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                className="p-1 text-text-muted hover:text-error rounded"
-                onClick={(e) => openDeleteDialog(e.currentTarget)}
-                title="Delete"
-              >
-                <TrashIcon size={20} weight="fill" aria-hidden="true" />
-              </button>
-            </>
-          ) : (
-            <>
-              <button
-                type="button"
-                className="p-1 text-text-muted hover:text-text rounded"
-                onClick={() => {
-                  navigator.clipboard.writeText(text);
-                }}
-                title="Copy"
-              >
-                <CopyIcon size={20} weight="fill" aria-hidden="true" />
-              </button>
-              {actions.canDelete && (
-                <button
-                  type="button"
-                  className="p-1 text-text-muted hover:text-error rounded"
-                  onClick={(e) => openDeleteDialog(e.currentTarget)}
-                  title="Delete"
-                >
-                  <TrashIcon size={20} weight="fill" aria-hidden="true" />
-                </button>
-              )}
-            </>
+          {/* Copy on every message with text, your own included: in a DM
+              with yourself, every message is yours. */}
+          {text && (
+            <button
+              type="button"
+              className="p-1 text-text-muted hover:text-text rounded"
+              onClick={() => void copyText(text)}
+              title="Copy"
+            >
+              <CopyIcon size={20} weight="fill" aria-hidden="true" />
+            </button>
+          )}
+          {isOwn && (
+            <button
+              type="button"
+              className="p-1 text-text-muted hover:text-text rounded"
+              onClick={onStartEdit}
+              title="Edit"
+            >
+              <PencilSimpleIcon size={20} weight="fill" aria-hidden="true" />
+            </button>
+          )}
+          {actions.canDelete && (
+            <button
+              type="button"
+              className="p-1 text-text-muted hover:text-error rounded"
+              onClick={(e) => openDeleteDialog(e.currentTarget)}
+              title="Delete"
+            >
+              <TrashIcon size={20} weight="fill" aria-hidden="true" />
+            </button>
           )}
           <MoreMenu
             body={MessageMenu}

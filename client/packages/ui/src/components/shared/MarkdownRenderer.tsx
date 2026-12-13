@@ -14,6 +14,7 @@ import rehypeHighlight from 'rehype-highlight';
 import rehypeSanitize from 'rehype-sanitize';
 import remarkBreaks from 'remark-breaks';
 import remarkGfm from 'remark-gfm';
+import { copyText } from '../../utils/clipboard.ts';
 import { EmojiMenu, InnerMenu, LinkMenu } from '../chat/ContentMenus.tsx';
 import { MentionBadge } from '../chat/MentionBadge.tsx';
 import { EMOJI_BASE_SIZE_PX } from './emojiConstants.ts';
@@ -355,9 +356,11 @@ function CodeBlock({ children }: { children: React.ReactNode }) {
     const codeEl = children as React.ReactElement<{ children: string }>;
     const text =
       typeof codeEl?.props?.children === 'string' ? codeEl.props.children : '';
-    navigator.clipboard.writeText(text);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    void copyText(text).then((ok) => {
+      if (!ok) return;
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    });
   }
 
   return (
