@@ -21,6 +21,7 @@ import {
   resolveIconUrl,
   resolveMediaUrl,
   soundManager,
+  useAudioSettingsStore,
   useAuthStore,
   useChannelGroupStore,
   useChannelStore,
@@ -53,6 +54,7 @@ import {
   PlusIcon,
   ScrollIcon,
   SpeakerHighIcon,
+  SpeakerSlashIcon,
   UserPlusIcon,
   UsersThreeIcon,
   VideoCameraIcon,
@@ -74,6 +76,7 @@ import { useMobile } from '../../hooks/useMobile.ts';
 import { useVoiceChannelParticipants } from '../../hooks/useVoiceChannelParticipants.ts';
 import { useVoiceConnection } from '../../hooks/useVoiceConnection.ts';
 import { MenuDialogHost } from '../../menus/menuDialogs.tsx';
+import { ObjectMenu } from '../../menus/ObjectMenu.tsx';
 import { useNavigationStore } from '../../stores/navigation.ts';
 import {
   openCategorySettingsPane,
@@ -81,6 +84,7 @@ import {
   openProfilePane,
   useTilingStore,
 } from '../../stores/tiling.ts';
+import { UserMenu } from '../chat/UserMenu.tsx';
 import { CreateGroupDMDialog } from '../dm/CreateGroupDMDialog.tsx';
 import {
   LevelMenuItem,
@@ -1832,6 +1836,8 @@ function SidebarChannelItem({
                   isDeafened={p.isDeafened}
                   isStreamingVideo={p.isStreamingVideo}
                   serverId={serverId}
+                  channelId={channelId}
+                  channelName={channelName}
                 />
               );
               if (showStreamPreview && p.isStreamingVideo && !isSelf) {
@@ -1899,53 +1905,76 @@ function SidebarVoiceParticipant({
   isDeafened,
   isStreamingVideo,
   serverId,
+  channelId,
+  channelName,
 }: {
   userId: string;
   isMuted: boolean;
   isDeafened: boolean;
   isStreamingVideo?: boolean;
   serverId?: string;
+  channelId: string;
+  channelName: string;
 }) {
   const displayName = useDisplayName(userId, serverId);
   const avatarUrl = useUsersStore((s) => s.profiles[userId]?.avatarUrl);
   const isSpeaking = useSidebarSpeaking(userId);
+  const mutedForMe = useAudioSettingsStore((s) => !!s.locallyMuted[userId]);
 
   return (
-    <div className="flex items-center gap-1.5 rounded-md px-2 py-1 text-text-muted hover:bg-bg-surface transition-colors">
-      <div
-        className={`rounded-full transition-shadow ${
-          isSpeaking
-            ? 'ring-[2px] ring-success shadow-[0_0_4px_rgba(0,196,118,0.4)]'
-            : ''
-        }`}
-      >
-        <Avatar avatarUrl={avatarUrl} displayName={displayName} size="xs" />
-      </div>
-      <span
-        className={`flex-1 truncate text-xs transition-colors ${isSpeaking ? 'text-text' : ''}`}
-      >
-        {displayName}
-      </span>
-      {isStreamingVideo && (
-        <span className="text-error" title="Sharing screen">
-          <VideoCameraIcon weight="fill" size={14} aria-hidden="true" />
+    <ObjectMenu
+      body={UserMenu}
+      props={{
+        userId,
+        serverId,
+        voice: { channelId, channelName, streaming: !!isStreamingVideo },
+      }}
+    >
+      <div className="flex items-center gap-1.5 rounded-md px-2 py-1 text-text-muted hover:bg-bg-surface transition-colors">
+        <div
+          className={`rounded-full transition-shadow ${
+            isSpeaking
+              ? 'ring-[2px] ring-success shadow-[0_0_4px_rgba(0,196,118,0.4)]'
+              : ''
+          }`}
+        >
+          <Avatar avatarUrl={avatarUrl} displayName={displayName} size="xs" />
+        </div>
+        <span
+          className={`flex-1 truncate text-xs transition-colors ${isSpeaking ? 'text-text' : ''}`}
+        >
+          {displayName}
         </span>
-      )}
-      {isDeafened ? (
-        <span title="Deafened">
-          <EarSlashIcon size={14} className="text-error" aria-hidden="true" />
-        </span>
-      ) : (
-        isMuted && (
-          <span title="Muted">
-            <MicrophoneSlashIcon
+        {isStreamingVideo && (
+          <span className="text-error" title="Sharing screen">
+            <VideoCameraIcon weight="fill" size={14} aria-hidden="true" />
+          </span>
+        )}
+        {isDeafened ? (
+          <span title="Deafened">
+            <EarSlashIcon size={14} className="text-error" aria-hidden="true" />
+          </span>
+        ) : (
+          isMuted && (
+            <span title="Muted">
+              <MicrophoneSlashIcon
+                size={14}
+                className="text-text-subtle"
+                aria-hidden="true"
+              />
+            </span>
+          )
+        )}
+        {mutedForMe && (
+          <span title="Muted for you">
+            <SpeakerSlashIcon
               size={14}
               className="text-text-subtle"
               aria-hidden="true"
             />
           </span>
-        )
-      )}
-    </div>
+        )}
+      </div>
+    </ObjectMenu>
   );
 }

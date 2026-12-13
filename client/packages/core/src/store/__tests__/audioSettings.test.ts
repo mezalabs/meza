@@ -207,6 +207,42 @@ describe('audioSettings store', () => {
     });
   });
 
+  describe('mute for me', () => {
+    it('mutes and unmutes one user', () => {
+      useAudioSettingsStore.getState().setLocallyMuted('u1', true);
+      expect(useAudioSettingsStore.getState().locallyMuted).toEqual({
+        u1: true,
+      });
+      useAudioSettingsStore.getState().setLocallyMuted('u1', false);
+      expect(useAudioSettingsStore.getState().locallyMuted).toEqual({});
+    });
+
+    it('loads only true entries from localStorage', async () => {
+      storage.setItem(
+        STORAGE_KEY,
+        JSON.stringify({ locallyMuted: { u1: true, u2: false, u3: 'yes' } }),
+      );
+      vi.resetModules();
+      const mod = await import('../audioSettings.ts');
+      expect(mod.useAudioSettingsStore.getState().locallyMuted).toEqual({
+        u1: true,
+      });
+    });
+
+    it('participantGain: silent when muted for me or deafened', async () => {
+      const { participantGain } = await import('../audioSettings.ts');
+      const s = {
+        outputVolume: 0.5,
+        perUserVolumes: { loud: 2 },
+        locallyMuted: { quiet: true as const },
+      };
+      expect(participantGain(s, 'loud', false)).toBe(1);
+      expect(participantGain(s, 'other', false)).toBe(0.5);
+      expect(participantGain(s, 'quiet', false)).toBe(0);
+      expect(participantGain(s, 'loud', true)).toBe(0);
+    });
+  });
+
   describe('reset', () => {
     it('resets to initial state', () => {
       useAudioSettingsStore.getState().setNoiseCancellationMode('off');

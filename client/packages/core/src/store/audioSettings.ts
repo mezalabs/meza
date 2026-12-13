@@ -14,6 +14,8 @@ export interface AudioSettingsState {
   inputGain: number; // 0.0–2.0, default 1.0 (100%)
   outputVolume: number; // 0.0–1.0, default 1.0 (100%)
   perUserVolumes: Record<string, number>; // userId -> 0.0–2.0
+  /** Users this device doesn't play, whatever their volume ("Mute for me"). */
+  locallyMuted: Record<string, true>;
   soundboardVolume: number; // 0.0–2.0, default 1.0 (incoming soundboard volume)
   hearOwnSoundboard: boolean; // play your own soundboard sounds locally
 
@@ -33,6 +35,7 @@ export interface AudioSettingsActions {
   setInputGain: (gain: number) => void;
   setOutputVolume: (volume: number) => void;
   setPerUserVolume: (userId: string, volume: number) => void;
+  setLocallyMuted: (userId: string, muted: boolean) => void;
   setSoundboardVolume: (volume: number) => void;
   setHearOwnSoundboard: (enabled: boolean) => void;
   setGigaThreshold: (threshold: number) => void;
@@ -61,6 +64,7 @@ const initialState: AudioSettingsState = {
   inputGain: 1.0,
   outputVolume: 1.0,
   perUserVolumes: {},
+  locallyMuted: {},
   soundboardVolume: 1.0,
   hearOwnSoundboard: true,
   gigaThreshold: 50,
@@ -96,6 +100,17 @@ function loadFromStorage(): Partial<AudioSettingsState> {
       !Array.isArray(parsed.perUserVolumes)
     )
       result.perUserVolumes = parsed.perUserVolumes;
+    if (
+      typeof parsed.locallyMuted === 'object' &&
+      parsed.locallyMuted !== null &&
+      !Array.isArray(parsed.locallyMuted)
+    ) {
+      const muted: Record<string, true> = {};
+      for (const [id, on] of Object.entries(parsed.locallyMuted)) {
+        if (on === true) muted[id] = true;
+      }
+      result.locallyMuted = muted;
+    }
     if (
       typeof parsed.soundboardVolume === 'number' &&
       Number.isFinite(parsed.soundboardVolume)
@@ -134,6 +149,22 @@ function loadFromStorage(): Partial<AudioSettingsState> {
   } catch {
     return {};
   }
+}
+
+/**
+ * The gain a remote participant plays at on this device: silent while
+ * deafened or muted for me, otherwise the output volume times their own.
+ */
+export function participantGain(
+  s: Pick<
+    AudioSettingsState,
+    'outputVolume' | 'perUserVolumes' | 'locallyMuted'
+  >,
+  userId: string,
+  deafened: boolean,
+): number {
+  if (deafened || s.locallyMuted[userId]) return 0;
+  return s.outputVolume * (s.perUserVolumes[userId] ?? 1.0);
 }
 
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
@@ -187,6 +218,14 @@ export const useAudioSettingsStore = create<
     setPerUserVolume: (userId, volume) => {
       set((s) => {
         s.perUserVolumes[userId] = Math.max(0, Math.min(2, volume));
+      });
+      debouncedSave(get);
+    },
+
+    setLocallyMuted: (userId, muted) => {
+      set((s) => {
+        if (muted) s.locallyMuted[userId] = true;
+        else delete s.locallyMuted[userId];
       });
       debouncedSave(get);
     },

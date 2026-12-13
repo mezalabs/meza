@@ -92,7 +92,7 @@ function useHoverState() {
 
 // ── Same-channel provider ────────────────────────────────────────────
 
-function useWatchStream(channelId: string, channelName: string) {
+export function useWatchStream(channelId: string, channelName: string) {
   const { connect: voiceConnect } = useVoiceConnection();
 
   return useCallback(

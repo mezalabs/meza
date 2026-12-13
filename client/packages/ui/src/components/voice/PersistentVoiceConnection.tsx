@@ -5,6 +5,7 @@ import {
   useTracks,
 } from '@livekit/components-react';
 import {
+  participantGain,
   type RoomParticipant,
   soundManager,
   useAudioSettingsStore,
@@ -80,11 +81,13 @@ export function resetE2EEKeyProvider() {
 
 /** Applies per-user and global output volumes to a remote participant. */
 function applyParticipantVolume(participant: RemoteParticipant) {
-  const { outputVolume, perUserVolumes } = useAudioSettingsStore.getState();
-  const userId = participant.identity;
-  const perUser = perUserVolumes[userId] ?? 1.0;
+  const gain = participantGain(
+    useAudioSettingsStore.getState(),
+    participant.identity,
+    useVoiceStore.getState().isDeafened,
+  );
   try {
-    participant.setVolume(outputVolume * perUser);
+    participant.setVolume(gain);
   } catch {
     // GainNode may not be ready if the track is still attaching
   }
@@ -518,8 +521,9 @@ function AudioSettingsSync() {
   const gigaThreshold = useAudioSettingsStore((s) => s.gigaThreshold);
   const echoCancellation = useAudioSettingsStore((s) => s.echoCancellation);
   const autoGainControl = useAudioSettingsStore((s) => s.autoGainControl);
-  const _outputVolume = useAudioSettingsStore((s) => s.outputVolume);
-  const _perUserVolumes = useAudioSettingsStore((s) => s.perUserVolumes);
+  const outputVolume = useAudioSettingsStore((s) => s.outputVolume);
+  const perUserVolumes = useAudioSettingsStore((s) => s.perUserVolumes);
+  const locallyMuted = useAudioSettingsStore((s) => s.locallyMuted);
   const soundboardVolume = useAudioSettingsStore((s) => s.soundboardVolume);
 
   // Derive browser-native noiseSuppression from the cancellation mode
@@ -641,12 +645,16 @@ function AudioSettingsSync() {
     };
   }, []);
 
-  // Apply output volume to all remote participants
+  // Apply output, per-user and mute-for-me volumes to all remote
+  // participants whenever any of them changes, from whichever menu or panel.
   useEffect(() => {
+    void outputVolume;
+    void perUserVolumes;
+    void locallyMuted;
     for (const p of room.remoteParticipants.values()) {
       applyParticipantVolume(p);
     }
-  }, [room]);
+  }, [room, outputVolume, perUserVolumes, locallyMuted]);
 
   // Apply soundboard volume to Unknown-source tracks
   useEffect(() => {
