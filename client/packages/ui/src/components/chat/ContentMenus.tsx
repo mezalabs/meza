@@ -106,31 +106,65 @@ export interface AttachmentMenuProps {
   kind: 'image' | 'video' | 'file';
 }
 
+async function fetchMedia(id: string): Promise<Blob> {
+  const res = await fetch(getMediaURL(id));
+  if (!res.ok) throw new Error(`media fetch failed: ${res.status}`);
+  return res.blob();
+}
+
 /** PNG is the one image type every browser's clipboard takes. */
-async function copyImage(attachment: Attachment, channelId: string) {
+async function attachmentAsPng(
+  attachment: Attachment,
+  channelId: string,
+): Promise<Blob> {
+  const source =
+    attachment.encryptedKey.length > 0
+      ? new Blob(
+          [(await decryptAttachmentBytes(channelId, attachment)) as BlobPart],
+          { type: attachment.contentType },
+        )
+      : await fetchMedia(attachment.id);
+  const bitmap = await createImageBitmap(source);
+  const canvas = document.createElement('canvas');
   try {
-    const source =
-      attachment.encryptedKey.length > 0
-        ? new Blob(
-            [(await decryptAttachmentBytes(channelId, attachment)) as BlobPart],
-            { type: attachment.contentType },
-          )
-        : await (await fetch(getMediaURL(attachment.id))).blob();
-    const bitmap = await createImageBitmap(source);
-    const canvas = document.createElement('canvas');
     canvas.width = bitmap.width;
     canvas.height = bitmap.height;
-    canvas.getContext('2d')?.drawImage(bitmap, 0, 0);
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('no 2d canvas');
+    ctx.drawImage(bitmap, 0, 0);
+  } finally {
     bitmap.close();
-    const png = await new Promise<Blob | null>((r) =>
-      canvas.toBlob(r, 'image/png'),
-    );
-    if (!png) throw new Error('could not encode the image');
-    await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
-    useToastStore.getState().addToast('Image copied.', 'info');
-  } catch (err) {
+  }
+  const png = await new Promise<Blob | null>((r) =>
+    canvas.toBlob(r, 'image/png'),
+  );
+  if (!png) throw new Error('could not encode the image');
+  return png;
+}
+
+/**
+ * Must run synchronously in the select handler. Safari lets a clipboard write
+ * through only while the click's user activation lasts, and that is gone by
+ * the time decryption and encoding finish. So the write starts now, with the
+ * PNG still a promise, which Safari, Chrome and Electron all wait on.
+ */
+function copyImage(attachment: Attachment, channelId: string) {
+  const failed = (err: unknown) => {
     console.warn('[menu] copy image failed:', err);
     useToastStore.getState().addToast("Couldn't copy the image.", 'error');
+  };
+  const png = attachmentAsPng(attachment, channelId);
+  // Its failure reaches the user through write's rejection.
+  png.catch(() => {});
+  try {
+    navigator.clipboard
+      .write([new ClipboardItem({ 'image/png': png })])
+      .then(
+        () => useToastStore.getState().addToast('Image copied.', 'info'),
+        failed,
+      );
+  } catch (err) {
+    failed(err);
   }
 }
 
@@ -167,7 +201,7 @@ export function AttachmentMenu({
           case 'download':
             return downloadAttachment(channelId, attachment);
           case 'copy-image':
-            return void copyImage(attachment, channelId);
+            return copyImage(attachment, channelId);
           case 'copy-id':
             return copyText(attachment.id);
         }
