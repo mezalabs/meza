@@ -4,6 +4,7 @@ import {
   DEFAULT_EVERYONE_PERMS,
   MOD_PERMS,
   S1_CH_GENERAL,
+  S1_CH_PREVIEWS,
   S1_CH_PRIVATE,
   S1_CH_RANDOM,
   S1_CH_VOICE,
@@ -67,6 +68,8 @@ export async function seedServers(users: Record<string, SeededUser>): Promise<vo
   logIndent('  #voice-chat (voice)');
   await insertChannel(S1_CH_PRIVATE, SERVER1_ID, 'private-stuff', 1, 2, true, false, S1_GROUP_TEXT);
   logIndent('  #private-stuff (private: alice, bob)');
+  await insertChannel(S1_CH_PREVIEWS, SERVER1_ID, 'files', 1, 3, false, false, S1_GROUP_TEXT);
+  logIndent('  #files (text; renamed to #previews later)');
 
   // Private channel members
   await insertChannelMember(S1_CH_PRIVATE, alice.id);

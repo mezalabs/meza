@@ -25,14 +25,37 @@ export {
   buildContextAAD,
   buildKeyWrapAAD,
   PURPOSE_MESSAGE,
+  PURPOSE_FILE_KEY,
 } from '@meza/core/crypto/aad.ts';
 
 // buildMessageContent is inlined here because messages.ts imports browser-only
-// modules (channel-keys.ts → session.ts). The format is simple: 0x01 || JSON({t: text}).
+// modules (channel-keys.ts → session.ts). The format is simple:
+// 0x01 || JSON({t: text, a?: {attachmentId: {mt, fn, ct}}}).
 const FORMAT_V1 = 0x01;
 
-export function buildMessageContent(text: string): Uint8Array {
-  const jsonBytes = new TextEncoder().encode(JSON.stringify({ t: text }));
+export interface AttachmentMetaInput {
+  /** Micro-thumbnail bytes (shown blurred while the thumbnail loads) */
+  microThumb: Uint8Array;
+  filename: string;
+  contentType: string;
+}
+
+export function buildMessageContent(
+  text: string,
+  attachments?: Map<string, AttachmentMetaInput>,
+): Uint8Array {
+  const json: { t: string; a?: Record<string, { mt: string; fn: string; ct: string }> } = { t: text };
+  if (attachments && attachments.size > 0) {
+    json.a = {};
+    for (const [id, m] of attachments) {
+      json.a[id] = {
+        mt: Buffer.from(m.microThumb).toString('base64'),
+        fn: m.filename,
+        ct: m.contentType,
+      };
+    }
+  }
+  const jsonBytes = new TextEncoder().encode(JSON.stringify(json));
   const result = new Uint8Array(1 + jsonBytes.length);
   result[0] = FORMAT_V1;
   result.set(jsonBytes, 1);

@@ -2,6 +2,7 @@ import { query } from './lib/db.ts';
 import { connectScylla, disconnectScylla, scyllaQuery } from './lib/scylla.ts';
 import type { SeedConfig } from './lib/config.ts';
 import { SEED_EMAIL_DOMAIN } from './lib/ids.ts';
+import { deleteS3Object } from './lib/media.ts';
 import { log, logIndent, logWarn } from './lib/log.ts';
 
 /**
@@ -67,6 +68,31 @@ export async function resetSeedData(config: SeedConfig): Promise<void> {
     }
   }
 
+  // ── Delete seed uploads' objects (attachments, emoji, avatars) ──
+  // Their rows would go with the users (ON DELETE CASCADE) and leave the
+  // objects behind, so delete the objects while the rows still name them.
+  // Same keys the media service's own cleanup deletes.
+
+  const objectRows = await query(
+    `SELECT object_key, thumbnail_key FROM attachments WHERE uploader_id = ANY($1)`,
+    [seedUserIdList],
+  );
+  const objectKeys = new Set<string>();
+  for (const r of objectRows.rows as Array<{ object_key: string; thumbnail_key: string }>) {
+    objectKeys.add(r.object_key);
+    if (r.thumbnail_key) objectKeys.add(r.thumbnail_key);
+    objectKeys.add(`${r.object_key.slice(0, r.object_key.lastIndexOf('/'))}/thumb.webp`);
+  }
+  if (objectKeys.size > 0) {
+    try {
+      for (const key of objectKeys) await deleteS3Object(config, key);
+      logIndent(`s3 objects: deleted ${objectRows.rowCount} uploads`);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      logWarn(`S3 cleanup skipped (objects left in the bucket): ${msg}`);
+    }
+  }
+
   // ── Delete Postgres rows in dependency order ──
 
   const steps: Array<[string, string, unknown[]?]> = [
@@ -84,6 +110,9 @@ export async function resetSeedData(config: SeedConfig): Promise<void> {
     ['member_roles', `DELETE FROM member_roles WHERE user_id = ANY($1)`, [seedUserIdList]],
     ['channel_members', `DELETE FROM channel_members WHERE user_id = ANY($1)`, [seedUserIdList]],
     ['pinned_messages', `DELETE FROM pinned_messages WHERE channel_id = ANY($1)`, [allChannelIds]],
+    // Custom emoji hold their image attachment (ON DELETE RESTRICT)
+    ['server_emojis', `DELETE FROM server_emojis WHERE server_id = ANY($1) OR creator_id = ANY($2)`, [seedServerIdList, seedUserIdList]],
+    ['attachments', `DELETE FROM attachments WHERE uploader_id = ANY($1)`, [seedUserIdList]],
     ['roles', `DELETE FROM roles WHERE server_id = ANY($1)`, [seedServerIdList]],
     ['invites', `DELETE FROM invites WHERE server_id = ANY($1)`, [seedServerIdList]],
     // DM channels

@@ -40,10 +40,14 @@ async function main() {
   await waitForService(config.keyPort, 'Key service');
   console.log('ready');
 
-  // Chat service is only needed for full preset (messages, DMs, invites, webhooks)
+  // Chat and Media are only needed for the full preset (messages, DMs,
+  // invites, webhooks, emoji, attachments)
   if (preset === 'full') {
     process.stdout.write(`\x1b[36m[seed]\x1b[0m Waiting for Chat service on :${config.chatPort}... `);
     await waitForService(config.chatPort, 'Chat service');
+    console.log('ready');
+    process.stdout.write(`\x1b[36m[seed]\x1b[0m Waiting for Media service on :${config.mediaPort}... `);
+    await waitForService(config.mediaPort, 'Media service');
     console.log('ready');
   }
 
