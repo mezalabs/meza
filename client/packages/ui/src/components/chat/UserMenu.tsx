@@ -19,6 +19,7 @@ import {
   useMemberStore,
   useRoleStore,
   useServerStore,
+  useToastStore,
 } from '@meza/core';
 import { useEffect, useMemo, useState } from 'react';
 import { useDisplayName } from '../../hooks/useDisplayName.ts';
@@ -175,14 +176,23 @@ export function useUserMenu({
     for (const [id, on] of pending) on ? next.add(id) : next.delete(id);
     checked ? next.add(roleId) : next.delete(roleId);
     setPending((p) => new Map(p).set(roleId, checked));
-    setMemberRoles(serverId, userId, [...next]).catch(() =>
-      // Refused: the checkbox goes back to what the server has.
+    setMemberRoles(serverId, userId, [...next]).catch(() => {
+      // Refused: the checkbox goes back to what the server has, and says so.
       setPending((p) => {
         const m = new Map(p);
         m.delete(roleId);
         return m;
-      }),
-    );
+      });
+      const name =
+        useRoleStore.getState().byServer[serverId]?.find((r) => r.id === roleId)
+          ?.name ?? 'the role';
+      useToastStore
+        .getState()
+        .addToast(
+          checked ? `Couldn't add ${name}.` : `Couldn't remove ${name}.`,
+          'error',
+        );
+    });
   }
 
   function select(id: string) {

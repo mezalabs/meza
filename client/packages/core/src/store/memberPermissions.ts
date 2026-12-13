@@ -65,24 +65,58 @@ export function canModerate(
 }
 
 /**
- * Roles `actor` may give or take away, as the server allows in SetMemberRoles:
- * below the actor's highest role, and granting nothing the actor lacks. The
- * owner may set any role. @everyone is never one of them.
+ * Why `actor` couldn't assign `role`, or undefined when they could: it must be
+ * below the actor's highest role and grant nothing the actor lacks. The owner
+ * may assign any role.
+ */
+export function roleAssignBlock(
+  actor: Standing,
+  role: RoleLike,
+): 'position' | 'permissions' | undefined {
+  if (actor.isOwner) return undefined;
+  if (role.position >= actor.position) return 'position';
+  const own = hasPermission(actor.permissions, Permissions.ADMINISTRATOR)
+    ? ALL_PERMISSIONS
+    : actor.permissions;
+  return (role.permissions & ~own) === 0n ? undefined : 'permissions';
+}
+
+/**
+ * Roles `actor` may give or take away. @everyone is never one of them.
+ *
+ * The server's rule in SetMemberRoles (service_moderation.go) is about the
+ * member, not one role: every role they hold and every role in the new set
+ * must pass roleAssignBlock. So while the target holds one that doesn't
+ * (see unassignableHeldRole), none of these can be changed on them.
  */
 export function assignableRoles<R extends RoleLike>(
   actor: Standing,
   roles: readonly R[],
   serverId: string,
 ): R[] {
-  const own = hasPermission(actor.permissions, Permissions.ADMINISTRATOR)
-    ? ALL_PERMISSIONS
-    : actor.permissions;
   return roles.filter(
-    (r) =>
-      r.id !== serverId &&
-      (actor.isOwner ||
-        (r.position < actor.position && (r.permissions & ~own) === 0n)),
+    (r) => r.id !== serverId && roleAssignBlock(actor, r) === undefined,
   );
+}
+
+/**
+ * The highest of the target's roles that `actor` couldn't assign, if any.
+ * While there is one, the server refuses every change to the target's roles.
+ */
+export function unassignableHeldRole<R extends RoleLike>(
+  actor: Standing,
+  targetRoleIds: readonly string[],
+  roles: readonly R[],
+  serverId: string,
+): R | undefined {
+  const held = new Set(targetRoleIds);
+  let worst: R | undefined;
+  for (const r of roles) {
+    if (r.id === serverId || !held.has(r.id)) continue;
+    if (roleAssignBlock(actor, r) === undefined) continue;
+    if (!worst || r.position > worst.position) worst = r;
+  }
+  return worst;
 }
 
 /**

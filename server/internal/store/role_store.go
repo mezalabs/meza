@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/mezalabs/meza/internal/models"
@@ -325,27 +326,125 @@ func (s *RoleStore) GetRolesByIDs(ctx context.Context, roleIDs []string, serverI
 	return roles, rows.Err()
 }
 
-func (s *RoleStore) SetMemberRoles(ctx context.Context, userID, serverID string, roleIDs []string) error {
+func (s *RoleStore) SetMemberRoles(ctx context.Context, callerID, userID, serverID string, roleIDs []string, authorize func(RoleChange) error) error {
 	ctx, cancel := context.WithTimeout(ctx, defaultQueryTimeout)
 	defer cancel()
 
+	err := s.setMemberRoles(ctx, callerID, userID, serverID, roleIDs, authorize)
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && (pgErr.Code == "40P01" || pgErr.Code == "40001") {
+		return ErrRolesChanged // deadlock_detected, serialization_failure
+	}
+	return err
+}
+
+func (s *RoleStore) setMemberRoles(ctx context.Context, callerID, userID, serverID string, roleIDs []string, authorize func(RoleChange) error) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("begin tx: %w", err)
 	}
 	defer tx.Rollback(ctx)
 
-	// Lock target member row to prevent concurrent RemoveMember during mutation.
-	var exists bool
-	err = tx.QueryRow(ctx,
-		`SELECT EXISTS(SELECT 1 FROM members WHERE user_id = $1 AND server_id = $2 FOR UPDATE)`,
-		userID, serverID,
-	).Scan(&exists)
+	// Lock the server's roles. FOR SHARE conflicts with the row locks
+	// UpdateRole, ReorderRoles, CreateRole and DeleteRole take, so positions
+	// and permissions hold still until commit, while other SetMemberRoles
+	// calls (also FOR SHARE) still run side by side. Roles before members, as
+	// DeleteRole locks roles before touching member_roles.
+	rows, err := tx.Query(ctx,
+		`SELECT id, server_id, name, permissions, color, position, is_self_assignable, created_at
+		 FROM roles WHERE server_id = $1 FOR SHARE`,
+		serverID,
+	)
 	if err != nil {
-		return fmt.Errorf("check member: %w", err)
+		return fmt.Errorf("lock roles: %w", err)
 	}
-	if !exists {
-		return fmt.Errorf("member not found")
+	byID := make(map[string]*models.Role)
+	for rows.Next() {
+		r := &models.Role{}
+		if err := rows.Scan(&r.ID, &r.ServerID, &r.Name, &r.Permissions, &r.Color, &r.Position, &r.IsSelfAssignable, &r.CreatedAt); err != nil {
+			rows.Close()
+			return fmt.Errorf("scan role: %w", err)
+		}
+		byID[r.ID] = r
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("lock roles: %w", err)
+	}
+
+	// Lock the target's member row (against a concurrent RemoveMember or role
+	// change) and the caller's (so their own roles hold still), in user ID
+	// order so two members changing each other's roles can't deadlock.
+	rows, err = tx.Query(ctx,
+		`SELECT user_id FROM members WHERE server_id = $1 AND user_id = ANY($2)
+		 ORDER BY user_id FOR UPDATE`,
+		serverID, []string{callerID, userID},
+	)
+	if err != nil {
+		return fmt.Errorf("lock members: %w", err)
+	}
+	targetFound := false
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return fmt.Errorf("scan member: %w", err)
+		}
+		if id == userID {
+			targetFound = true
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("lock members: %w", err)
+	}
+	if !targetFound {
+		return fmt.Errorf("member: %w", ErrNotFound)
+	}
+
+	change := RoleChange{}
+	for _, id := range roleIDs {
+		r, ok := byID[id]
+		if !ok || id == serverID {
+			return ErrUnknownRole
+		}
+		change.Requested = append(change.Requested, r)
+	}
+
+	if authorize != nil {
+		rows, err = tx.Query(ctx,
+			`SELECT user_id, role_id FROM member_roles WHERE server_id = $1 AND user_id = ANY($2)`,
+			serverID, []string{callerID, userID},
+		)
+		if err != nil {
+			return fmt.Errorf("read member roles: %w", err)
+		}
+		for rows.Next() {
+			var uid, rid string
+			if err := rows.Scan(&uid, &rid); err != nil {
+				rows.Close()
+				return fmt.Errorf("scan member role: %w", err)
+			}
+			r, ok := byID[rid]
+			if !ok || rid == serverID {
+				continue
+			}
+			// A caller acting on themselves (only the owner gets this far)
+			// lands in both.
+			if uid == callerID {
+				change.Caller = append(change.Caller, r)
+			}
+			if uid == userID {
+				change.Held = append(change.Held, r)
+			}
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return fmt.Errorf("read member roles: %w", err)
+		}
+		if err := authorize(change); err != nil {
+			return err
+		}
 	}
 
 	// Delete existing role assignments.
