@@ -61,6 +61,7 @@ import {
 } from 'react';
 import { useCanManageMessages } from '../../hooks/useCanManageMessages.ts';
 import { useChannelEncryption } from '../../hooks/useChannelEncryption.ts';
+import { useCoarsePointer } from '../../hooks/useCoarsePointer.ts';
 import { useDisplayColor } from '../../hooks/useDisplayColor.ts';
 import { useDisplayName } from '../../hooks/useDisplayName.ts';
 import { useKeyboardHeight } from '../../hooks/useKeyboardHeight.ts';
@@ -1282,6 +1283,9 @@ const MessageItem = memo(function MessageItem({
   );
 
   const isMobile = useMobile();
+  // The author's menu is right-click only. On touch a long-press on the name
+  // is the message's: the row's menu on a tablet, quick reactions on a phone.
+  const touch = useCoarsePointer();
   const [editError, setEditError] = useState('');
   const [isSaving, setIsSaving] = useState(false);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
@@ -1489,7 +1493,7 @@ const MessageItem = memo(function MessageItem({
       )}
 
       <div className="flex items-start gap-2">
-        <ObjectMenu body={UserMenu} props={authorMenu} disabled={isMobile}>
+        <ObjectMenu body={UserMenu} props={authorMenu} disabled={touch}>
           <span className="contents">
             <ProfilePopoverCard userId={msg.authorId} serverId={serverId}>
               <button
@@ -1507,7 +1511,7 @@ const MessageItem = memo(function MessageItem({
         </ObjectMenu>
         <div className="min-w-0 flex-1 select-text">
           <div className="flex items-baseline gap-2">
-            <ObjectMenu body={UserMenu} props={authorMenu} disabled={isMobile}>
+            <ObjectMenu body={UserMenu} props={authorMenu} disabled={touch}>
               <span className="contents">
                 <ProfilePopoverCard userId={msg.authorId} serverId={serverId}>
                   <button

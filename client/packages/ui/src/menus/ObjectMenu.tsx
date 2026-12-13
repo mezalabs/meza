@@ -55,7 +55,8 @@ export function ObjectMenu<P extends object>({
     setSheetOpen(true);
     onOpenChange?.(true);
   }, [disabled, onOpenChange]);
-  const longPress = useLongPress(openSheet);
+  // Disabled, it leaves the long-press to an ObjectMenu around it.
+  const longPress = useLongPress(openSheet, { disabled });
   const popup = useMemo(
     () => ({ surface: 'context' as const, close: closeContextMenu }),
     [],
