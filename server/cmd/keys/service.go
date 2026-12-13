@@ -34,25 +34,27 @@ const (
 	throttleCleanupInterval = 5 * time.Minute
 )
 
-// viewChannelChecker checks ViewChannel permission for a user on a channel.
-// Implemented by store.ChannelPermissionStore.
-type viewChannelChecker interface {
-	HasViewChannel(ctx context.Context, userID, channelID string) (bool, error)
-	ListMembersWithViewChannel(ctx context.Context, channelID, cursor string, limit int) ([]store.MemberPublicKey, error)
+// channelAccessChecker applies the channel access rule: who may see a
+// channel and hold its key (see store.ChannelPermissionStore.HasChannelAccess).
+// Every key operation checks its caller, and every envelope its recipient,
+// against this one rule. Implemented by store.ChannelPermissionStore.
+type channelAccessChecker interface {
+	HasChannelAccess(ctx context.Context, userID, channelID string) (bool, error)
+	FilterChannelAccess(ctx context.Context, channelID string, userIDs []string) (map[string]bool, error)
+	ListChannelAccessMembers(ctx context.Context, channelID, cursor string, limit int) ([]store.MemberPublicKey, error)
 	GetChannelServerID(ctx context.Context, channelID string) (string, error)
 }
 
-// envelopeRecipientChecker checks that envelope recipients exist as server
-// members. Accepting a narrow interface keeps tests simple.
-type envelopeRecipientChecker interface {
+// channelMemberChecker checks channel_members rows. Accepting a narrow
+// interface keeps tests simple.
+type channelMemberChecker interface {
 	IsChannelMember(ctx context.Context, channelID, userID string) (bool, error)
-	AreServerMembersOfChannel(ctx context.Context, channelID string, userIDs []string) (bool, error)
 }
 
 type keyService struct {
 	store     store.KeyEnvelopeStorer
-	permStore viewChannelChecker
-	chatStore envelopeRecipientChecker
+	permStore channelAccessChecker
+	chatStore channelMemberChecker
 	nc        *nats.Conn
 
 	// keyRequestThrottle tracks the last key request time per (userID, channelID)
@@ -60,7 +62,7 @@ type keyService struct {
 	keyRequestThrottle sync.Map
 }
 
-func newKeyService(ctx context.Context, s store.KeyEnvelopeStorer, ps viewChannelChecker, cs envelopeRecipientChecker, nc *nats.Conn) *keyService {
+func newKeyService(ctx context.Context, s store.KeyEnvelopeStorer, ps channelAccessChecker, cs channelMemberChecker, nc *nats.Conn) *keyService {
 	ks := &keyService{store: s, permStore: ps, chatStore: cs, nc: nc}
 	ks.startThrottleCleanup(ctx)
 	return ks
@@ -121,22 +123,40 @@ func validateAndConvertEnvelopes(protoEnvelopes []*v1.KeyEnvelope) ([]store.KeyE
 	return envelopes, nil
 }
 
-// validateEnvelopeRecipients ensures every recipient user ID is a member of the
-// server that owns the channel. Returns a CodeInvalidArgument error if any
-// recipient is not a server member.
+// validateEnvelopeRecipients ensures every recipient may hold the channel's
+// key: for a private channel, a channel member, the owner or an
+// administrator, not just any server member. One recipient without access
+// fails the whole call with CodeInvalidArgument, so a client can't hand a
+// key to someone the server wouldn't.
 func (s *keyService) validateEnvelopeRecipients(ctx context.Context, channelID string, envelopes []store.KeyEnvelope) error {
 	userIDs := make([]string, len(envelopes))
 	for i, env := range envelopes {
 		userIDs[i] = env.UserID
 	}
 
-	allMembers, err := s.chatStore.AreServerMembersOfChannel(ctx, channelID, userIDs)
+	allowed, err := s.permStore.FilterChannelAccess(ctx, channelID, userIDs)
 	if err != nil {
 		slog.Error("validate envelope recipients", "channel_id", channelID, "err", err)
 		return connect.NewError(connect.CodeInternal, fmt.Errorf("failed to validate envelope recipients"))
 	}
-	if !allMembers {
-		return connect.NewError(connect.CodeInvalidArgument, errors.New("envelope targets non-member"))
+	for _, id := range userIDs {
+		if !allowed[id] {
+			return connect.NewError(connect.CodeInvalidArgument, errors.New("envelope targets a user without access to this channel"))
+		}
+	}
+	return nil
+}
+
+// requireChannelAccess fails with PermissionDenied unless the caller has
+// channel access.
+func (s *keyService) requireChannelAccess(ctx context.Context, op, userID, channelID string) error {
+	ok, err := s.permStore.HasChannelAccess(ctx, userID, channelID)
+	if err != nil {
+		slog.Error("check channel access for "+op, "channel_id", channelID, "user_id", userID, "err", err)
+		return connect.NewError(connect.CodeInternal, fmt.Errorf("failed to check channel permission"))
+	}
+	if !ok {
+		return connect.NewError(connect.CodePermissionDenied, errors.New("no access to this channel"))
 	}
 	return nil
 }
@@ -212,14 +232,9 @@ func (s *keyService) StoreKeyEnvelopes(
 		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("key_version must be > 0"))
 	}
 
-	// Caller must have ViewChannel on the channel.
-	hasView, err := s.permStore.HasViewChannel(ctx, userID, channelID)
-	if err != nil {
-		slog.Error("check ViewChannel for StoreKeyEnvelopes", "channel_id", channelID, "user_id", userID, "err", err)
-		return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("failed to check channel permission"))
-	}
-	if !hasView {
-		return nil, connect.NewError(connect.CodePermissionDenied, errors.New("no ViewChannel permission on this channel"))
+	// Caller must have channel access.
+	if err := s.requireChannelAccess(ctx, "StoreKeyEnvelopes", userID, channelID); err != nil {
+		return nil, err
 	}
 
 	envelopes, err := validateAndConvertEnvelopes(req.Msg.GetEnvelopes())
@@ -254,16 +269,16 @@ func (s *keyService) GetKeyEnvelopes(
 		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("channel_id is required"))
 	}
 
-	// Allow access if user has ViewChannel OR has an existing envelope
-	// (for decrypting cached messages after ViewChannel revocation).
-	hasView, err := s.permStore.HasViewChannel(ctx, userID, channelID)
+	// Allow access with channel access, or as a channel member (so the
+	// creator of a public channel who has since lost ViewChannel can still
+	// decrypt messages they cached). For private channels and DMs, channel
+	// members already have access, so the fallback never widens them.
+	hasAccess, err := s.permStore.HasChannelAccess(ctx, userID, channelID)
 	if err != nil {
-		slog.Error("check ViewChannel for GetKeyEnvelopes", "channel_id", channelID, "user_id", userID, "err", err)
+		slog.Error("check channel access for GetKeyEnvelopes", "channel_id", channelID, "user_id", userID, "err", err)
 		return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("failed to check channel permission"))
 	}
-	if !hasView {
-		// Fallback: check if user has existing envelopes (ViewChannel was revoked
-		// but they still need to decrypt cached messages with keys they already had).
+	if !hasAccess {
 		isMember, mErr := s.chatStore.IsChannelMember(ctx, channelID, userID)
 		if mErr != nil {
 			slog.Error("check channel membership fallback", "channel_id", channelID, "user_id", userID, "err", mErr)
@@ -305,14 +320,9 @@ func (s *keyService) RotateChannelKey(
 		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("channel_id is required"))
 	}
 
-	// Caller must have ViewChannel on the channel.
-	hasView, err := s.permStore.HasViewChannel(ctx, userID, channelID)
-	if err != nil {
-		slog.Error("check ViewChannel for RotateChannelKey", "channel_id", channelID, "user_id", userID, "err", err)
-		return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("failed to check channel permission"))
-	}
-	if !hasView {
-		return nil, connect.NewError(connect.CodePermissionDenied, errors.New("no ViewChannel permission on this channel"))
+	// Caller must have channel access.
+	if err := s.requireChannelAccess(ctx, "RotateChannelKey", userID, channelID); err != nil {
+		return nil, err
 	}
 
 	expectedVersion := req.Msg.GetExpectedVersion()
@@ -373,14 +383,9 @@ func (s *keyService) ListMembersWithViewChannel(
 		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("channel_id is required"))
 	}
 
-	// Caller must have ViewChannel on the channel.
-	hasView, err := s.permStore.HasViewChannel(ctx, userID, channelID)
-	if err != nil {
-		slog.Error("check ViewChannel for ListMembersWithViewChannel", "channel_id", channelID, "user_id", userID, "err", err)
-		return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("failed to check channel permission"))
-	}
-	if !hasView {
-		return nil, connect.NewError(connect.CodePermissionDenied, errors.New("no ViewChannel permission on this channel"))
+	// Caller must have channel access.
+	if err := s.requireChannelAccess(ctx, "ListMembersWithViewChannel", userID, channelID); err != nil {
+		return nil, err
 	}
 
 	limit := int(req.Msg.GetLimit())
@@ -389,7 +394,9 @@ func (s *keyService) ListMembersWithViewChannel(
 	}
 
 	// Fetch limit+1 to detect if there's a next page.
-	members, err := s.permStore.ListMembersWithViewChannel(ctx, channelID, req.Msg.GetCursor(), limit+1)
+	// The RPC keeps its old name, but it lists channel access, not
+	// ViewChannel: for a private channel, members, owner and administrators.
+	members, err := s.permStore.ListChannelAccessMembers(ctx, channelID, req.Msg.GetCursor(), limit+1)
 	if err != nil {
 		slog.Error("list members with ViewChannel", "channel_id", channelID, "err", err)
 		return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("failed to list members"))
@@ -438,14 +445,9 @@ func (s *keyService) RequestChannelKeys(
 		}
 	}
 
-	// Caller must have ViewChannel on the channel.
-	hasView, err := s.permStore.HasViewChannel(ctx, userID, channelID)
-	if err != nil {
-		slog.Error("check ViewChannel for RequestChannelKeys", "channel_id", channelID, "user_id", userID, "err", err)
-		return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("failed to check channel permission"))
-	}
-	if !hasView {
-		return nil, connect.NewError(connect.CodePermissionDenied, errors.New("no ViewChannel permission on this channel"))
+	// Caller must have channel access.
+	if err := s.requireChannelAccess(ctx, "RequestChannelKeys", userID, channelID); err != nil {
+		return nil, err
 	}
 
 	// Look up which server owns this channel.

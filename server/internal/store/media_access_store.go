@@ -17,7 +17,7 @@ import (
 // MediaAccessStore implements MediaAccessChecker using the Postgres pool.
 // It verifies download access based on the attachment's upload_purpose:
 //
-//   - chat_attachment (linked):   user must have ViewChannel on the channel
+//   - chat_attachment (linked):   user must have channel access (HasChannelAccess)
 //   - chat_attachment (unlinked): only the uploader may access
 //   - server_emoji:               user must be a server member (or owner for personal)
 //   - soundboard:                 user must be a server member (or owner for personal)
@@ -38,14 +38,15 @@ type MediaAccessStore struct {
 }
 
 // NewMediaAccessStore creates a MediaAccessStore.
-// permChk is used for channel-level ViewChannel checks on chat attachments.
+// permChk is used for channel access checks on chat attachments.
 func NewMediaAccessStore(pool *pgxpool.Pool, permChk *ChannelPermissionStore) *MediaAccessStore {
 	return &MediaAccessStore{pool: pool, permChk: permChk}
 }
 
-// cachedHasViewChannel wraps HasViewChannel with a short-lived in-memory cache
-// to avoid repeated multi-query permission resolution for the same user+channel.
-func (s *MediaAccessStore) cachedHasViewChannel(ctx context.Context, userID, channelID string) (bool, error) {
+// cachedHasChannelAccess wraps HasChannelAccess with a short-lived in-memory
+// cache to avoid repeated multi-query permission resolution for the same
+// user+channel.
+func (s *MediaAccessStore) cachedHasChannelAccess(ctx context.Context, userID, channelID string) (bool, error) {
 	key := userID + ":" + channelID
 	if v, ok := s.permCache.Load(key); ok {
 		entry := v.(permCacheEntry)
@@ -55,7 +56,7 @@ func (s *MediaAccessStore) cachedHasViewChannel(ctx context.Context, userID, cha
 		s.permCache.Delete(key)
 	}
 
-	allowed, err := s.permChk.HasViewChannel(ctx, userID, channelID)
+	allowed, err := s.permChk.HasChannelAccess(ctx, userID, channelID)
 	if err != nil {
 		return false, err
 	}
@@ -98,7 +99,8 @@ func (s *MediaAccessStore) CheckAttachmentAccess(ctx context.Context, attachment
 }
 
 // checkChatAttachmentAccess verifies channel-level access for a chat attachment.
-// If the attachment is linked to a channel, the user must have ViewChannel.
+// If the attachment is linked to a channel, the user must have channel access:
+// for a private channel that means membership, not just ViewChannel.
 // If not yet linked (pending upload), only the uploader may access it.
 func (s *MediaAccessStore) checkChatAttachmentAccess(ctx context.Context, attachment *models.Attachment, userID string) error {
 	if attachment.ChannelID == nil || *attachment.ChannelID == "" {
@@ -116,7 +118,7 @@ func (s *MediaAccessStore) checkChatAttachmentAccess(ctx context.Context, attach
 		return ErrNotFound
 	}
 
-	allowed, err := s.cachedHasViewChannel(ctx, userID, *attachment.ChannelID)
+	allowed, err := s.cachedHasChannelAccess(ctx, userID, *attachment.ChannelID)
 	if err != nil {
 		return fmt.Errorf("check channel access: %w", err)
 	}

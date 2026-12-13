@@ -1124,53 +1124,6 @@ func (s *ChatStore) IsChannelMember(ctx context.Context, channelID, userID strin
 	return exists, nil
 }
 
-// AreServerMembersOfChannel checks that every user ID in userIDs is a member
-// of the server that owns the given channel. For DM channels (no server_id),
-// it falls back to checking channel_members. Returns true only if the count
-// matches the number of unique user IDs supplied.
-func (s *ChatStore) AreServerMembersOfChannel(ctx context.Context, channelID string, userIDs []string) (bool, error) {
-	if len(userIDs) == 0 {
-		return true, nil
-	}
-
-	ctx, cancel := context.WithTimeout(ctx, defaultQueryTimeout)
-	defer cancel()
-
-	// Deduplicate input.
-	unique := make(map[string]struct{}, len(userIDs))
-	for _, id := range userIDs {
-		unique[id] = struct{}{}
-	}
-
-	// Try server membership first (server channels).
-	var count int
-	err := s.pool.QueryRow(ctx,
-		`SELECT COUNT(DISTINCT m.user_id)
-		   FROM members m
-		   JOIN channels c ON c.server_id = m.server_id
-		  WHERE c.id = $1 AND m.user_id = ANY($2)`,
-		channelID, userIDs,
-	).Scan(&count)
-	if err != nil {
-		return false, fmt.Errorf("check server membership for envelope recipients: %w", err)
-	}
-	if count == len(unique) {
-		return true, nil
-	}
-
-	// Fallback for DM channels: check channel_members instead.
-	err = s.pool.QueryRow(ctx,
-		`SELECT COUNT(DISTINCT cm.user_id)
-		   FROM channel_members cm
-		  WHERE cm.channel_id = $1 AND cm.user_id = ANY($2)`,
-		channelID, userIDs,
-	).Scan(&count)
-	if err != nil {
-		return false, fmt.Errorf("check channel membership for envelope recipients: %w", err)
-	}
-	return count == len(unique), nil
-}
-
 func (s *ChatStore) RemoveChannelMembersForServer(ctx context.Context, userID, serverID string) error {
 	ctx, cancel := context.WithTimeout(ctx, defaultQueryTimeout)
 	defer cancel()

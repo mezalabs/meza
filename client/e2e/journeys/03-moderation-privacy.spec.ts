@@ -1,9 +1,9 @@
 /**
  * Journey 3: Moderation & Privacy
  *
- * Tests role management, private channels, moving channels between and within
- * categories, moderation (delete others' messages), DMs, message requests (via
- * charlie), and user blocking.
+ * Tests role management, private channels and who gets their key, moving
+ * channels between and within categories, moderation (delete others'
+ * messages), DMs, message requests (via charlie), and user blocking.
  *
  * Depends on the actors setup project (setup/actors.setup.ts: alice, bob, charlie registered; server exists).
  */
@@ -13,7 +13,13 @@ import { TEST_SERVER } from '../helpers/auth';
 import { ChannelPage } from '../pages/ChannelPage';
 import { DMPage } from '../pages/DMPage';
 import { channelItem, channelNav, openApp } from '../pages/Shell';
-import { chapter, createContext, reportFailures, softStep } from './helpers';
+import {
+  chapter,
+  coreUrl,
+  createContext,
+  reportFailures,
+  softStep,
+} from './helpers';
 
 const SERVER = TEST_SERVER;
 const ts = () => `${Date.now()}`;
@@ -72,6 +78,148 @@ test('Journey 3: Moderation & Privacy', async ({ browser }, testInfo) => {
         .locator('[data-channel-type="private"]')
         .filter({ hasText: 'private' }),
     ).toBeVisible();
+  });
+
+  // ---- Chapter: Private Channel Keys ----
+  // A private channel's key goes to its members, the owner and
+  // administrators, never just to whoever has ViewChannel. A timed-out member
+  // keeps ViewChannel through the @everyone deny, so a role change that makes
+  // alice redistribute keys used to hand bob #private's key. Adding bob to
+  // the channel gives him the key; removing him takes access to it away.
+  await chapter(alicePage, testInfo, 'Private Channel Keys', async () => {
+    await openApp(alicePage);
+    await alice.selectServer(SERVER);
+    await openApp(bobPage);
+    await bob.selectServer(SERVER);
+    const aliceCore = await coreUrl(alicePage);
+    const bobCore = await coreUrl(bobPage);
+
+    const bobId = await bobPage.evaluate(async (u) => {
+      const core = await import(/* @vite-ignore */ u);
+      return core.useAuthStore.getState().user.id as string;
+    }, bobCore);
+    const ids = await alicePage.evaluate(
+      async ({ u, name }) => {
+        const core = await import(/* @vite-ignore */ u);
+        const server = Object.values(
+          core.useServerStore.getState().servers,
+        ).find((s) => (s as { name: string }).name === name) as {
+          id: string;
+        };
+        const channel = core.useChannelStore
+          .getState()
+          .byServer[server.id].find(
+            (c: { name: string }) => c.name === 'private',
+          );
+        const roles = await core.listRoles(server.id);
+        const mod = roles.find((r: { name: string }) => r.name === 'Moderator');
+        // alice holds the key she provisioned when she made #private.
+        await core.fetchAndCacheChannelKeys(channel.id);
+        return {
+          serverId: server.id,
+          channelId: channel.id as string,
+          modId: mod.id as string,
+          modPerms: String(mod.permissions),
+          aliceHasKey: core.hasChannelKey(channel.id) as boolean,
+        };
+      },
+      { u: aliceCore, name: SERVER },
+    );
+    expect(ids.aliceHasKey).toBe(true);
+
+    // bob asks the key service for #private's key: true if he gets one.
+    const bobGetsKey = () =>
+      bobPage.evaluate(
+        async ({ u, ch }) => {
+          const core = await import(/* @vite-ignore */ u);
+          try {
+            await core.fetchAndCacheChannelKeys(ch);
+          } catch {
+            return false;
+          }
+          return core.hasChannelKey(ch) as boolean;
+        },
+        { u: bobCore, ch: ids.channelId },
+      );
+    const asAlice = <T>(f: string, args: unknown[]): Promise<T> =>
+      alicePage.evaluate(
+        async ({ u, f, args }) => {
+          const core = await import(/* @vite-ignore */ u);
+          const revive = (a: unknown) =>
+            typeof a === 'string' && a.startsWith('date:')
+              ? new Date(Number(a.slice(5)))
+              : typeof a === 'string' && a.startsWith('bigint:')
+                ? BigInt(a.slice(7))
+                : a;
+          const out = await core[f](...args.map(revive));
+          return out === undefined
+            ? null
+            : JSON.parse(
+                JSON.stringify(out, (_k, v) =>
+                  typeof v === 'bigint' ? String(v) : v,
+                ),
+              );
+        },
+        { u: aliceCore, f, args },
+      ) as Promise<T>;
+
+    const VIEW_CHANNEL = 1n << 13n;
+    const modPerms = BigInt(ids.modPerms);
+    try {
+      await softStep(
+        alicePage,
+        testInfo,
+        'timed-out non-member gets no key',
+        async () => {
+          await asAlice('timeoutMember', [
+            ids.serverId,
+            bobId,
+            `date:${Date.now() + 10 * 60_000}`,
+          ]);
+          // Granting ViewChannel on a role makes alice's client redistribute
+          // every key it holds (distributeKeysForServer). Awaiting the same
+          // redistribution makes sure it finished before bob looks.
+          await asAlice('updateRole', [
+            ids.modId,
+            { permissions: `bigint:${modPerms & ~VIEW_CHANNEL}` },
+          ]);
+          await asAlice('updateRole', [
+            ids.modId,
+            { permissions: `bigint:${modPerms | VIEW_CHANNEL}` },
+          ]);
+          await asAlice('redistributeChannelKeys', [[ids.channelId]]);
+          expect(await bobGetsKey()).toBe(false);
+        },
+      );
+    } finally {
+      await asAlice('removeTimeout', [ids.serverId, bobId]);
+      await asAlice('updateRole', [
+        ids.modId,
+        { permissions: `bigint:${modPerms}` },
+      ]);
+    }
+
+    await softStep(
+      alicePage,
+      testInfo,
+      'added member gets the key',
+      async () => {
+        await asAlice('addChannelMember', [ids.channelId, bobId]);
+        // alice's client wraps the key for bob when the member-add event
+        // reaches it.
+        await expect.poll(bobGetsKey, { timeout: 20_000 }).toBe(true);
+      },
+    );
+
+    await softStep(
+      alicePage,
+      testInfo,
+      'removed member loses access to the key',
+      async () => {
+        await asAlice('removeChannelMember', [ids.channelId, bobId]);
+        await expect.poll(bobGetsKey, { timeout: 20_000 }).toBe(false);
+      },
+    );
   });
 
   // ---- Chapter: Channel Categories ----

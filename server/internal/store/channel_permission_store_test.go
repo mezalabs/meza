@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"testing"
 
@@ -80,9 +81,9 @@ func (f *privateFixture) role(t *testing.T, n string, perms int64) string {
 
 func (f *privateFixture) listed(t *testing.T, s *ChannelPermissionStore, channelID string) []string {
 	t.Helper()
-	got, err := s.ListMembersWithViewChannel(context.Background(), channelID, "", 1000)
+	got, err := s.ListChannelAccessMembers(context.Background(), channelID, "", 1000)
 	if err != nil {
-		t.Fatalf("ListMembersWithViewChannel: %v", err)
+		t.Fatalf("ListChannelAccessMembers: %v", err)
 	}
 	var names []string
 	for _, m := range got {
@@ -98,7 +99,7 @@ func (f *privateFixture) listed(t *testing.T, s *ChannelPermissionStore, channel
 // timeout rule that keeps ViewChannel, don't reach a private channel.
 var wantPrivateHolders = []string{"bob", "frank", "grace", "owner"}
 
-func TestListMembersWithViewChannel_PrivateChannel(t *testing.T) {
+func TestListChannelAccessMembers_PrivateChannel(t *testing.T) {
 	f := newPrivateFixture(t)
 	s := NewChannelPermissionStore(f.pool)
 	if got := f.listed(t, s, f.private); !slices.Equal(got, wantPrivateHolders) {
@@ -109,7 +110,7 @@ func TestListMembersWithViewChannel_PrivateChannel(t *testing.T) {
 // A private channel whose @everyone ViewChannel deny is gone, as after
 // "Sync permissions" with its category, or a category override copied over
 // it at creation. The fast path used to hand its key to the whole server.
-func TestListMembersWithViewChannel_PrivateChannelWithoutDeny(t *testing.T) {
+func TestListChannelAccessMembers_PrivateChannelWithoutDeny(t *testing.T) {
 	f := newPrivateFixture(t)
 	f.exec(t, `DELETE FROM permission_overrides WHERE channel_id = $1 AND role_id = $2`, f.private, f.serverID)
 	f.exec(t, `DELETE FROM permission_overrides WHERE channel_id = $1`, f.private) // fast path: no overrides at all
@@ -120,11 +121,237 @@ func TestListMembersWithViewChannel_PrivateChannelWithoutDeny(t *testing.T) {
 }
 
 // Public channels keep the ViewChannel rule.
-func TestListMembersWithViewChannel_PublicChannel(t *testing.T) {
+func TestListChannelAccessMembers_PublicChannel(t *testing.T) {
 	f := newPrivateFixture(t)
 	s := NewChannelPermissionStore(f.pool)
 	want := []string{"bob", "charlie", "dave", "erin", "frank", "grace", "owner"}
 	if got := f.listed(t, s, f.channelID); !slices.Equal(got, want) {
 		t.Errorf("public channel key holders = %v, want %v", got, want)
+	}
+}
+
+func (f *privateFixture) all() []string {
+	return slices.Sorted(maps.Keys(f.ids))
+}
+
+// The single-user and set checks apply the same rule as the list, so the key
+// service's caller and recipient checks can't drift from who gets the key.
+func TestHasChannelAccess_MatchesList(t *testing.T) {
+	f := newPrivateFixture(t)
+	s := NewChannelPermissionStore(f.pool)
+	ctx := context.Background()
+
+	var ids []string
+	for _, n := range f.all() {
+		ids = append(ids, f.ids[n])
+	}
+	ids = append(ids, ids[0], "no-such-user") // duplicates and strangers are fine
+	allowed, err := s.FilterChannelAccess(ctx, f.private, ids)
+	if err != nil {
+		t.Fatalf("FilterChannelAccess: %v", err)
+	}
+	var filtered, single []string
+	for _, n := range f.all() {
+		if allowed[f.ids[n]] {
+			filtered = append(filtered, n)
+		}
+		ok, err := s.HasChannelAccess(ctx, f.ids[n], f.private)
+		if err != nil {
+			t.Fatalf("HasChannelAccess(%s): %v", n, err)
+		}
+		if ok {
+			single = append(single, n)
+		}
+	}
+	if allowed["no-such-user"] {
+		t.Error("FilterChannelAccess allowed an unknown user")
+	}
+	if !slices.Equal(filtered, wantPrivateHolders) {
+		t.Errorf("FilterChannelAccess = %v, want %v", filtered, wantPrivateHolders)
+	}
+	if !slices.Equal(single, wantPrivateHolders) {
+		t.Errorf("HasChannelAccess = %v, want %v", single, wantPrivateHolders)
+	}
+	if got, err := s.FilterChannelAccess(ctx, f.private, nil); err != nil || len(got) != 0 {
+		t.Errorf("FilterChannelAccess(nil) = %v, %v; want empty", got, err)
+	}
+
+	// A user who leaves the server loses access even if a channel_members
+	// row is left behind.
+	f.exec(t, `DELETE FROM members WHERE user_id = $1`, f.ids["bob"])
+	if ok, err := s.HasChannelAccess(ctx, f.ids["bob"], f.private); err != nil || ok {
+		t.Errorf("HasChannelAccess(bob after leaving) = %v, %v; want false", ok, err)
+	}
+}
+
+// Administrator through @everyone makes every member an administrator.
+func TestHasChannelAccess_EveryoneAdministrator(t *testing.T) {
+	f := newPrivateFixture(t)
+	f.exec(t, `UPDATE roles SET permissions = permissions | $2 WHERE id = $1`, f.serverID, permissions.Administrator)
+	s := NewChannelPermissionStore(f.pool)
+	if got := f.listed(t, s, f.private); !slices.Equal(got, f.all()) {
+		t.Errorf("private channel key holders = %v, want everyone %v", got, f.all())
+	}
+}
+
+// Pages of a private channel's list join up to the whole list.
+func TestListChannelAccessMembers_PrivatePagination(t *testing.T) {
+	f := newPrivateFixture(t)
+	s := NewChannelPermissionStore(f.pool)
+	var names []string
+	cursor := ""
+	for range 10 {
+		page, err := s.ListChannelAccessMembers(context.Background(), f.private, cursor, 1)
+		if err != nil {
+			t.Fatalf("ListChannelAccessMembers: %v", err)
+		}
+		if len(page) == 0 {
+			break
+		}
+		if len(page) != 1 {
+			t.Fatalf("page size = %d, want 1", len(page))
+		}
+		names = append(names, f.names[page[0].UserID])
+		cursor = page[0].UserID
+	}
+	slices.Sort(names)
+	if !slices.Equal(names, wantPrivateHolders) {
+		t.Errorf("paged key holders = %v, want %v", names, wantPrivateHolders)
+	}
+}
+
+// A DM's key holders are its participants.
+func TestChannelAccess_DM(t *testing.T) {
+	f := newPrivateFixture(t)
+	dm := models.NewID()
+	f.exec(t, `INSERT INTO channels (id, name, type) VALUES ($1, '', 3)`, dm)
+	f.exec(t, `INSERT INTO channel_members (channel_id, user_id) VALUES ($1, $2), ($1, $3)`, dm, f.ids["bob"], f.ids["charlie"])
+	s := NewChannelPermissionStore(f.pool)
+
+	if got, want := f.listed(t, s, dm), []string{"bob", "charlie"}; !slices.Equal(got, want) {
+		t.Errorf("DM key holders = %v, want %v", got, want)
+	}
+	for n, want := range map[string]bool{"bob": true, "charlie": true, "owner": false, "frank": false} {
+		if ok, err := s.HasChannelAccess(context.Background(), f.ids[n], dm); err != nil || ok != want {
+			t.Errorf("HasChannelAccess(%s, DM) = %v, %v; want %v", n, ok, err, want)
+		}
+	}
+	if ok, err := s.CanReadChannelHistory(context.Background(), f.ids["bob"], dm); err != nil || ok {
+		t.Errorf("CanReadChannelHistory(DM) = %v, %v; want false", ok, err)
+	}
+}
+
+// CanReadChannelHistory is channel access plus ReadMessageHistory.
+func TestCanReadChannelHistory_PrivateChannel(t *testing.T) {
+	f := newPrivateFixture(t)
+	s := NewChannelPermissionStore(f.pool)
+	// bob holds the key but, like every ordinary private member, resolves
+	// no permissions through the @everyone deny (a separate issue), so he
+	// has no ReadMessageHistory. grace keeps it through her timeout.
+	want := map[string]bool{"owner": true, "frank": true, "grace": true,
+		"bob": false, "charlie": false, "dave": false, "erin": false}
+	for n, w := range want {
+		ok, err := s.CanReadChannelHistory(context.Background(), f.ids[n], f.private)
+		if err != nil || ok != w {
+			t.Errorf("CanReadChannelHistory(%s) = %v, %v; want %v", n, ok, err, w)
+		}
+	}
+	// On the public channel, everyone with ViewChannel and ReadMessageHistory.
+	for _, n := range f.all() {
+		ok, err := s.CanReadChannelHistory(context.Background(), f.ids[n], f.channelID)
+		if err != nil || !ok {
+			t.Errorf("CanReadChannelHistory(%s, public) = %v, %v; want true", n, ok, err)
+		}
+	}
+}
+
+// Chat attachments in a private channel follow channel access too.
+func TestCheckAttachmentAccess_PrivateChannel(t *testing.T) {
+	f := newPrivateFixture(t)
+	id := f.completedUpload(t, f.ownerID, "plan.pdf")
+	f.exec(t, `UPDATE attachments SET channel_id = $2, linked_at = now() WHERE id = $1`, id, f.private)
+	access := NewMediaAccessStore(f.pool, NewChannelPermissionStore(f.pool))
+	a := f.attachment(t, id)
+	for _, n := range f.all() {
+		want := slices.Contains(wantPrivateHolders, n)
+		err := access.CheckAttachmentAccess(context.Background(), a, f.ids[n])
+		if got := err == nil; got != want {
+			t.Errorf("CheckAttachmentAccess(%s) = %v, want allowed=%v", n, err, want)
+		}
+	}
+}
+
+// The audit finds envelopes held by users without access to a private
+// channel, says whether the key needs rotating, and deletes only those.
+func TestPrivateChannelKeyLeaks(t *testing.T) {
+	f := newPrivateFixture(t)
+	s := NewChannelPermissionStore(f.pool)
+	ctx := context.Background()
+	envelope := func(ch, n string, v int) {
+		f.exec(t, `INSERT INTO channel_key_envelopes (channel_id, user_id, key_version, envelope) VALUES ($1, $2, $3, $4)`,
+			ch, f.ids[n], v, make([]byte, 93))
+	}
+	f.exec(t, `INSERT INTO channel_key_versions (channel_id, current_version) VALUES ($1, 2)`, f.private)
+	for _, n := range []string{"owner", "bob", "frank"} {
+		envelope(f.private, n, 1)
+		envelope(f.private, n, 2)
+	}
+	envelope(f.private, "charlie", 1) // only an old version
+	envelope(f.private, "dave", 2)    // the current one
+	envelope(f.channelID, "charlie", 1)
+
+	// A second private channel that only its members hold.
+	other := models.NewID()
+	f.exec(t, `INSERT INTO channels (id, server_id, name, type, is_private) VALUES ($1, $2, 'other', 1, true)`, other, f.serverID)
+	f.exec(t, `INSERT INTO channel_members (channel_id, user_id) VALUES ($1, $2)`, other, f.ids["bob"])
+	envelope(other, "bob", 1)
+
+	// A DM, which some rows mark private; its participants are its rule.
+	dm := models.NewID()
+	f.exec(t, `INSERT INTO channels (id, name, type, is_private) VALUES ($1, '', 3, true)`, dm)
+	f.exec(t, `INSERT INTO channel_members (channel_id, user_id) VALUES ($1, $2)`, dm, f.ids["bob"])
+	envelope(dm, "bob", 1)
+
+	leaks, err := s.FindPrivateChannelKeyLeaks(ctx)
+	if err != nil {
+		t.Fatalf("FindPrivateChannelKeyLeaks: %v", err)
+	}
+	if len(leaks) != 1 || leaks[0].ChannelID != f.private {
+		t.Fatalf("leaks = %+v, want one, in the private channel", leaks)
+	}
+	var who []string
+	for _, u := range leaks[0].Users {
+		who = append(who, f.names[u.UserID])
+	}
+	if !slices.Equal(who, []string{"charlie", "dave"}) && !slices.Equal(who, []string{"dave", "charlie"}) {
+		t.Errorf("leaked to %v, want charlie and dave", who)
+	}
+	if !leaks[0].NeedsRotation() {
+		t.Error("NeedsRotation = false, want true (dave holds version 2)")
+	}
+
+	if _, err := s.DeletePrivateChannelKeyLeaks(ctx); err != nil {
+		t.Fatalf("DeletePrivateChannelKeyLeaks: %v", err)
+	}
+	if leaks, err := s.FindPrivateChannelKeyLeaks(ctx); err != nil || len(leaks) != 0 {
+		t.Fatalf("after delete: leaks = %+v, %v; want none", leaks, err)
+	}
+	var left int
+	if err := f.pool.QueryRow(ctx, `SELECT count(*) FROM channel_key_envelopes`).Scan(&left); err != nil {
+		t.Fatal(err)
+	}
+	if left != 9 { // 6 in the private channel, charlie's public one, bob's in other and the DM
+		t.Errorf("%d envelopes left, want 9", left)
+	}
+}
+
+func TestKeyLeakNeedsRotation(t *testing.T) {
+	old := KeyLeak{CurrentVersion: 3, Users: []KeyLeakUser{{Versions: []int{1, 2}}}}
+	if old.NeedsRotation() {
+		t.Error("only old versions leaked: NeedsRotation = true, want false")
+	}
+	cur := KeyLeak{CurrentVersion: 3, Users: []KeyLeakUser{{Versions: []int{1}}, {Versions: []int{3}}}}
+	if !cur.NeedsRotation() {
+		t.Error("current version leaked: NeedsRotation = false, want true")
 	}
 }

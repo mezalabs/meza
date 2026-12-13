@@ -84,14 +84,28 @@ vi.mock('./keys.ts', () => ({
   })),
 }));
 
-vi.mock('../crypto/index.ts', () => ({
+const registered = vi.hoisted(() => ({
+  guard: null as
+    | null
+    | ((channelId: string) => Promise<((userId: string) => boolean) | null>),
+}));
+
+vi.mock('../crypto/index.ts', async () => ({
   createChannelKey: vi.fn(() => ({
     key: new Uint8Array(32),
     version: 1,
   })),
   getIdentity: vi.fn(() => null),
   isSessionReady: vi.fn(() => false),
+  mayHoldPrivateChannelKey: (
+    await vi.importActual<
+      typeof import('../crypto/private-channel-recipients.ts')
+    >('../crypto/private-channel-recipients.ts')
+  ).mayHoldPrivateChannelKey,
   provisionChannelKeyBatched: vi.fn(),
+  setKeyRecipientGuard: vi.fn((g) => {
+    registered.guard = g;
+  }),
   wrapKeyForMembers: vi.fn(async () => []),
 }));
 
@@ -994,5 +1008,80 @@ describe('error mapping', () => {
     expect(useServerStore.getState().error).toBe(
       'Network error. Please check your connection.',
     );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Private channel key recipients
+// ---------------------------------------------------------------------------
+
+describe('key recipient guard', () => {
+  const SRV = 'srv-1';
+  const PRIV = 'ch-private';
+  const PUB = 'ch-public';
+
+  async function guard() {
+    await import('./chat.ts'); // registers the guard on first import
+    if (!registered.guard) throw new Error('chat.ts registered no guard');
+    return registered.guard;
+  }
+
+  beforeEach(() => {
+    useChannelStore.setState({
+      byServer: {
+        [SRV]: [
+          { id: PRIV, serverId: SRV, isPrivate: true },
+          { id: PUB, serverId: SRV, isPrivate: false },
+        ] as never,
+      },
+      channelToServer: { [PRIV]: SRV, [PUB]: SRV },
+    });
+    useServerStore.setState({
+      servers: { [SRV]: { id: SRV, ownerId: 'owner' } as never },
+    });
+    useRoleStore.setState({
+      byServer: {
+        [SRV]: [
+          { id: SRV, serverId: SRV, permissions: 1n << 13n },
+          { id: 'admins', serverId: SRV, permissions: 1n << 3n },
+        ] as never,
+      },
+    });
+    useMemberStore.setState({
+      byServer: {
+        [SRV]: [
+          { userId: 'frank', serverId: SRV, roleIds: ['admins'] },
+          { userId: 'charlie', serverId: SRV, roleIds: [] },
+        ] as never,
+      },
+    });
+  });
+
+  it('limits a private channel to its members, the owner and administrators', async () => {
+    mockClient.listChannelMembers.mockResolvedValue({
+      members: [{ userId: 'bob' }],
+    });
+    const allow = await (await guard())(PRIV);
+    expect(mockClient.listChannelMembers).toHaveBeenCalledWith({
+      channelId: PRIV,
+    });
+    expect(
+      ['bob', 'owner', 'frank', 'charlie'].filter((u) => allow?.(u)),
+    ).toEqual(['bob', 'owner', 'frank']);
+  });
+
+  it('allows only the owner and administrators when it cannot list members', async () => {
+    mockClient.listChannelMembers.mockRejectedValue(new Error('denied'));
+    const allow = await (await guard())(PRIV);
+    expect(
+      ['bob', 'owner', 'frank', 'charlie'].filter((u) => allow?.(u)),
+    ).toEqual(['owner', 'frank']);
+  });
+
+  it('adds no limit for public channels, DMs and channels it has not loaded', async () => {
+    const g = await guard();
+    expect(await g(PUB)).toBeNull();
+    expect(await g('dm-or-unknown')).toBeNull();
+    expect(mockClient.listChannelMembers).not.toHaveBeenCalled();
   });
 });

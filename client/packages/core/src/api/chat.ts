@@ -21,8 +21,10 @@ import {
   hasChannelKey,
   importInviteKeyBundle,
   isSessionReady,
+  mayHoldPrivateChannelKey,
   provisionChannelKeyBatched,
   redistributeChannelKeys,
+  setKeyRecipientGuard,
   wrapKeyForMembers,
 } from '../crypto/index.ts';
 import { useAuthStore } from '../store/auth.ts';
@@ -1844,6 +1846,41 @@ export async function searchMessages(
 }
 
 // --- E2EE key distribution helpers ---
+
+/**
+ * Before this client wraps a private channel's key for anyone, check them
+ * against what it knows: channel members (asked of the chat service, not
+ * the key service that listed them), the owner, and administrators. Other
+ * channels, and channels this client hasn't loaded, rely on the server.
+ */
+setKeyRecipientGuard(async (channelId) => {
+  const { channelToServer, byServer } = useChannelStore.getState();
+  const serverId = channelToServer[channelId];
+  if (!serverId) return null;
+  const channel = byServer[serverId]?.find((c) => c.id === channelId);
+  if (!channel?.isPrivate) return null;
+
+  let memberIds = new Set<string>();
+  try {
+    const res = await chatClient.listChannelMembers({ channelId });
+    memberIds = new Set(res.members.map((m) => m.userId));
+  } catch (err) {
+    // Not a channel member ourselves (an owner or administrator outside
+    // it): only the owner and administrators pass.
+    console.warn(`[E2EE] listChannelMembers failed for ${channelId}:`, err);
+  }
+  const roles = useRoleStore.getState().byServer[serverId] ?? [];
+  const members = useMemberStore.getState().byServer[serverId] ?? [];
+  const access = {
+    memberIds,
+    ownerId: useServerStore.getState().servers[serverId]?.ownerId,
+    everyonePermissions:
+      roles.find((r) => r.id === serverId)?.permissions ?? 0n,
+    rolePermissions: new Map(roles.map((r) => [r.id, r.permissions])),
+    memberRoles: new Map(members.map((m) => [m.userId, m.roleIds])),
+  };
+  return (userId) => mayHoldPrivateChannelKey(userId, access);
+});
 
 /**
  * Distribute cached channel keys to all members for every encrypted channel

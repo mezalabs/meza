@@ -29,6 +29,7 @@ export {
   provisionChannelKeyBatched,
   redistributeChannelKeys,
   rotateChannelKey,
+  setKeyRecipientGuard,
   wrapKeyForMembers,
 } from './channel-keys.ts';
 export {
@@ -107,6 +108,10 @@ export {
   verifySignature,
   wrapChannelKey,
 } from './primitives.ts';
+export {
+  mayHoldPrivateChannelKey,
+  type PrivateChannelAccess,
+} from './private-channel-recipients.ts';
 export {
   decryptRecoveryBundle,
   deriveRecoveryKey,

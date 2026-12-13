@@ -32,6 +32,7 @@ import { DMPage } from '../pages/DMPage';
 import { openApp } from '../pages/Shell';
 import {
   chapter,
+  coreUrl,
   createContext,
   createFreshContext,
   reportFailures,
@@ -82,23 +83,6 @@ async function expectDecrypted(view: ChannelPage, token: string) {
   await expect(message).toBeVisible({ timeout: 20_000 });
   await expect(view.emoji(EMOJI, message)).toBeVisible();
   await view.expectNoRawJson();
-}
-
-/**
- * Import the app's own `@meza/core`, the module instance the page runs, so
- * calls go through its signed-in client. Vite serves main.tsx with the bare
- * `@meza/core` specifier rewritten to the module's URL; importing that same
- * URL returns the live instance rather than a second copy.
- */
-async function coreUrl(page: Page): Promise<string> {
-  return page.evaluate(async () => {
-    const source = await (await fetch('/src/main.tsx')).text();
-    const match = source.match(
-      /from\s*["']([^"']*\/core\/src\/index\.ts[^"']*)["']/,
-    );
-    if (!match) throw new Error('main.tsx has no @meza/core import');
-    return match[1];
-  });
 }
 
 async function currentUserId(page: Page): Promise<string> {

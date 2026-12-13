@@ -56,7 +56,9 @@ const {
   initChannelKeys,
   lazyInitChannelKey,
   loadCachedChannelKeys,
+  redistributeChannelKeys,
   rotateChannelKey,
+  setKeyRecipientGuard,
   wrapKeyForMembers,
 } = await import('./channel-keys.ts');
 
@@ -75,6 +77,7 @@ const bob = generateIdentityKeypair();
 beforeEach(() => {
   vi.clearAllMocks();
   clearChannelKeyCache();
+  setKeyRecipientGuard(null);
   const masterKey = new Uint8Array(32);
   crypto.getRandomValues(masterKey);
   initChannelKeys(alice, 'unit', async () => ({
@@ -231,6 +234,63 @@ describe('distributeKeyToMember', () => {
   it('does nothing if no key exists for channel (even after server fetch)', async () => {
     // Server returns no envelopes for this channel
     vi.mocked(getKeyEnvelopes).mockResolvedValue([]);
+    await distributeKeyToMember(TEST_CH, 'bob', bob.publicKey);
+    expect(storeKeyEnvelopes).not.toHaveBeenCalled();
+  });
+});
+
+describe('key recipient guard', () => {
+  const charlie = generateIdentityKeypair();
+  const listed = {
+    members: [
+      { userId: 'alice', signingPublicKey: alice.publicKey },
+      { userId: 'bob', signingPublicKey: bob.publicKey },
+      { userId: 'charlie', signingPublicKey: charlie.publicKey },
+    ],
+    nextCursor: '',
+  };
+  const recipients = () =>
+    vi
+      .mocked(storeKeyEnvelopes)
+      .mock.calls.flatMap((c) => c[2].map((e) => e.userId))
+      .sort();
+
+  it('keeps a private channel key from someone the server wrongly lists', async () => {
+    createChannelKey(TEST_CH);
+    vi.mocked(listMembersWithViewChannel).mockResolvedValue(listed);
+    setKeyRecipientGuard(async () => (u) => u !== 'charlie');
+
+    await redistributeChannelKeys([TEST_CH]);
+    expect(recipients()).toEqual(['alice', 'bob']);
+  });
+
+  it('wraps for everyone listed when the guard adds no limit', async () => {
+    createChannelKey(TEST_CH);
+    vi.mocked(listMembersWithViewChannel).mockResolvedValue(listed);
+    setKeyRecipientGuard(async () => null);
+
+    await redistributeChannelKeys([TEST_CH]);
+    expect(recipients()).toEqual(['alice', 'bob', 'charlie']);
+  });
+
+  it('refuses a key request or member add from someone without access', async () => {
+    createChannelKey(TEST_CH);
+    setKeyRecipientGuard(async () => (u) => u === 'bob');
+
+    await distributeKeyToMember(TEST_CH, 'charlie', charlie.publicKey);
+    expect(storeKeyEnvelopes).not.toHaveBeenCalled();
+    await distributeKeyToMember(TEST_CH, 'bob', bob.publicKey);
+    expect(recipients()).toEqual(['bob']);
+  });
+
+  it('distributes nothing when the check itself fails', async () => {
+    createChannelKey(TEST_CH);
+    vi.mocked(listMembersWithViewChannel).mockResolvedValue(listed);
+    setKeyRecipientGuard(async () => {
+      throw new Error('offline');
+    });
+
+    await redistributeChannelKeys([TEST_CH]);
     await distributeKeyToMember(TEST_CH, 'bob', bob.publicKey);
     expect(storeKeyEnvelopes).not.toHaveBeenCalled();
   });

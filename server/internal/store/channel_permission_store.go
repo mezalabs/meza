@@ -23,57 +23,70 @@ func NewChannelPermissionStore(pool *pgxpool.Pool) *ChannelPermissionStore {
 	return &ChannelPermissionStore{pool: pool}
 }
 
-// HasViewChannel returns true if the user has ViewChannel permission for the
-// given channel. It performs the full resolution algorithm including owner
-// bypass, administrator short-circuit, role permissions, category/channel
-// role overrides, and user-level overrides. Fails closed: any query error
-// returns false.
-func (s *ChannelPermissionStore) HasViewChannel(ctx context.Context, userID, channelID string) (bool, error) {
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
+// Channel access is the one rule for who may see a channel's messages and
+// hold its key. The key service checks every key operation and every envelope
+// recipient against it, media uses it for chat attachments, and
+// CanReadChannelHistory builds on it. It matches the chat service's
+// requireChannelAccess:
+//
+//   - a public server channel: server members with ViewChannel, resolved from
+//     @everyone, roles, and category and channel overrides;
+//   - a private server channel: server members who are channel members, plus
+//     the server owner and administrators. Overrides don't widen it: a role
+//     override that allows ViewChannel, the ViewChannel a timeout keeps, or a
+//     missing @everyone deny (after "Sync permissions", say) gives no access;
+//   - a DM or group DM: its participants.
 
-	effective, isDM, err := s.resolveEffective(ctx, userID, channelID)
-	if err != nil || isDM {
-		// For DMs, resolveEffective reports participation as ViewChannel.
-		return effective != 0, err
+// HasChannelAccess reports whether the user may see the channel and hold its
+// key. Fails closed: any query error returns false.
+func (s *ChannelPermissionStore) HasChannelAccess(ctx context.Context, userID, channelID string) (bool, error) {
+	got, err := s.channelAccess(ctx, channelID, accessQuery{only: []string{userID}})
+	if err != nil {
+		return false, err
 	}
-	return permissions.Has(effective, permissions.ViewChannel), nil
+	return len(got) == 1 && got[0].UserID == userID, nil
+}
+
+// FilterChannelAccess returns which of userIDs have channel access, each once.
+func (s *ChannelPermissionStore) FilterChannelAccess(ctx context.Context, channelID string, userIDs []string) (map[string]bool, error) {
+	allowed := make(map[string]bool, len(userIDs))
+	if len(userIDs) == 0 {
+		return allowed, nil
+	}
+	got, err := s.channelAccess(ctx, channelID, accessQuery{only: userIDs})
+	if err != nil {
+		return nil, err
+	}
+	for _, m := range got {
+		allowed[m.UserID] = true
+	}
+	return allowed, nil
+}
+
+// ListChannelAccessMembers returns, a page at a time, the users with channel
+// access and their signing public keys: who a channel key is wrapped for.
+// cursor is the last user_id of the previous page ("" for the first); limit
+// is capped at 1000.
+func (s *ChannelPermissionStore) ListChannelAccessMembers(ctx context.Context, channelID, cursor string, limit int) ([]MemberPublicKey, error) {
+	if limit <= 0 || limit > 1000 {
+		limit = 1000
+	}
+	return s.channelAccess(ctx, channelID, accessQuery{cursor: cursor, limit: limit})
 }
 
 // CanReadChannelHistory reports whether the user may read a server channel's
-// history right now: ViewChannel and ReadMessageHistory, and for a private
-// channel, channel membership, ownership or Administrator. It is uncached on
-// purpose; Space downloads use it so a revoked reader loses access at once.
+// history right now: channel access and ReadMessageHistory. It is false for
+// DMs. It is uncached on purpose; Space downloads use it so a revoked reader
+// loses access at once.
 func (s *ChannelPermissionStore) CanReadChannelHistory(ctx context.Context, userID, channelID string) (bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 
 	effective, isDM, err := s.resolveEffective(ctx, userID, channelID)
-	if err != nil || isDM || effective == 0 {
+	if err != nil || isDM || !permissions.Has(effective, permissions.ReadMessageHistory) {
 		return false, err
 	}
-	if !permissions.Has(effective, permissions.ViewChannel) || !permissions.Has(effective, permissions.ReadMessageHistory) {
-		return false, nil
-	}
-	var private, member, owner bool
-	err = s.pool.QueryRow(ctx,
-		`SELECT c.is_private,
-		        EXISTS(SELECT 1 FROM channel_members cm WHERE cm.channel_id = c.id AND cm.user_id = $2),
-		        s.owner_id = $2
-		   FROM channels c JOIN servers s ON s.id = c.server_id
-		  WHERE c.id = $1`, channelID, userID).Scan(&private, &member, &owner)
-	if err != nil {
-		if err == pgx.ErrNoRows {
-			return false, nil
-		}
-		return false, fmt.Errorf("lookup channel privacy: %w", err)
-	}
-	if !private || member || owner {
-		return true, nil
-	}
-	// Owners resolve to AllPermissions, which includes Administrator, so
-	// test the Administrator bit itself rather than through Has.
-	return effective&permissions.Administrator != 0, nil
+	return s.HasChannelAccess(ctx, userID, channelID)
 }
 
 // resolveEffective computes a user's effective permissions in a channel.
@@ -252,40 +265,110 @@ type MemberPublicKey struct {
 	SigningPublicKey []byte // nil if no key registered
 }
 
-// ListMembersWithViewChannel returns paginated members who have ViewChannel
-// permission on the given channel, along with their signing public keys.
-// cursor is the last user_id from the previous page (empty for first page).
-// limit is capped at 1000.
-func (s *ChannelPermissionStore) ListMembersWithViewChannel(ctx context.Context, channelID, cursor string, limit int) ([]MemberPublicKey, error) {
+// accessQuery selects whose channel access to resolve: either a page of the
+// server's members (cursor, limit) or only the given users.
+type accessQuery struct {
+	cursor string
+	limit  int
+	only   []string
+}
+
+// filter returns the SQL arguments for "m.user_id = ANY(only)" when only is set.
+func (q accessQuery) filter() (bool, []string) {
+	return q.only != nil, q.only
+}
+
+// channelAccess applies the channel access rule (see HasChannelAccess) and
+// returns the users who pass, ordered by user ID.
+func (s *ChannelPermissionStore) channelAccess(ctx context.Context, channelID string, q accessQuery) ([]MemberPublicKey, error) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 
-	if limit <= 0 || limit > 1000 {
-		limit = 1000
+	if q.only != nil {
+		seen := make(map[string]bool, len(q.only))
+		unique := make([]string, 0, len(q.only))
+		for _, id := range q.only {
+			if !seen[id] {
+				seen[id] = true
+				unique = append(unique, id)
+			}
+		}
+		q.only, q.cursor, q.limit = unique, "", len(unique)
 	}
 
-	// 1. Get channel metadata + server owner.
-	var serverID string
+	var serverID, ownerID string
 	var channelGroupID *string
-	var ownerID string
+	var private bool
 	err := s.pool.QueryRow(ctx,
-		`SELECT c.server_id, c.channel_group_id, s.owner_id
+		`SELECT c.server_id, c.channel_group_id, s.owner_id, c.is_private
 		 FROM channels c
 		 JOIN servers s ON s.id = c.server_id
 		 WHERE c.id = $1`,
 		channelID,
-	).Scan(&serverID, &channelGroupID, &ownerID)
+	).Scan(&serverID, &channelGroupID, &ownerID, &private)
 	if err != nil {
 		if err == pgx.ErrNoRows {
-			// DM channel: return channel_members with public keys.
-			return s.listDMParticipantKeys(ctx, channelID)
+			// DM channels have no channels row: their participants.
+			return s.listDMParticipantKeys(ctx, channelID, q)
 		}
 		return nil, fmt.Errorf("lookup channel server: %w", err)
 	}
+	if private {
+		return s.privateChannelAccess(ctx, channelID, serverID, ownerID, q)
+	}
+	return s.publicChannelAccess(ctx, channelID, serverID, ownerID, channelGroupID, q)
+}
 
-	// 2. Get @everyone permissions.
+// privateChannelAccess lists the server members who are channel members, the
+// owner, or administrators (through @everyone or any of their roles).
+func (s *ChannelPermissionStore) privateChannelAccess(ctx context.Context, channelID, serverID, ownerID string, q accessQuery) ([]MemberPublicKey, error) {
+	filtered, only := q.filter()
+	rows, err := s.pool.Query(ctx,
+		`SELECT m.user_id, u.signing_public_key
+		 FROM members m
+		 JOIN users u ON u.id = m.user_id
+		 WHERE m.server_id = $1
+		   AND ($3 = '' OR m.user_id > $3)
+		   AND (NOT $5::bool OR m.user_id = ANY($6::text[]))
+		   AND (m.user_id = $7
+		        OR EXISTS (SELECT 1 FROM channel_members cm WHERE cm.channel_id = $2 AND cm.user_id = m.user_id)
+		        OR EXISTS (SELECT 1 FROM roles r WHERE r.id = $1 AND r.permissions & $8 <> 0)
+		        OR EXISTS (SELECT 1 FROM member_roles mr
+		                   JOIN roles r ON r.id = mr.role_id AND r.server_id = mr.server_id
+		                   WHERE mr.user_id = m.user_id AND mr.server_id = m.server_id
+		                     AND r.permissions & $8 <> 0))
+		 ORDER BY m.user_id ASC
+		 LIMIT $4`,
+		serverID, channelID, q.cursor, q.limit, filtered, only, ownerID, permissions.Administrator,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("list private channel access: %w", err)
+	}
+	defer rows.Close()
+
+	var result []MemberPublicKey
+	for rows.Next() {
+		var mk MemberPublicKey
+		if err := rows.Scan(&mk.UserID, &mk.SigningPublicKey); err != nil {
+			return nil, fmt.Errorf("scan private channel access: %w", err)
+		}
+		result = append(result, mk)
+	}
+	return result, rows.Err()
+}
+
+// publicChannelAccess lists the server members with ViewChannel on a public
+// channel.
+func (s *ChannelPermissionStore) publicChannelAccess(ctx context.Context, channelID, serverID, ownerID string, channelGroupID *string, q accessQuery) ([]MemberPublicKey, error) {
+	limit := q.limit
+	filtered, only := q.filter()
+	if limit == 0 {
+		return nil, nil
+	}
+
+	// 1. Get @everyone permissions.
 	var everyonePerms int64
-	err = s.pool.QueryRow(ctx,
+	err := s.pool.QueryRow(ctx,
 		`SELECT COALESCE(permissions, 0) FROM roles WHERE id = $1`,
 		serverID,
 	).Scan(&everyonePerms)
@@ -293,7 +376,7 @@ func (s *ChannelPermissionStore) ListMembersWithViewChannel(ctx context.Context,
 		return nil, fmt.Errorf("lookup everyone perms: %w", err)
 	}
 
-	// 3. Get ALL roles and their permissions for this server (for lookup).
+	// 2. Get ALL roles and their permissions for this server (for lookup).
 	rolePermsMap := make(map[string]int64)
 	rows, err := s.pool.Query(ctx,
 		`SELECT id, permissions FROM roles WHERE server_id = $1 AND id != $1`,
@@ -316,7 +399,7 @@ func (s *ChannelPermissionStore) ListMembersWithViewChannel(ctx context.Context,
 		return nil, fmt.Errorf("iterate roles: %w", err)
 	}
 
-	// 4. Get ALL overrides (role + user) for this channel and its category.
+	// 3. Get ALL overrides (role + user) for this channel and its category.
 	//    Role overrides are matched per-member by role ID.
 	//    User overrides are matched per-member by user ID.
 	type roleOverride struct {
@@ -378,9 +461,10 @@ func (s *ChannelPermissionStore) ListMembersWithViewChannel(ctx context.Context,
 			 FROM members m
 			 JOIN users u ON u.id = m.user_id
 			 WHERE m.server_id = $1 AND ($2 = '' OR m.user_id > $2)
+			   AND (NOT $4::bool OR m.user_id = ANY($5::text[]))
 			 ORDER BY m.user_id ASC
 			 LIMIT $3`,
-			serverID, cursor, limit,
+			serverID, q.cursor, limit, filtered, only,
 		)
 		if err != nil {
 			return nil, fmt.Errorf("list members fast path: %w", err)
@@ -401,11 +485,11 @@ func (s *ChannelPermissionStore) ListMembersWithViewChannel(ctx context.Context,
 		return result, nil
 	}
 
-	// 5. Get paginated members with their roles and public keys.
+	// 4. Get paginated members with their roles and public keys.
 	//    We fetch more than `limit` to account for members who won't pass ViewChannel.
 	//    Process in batches until we have enough results.
 	var result []MemberPublicKey
-	currentCursor := cursor
+	currentCursor := q.cursor
 	nowUnix := time.Now().Unix()
 
 	for len(result) < limit {
@@ -422,10 +506,11 @@ func (s *ChannelPermissionStore) ListMembersWithViewChannel(ctx context.Context,
 			 JOIN users u ON u.id = m.user_id
 			 LEFT JOIN member_roles mr ON mr.user_id = m.user_id AND mr.server_id = m.server_id
 			 WHERE m.server_id = $1 AND ($2 = '' OR m.user_id > $2)
+			   AND (NOT $4::bool OR m.user_id = ANY($5::text[]))
 			 GROUP BY m.user_id, m.timed_out_until, u.signing_public_key
 			 ORDER BY m.user_id ASC
 			 LIMIT $3`,
-			serverID, currentCursor, fetchSize,
+			serverID, currentCursor, fetchSize, filtered, only,
 		)
 		if err != nil {
 			return nil, fmt.Errorf("list members: %w", err)
@@ -532,14 +617,22 @@ func (s *ChannelPermissionStore) ListMembersWithViewChannel(ctx context.Context,
 }
 
 // listDMParticipantKeys returns DM channel members with their public keys.
-func (s *ChannelPermissionStore) listDMParticipantKeys(ctx context.Context, channelID string) ([]MemberPublicKey, error) {
+func (s *ChannelPermissionStore) listDMParticipantKeys(ctx context.Context, channelID string, q accessQuery) ([]MemberPublicKey, error) {
+	filtered, only := q.filter()
+	limit := q.limit
+	if limit <= 0 {
+		limit = 1000
+	}
 	rows, err := s.pool.Query(ctx,
 		`SELECT cm.user_id, u.signing_public_key
 		 FROM channel_members cm
 		 JOIN users u ON u.id = cm.user_id
 		 WHERE cm.channel_id = $1
-		 ORDER BY cm.user_id ASC`,
-		channelID,
+		   AND ($2 = '' OR cm.user_id > $2)
+		   AND (NOT $4::bool OR cm.user_id = ANY($5::text[]))
+		 ORDER BY cm.user_id ASC
+		 LIMIT $3`,
+		channelID, q.cursor, limit, filtered, only,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("list DM participant keys: %w", err)
