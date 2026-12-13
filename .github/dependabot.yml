@@ -36,6 +36,13 @@ updates:
       day: monday
     open-pull-requests-limit: 5
     groups:
+      # The context and dropdown menus share one @radix-ui/react-menu core.
+      # Bump them together, majors included, so the lockfile keeps one copy.
+      # Listed first: an update joins the first group it matches.
+      radix-menus:
+        patterns:
+          - "@radix-ui/react-context-menu"
+          - "@radix-ui/react-dropdown-menu"
       npm-minor-patch:
         update-types:
           - minor

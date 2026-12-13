@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useAppVersion } from '../../hooks/useAppVersion.ts';
 import { useMobile } from '../../hooks/useMobile.ts';
 import { AccountSection } from './AccountSection.tsx';
+import { AdvancedSection } from './AdvancedSection.tsx';
 import { AppearanceSection } from './AppearanceSection.tsx';
 import { DevicesSection } from './DevicesSection.tsx';
 import { EmojisSection } from './EmojisSection.tsx';
@@ -27,6 +28,7 @@ const SETTINGS_SECTIONS = [
   { id: 'streaming', label: 'Streaming' },
   { id: 'emojis', label: 'My Emojis' },
   { id: 'soundboard', label: 'Soundboard' },
+  { id: 'advanced', label: 'Advanced' },
 ] as const;
 
 type SectionId = (typeof SETTINGS_SECTIONS)[number]['id'];
@@ -204,6 +206,8 @@ function renderSettingsContent(section: SectionId | null) {
       return <EmojisSection />;
     case 'soundboard':
       return <SoundsSection />;
+    case 'advanced':
+      return <AdvancedSection />;
     default:
       return null;
   }
