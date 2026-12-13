@@ -161,11 +161,11 @@ func (m *mockKeyStore) HasChannelKeyVersion(_ context.Context, channelID string)
 	return ok, nil
 }
 
-// mockPermStore implements viewChannelChecker for testing.
+// mockPermStore implements channelAccessChecker for testing.
 type mockPermStore struct {
 	mu            sync.Mutex
-	viewChannel   map[string]map[string]bool // channelID -> userID -> hasView
-	publicKeys    map[string][]byte          // userID -> signing public key (for ListMembersWithViewChannel)
+	viewChannel   map[string]map[string]bool // channelID -> userID -> has channel access
+	publicKeys    map[string][]byte          // userID -> signing public key (for ListChannelAccessMembers)
 	channelServer map[string]string          // channelID -> serverID
 }
 
@@ -193,7 +193,7 @@ func (m *mockPermStore) GetChannelServerID(_ context.Context, channelID string) 
 	return serverID, nil
 }
 
-func (m *mockPermStore) grantViewChannel(channelID, userID string) {
+func (m *mockPermStore) grantAccess(channelID, userID string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.viewChannel[channelID] == nil {
@@ -202,7 +202,7 @@ func (m *mockPermStore) grantViewChannel(channelID, userID string) {
 	m.viewChannel[channelID][userID] = true
 }
 
-func (m *mockPermStore) revokeViewChannel(channelID, userID string) {
+func (m *mockPermStore) revokeAccess(channelID, userID string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.viewChannel[channelID] != nil {
@@ -216,7 +216,7 @@ func (m *mockPermStore) setPublicKey(userID string, key []byte) {
 	m.publicKeys[userID] = key
 }
 
-func (m *mockPermStore) HasViewChannel(_ context.Context, userID, channelID string) (bool, error) {
+func (m *mockPermStore) HasChannelAccess(_ context.Context, userID, channelID string) (bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if users, ok := m.viewChannel[channelID]; ok {
@@ -225,7 +225,19 @@ func (m *mockPermStore) HasViewChannel(_ context.Context, userID, channelID stri
 	return false, nil
 }
 
-func (m *mockPermStore) ListMembersWithViewChannel(_ context.Context, channelID, cursor string, limit int) ([]store.MemberPublicKey, error) {
+func (m *mockPermStore) FilterChannelAccess(_ context.Context, channelID string, userIDs []string) (map[string]bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	allowed := make(map[string]bool)
+	for _, uid := range userIDs {
+		if m.viewChannel[channelID][uid] {
+			allowed[uid] = true
+		}
+	}
+	return allowed, nil
+}
+
+func (m *mockPermStore) ListChannelAccessMembers(_ context.Context, channelID, cursor string, limit int) ([]store.MemberPublicKey, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -250,8 +262,8 @@ func (m *mockPermStore) ListMembersWithViewChannel(_ context.Context, channelID,
 		}
 	}
 
-	if limit <= 0 || limit > 1000 {
-		limit = 1000
+	if limit <= 0 || limit > 1001 { // as the store clamps
+		limit = 1001
 	}
 	if len(ids) > limit {
 		ids = ids[:limit]
@@ -267,35 +279,14 @@ func (m *mockPermStore) ListMembersWithViewChannel(_ context.Context, channelID,
 	return result, nil
 }
 
-// mockChatStore implements envelopeRecipientChecker for testing.
+// mockChatStore implements channelMemberChecker for testing.
 type mockChatStore struct {
-	mu            sync.Mutex
-	members       map[string]map[string]bool // channelID -> userID -> true (channel-level membership)
-	channelServer map[string]string          // channelID -> serverID
-	serverMembers map[string]map[string]bool // serverID -> userID -> true
+	mu      sync.Mutex
+	members map[string]map[string]bool // channelID -> userID -> true (channel-level membership)
 }
 
 func newMockChatStore() *mockChatStore {
-	return &mockChatStore{
-		members:       make(map[string]map[string]bool),
-		channelServer: make(map[string]string),
-		serverMembers: make(map[string]map[string]bool),
-	}
-}
-
-func (m *mockChatStore) setChannelServer(channelID, serverID string) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.channelServer[channelID] = serverID
-}
-
-func (m *mockChatStore) addServerMember(serverID, userID string) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.serverMembers[serverID] == nil {
-		m.serverMembers[serverID] = make(map[string]bool)
-	}
-	m.serverMembers[serverID][userID] = true
+	return &mockChatStore{members: make(map[string]map[string]bool)}
 }
 
 func (m *mockChatStore) addChannelMember(channelID, userID string) {
@@ -320,24 +311,6 @@ func (m *mockChatStore) IsChannelMember(_ context.Context, channelID, userID str
 		return members[userID], nil
 	}
 	return false, nil
-}
-
-func (m *mockChatStore) AreServerMembersOfChannel(_ context.Context, channelID string, userIDs []string) (bool, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	serverID, ok := m.channelServer[channelID]
-	if !ok {
-		// No server mapping means no members can match.
-		return len(userIDs) == 0, nil
-	}
-	members := m.serverMembers[serverID]
-	for _, uid := range userIDs {
-		if !members[uid] {
-			return false, nil
-		}
-	}
-	return true, nil
 }
 
 // ---------------------------------------------------------------------------
@@ -581,10 +554,8 @@ func TestGetPublicKeys_Unauthenticated(t *testing.T) {
 
 func TestStoreKeyEnvelopes_ValidEnvelopes(t *testing.T) {
 	env := setupTestEnv(t)
-	env.permStore.grantViewChannel("ch-1", "user-1")
-	env.chatStore.setChannelServer("ch-1", "srv-1")
-	env.chatStore.addServerMember("srv-1", "user-1")
-	env.chatStore.addServerMember("srv-1", "user-2")
+	env.permStore.grantAccess("ch-1", "user-1")
+	env.permStore.grantAccess("ch-1", "user-2")
 
 	_, err := env.client.StoreKeyEnvelopes(
 		context.Background(),
@@ -627,7 +598,7 @@ func TestStoreKeyEnvelopes_NoViewChannel(t *testing.T) {
 
 func TestStoreKeyEnvelopes_WrongEnvelopeSize(t *testing.T) {
 	env := setupTestEnv(t)
-	env.permStore.grantViewChannel("ch-1", "user-1")
+	env.permStore.grantAccess("ch-1", "user-1")
 
 	tests := []struct {
 		name string
@@ -659,7 +630,7 @@ func TestStoreKeyEnvelopes_WrongEnvelopeSize(t *testing.T) {
 
 func TestStoreKeyEnvelopes_EmptyEnvelopes(t *testing.T) {
 	env := setupTestEnv(t)
-	env.permStore.grantViewChannel("ch-1", "user-1")
+	env.permStore.grantAccess("ch-1", "user-1")
 
 	_, err := env.client.StoreKeyEnvelopes(
 		context.Background(),
@@ -679,7 +650,7 @@ func TestStoreKeyEnvelopes_EmptyEnvelopes(t *testing.T) {
 
 func TestStoreKeyEnvelopes_VersionZero(t *testing.T) {
 	env := setupTestEnv(t)
-	env.permStore.grantViewChannel("ch-1", "user-1")
+	env.permStore.grantAccess("ch-1", "user-1")
 
 	_, err := env.client.StoreKeyEnvelopes(
 		context.Background(),
@@ -699,7 +670,7 @@ func TestStoreKeyEnvelopes_VersionZero(t *testing.T) {
 
 func TestStoreKeyEnvelopes_TooManyEnvelopes(t *testing.T) {
 	env := setupTestEnv(t)
-	env.permStore.grantViewChannel("ch-1", "user-1")
+	env.permStore.grantAccess("ch-1", "user-1")
 
 	envs := make([]*v1.KeyEnvelope, 1001)
 	for i := range envs {
@@ -746,12 +717,12 @@ func TestStoreKeyEnvelopes_Unauthenticated(t *testing.T) {
 	}
 }
 
+// A recipient without channel access fails the whole batch: in a private
+// channel that is any server member who isn't in the channel.
 func TestStoreKeyEnvelopes_NonMemberRecipient(t *testing.T) {
 	env := setupTestEnv(t)
-	env.permStore.grantViewChannel("ch-1", "user-1")
-	env.chatStore.setChannelServer("ch-1", "srv-1")
-	env.chatStore.addServerMember("srv-1", "user-1")
-	// user-2 is NOT a server member.
+	env.permStore.grantAccess("ch-1", "user-1")
+	// user-2 has no access to ch-1.
 
 	_, err := env.client.StoreKeyEnvelopes(
 		context.Background(),
@@ -767,13 +738,14 @@ func TestStoreKeyEnvelopes_NonMemberRecipient(t *testing.T) {
 	if connect.CodeOf(err) != connect.CodeInvalidArgument {
 		t.Fatalf("expected CodeInvalidArgument, got %v", connect.CodeOf(err))
 	}
+	if len(env.keyStore.envelopes["ch-1"]) != 0 {
+		t.Fatalf("stored %v, want nothing stored", env.keyStore.envelopes["ch-1"])
+	}
 }
 
 func TestRotateChannelKey_NonMemberRecipient(t *testing.T) {
 	env := setupTestEnv(t)
-	env.permStore.grantViewChannel("ch-1", "user-1")
-	env.chatStore.setChannelServer("ch-1", "srv-1")
-	env.chatStore.addServerMember("srv-1", "user-1")
+	env.permStore.grantAccess("ch-1", "user-1")
 	// user-2 is NOT a server member.
 
 	env.keyStore.versions["ch-1"] = 1
@@ -800,7 +772,7 @@ func TestRotateChannelKey_NonMemberRecipient(t *testing.T) {
 
 func TestGetKeyEnvelopes_WithViewChannel(t *testing.T) {
 	env := setupTestEnv(t)
-	env.permStore.grantViewChannel("ch-1", "user-1")
+	env.permStore.grantAccess("ch-1", "user-1")
 
 	// Seed envelopes directly.
 	env.keyStore.envelopes["ch-1"] = map[string][]store.KeyEnvelope{
@@ -847,6 +819,24 @@ func TestGetKeyEnvelopes_FallbackWithChannelMembership(t *testing.T) {
 	}
 	if len(resp.Msg.Envelopes) != 1 {
 		t.Fatalf("expected 1 envelope, got %d", len(resp.Msg.Envelopes))
+	}
+}
+
+// An envelope stored for someone without access (as before this check, or by
+// a buggy client) is not handed out.
+func TestGetKeyEnvelopes_PlantedEnvelopeWithoutAccess(t *testing.T) {
+	env := setupTestEnv(t)
+	env.keyStore.envelopes["ch-1"] = map[string][]store.KeyEnvelope{
+		versionKey(1): {{UserID: "user-1", Envelope: make([]byte, 93)}},
+	}
+	env.keyStore.versions["ch-1"] = 1
+
+	_, err := env.client.GetKeyEnvelopes(
+		context.Background(),
+		testutil.AuthedRequest(t, "user-1", &v1.GetKeyEnvelopesRequest{ChannelId: "ch-1"}),
+	)
+	if connect.CodeOf(err) != connect.CodePermissionDenied {
+		t.Fatalf("expected CodePermissionDenied, got %v", err)
 	}
 }
 
@@ -902,11 +892,10 @@ func TestGetKeyEnvelopes_Unauthenticated(t *testing.T) {
 
 func TestRotateChannelKey_ValidRotation(t *testing.T) {
 	env := setupTestEnv(t)
-	env.permStore.grantViewChannel("ch-1", "user-1")
-	env.permStore.grantViewChannel("ch-1", "user-2")
-	env.chatStore.setChannelServer("ch-1", "srv-1")
-	env.chatStore.addServerMember("srv-1", "user-1")
-	env.chatStore.addServerMember("srv-1", "user-2")
+	env.permStore.grantAccess("ch-1", "user-1")
+	env.permStore.grantAccess("ch-1", "user-2")
+	env.permStore.grantAccess("ch-1", "user-1")
+	env.permStore.grantAccess("ch-1", "user-2")
 
 	// Seed initial version.
 	env.keyStore.versions["ch-1"] = 1
@@ -935,9 +924,7 @@ func TestRotateChannelKey_ValidRotation(t *testing.T) {
 
 func TestRotateChannelKey_VersionMismatch(t *testing.T) {
 	env := setupTestEnv(t)
-	env.permStore.grantViewChannel("ch-1", "user-1")
-	env.chatStore.setChannelServer("ch-1", "srv-1")
-	env.chatStore.addServerMember("srv-1", "user-1")
+	env.permStore.grantAccess("ch-1", "user-1")
 
 	// Seed version 2 (caller expects 1).
 	env.keyStore.versions["ch-1"] = 2
@@ -982,7 +969,7 @@ func TestRotateChannelKey_NoViewChannel(t *testing.T) {
 
 func TestRotateChannelKey_EmptyEnvelopes(t *testing.T) {
 	env := setupTestEnv(t)
-	env.permStore.grantViewChannel("ch-1", "user-1")
+	env.permStore.grantAccess("ch-1", "user-1")
 
 	env.keyStore.versions["ch-1"] = 1
 
@@ -1004,9 +991,7 @@ func TestRotateChannelKey_EmptyEnvelopes(t *testing.T) {
 
 func TestRotateChannelKey_ExpectedVersionZero_LazyInit(t *testing.T) {
 	env := setupTestEnv(t)
-	env.permStore.grantViewChannel("ch-1", "user-1")
-	env.chatStore.setChannelServer("ch-1", "srv-1")
-	env.chatStore.addServerMember("srv-1", "user-1")
+	env.permStore.grantAccess("ch-1", "user-1")
 
 	// No version exists yet — this is the lazy init case.
 	resp, err := env.client.RotateChannelKey(
@@ -1064,11 +1049,9 @@ func TestRotateChannelKey_ConcurrentRotation(t *testing.T) {
 	env := setupTestEnv(t)
 
 	// Grant ViewChannel and server membership to 10 users.
-	env.chatStore.setChannelServer("ch-1", "srv-1")
 	for i := 0; i < 10; i++ {
 		uid := fmt.Sprintf("user-%d", i)
-		env.permStore.grantViewChannel("ch-1", uid)
-		env.chatStore.addServerMember("srv-1", uid)
+		env.permStore.grantAccess("ch-1", uid)
 	}
 
 	// Seed initial version.
@@ -1124,11 +1107,36 @@ func TestRotateChannelKey_ConcurrentRotation(t *testing.T) {
 // ListMembersWithViewChannel tests
 // ---------------------------------------------------------------------------
 
+// A full page of 1000 says another page follows, so clients wrap the key for
+// everyone past the first 1000 too.
+func TestListMembersWithViewChannel_SecondPage(t *testing.T) {
+	env := setupTestEnv(t)
+	for i := range 1001 {
+		env.permStore.grantAccess("ch-1", fmt.Sprintf("user-%04d", i))
+	}
+	list := func(cursor string) *v1.ListMembersWithViewChannelResponse {
+		resp, err := env.client.ListMembersWithViewChannel(context.Background(),
+			testutil.AuthedRequest(t, "user-0000", &v1.ListMembersWithViewChannelRequest{ChannelId: "ch-1", Cursor: cursor}))
+		if err != nil {
+			t.Fatalf("ListMembersWithViewChannel: %v", err)
+		}
+		return resp.Msg
+	}
+	first := list("")
+	if len(first.Members) != 1000 || first.NextCursor == "" {
+		t.Fatalf("first page: %d members, cursor %q; want 1000 and a cursor", len(first.Members), first.NextCursor)
+	}
+	second := list(first.NextCursor)
+	if len(second.Members) != 1 || second.Members[0].UserId != "user-1000" || second.NextCursor != "" {
+		t.Fatalf("second page = %v, cursor %q; want only user-1000", second.Members, second.NextCursor)
+	}
+}
+
 func TestListMembersWithViewChannel_ReturnsMembers(t *testing.T) {
 	env := setupTestEnv(t)
-	env.permStore.grantViewChannel("ch-1", "caller")
-	env.permStore.grantViewChannel("ch-1", "alice")
-	env.permStore.grantViewChannel("ch-1", "bob")
+	env.permStore.grantAccess("ch-1", "caller")
+	env.permStore.grantAccess("ch-1", "alice")
+	env.permStore.grantAccess("ch-1", "bob")
 	env.permStore.setPublicKey("alice", make([]byte, 32))
 	// bob has no public key — should still be returned with nil key.
 
@@ -1196,11 +1204,10 @@ func TestListMembersWithViewChannel_EmptyChannelID(t *testing.T) {
 
 func TestIntegration_StoreGetRotateFlow(t *testing.T) {
 	env := setupTestEnv(t)
-	env.permStore.grantViewChannel("ch-1", "alice")
-	env.permStore.grantViewChannel("ch-1", "bob")
-	env.chatStore.setChannelServer("ch-1", "srv-1")
-	env.chatStore.addServerMember("srv-1", "alice")
-	env.chatStore.addServerMember("srv-1", "bob")
+	env.permStore.grantAccess("ch-1", "alice")
+	env.permStore.grantAccess("ch-1", "bob")
+	env.permStore.grantAccess("ch-1", "alice")
+	env.permStore.grantAccess("ch-1", "bob")
 	env.chatStore.addChannelMember("ch-1", "alice")
 	env.chatStore.addChannelMember("ch-1", "bob")
 
@@ -1230,7 +1237,7 @@ func TestIntegration_StoreGetRotateFlow(t *testing.T) {
 	}
 
 	// 3. Revoke bob's ViewChannel but keep channel_member row (simulates access revocation).
-	env.permStore.revokeViewChannel("ch-1", "bob")
+	env.permStore.revokeAccess("ch-1", "bob")
 
 	// Bob can still get envelopes via channel_member fallback.
 	getResp, err = env.client.GetKeyEnvelopes(
@@ -1310,7 +1317,7 @@ func TestRequestChannelKeys_NoViewChannel(t *testing.T) {
 
 func TestRequestChannelKeys_DMChannel(t *testing.T) {
 	env := setupTestEnv(t)
-	env.permStore.grantViewChannel("dm-ch-1", "user-1")
+	env.permStore.grantAccess("dm-ch-1", "user-1")
 	// No channel-server mapping — simulates DM channel.
 
 	_, err := env.client.RequestChannelKeys(
@@ -1327,7 +1334,7 @@ func TestRequestChannelKeys_DMChannel(t *testing.T) {
 
 func TestRequestChannelKeys_ValidRequest(t *testing.T) {
 	env := setupTestEnv(t)
-	env.permStore.grantViewChannel("ch-1", "user-1")
+	env.permStore.grantAccess("ch-1", "user-1")
 	env.permStore.setChannelServer("ch-1", "srv-1")
 
 	_, err := env.client.RequestChannelKeys(
@@ -1341,7 +1348,7 @@ func TestRequestChannelKeys_ValidRequest(t *testing.T) {
 
 func TestRequestChannelKeys_Throttled(t *testing.T) {
 	env := setupTestEnv(t)
-	env.permStore.grantViewChannel("ch-1", "user-1")
+	env.permStore.grantAccess("ch-1", "user-1")
 	env.permStore.setChannelServer("ch-1", "srv-1")
 
 	// First request should succeed.
@@ -1363,7 +1370,7 @@ func TestRequestChannelKeys_Throttled(t *testing.T) {
 	}
 
 	// Different channel should not be throttled.
-	env.permStore.grantViewChannel("ch-2", "user-1")
+	env.permStore.grantAccess("ch-2", "user-1")
 	env.permStore.setChannelServer("ch-2", "srv-1")
 	_, err = env.client.RequestChannelKeys(
 		context.Background(),

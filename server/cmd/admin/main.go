@@ -80,6 +80,8 @@ func main() {
 		cmdStatus(ctx, pool, cfg)
 	case "digest-reports":
 		cmdDigestReports(ctx, args, reportStore)
+	case "audit-channel-keys":
+		cmdAuditChannelKeys(ctx, args, pool)
 	default:
 		fmt.Fprintf(os.Stderr, "unknown command: %s\n\n", cmd)
 		usage()
@@ -103,6 +105,9 @@ Commands:
   unban           Remove a ban
   status          Show spoke federation status
   digest-reports  Print a summary of open reports in the platform queue
+  audit-channel-keys [--delete]
+                  Find private channels whose keys were wrapped for users
+                  without access, and with --delete remove those envelopes
 
 Environment:
   MEZA_POSTGRES_URL   PostgreSQL connection string (required)

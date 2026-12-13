@@ -85,14 +85,28 @@ The keypair is generated at registration, encrypted with the master key via AES-
 
 ## Channel Key Model
 
-Every channel has a **versioned AES-256-GCM symmetric key**. All users with `ViewChannel` permission share the same key for a given version.
+Every channel has a **versioned AES-256-GCM symmetric key**. All users with channel access (below) share the same key for a given version.
+
+### Who may hold a channel key
+
+One rule, **channel access**, decides who may see a channel's messages and hold its key. It matches the chat service's `requireChannelAccess`:
+
+| Channel | Channel access |
+|---------|----------------|
+| Public server channel | Server members with `ViewChannel`, resolved from `@everyone`, roles, and category and channel overrides |
+| Private server channel | Server members who are channel members (`channel_members`), the server owner, and administrators |
+| DM / group DM | Its participants |
+
+For a private channel, nothing that grants `ViewChannel` widens it: not a role or user override that allows `ViewChannel`, not the `ViewChannel` a timed-out member keeps, and not a missing `@everyone` deny (which "Sync permissions" with a category removes, and a copied category override can replace).
+
+The server implements the rule once, in `ChannelPermissionStore` (`HasChannelAccess`, `FilterChannelAccess`, `ListChannelAccessMembers`, in `server/internal/store/channel_permission_store.go`). The Key Service checks every caller and every envelope recipient against it, media uses it for chat attachments, and `CanReadChannelHistory` is channel access plus `ReadMessageHistory`. The client applies the same rule to private channels before it wraps a key (`crypto/private-channel-recipients.ts`), so a server that lists the wrong recipients can't get a private key out of it.
 
 ### Key Lifecycle
 
-1. **Channel created** → creator generates a random 256-bit channel key (version 1) and distributes to all members with `ViewChannel`
+1. **Channel created** → creator generates a random 256-bit channel key (version 1) and distributes it to everyone with channel access (for a private channel, just the creator)
 2. **Key distributed** → key is ECIES-wrapped to each recipient's X25519 public key and uploaded as envelopes
 3. **Member joins server** → online member (elected by inviter assignment) distributes keys for all visible channels
-4. **Permission change grants `ViewChannel`** → the admin who made the change distributes keys to newly-visible channels
+4. **Permission change grants access** → the admin who made the change redistributes keys for the server's channels, to everyone with channel access
 5. **Key cached** → keys are cached in memory and persisted to IndexedDB (blob-encrypted with master key)
 
 Member removal does **not** trigger key rotation. This is intentional — the passive-adversary threat model (DB access only) does not require forward secrecy at member-removal boundaries. Removed members lose gateway access and cannot receive new messages.
@@ -107,8 +121,8 @@ Every key distribution event has an online initiator who already has the key:
 | Channel creation (private) | Creator | O(1) — just the creator initially |
 | DM creation | Initiator | O(participants) |
 | Invite acceptance | Elected online member (inviter) | O(channels the joiner can view) |
-| Private channel member add | The adder | O(1) |
-| Role change grants `ViewChannel` | The admin | O(affected channels) |
+| Private channel member add | Every online channel member holding the key, on `CHANNEL_MEMBER_ADD` | O(1) |
+| Role change grants access | The admin | O(affected channels) |
 
 **Fallback:** If a user gains channel access without receiving the key (race condition, missed distribution), they create a new key version via `RotateChannelKey(expectedVersion=currentVersion)` for atomic creation. Other members eventually receive the new version. `MAX_VERSIONS_PER_CHANNEL = 3` bounds local cache growth.
 
@@ -139,7 +153,7 @@ Unwrap (recipient):
   6. channel_key = AES-256-GCM-decrypt(wrapping_key, wrapped, aad=buildKeyWrapAAD(channelId, ownEdPub))
 ```
 
-Envelopes are stored server-side via the Key Service. The server only sees opaque 93-byte blobs — it cannot derive the wrapping key without the recipient's private key. The server validates envelope size (exactly 93 bytes) and version byte (`0x02`).
+Envelopes are stored server-side via the Key Service. The server only sees opaque 93-byte blobs — it cannot derive the wrapping key without the recipient's private key. The server validates envelope size (exactly 93 bytes) and version byte (`0x02`), and refuses the whole call if any recipient lacks channel access.
 
 ### Key Versioning
 
@@ -299,10 +313,21 @@ The Key Service (`proto/meza/v1/keys.proto`) manages public keys and channel key
 | `StoreKeyEnvelopes` | Upload ECIES-wrapped channel key envelopes for members |
 | `GetKeyEnvelopes` | Retrieve all channel key envelopes for the calling user |
 | `RotateChannelKey` | Atomically increment key version + store new envelopes (optimistic concurrency) |
-| `ListMembersWithViewChannel` | Paginated list of user IDs + public keys for members with `ViewChannel` on a channel |
+| `ListMembersWithViewChannel` | Paginated list of user IDs + public keys for everyone with channel access (despite the name: for a private channel, its members, owner and administrators) |
 | `RequestChannelKeys` | Broadcast a key request so online members can distribute keys to the caller (throttled per user+channel, server channels only) |
 
-The Key Service runs on port 8088. Authorization uses `ViewChannel` permission (not `channel_members` membership) for all envelope operations.
+The Key Service runs on port 8088. Every RPC that touches a channel requires the caller to have channel access, and `StoreKeyEnvelopes` and `RotateChannelKey` require it of every recipient. `GetKeyEnvelopes` also lets a channel member through without it, so the creator of a public channel who later loses `ViewChannel` can still decrypt what they cached; for private channels and DMs, members already have access, so this never widens them.
+
+### Private channel key leaks
+
+Before the Key Service checked recipients against channel access, a role or permission override change made clients redistribute every cached key, private channels included, to whoever `ListMembersWithViewChannel` returned. That list ignored channel membership, so a private channel's key could be wrapped for timed-out members, members whose role had a `ViewChannel` override, or, once the `@everyone` deny was gone, the whole server. To find such channels:
+
+```sh
+task admin -- audit-channel-keys            # report
+task admin -- audit-channel-keys --delete   # also delete those envelopes
+```
+
+The admin CLI needs `MEZA_INSTANCE_URL` set (any value will do for this command). Deleting only stops the server handing those envelopes out, and `GetKeyEnvelopes` already refuses them. Anyone who fetched the key keeps it, so for each channel marked `ROTATE` a channel member must rotate the key (`RotateChannelKey`, `rotateChannelKey` in `@meza/core`), so new messages use a key they never had.
 
 ---
 

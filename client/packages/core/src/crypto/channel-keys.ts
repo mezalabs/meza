@@ -412,6 +412,38 @@ async function doFetchAndCache(channelId: string): Promise<void> {
 }
 
 /**
+ * Limits who this client wraps a channel's key for, on top of the server's
+ * own check: resolves to null when it adds no limit, or to a predicate over
+ * user IDs. api/chat.ts registers one that applies the private channel rule
+ * (see private-channel-recipients.ts).
+ */
+export type KeyRecipientGuard = (
+  channelId: string,
+) => Promise<((userId: string) => boolean) | null>;
+
+let keyRecipientGuard: KeyRecipientGuard | null = null;
+
+export function setKeyRecipientGuard(guard: KeyRecipientGuard | null): void {
+  keyRecipientGuard = guard;
+}
+
+/** The registered guard's predicate for a channel; fails closed on error. */
+async function keyRecipientFilter(
+  channelId: string,
+): Promise<((userId: string) => boolean) | null> {
+  if (!keyRecipientGuard) return null;
+  try {
+    return await keyRecipientGuard(channelId);
+  } catch (err) {
+    console.warn(
+      `[E2EE] key recipient check failed for ${channelId}; not distributing:`,
+      err,
+    );
+    return () => false;
+  }
+}
+
+/**
  * Distribute the current channel key to a new member.
  * Wraps the latest key version and uploads the envelope.
  */
@@ -421,6 +453,13 @@ export async function distributeKeyToMember(
   memberEdPub: Uint8Array,
 ): Promise<void> {
   const check = guardCache();
+  const allow = await keyRecipientFilter(channelId);
+  if (allow && !allow(userId)) {
+    console.warn(
+      `[E2EE] not distributing ${channelId}'s key to ${userId}: no access`,
+    );
+    return;
+  }
   let version = getLatestKeyVersion(channelId);
 
   // Cache miss — attempt server fetch before giving up
@@ -538,9 +577,11 @@ async function doLazyInit(channelId: string, userId: string): Promise<boolean> {
 }
 
 /**
- * Distribute a known key+version to all members with ViewChannel.
+ * Distribute a known key+version to everyone with access to the channel, as
+ * the server lists them (ListMembersWithViewChannel, which lists channel
+ * access) and the key recipient guard allows.
  * Streams page-by-page to avoid accumulating the full member list in memory.
- * Used by both provisionChannelKeyBatched and doLazyInit.
+ * Used by provisionChannelKeyBatched, doLazyInit and redistributeChannelKeys.
  */
 async function distributeKeyToAllMembers(
   channelId: string,
@@ -548,12 +589,19 @@ async function distributeKeyToAllMembers(
   version: number,
 ): Promise<void> {
   const check = guardCache();
+  const allow = await keyRecipientFilter(channelId);
   let cursor = '';
   do {
     check();
     const page = await listMembersWithViewChannel(channelId, cursor);
     const memberPubKeys = new Map<string, Uint8Array>();
     for (const m of page.members) {
+      if (allow && !allow(m.userId)) {
+        console.warn(
+          `[E2EE] server listed ${m.userId} for ${channelId}, which they can't access; skipping`,
+        );
+        continue;
+      }
       if (m.signingPublicKey.length > 0) {
         memberPubKeys.set(m.userId, m.signingPublicKey);
       }
@@ -569,7 +617,7 @@ async function distributeKeyToAllMembers(
 }
 
 /**
- * Re-distribute existing cached keys to all members with ViewChannel.
+ * Re-distribute existing cached keys to everyone with channel access.
  * Called after permission changes (role updates, override changes) that
  * may have granted ViewChannel to new users. UPSERT semantics make
  * duplicate distributions safe.
