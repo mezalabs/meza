@@ -100,12 +100,17 @@ export function useUserMenu({
   const viewer = members.find((m) => m.userId === viewerId);
   const target = members.find((m) => m.userId === userId);
 
-  // The gateway's member update is the confirmation: show its roles again.
+  // The gateway's member update is the confirmation: drop each toggle it
+  // confirms, and keep the ones still in flight so the next toggle sends them.
   const targetRoleIds = target?.roleIds;
   useEffect(() => {
-    // Keep the same Map when there's nothing to clear, so opening the menu
-    // doesn't render it twice.
-    if (targetRoleIds) setPending((p) => (p.size ? new Map() : p));
+    if (!targetRoleIds) return;
+    setPending((p) => {
+      if (!p.size) return p;
+      const has = new Set(targetRoleIds);
+      const left = new Map([...p].filter(([id, on]) => has.has(id) !== on));
+      return left.size === p.size ? p : left;
+    });
   }, [targetRoleIds]);
 
   const server = useMemo(() => {
