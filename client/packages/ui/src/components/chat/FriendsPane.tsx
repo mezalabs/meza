@@ -26,8 +26,8 @@ export function FriendsPane({ tab: initialTab }: { tab?: Tab }) {
   const outgoingRequests = useFriendStore((s) => s.outgoingRequests);
 
   useEffect(() => {
-    listFriends().catch(() => {});
-    listFriendRequests().catch(() => {});
+    listFriends({ maxAgeMs: 60_000 }).catch(() => {});
+    listFriendRequests({ maxAgeMs: 60_000 }).catch(() => {});
   }, []);
 
   const pendingCount = incomingRequests.length;

@@ -5,6 +5,11 @@ import {
   GatewayOpCode,
 } from '@meza/gen/meza/v1/gateway_pb.ts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  CACHE_KEY,
+  cachedFetch,
+  clearCachedFetches,
+} from '../lib/cached-fetch.ts';
 import { useAuthStore } from '../store/auth.ts';
 import { useChannelStore } from '../store/channels.ts';
 import { useEmojiStore } from '../store/emojis.ts';
@@ -168,6 +173,7 @@ const ME_USER = {
 } as never;
 
 beforeEach(() => {
+  clearCachedFetches();
   vi.useFakeTimers();
   sockets = [];
   channelSeq++;
@@ -780,6 +786,52 @@ describe('gateway', () => {
       );
 
       expect(useRoleStore.getState().byServer.s1?.[0].name).toBe('Super Mod');
+    });
+
+    it('drops cached permissions when a role changes', async () => {
+      const fetcher = vi.fn(async () => 0n);
+      const opts = { maxAgeMs: 60_000 };
+      await cachedFetch(`${CACHE_KEY.permissions}s1:c1:`, fetcher, opts);
+      await cachedFetch(`${CACHE_KEY.roles}s1`, fetcher, opts);
+      const sock = await connectAndOpen();
+      deliverEnvelope(
+        sock,
+        GatewayOpCode.GATEWAY_OP_EVENT,
+        toBinary(
+          EventSchema,
+          create(EventSchema, {
+            payload: {
+              case: 'roleUpdate',
+              value: { id: 'r1', serverId: 's1', name: 'Mod' } as never,
+            },
+          }),
+        ),
+      );
+      await cachedFetch(`${CACHE_KEY.permissions}s1:c1:`, fetcher, opts);
+      await cachedFetch(`${CACHE_KEY.roles}s1`, fetcher, opts);
+      expect(fetcher).toHaveBeenCalledTimes(4);
+    });
+
+    it('keeps cached permissions across unrelated events', async () => {
+      const fetcher = vi.fn(async () => 0n);
+      const opts = { maxAgeMs: 60_000 };
+      await cachedFetch(`${CACHE_KEY.permissions}s1:c1:`, fetcher, opts);
+      const sock = await connectAndOpen();
+      deliverEnvelope(
+        sock,
+        GatewayOpCode.GATEWAY_OP_EVENT,
+        toBinary(
+          EventSchema,
+          create(EventSchema, {
+            payload: {
+              case: 'typingStart',
+              value: { channelId: 'c1', userId: 'u2' } as never,
+            },
+          }),
+        ),
+      );
+      await cachedFetch(`${CACHE_KEY.permissions}s1:c1:`, fetcher, opts);
+      expect(fetcher).toHaveBeenCalledTimes(1);
     });
 
     it('dispatches roleDelete and strips role from members', async () => {

@@ -37,6 +37,11 @@ import {
 import { decryptAndUpdateMessage } from '../crypto/decrypt-store.ts';
 import { cachePublicKey, clearVerification } from '../crypto/key-monitor.ts';
 import { isSessionReady, onSessionReady } from '../crypto/session.ts';
+import {
+  CACHE_KEY,
+  clearCachedFetches,
+  invalidateCached,
+} from '../lib/cached-fetch.ts';
 import { maybeShowDesktopNotification } from '../notify/desktop-notifier.ts';
 import {
   decideForMessage,
@@ -524,6 +529,64 @@ export async function connect({ owner }: { owner: string }) {
   };
 }
 
+/** Events that can change someone's effective permissions somewhere. */
+const PERMISSION_EVENTS = new Set<string | undefined>([
+  'memberJoin',
+  'memberUpdate',
+  'memberRemove',
+  'roleCreate',
+  'roleUpdate',
+  'roleDelete',
+  'rolesReordered',
+  'channelCreate',
+  'channelUpdate',
+  'channelDelete',
+  'channelMemberAdd',
+  'channelMemberRemove',
+  'channelGroupCreate',
+  'channelGroupUpdate',
+  'channelGroupDelete',
+  'permissionsUpdated',
+  'permissionOverrideUpdate',
+  'permissionOverrideDelete',
+  'serverUpdate',
+]);
+
+const FRIEND_EVENTS = new Set<string | undefined>([
+  'friendRequestReceived',
+  'friendRequestAccepted',
+  'friendRequestDeclined',
+  'friendRemoved',
+  'friendRequestCancelled',
+  'userBlocked',
+  'userUnblocked',
+]);
+
+/**
+ * Drop cached reads an event may have made stale. The stores are updated
+ * by the handlers below; this only makes the next fetch go to the server.
+ */
+function invalidateCachedFor(kind: string | undefined): void {
+  if (PERMISSION_EVENTS.has(kind)) invalidateCached(CACHE_KEY.permissions);
+  if (
+    kind === 'memberJoin' ||
+    kind === 'memberUpdate' ||
+    kind === 'memberRemove'
+  )
+    invalidateCached(CACHE_KEY.members);
+  if (
+    kind === 'roleCreate' ||
+    kind === 'roleUpdate' ||
+    kind === 'roleDelete' ||
+    kind === 'rolesReordered'
+  )
+    invalidateCached(CACHE_KEY.roles);
+  if (FRIEND_EVENTS.has(kind)) {
+    invalidateCached(CACHE_KEY.friends);
+    invalidateCached(CACHE_KEY.friendRequests);
+  }
+}
+
 function dispatch(op: GatewayOpCode, payload: Uint8Array) {
   const currentUserId = useAuthStore.getState().user?.id;
 
@@ -573,6 +636,8 @@ function dispatch(op: GatewayOpCode, payload: Uint8Array) {
           // Throttled (see RECONNECT_REFETCH_COOLDOWN_MS) so a flapping socket
           // collapses into one refetch instead of one per reconnect.
           lastReconnectRefetch = Date.now();
+          // Events may have been missed: no cached read is trusted.
+          clearCachedFetches();
           useGatewayStore.getState().incrementReconnectCount();
           useTypingStore.getState().reset();
           usePresenceStore.getState().reset();
@@ -661,6 +726,7 @@ function dispatch(op: GatewayOpCode, payload: Uint8Array) {
       break;
     case GatewayOpCode.GATEWAY_OP_EVENT: {
       const event = fromBinary(EventSchema, payload);
+      invalidateCachedFor(event.payload.case);
       if (event.payload.case === 'messageCreate' && event.payload.value) {
         const msg = event.payload.value;
 

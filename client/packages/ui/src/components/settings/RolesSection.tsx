@@ -131,7 +131,7 @@ export function RolesSection({ serverId }: RolesSectionProps) {
 
   useEffect(() => {
     if (!isAuthenticated || !serverId) return;
-    listRoles(serverId).catch(() => {});
+    listRoles(serverId, { maxAgeMs: 60_000 }).catch(() => {});
   }, [serverId, isAuthenticated]);
 
   // Fetch caller's effective permissions for escalation prevention.
