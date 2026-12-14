@@ -23,6 +23,9 @@ extraResources:
 mac:
   category: public.app-category.social-networking
   darkModeSupport: true
+  # Icon Composer asset: Liquid Glass on macOS 26, pre-rendered for older
+  # macOS. Compiled by actool, which needs Xcode 26 on the build machine.
+  icon: build/meza.icon
   target:
     - target: dmg
       arch:
@@ -40,6 +43,8 @@ mac:
 
 dmg:
   sign: false
+  # The DMG volume icon can't use a .icon asset.
+  icon: build/icon.icns
 
 # Windows
 win:
