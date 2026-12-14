@@ -21,14 +21,14 @@ import (
 )
 
 const (
-	maxPendingUploads  = 10
-	presignExpiry      = 15 * time.Minute
-	uploadExpiry       = 2 * time.Hour // time before cleanup considers a pending upload orphaned
-	downloadExpiry     = 1 * time.Hour
-	processingTimeout  = 2 * time.Minute
-	maxFileSize        = 50 * 1024 * 1024 // 50 MB
-	cleanupInterval    = 5 * time.Minute
-	cleanupBatchSize   = 100
+	maxPendingUploads = 10
+	presignExpiry     = 15 * time.Minute
+	uploadExpiry      = 2 * time.Hour // time before cleanup considers a pending upload orphaned
+	downloadExpiry    = 1 * time.Hour
+	processingTimeout = 2 * time.Minute
+	maxFileSize       = 50 * 1024 * 1024 // 50 MB
+	cleanupInterval   = 5 * time.Minute
+	cleanupBatchSize  = 100
 )
 
 const maxSoundboardFileSize = 2 * 1024 * 1024 // 2 MB
@@ -65,22 +65,23 @@ func isInlineContentType(contentType string) bool {
 
 // allowedAudioBaseTypes maps MIME base types (without parameters like ;codecs=opus)
 // to acceptance. Includes all known browser-reported variants per format:
-//   MP3: audio/mpeg (Firefox/Safari), audio/mp3 (Chrome/Edge — Chromium bug #227004)
-//   OGG: audio/ogg (Chrome), video/ogg (Firefox — bug #1240259), application/ogg (generic)
-//   WAV: audio/wav (Chrome), audio/x-wav (Linux), audio/wave (IE), audio/vnd.wave (Safari)
-//   WebM: audio/webm (all), video/webm (some OS MIME databases)
+//
+//	MP3: audio/mpeg (Firefox/Safari), audio/mp3 (Chrome/Edge — Chromium bug #227004)
+//	OGG: audio/ogg (Chrome), video/ogg (Firefox — bug #1240259), application/ogg (generic)
+//	WAV: audio/wav (Chrome), audio/x-wav (Linux), audio/wave (IE), audio/vnd.wave (Safari)
+//	WebM: audio/webm (all), video/webm (some OS MIME databases)
 var allowedAudioBaseTypes = map[string]bool{
-	"audio/mpeg":        true,
-	"audio/mp3":         true,
-	"audio/ogg":         true,
-	"video/ogg":         true,
-	"application/ogg":   true,
-	"audio/wav":         true,
-	"audio/x-wav":       true,
-	"audio/wave":        true,
-	"audio/vnd.wave":    true,
-	"audio/webm":        true,
-	"video/webm":        true,
+	"audio/mpeg":      true,
+	"audio/mp3":       true,
+	"audio/ogg":       true,
+	"video/ogg":       true,
+	"application/ogg": true,
+	"audio/wav":       true,
+	"audio/x-wav":     true,
+	"audio/wave":      true,
+	"audio/vnd.wave":  true,
+	"audio/webm":      true,
+	"video/webm":      true,
 }
 
 // isAllowedAudioType checks if a content type (possibly with parameters like
@@ -121,9 +122,9 @@ func detectAudioType(data []byte) (string, bool) {
 }
 
 type mediaService struct {
-	store   store.MediaStorer
-	access  store.MediaAccessChecker
-	s3      *s3.Client // internal operations (PutObject, GetObject, etc.)
+	store    store.MediaStorer
+	access   store.MediaAccessChecker
+	s3       *s3.Client // internal operations (PutObject, GetObject, etc.)
 	s3Public *s3.Client // presigned URL generation (client-facing)
 }
 
@@ -588,20 +589,23 @@ func mediaRedirectHandler(st store.MediaStorer, ac store.MediaAccessChecker, s3P
 			filename = "thumb.webp"
 		}
 
-		downloadURL, err := s3Public.GeneratePresignedGET(r.Context(), objectKey, filename, downloadExpiry, isInlineContentType(attachment.ContentType))
+		downloadURL, validUntil, err := s3Public.PresignedGET(r.Context(), objectKey, filename, downloadExpiry, isInlineContentType(attachment.ContentType))
 		if err != nil {
 			slog.Error("generating redirect URL", "err", err, "key", objectKey)
 			http.Error(w, "internal error", http.StatusInternalServerError)
 			return
 		}
 
-		w.Header().Set("Cache-Control", "private, max-age=600")
+		// The browser may follow this redirect from its cache for as long
+		// as the URL it points at stays valid (less a margin for the
+		// download itself). That URL is reused while fresh, so the object
+		// behind it is served from the browser's cache too.
+		w.Header().Set("Cache-Control", fmt.Sprintf("private, max-age=%d", redirectMaxAge(validUntil, time.Now())))
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		http.Redirect(w, r, downloadURL, http.StatusFound)
 	}
 }
-
 
 // startCleanup runs a background goroutine that periodically removes orphaned
 // uploads (pending/processing with expired expires_at).
@@ -706,4 +710,18 @@ func deleteAttachmentObjects(ctx context.Context, s3Client *s3.Client, a *models
 		}
 	}
 	return ok
+}
+
+// redirectMargin is left between a cached redirect and its URL's expiry, so
+// a download that starts just before the redirect goes stale still works.
+const redirectMargin = 5 * time.Minute
+
+// redirectMaxAge is how many seconds a redirect to a URL valid until
+// validUntil may be cached.
+func redirectMaxAge(validUntil, now time.Time) int {
+	secs := int((validUntil.Sub(now) - redirectMargin).Seconds())
+	if secs < 0 {
+		return 0
+	}
+	return secs
 }
