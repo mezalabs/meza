@@ -71,6 +71,11 @@ import { MenuSheet, MoreMenu, ObjectMenu } from '../../menus/ObjectMenu.tsx';
 import { useContentWarningStore } from '../../stores/contentWarnings.ts';
 import { openProfilePane } from '../../stores/tiling.ts';
 import { copyText } from '../../utils/clipboard.ts';
+import {
+  attachmentPreviewPlan,
+  splitAttachmentsForDisplay,
+} from '../../utils/filePreview.ts';
+import { imageBoxStyle } from '../../utils/imageBox.ts';
 import { toggleReaction } from '../../utils/reactions.ts';
 import { ProfilePopoverCard } from '../profile/ProfilePopoverCard.tsx';
 import { Avatar } from '../shared/Avatar.tsx';
@@ -101,6 +106,7 @@ const ComposerEditor = lazy(() =>
 );
 
 import { PinnedMessagesPanel } from './PinnedMessagesPanel.tsx';
+import { MicroThumbBlur } from './ProgressiveImage.tsx';
 import { QuickReactionBar } from './QuickReactionBar.tsx';
 import { ReactionBar } from './ReactionBar.tsx';
 import { ReactionsDialog } from './ReactionsDialog.tsx';
@@ -1036,29 +1042,31 @@ function useAuthorName(authorId: string, serverId: string | undefined) {
 
 // --- Encrypted attachment placeholder (reserves layout space before decrypt) ---
 
-/** Mirrors the ImageGrid + AttachmentRenderer layout with skeleton placeholders. */
+/**
+ * Mirrors AttachmentRenderer's layout with skeletons: the same split into
+ * images and the rest, and the same box for each, so nothing moves when the
+ * message decrypts and the real attachments replace these.
+ */
 function EncryptedAttachmentPlaceholder({
   attachments,
 }: {
   attachments: Attachment[];
 }) {
-  const images = attachments.filter((a) => a.contentType.startsWith('image/'));
-  const nonImages = attachments.filter(
-    (a) => !a.contentType.startsWith('image/'),
-  );
+  const { images, others } = splitAttachmentsForDisplay(attachments);
 
   return (
-    <div className="mt-1 flex flex-col gap-2">
+    <div className="mt-1 flex flex-col items-start gap-2">
       {images.length === 1 && <SingleImagePlaceholder attachment={images[0]} />}
       {images.length > 1 && <ImageGridPlaceholder images={images} />}
-      {nonImages.length > 0 && (
+      {others.length > 0 && (
         <div className="flex flex-wrap gap-2">
-          {nonImages.map((att) =>
-            att.contentType.startsWith('video/') ? (
+          {others.map((att) =>
+            attachmentPreviewPlan(att).kind === 'video' ? (
               <SingleImagePlaceholder key={att.id} attachment={att} />
             ) : (
               <div
                 key={att.id}
+                data-attachment-skeleton=""
                 className="flex h-12 w-60 items-center gap-2 rounded-md border border-border bg-bg-surface px-3"
               >
                 <div className="h-4 w-4 rounded bg-bg-elevated" />
@@ -1072,29 +1080,16 @@ function EncryptedAttachmentPlaceholder({
   );
 }
 
-/** Single image/video: constrained aspect ratio, same as ImageAttachment. */
+/** Single image or video: the same box as the attachment itself. */
 function SingleImagePlaceholder({ attachment }: { attachment: Attachment }) {
-  const hasAspectRatio = attachment.width > 0 && attachment.height > 0;
   return (
     <div
-      className="rounded-md bg-bg-surface overflow-hidden"
-      style={
-        hasAspectRatio
-          ? {
-              aspectRatio: `${attachment.width}/${attachment.height}`,
-              maxWidth: Math.min(400, attachment.width),
-              maxHeight: 300,
-            }
-          : { maxWidth: 400, maxHeight: 300, aspectRatio: '4/3' }
-      }
+      data-attachment-skeleton=""
+      className="relative overflow-hidden rounded-md bg-bg-surface"
+      style={imageBoxStyle(attachment.width, attachment.height)}
     >
       {attachment.microThumbnail.length > 0 && (
-        <img
-          src={microThumbDataURI(attachment.microThumbnail)}
-          alt=""
-          aria-hidden="true"
-          className="h-full w-full object-cover blur-xl scale-110"
-        />
+        <MicroThumbBlur data={attachment.microThumbnail} />
       )}
     </div>
   );
@@ -1111,34 +1106,23 @@ function ImageGridPlaceholder({ images }: { images: Attachment[] }) {
         : 'grid grid-cols-2 gap-1';
 
   return (
-    <div className={`${gridClass} max-w-[400px] rounded-md overflow-hidden`}>
+    <div
+      className={`${gridClass} w-full max-w-[400px] rounded-md overflow-hidden`}
+    >
       {images.map((img, i) => (
         <div
           key={img.id}
+          data-attachment-skeleton=""
           className={`relative bg-bg-surface overflow-hidden ${count === 3 && i === 0 ? 'row-span-2' : ''}`}
           style={{ aspectRatio: count === 3 && i === 0 ? '1/2' : '1/1' }}
         >
           {img.microThumbnail.length > 0 && (
-            <img
-              src={microThumbDataURI(img.microThumbnail)}
-              alt=""
-              aria-hidden="true"
-              className="h-full w-full object-cover blur-xl scale-110"
-            />
+            <MicroThumbBlur data={img.microThumbnail} />
           )}
         </div>
       ))}
     </div>
   );
-}
-
-/** Convert raw bytes to a base64 data URI for inline display. */
-function microThumbDataURI(data: Uint8Array): string {
-  let binary = '';
-  for (let i = 0; i < data.length; i++) {
-    binary += String.fromCharCode(data[i]);
-  }
-  return `data:image/webp;base64,${btoa(binary)}`;
 }
 
 // --- Scrambling "decrypting" placeholder (à la charmbracelet/mods) ---
