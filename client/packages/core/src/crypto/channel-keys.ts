@@ -102,6 +102,38 @@ const lazyInitInFlight = new Map<string, Promise<boolean>>();
  */
 const forgetEpoch = new Map<string, number>();
 
+/**
+ * Who this session has already stored an envelope for, per channel: the key
+ * version and, per user, the signing key it was wrapped to. A reconnect's
+ * redistribution skips them, so it re-wraps and re-stores only for members
+ * who are new or whose key changed. Memory only, and never persisted: a
+ * page load starts empty and distributes in full once.
+ */
+const distributedTo = new Map<
+  string,
+  { version: number; recipients: Map<string, string> }
+>();
+
+function pubKeyId(pub: Uint8Array): string {
+  let s = '';
+  for (const b of pub) s += b.toString(16).padStart(2, '0');
+  return s;
+}
+
+/**
+ * Forget that this session gave a user a channel's key (in every channel when
+ * none is named). Call when the server may have deleted their envelope: they
+ * left or were removed, so if they come back the next redistribution wraps
+ * for them again.
+ */
+export function forgetKeyRecipient(userId: string, channelId?: string): void {
+  if (channelId !== undefined) {
+    distributedTo.get(channelId)?.recipients.delete(userId);
+    return;
+  }
+  for (const entry of distributedTo.values()) entry.recipients.delete(userId);
+}
+
 // --- Initialization ---
 
 /**
@@ -128,6 +160,7 @@ export function clearChannelKeyCache(): void {
   }
   channelKeyCache.clear();
   historicalKeyCache.clear();
+  distributedTo.clear();
   fetchInFlight.clear();
   lazyInitInFlight.clear();
   identityKeypair = null;
@@ -587,9 +620,17 @@ async function distributeKeyToAllMembers(
   channelId: string,
   key: Uint8Array,
   version: number,
+  onlyNewRecipients = false,
 ): Promise<void> {
   const check = guardCache();
   const allow = await keyRecipientFilter(channelId);
+  let known = distributedTo.get(channelId);
+  if (!known || known.version !== version) {
+    known = { version, recipients: new Map() };
+    distributedTo.set(channelId, known);
+  }
+  const recipients = known.recipients;
+  const listed = new Set<string>();
   let cursor = '';
   do {
     check();
@@ -602,18 +643,36 @@ async function distributeKeyToAllMembers(
         );
         continue;
       }
-      if (m.signingPublicKey.length > 0) {
-        memberPubKeys.set(m.userId, m.signingPublicKey);
+      if (m.signingPublicKey.length === 0) continue;
+      listed.add(m.userId);
+      if (
+        onlyNewRecipients &&
+        recipients.get(m.userId) === pubKeyId(m.signingPublicKey)
+      ) {
+        continue;
       }
+      memberPubKeys.set(m.userId, m.signingPublicKey);
     }
     if (memberPubKeys.size > 0) {
       const envelopes = await wrapKeyForMembers(channelId, key, memberPubKeys);
       check();
       await storeKeyEnvelopes(channelId, version, envelopes);
+      // The entry may have been replaced (a newer version, or forgotten)
+      // while the call ran; record only into the one still current.
+      if (distributedTo.get(channelId) === known) {
+        for (const [userId, pub] of memberPubKeys) {
+          recipients.set(userId, pubKeyId(pub));
+        }
+      }
     }
     cursor = page.nextCursor;
     if (cursor) await new Promise((r) => setTimeout(r, 0));
   } while (cursor);
+  // Anyone no longer listed has lost access, and the server may delete their
+  // envelope: forget them so that a return gets the key again.
+  for (const userId of [...recipients.keys()]) {
+    if (!listed.has(userId)) recipients.delete(userId);
+  }
 }
 
 /**
@@ -623,9 +682,14 @@ async function distributeKeyToAllMembers(
  * duplicate distributions safe.
  *
  * @param channelIds - Channels to redistribute keys for
+ * @param onlyNewRecipients - Skip members this session already stored the
+ *   same key version for, under the same signing key. For a reconnect, which
+ *   only has to catch up on members who joined meanwhile; a permission change
+ *   distributes to everyone.
  */
 export async function redistributeChannelKeys(
   channelIds: string[],
+  { onlyNewRecipients = false }: { onlyNewRecipients?: boolean } = {},
 ): Promise<void> {
   const check = guardCache();
   for (const channelId of channelIds) {
@@ -635,7 +699,12 @@ export async function redistributeChannelKeys(
     const key = channelKeyCache.get(channelId)?.get(version);
     if (!key) continue;
     try {
-      await distributeKeyToAllMembers(channelId, key, version);
+      await distributeKeyToAllMembers(
+        channelId,
+        key,
+        version,
+        onlyNewRecipients,
+      );
     } catch (err) {
       console.error(
         `[E2EE] redistributeChannelKeys failed for ${channelId}:`,
@@ -730,6 +799,7 @@ export function forgetChannelKeys(channelIds: Iterable<string>): void {
   for (const channelId of channelIds) {
     forgetEpoch.set(channelId, (forgetEpoch.get(channelId) ?? 0) + 1);
     if (channelKeyCache.delete(channelId)) changed = true;
+    distributedTo.delete(channelId);
     fetchInFlight.delete(channelId);
     lazyInitInFlight.delete(channelId);
     const prefix = `${channelId}:`;
