@@ -1,6 +1,6 @@
 import { useDraggable } from '@dnd-kit/core';
 import type { DropPosition } from '@meza/core';
-import { getBaseUrl, useAuthStore } from '@meza/core';
+import { getBaseUrl, originMediaQuery, useAuthStore } from '@meza/core';
 import {
   ChatIcon,
   GearIcon,
@@ -58,11 +58,11 @@ export function Pane({
   extraToolbar,
 }: PaneProps) {
   const [iconHovered, setIconHovered] = useState(false);
-  const token = useAuthStore((s) => s.accessToken);
-  const authQuery = token ? `?token=${encodeURIComponent(token)}` : '';
+  // Re-render when the session's tokens change.
+  useAuthStore((s) => s.accessToken);
   const base = getBaseUrl();
   const iconSrc = serverIconUrl
-    ? `${base}${serverIconUrl}${iconHovered ? '' : '/thumb'}${authQuery}`
+    ? `${base}${serverIconUrl}${iconHovered ? '' : '/thumb'}${originMediaQuery()}`
     : undefined;
 
   const {

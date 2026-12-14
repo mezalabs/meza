@@ -53,6 +53,7 @@ import { useVoiceStore } from '../store/voice.ts';
 import { useVoiceParticipantsStore } from '../store/voiceParticipants.ts';
 import { getBaseUrl } from '../utils/platform.ts';
 import { transport } from './client.ts';
+import { clearMediaToken } from './media-token.ts';
 import { clearSpaceResolveCache } from './spaces.ts';
 
 export { refreshAccessToken } from './client.ts';
@@ -464,6 +465,7 @@ export async function logout() {
 // same synchronous disconnect. Shared erasure belongs to the committed CAS.
 useAuthStore.subscribe((state, previous) => {
   if (!previous.isAuthenticated || state.isAuthenticated) return;
+  clearMediaToken();
   useFederationStore.getState().reset();
   useAudioSettingsStore.getState().reset(true);
   useNotificationSettingsStore.getState().reset(true);

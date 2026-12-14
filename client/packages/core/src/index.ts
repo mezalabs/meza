@@ -673,7 +673,7 @@ export {
   onKeyboardWillHide,
   onKeyboardWillShow,
 } from './utils/keyboard.ts';
-export { resolveMediaUrl } from './utils/media-url.ts';
+export { originMediaQuery, resolveMediaUrl } from './utils/media-url.ts';
 export type { DetectedOS } from './utils/os-detection.ts';
 export { detectOS, isMobileOS } from './utils/os-detection.ts';
 export type { PendingPushNav } from './utils/pending-channel.ts';

@@ -281,7 +281,7 @@ export function ProfileView({ userId, initialEditing }: ProfileViewProps) {
                       <img
                         src={getMediaURL(
                           s.iconUrl.replace(/^\/media\//, ''),
-                          false,
+                          true,
                         )}
                         alt=""
                         className="h-4 w-4 rounded-full object-cover"

@@ -145,7 +145,7 @@ func main() {
 	mux.Handle(path, rpcLimiter.Wrap(handler))
 
 	// Stable redirect endpoint for media URLs (requires authentication + device revocation check).
-	authMiddleware := auth.RequireHTTPAuth(ed25519PubKey, auth.WithHTTPTokenBlocklist(tokenBlocklist))
+	authMiddleware := auth.RequireHTTPAuth(ed25519PubKey, auth.WithHTTPTokenBlocklist(tokenBlocklist), auth.WithHTTPMediaTokens())
 	mux.Handle("/media/", redirectLimiter.Wrap(authMiddleware(mediaRedirectHandler(mediaStore, accessChk, s3Public))))
 
 	// GitHub webhook authors' avatars, fetched once by the server so readers

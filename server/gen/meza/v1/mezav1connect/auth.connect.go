@@ -66,6 +66,9 @@ const (
 	AuthServiceGetKeyBundleProcedure = "/meza.v1.AuthService/GetKeyBundle"
 	// AuthServiceGetProfileProcedure is the fully-qualified name of the AuthService's GetProfile RPC.
 	AuthServiceGetProfileProcedure = "/meza.v1.AuthService/GetProfile"
+	// AuthServiceGetMediaTokenProcedure is the fully-qualified name of the AuthService's GetMediaToken
+	// RPC.
+	AuthServiceGetMediaTokenProcedure = "/meza.v1.AuthService/GetMediaToken"
 	// AuthServiceGetRecoveryBundleProcedure is the fully-qualified name of the AuthService's
 	// GetRecoveryBundle RPC.
 	AuthServiceGetRecoveryBundleProcedure = "/meza.v1.AuthService/GetRecoveryBundle"
@@ -107,6 +110,10 @@ type AuthServiceClient interface {
 	ChangePassword(context.Context, *connect.Request[v1.ChangePasswordRequest]) (*connect.Response[v1.ChangePasswordResponse], error)
 	GetKeyBundle(context.Context, *connect.Request[v1.GetKeyBundleRequest]) (*connect.Response[v1.GetKeyBundleResponse], error)
 	GetProfile(context.Context, *connect.Request[v1.GetProfileRequest]) (*connect.Response[v1.GetProfileResponse], error)
+	// A token for media URLs (<img src>, <video src>) that only the media
+	// service accepts. The same token comes back for hours at a time, so those
+	// URLs, and the browser cache entries keyed by them, stay stable.
+	GetMediaToken(context.Context, *connect.Request[v1.GetMediaTokenRequest]) (*connect.Response[v1.GetMediaTokenResponse], error)
 	// Account recovery via BIP39 recovery phrase
 	GetRecoveryBundle(context.Context, *connect.Request[v1.GetRecoveryBundleRequest]) (*connect.Response[v1.GetRecoveryBundleResponse], error)
 	RecoverAccount(context.Context, *connect.Request[v1.RecoverAccountRequest]) (*connect.Response[v1.RecoverAccountResponse], error)
@@ -208,6 +215,12 @@ func NewAuthServiceClient(httpClient connect.HTTPClient, baseURL string, opts ..
 			connect.WithSchema(authServiceMethods.ByName("GetProfile")),
 			connect.WithClientOptions(opts...),
 		),
+		getMediaToken: connect.NewClient[v1.GetMediaTokenRequest, v1.GetMediaTokenResponse](
+			httpClient,
+			baseURL+AuthServiceGetMediaTokenProcedure,
+			connect.WithSchema(authServiceMethods.ByName("GetMediaToken")),
+			connect.WithClientOptions(opts...),
+		),
 		getRecoveryBundle: connect.NewClient[v1.GetRecoveryBundleRequest, v1.GetRecoveryBundleResponse](
 			httpClient,
 			baseURL+AuthServiceGetRecoveryBundleProcedure,
@@ -274,6 +287,7 @@ type authServiceClient struct {
 	changePassword            *connect.Client[v1.ChangePasswordRequest, v1.ChangePasswordResponse]
 	getKeyBundle              *connect.Client[v1.GetKeyBundleRequest, v1.GetKeyBundleResponse]
 	getProfile                *connect.Client[v1.GetProfileRequest, v1.GetProfileResponse]
+	getMediaToken             *connect.Client[v1.GetMediaTokenRequest, v1.GetMediaTokenResponse]
 	getRecoveryBundle         *connect.Client[v1.GetRecoveryBundleRequest, v1.GetRecoveryBundleResponse]
 	recoverAccount            *connect.Client[v1.RecoverAccountRequest, v1.RecoverAccountResponse]
 	verifyRecoveryEmail       *connect.Client[v1.VerifyRecoveryEmailRequest, v1.VerifyRecoveryEmailResponse]
@@ -349,6 +363,11 @@ func (c *authServiceClient) GetProfile(ctx context.Context, req *connect.Request
 	return c.getProfile.CallUnary(ctx, req)
 }
 
+// GetMediaToken calls meza.v1.AuthService.GetMediaToken.
+func (c *authServiceClient) GetMediaToken(ctx context.Context, req *connect.Request[v1.GetMediaTokenRequest]) (*connect.Response[v1.GetMediaTokenResponse], error) {
+	return c.getMediaToken.CallUnary(ctx, req)
+}
+
 // GetRecoveryBundle calls meza.v1.AuthService.GetRecoveryBundle.
 func (c *authServiceClient) GetRecoveryBundle(ctx context.Context, req *connect.Request[v1.GetRecoveryBundleRequest]) (*connect.Response[v1.GetRecoveryBundleResponse], error) {
 	return c.getRecoveryBundle.CallUnary(ctx, req)
@@ -404,6 +423,10 @@ type AuthServiceHandler interface {
 	ChangePassword(context.Context, *connect.Request[v1.ChangePasswordRequest]) (*connect.Response[v1.ChangePasswordResponse], error)
 	GetKeyBundle(context.Context, *connect.Request[v1.GetKeyBundleRequest]) (*connect.Response[v1.GetKeyBundleResponse], error)
 	GetProfile(context.Context, *connect.Request[v1.GetProfileRequest]) (*connect.Response[v1.GetProfileResponse], error)
+	// A token for media URLs (<img src>, <video src>) that only the media
+	// service accepts. The same token comes back for hours at a time, so those
+	// URLs, and the browser cache entries keyed by them, stay stable.
+	GetMediaToken(context.Context, *connect.Request[v1.GetMediaTokenRequest]) (*connect.Response[v1.GetMediaTokenResponse], error)
 	// Account recovery via BIP39 recovery phrase
 	GetRecoveryBundle(context.Context, *connect.Request[v1.GetRecoveryBundleRequest]) (*connect.Response[v1.GetRecoveryBundleResponse], error)
 	RecoverAccount(context.Context, *connect.Request[v1.RecoverAccountRequest]) (*connect.Response[v1.RecoverAccountResponse], error)
@@ -501,6 +524,12 @@ func NewAuthServiceHandler(svc AuthServiceHandler, opts ...connect.HandlerOption
 		connect.WithSchema(authServiceMethods.ByName("GetProfile")),
 		connect.WithHandlerOptions(opts...),
 	)
+	authServiceGetMediaTokenHandler := connect.NewUnaryHandler(
+		AuthServiceGetMediaTokenProcedure,
+		svc.GetMediaToken,
+		connect.WithSchema(authServiceMethods.ByName("GetMediaToken")),
+		connect.WithHandlerOptions(opts...),
+	)
 	authServiceGetRecoveryBundleHandler := connect.NewUnaryHandler(
 		AuthServiceGetRecoveryBundleProcedure,
 		svc.GetRecoveryBundle,
@@ -577,6 +606,8 @@ func NewAuthServiceHandler(svc AuthServiceHandler, opts ...connect.HandlerOption
 			authServiceGetKeyBundleHandler.ServeHTTP(w, r)
 		case AuthServiceGetProfileProcedure:
 			authServiceGetProfileHandler.ServeHTTP(w, r)
+		case AuthServiceGetMediaTokenProcedure:
+			authServiceGetMediaTokenHandler.ServeHTTP(w, r)
 		case AuthServiceGetRecoveryBundleProcedure:
 			authServiceGetRecoveryBundleHandler.ServeHTTP(w, r)
 		case AuthServiceRecoverAccountProcedure:
@@ -652,6 +683,10 @@ func (UnimplementedAuthServiceHandler) GetKeyBundle(context.Context, *connect.Re
 
 func (UnimplementedAuthServiceHandler) GetProfile(context.Context, *connect.Request[v1.GetProfileRequest]) (*connect.Response[v1.GetProfileResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("meza.v1.AuthService.GetProfile is not implemented"))
+}
+
+func (UnimplementedAuthServiceHandler) GetMediaToken(context.Context, *connect.Request[v1.GetMediaTokenRequest]) (*connect.Response[v1.GetMediaTokenResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("meza.v1.AuthService.GetMediaToken is not implemented"))
 }
 
 func (UnimplementedAuthServiceHandler) GetRecoveryBundle(context.Context, *connect.Request[v1.GetRecoveryBundleRequest]) (*connect.Response[v1.GetRecoveryBundleResponse], error) {

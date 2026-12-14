@@ -456,7 +456,7 @@ function MutualServerRow({
     >
       {server.iconUrl ? (
         <img
-          src={getMediaURL(server.iconUrl.replace(/^\/media\//, ''), false)}
+          src={getMediaURL(server.iconUrl.replace(/^\/media\//, ''), true)}
           alt=""
           className="h-5 w-5 rounded-full object-cover flex-shrink-0"
         />

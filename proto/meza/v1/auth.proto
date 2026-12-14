@@ -18,6 +18,10 @@ service AuthService {
   rpc ChangePassword(ChangePasswordRequest) returns (ChangePasswordResponse);
   rpc GetKeyBundle(GetKeyBundleRequest) returns (GetKeyBundleResponse);
   rpc GetProfile(GetProfileRequest) returns (GetProfileResponse);
+  // A token for media URLs (<img src>, <video src>) that only the media
+  // service accepts. The same token comes back for hours at a time, so those
+  // URLs, and the browser cache entries keyed by them, stay stable.
+  rpc GetMediaToken(GetMediaTokenRequest) returns (GetMediaTokenResponse);
   // Account recovery via BIP39 recovery phrase
   rpc GetRecoveryBundle(GetRecoveryBundleRequest) returns (GetRecoveryBundleResponse);
   rpc RecoverAccount(RecoverAccountRequest) returns (RecoverAccountResponse);
@@ -180,6 +184,13 @@ message GetProfileRequest {
 
 message GetProfileResponse {
   User user = 1;
+}
+
+message GetMediaTokenRequest {}
+
+message GetMediaTokenResponse {
+  string token = 1;
+  google.protobuf.Timestamp expires_at = 2;
 }
 
 // Account Recovery

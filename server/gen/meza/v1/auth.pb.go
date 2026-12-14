@@ -1574,6 +1574,94 @@ func (x *GetProfileResponse) GetUser() *User {
 	return nil
 }
 
+type GetMediaTokenRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetMediaTokenRequest) Reset() {
+	*x = GetMediaTokenRequest{}
+	mi := &file_meza_v1_auth_proto_msgTypes[27]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetMediaTokenRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetMediaTokenRequest) ProtoMessage() {}
+
+func (x *GetMediaTokenRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_meza_v1_auth_proto_msgTypes[27]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetMediaTokenRequest.ProtoReflect.Descriptor instead.
+func (*GetMediaTokenRequest) Descriptor() ([]byte, []int) {
+	return file_meza_v1_auth_proto_rawDescGZIP(), []int{27}
+}
+
+type GetMediaTokenResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Token         string                 `protobuf:"bytes,1,opt,name=token,proto3" json:"token,omitempty"`
+	ExpiresAt     *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetMediaTokenResponse) Reset() {
+	*x = GetMediaTokenResponse{}
+	mi := &file_meza_v1_auth_proto_msgTypes[28]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetMediaTokenResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetMediaTokenResponse) ProtoMessage() {}
+
+func (x *GetMediaTokenResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_meza_v1_auth_proto_msgTypes[28]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetMediaTokenResponse.ProtoReflect.Descriptor instead.
+func (*GetMediaTokenResponse) Descriptor() ([]byte, []int) {
+	return file_meza_v1_auth_proto_rawDescGZIP(), []int{28}
+}
+
+func (x *GetMediaTokenResponse) GetToken() string {
+	if x != nil {
+		return x.Token
+	}
+	return ""
+}
+
+func (x *GetMediaTokenResponse) GetExpiresAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ExpiresAt
+	}
+	return nil
+}
+
 type GetRecoveryBundleRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Email         string                 `protobuf:"bytes,1,opt,name=email,proto3" json:"email,omitempty"`
@@ -1583,7 +1671,7 @@ type GetRecoveryBundleRequest struct {
 
 func (x *GetRecoveryBundleRequest) Reset() {
 	*x = GetRecoveryBundleRequest{}
-	mi := &file_meza_v1_auth_proto_msgTypes[27]
+	mi := &file_meza_v1_auth_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1595,7 +1683,7 @@ func (x *GetRecoveryBundleRequest) String() string {
 func (*GetRecoveryBundleRequest) ProtoMessage() {}
 
 func (x *GetRecoveryBundleRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_auth_proto_msgTypes[27]
+	mi := &file_meza_v1_auth_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1608,7 +1696,7 @@ func (x *GetRecoveryBundleRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetRecoveryBundleRequest.ProtoReflect.Descriptor instead.
 func (*GetRecoveryBundleRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_auth_proto_rawDescGZIP(), []int{27}
+	return file_meza_v1_auth_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *GetRecoveryBundleRequest) GetEmail() string {
@@ -1629,7 +1717,7 @@ type GetRecoveryBundleResponse struct {
 
 func (x *GetRecoveryBundleResponse) Reset() {
 	*x = GetRecoveryBundleResponse{}
-	mi := &file_meza_v1_auth_proto_msgTypes[28]
+	mi := &file_meza_v1_auth_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1641,7 +1729,7 @@ func (x *GetRecoveryBundleResponse) String() string {
 func (*GetRecoveryBundleResponse) ProtoMessage() {}
 
 func (x *GetRecoveryBundleResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_auth_proto_msgTypes[28]
+	mi := &file_meza_v1_auth_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1654,7 +1742,7 @@ func (x *GetRecoveryBundleResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetRecoveryBundleResponse.ProtoReflect.Descriptor instead.
 func (*GetRecoveryBundleResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_auth_proto_rawDescGZIP(), []int{28}
+	return file_meza_v1_auth_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *GetRecoveryBundleResponse) GetRecoveryEncryptedKeyBundle() []byte {
@@ -1697,7 +1785,7 @@ type RecoverAccountRequest struct {
 
 func (x *RecoverAccountRequest) Reset() {
 	*x = RecoverAccountRequest{}
-	mi := &file_meza_v1_auth_proto_msgTypes[29]
+	mi := &file_meza_v1_auth_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1709,7 +1797,7 @@ func (x *RecoverAccountRequest) String() string {
 func (*RecoverAccountRequest) ProtoMessage() {}
 
 func (x *RecoverAccountRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_auth_proto_msgTypes[29]
+	mi := &file_meza_v1_auth_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1722,7 +1810,7 @@ func (x *RecoverAccountRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RecoverAccountRequest.ProtoReflect.Descriptor instead.
 func (*RecoverAccountRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_auth_proto_rawDescGZIP(), []int{29}
+	return file_meza_v1_auth_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *RecoverAccountRequest) GetEmail() string {
@@ -1799,7 +1887,7 @@ type RecoverAccountResponse struct {
 
 func (x *RecoverAccountResponse) Reset() {
 	*x = RecoverAccountResponse{}
-	mi := &file_meza_v1_auth_proto_msgTypes[30]
+	mi := &file_meza_v1_auth_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1811,7 +1899,7 @@ func (x *RecoverAccountResponse) String() string {
 func (*RecoverAccountResponse) ProtoMessage() {}
 
 func (x *RecoverAccountResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_auth_proto_msgTypes[30]
+	mi := &file_meza_v1_auth_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1824,7 +1912,7 @@ func (x *RecoverAccountResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RecoverAccountResponse.ProtoReflect.Descriptor instead.
 func (*RecoverAccountResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_auth_proto_rawDescGZIP(), []int{30}
+	return file_meza_v1_auth_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *RecoverAccountResponse) GetAccessToken() string {
@@ -1858,7 +1946,7 @@ type VerifyRecoveryEmailRequest struct {
 
 func (x *VerifyRecoveryEmailRequest) Reset() {
 	*x = VerifyRecoveryEmailRequest{}
-	mi := &file_meza_v1_auth_proto_msgTypes[31]
+	mi := &file_meza_v1_auth_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1870,7 +1958,7 @@ func (x *VerifyRecoveryEmailRequest) String() string {
 func (*VerifyRecoveryEmailRequest) ProtoMessage() {}
 
 func (x *VerifyRecoveryEmailRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_auth_proto_msgTypes[31]
+	mi := &file_meza_v1_auth_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1883,7 +1971,7 @@ func (x *VerifyRecoveryEmailRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VerifyRecoveryEmailRequest.ProtoReflect.Descriptor instead.
 func (*VerifyRecoveryEmailRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_auth_proto_rawDescGZIP(), []int{31}
+	return file_meza_v1_auth_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *VerifyRecoveryEmailRequest) GetEmail() string {
@@ -1910,7 +1998,7 @@ type VerifyRecoveryEmailResponse struct {
 
 func (x *VerifyRecoveryEmailResponse) Reset() {
 	*x = VerifyRecoveryEmailResponse{}
-	mi := &file_meza_v1_auth_proto_msgTypes[32]
+	mi := &file_meza_v1_auth_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1922,7 +2010,7 @@ func (x *VerifyRecoveryEmailResponse) String() string {
 func (*VerifyRecoveryEmailResponse) ProtoMessage() {}
 
 func (x *VerifyRecoveryEmailResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_auth_proto_msgTypes[32]
+	mi := &file_meza_v1_auth_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1935,7 +2023,7 @@ func (x *VerifyRecoveryEmailResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VerifyRecoveryEmailResponse.ProtoReflect.Descriptor instead.
 func (*VerifyRecoveryEmailResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_auth_proto_rawDescGZIP(), []int{32}
+	return file_meza_v1_auth_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *VerifyRecoveryEmailResponse) GetStatus() string {
@@ -1962,7 +2050,7 @@ type InitiateDeviceRecoveryRequest struct {
 
 func (x *InitiateDeviceRecoveryRequest) Reset() {
 	*x = InitiateDeviceRecoveryRequest{}
-	mi := &file_meza_v1_auth_proto_msgTypes[33]
+	mi := &file_meza_v1_auth_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1974,7 +2062,7 @@ func (x *InitiateDeviceRecoveryRequest) String() string {
 func (*InitiateDeviceRecoveryRequest) ProtoMessage() {}
 
 func (x *InitiateDeviceRecoveryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_auth_proto_msgTypes[33]
+	mi := &file_meza_v1_auth_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1987,7 +2075,7 @@ func (x *InitiateDeviceRecoveryRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InitiateDeviceRecoveryRequest.ProtoReflect.Descriptor instead.
 func (*InitiateDeviceRecoveryRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_auth_proto_rawDescGZIP(), []int{33}
+	return file_meza_v1_auth_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *InitiateDeviceRecoveryRequest) GetOtpSessionToken() string {
@@ -2013,7 +2101,7 @@ type InitiateDeviceRecoveryResponse struct {
 
 func (x *InitiateDeviceRecoveryResponse) Reset() {
 	*x = InitiateDeviceRecoveryResponse{}
-	mi := &file_meza_v1_auth_proto_msgTypes[34]
+	mi := &file_meza_v1_auth_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2025,7 +2113,7 @@ func (x *InitiateDeviceRecoveryResponse) String() string {
 func (*InitiateDeviceRecoveryResponse) ProtoMessage() {}
 
 func (x *InitiateDeviceRecoveryResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_auth_proto_msgTypes[34]
+	mi := &file_meza_v1_auth_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2038,7 +2126,7 @@ func (x *InitiateDeviceRecoveryResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InitiateDeviceRecoveryResponse.ProtoReflect.Descriptor instead.
 func (*InitiateDeviceRecoveryResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_auth_proto_rawDescGZIP(), []int{34}
+	return file_meza_v1_auth_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *InitiateDeviceRecoveryResponse) GetSessionId() string {
@@ -2057,7 +2145,7 @@ type PollDeviceRecoveryRequest struct {
 
 func (x *PollDeviceRecoveryRequest) Reset() {
 	*x = PollDeviceRecoveryRequest{}
-	mi := &file_meza_v1_auth_proto_msgTypes[35]
+	mi := &file_meza_v1_auth_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2069,7 +2157,7 @@ func (x *PollDeviceRecoveryRequest) String() string {
 func (*PollDeviceRecoveryRequest) ProtoMessage() {}
 
 func (x *PollDeviceRecoveryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_auth_proto_msgTypes[35]
+	mi := &file_meza_v1_auth_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2082,7 +2170,7 @@ func (x *PollDeviceRecoveryRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PollDeviceRecoveryRequest.ProtoReflect.Descriptor instead.
 func (*PollDeviceRecoveryRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_auth_proto_rawDescGZIP(), []int{35}
+	return file_meza_v1_auth_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *PollDeviceRecoveryRequest) GetSessionId() string {
@@ -2102,7 +2190,7 @@ type PollDeviceRecoveryResponse struct {
 
 func (x *PollDeviceRecoveryResponse) Reset() {
 	*x = PollDeviceRecoveryResponse{}
-	mi := &file_meza_v1_auth_proto_msgTypes[36]
+	mi := &file_meza_v1_auth_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2114,7 +2202,7 @@ func (x *PollDeviceRecoveryResponse) String() string {
 func (*PollDeviceRecoveryResponse) ProtoMessage() {}
 
 func (x *PollDeviceRecoveryResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_auth_proto_msgTypes[36]
+	mi := &file_meza_v1_auth_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2127,7 +2215,7 @@ func (x *PollDeviceRecoveryResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PollDeviceRecoveryResponse.ProtoReflect.Descriptor instead.
 func (*PollDeviceRecoveryResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_auth_proto_rawDescGZIP(), []int{36}
+	return file_meza_v1_auth_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *PollDeviceRecoveryResponse) GetStatus() string {
@@ -2154,7 +2242,7 @@ type ApproveDeviceRecoveryRequest struct {
 
 func (x *ApproveDeviceRecoveryRequest) Reset() {
 	*x = ApproveDeviceRecoveryRequest{}
-	mi := &file_meza_v1_auth_proto_msgTypes[37]
+	mi := &file_meza_v1_auth_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2166,7 +2254,7 @@ func (x *ApproveDeviceRecoveryRequest) String() string {
 func (*ApproveDeviceRecoveryRequest) ProtoMessage() {}
 
 func (x *ApproveDeviceRecoveryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_auth_proto_msgTypes[37]
+	mi := &file_meza_v1_auth_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2179,7 +2267,7 @@ func (x *ApproveDeviceRecoveryRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ApproveDeviceRecoveryRequest.ProtoReflect.Descriptor instead.
 func (*ApproveDeviceRecoveryRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_auth_proto_rawDescGZIP(), []int{37}
+	return file_meza_v1_auth_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *ApproveDeviceRecoveryRequest) GetSessionId() string {
@@ -2204,7 +2292,7 @@ type ApproveDeviceRecoveryResponse struct {
 
 func (x *ApproveDeviceRecoveryResponse) Reset() {
 	*x = ApproveDeviceRecoveryResponse{}
-	mi := &file_meza_v1_auth_proto_msgTypes[38]
+	mi := &file_meza_v1_auth_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2216,7 +2304,7 @@ func (x *ApproveDeviceRecoveryResponse) String() string {
 func (*ApproveDeviceRecoveryResponse) ProtoMessage() {}
 
 func (x *ApproveDeviceRecoveryResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_auth_proto_msgTypes[38]
+	mi := &file_meza_v1_auth_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2229,7 +2317,7 @@ func (x *ApproveDeviceRecoveryResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ApproveDeviceRecoveryResponse.ProtoReflect.Descriptor instead.
 func (*ApproveDeviceRecoveryResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_auth_proto_rawDescGZIP(), []int{38}
+	return file_meza_v1_auth_proto_rawDescGZIP(), []int{40}
 }
 
 type CompleteDeviceRecoveryRequest struct {
@@ -2249,7 +2337,7 @@ type CompleteDeviceRecoveryRequest struct {
 
 func (x *CompleteDeviceRecoveryRequest) Reset() {
 	*x = CompleteDeviceRecoveryRequest{}
-	mi := &file_meza_v1_auth_proto_msgTypes[39]
+	mi := &file_meza_v1_auth_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2261,7 +2349,7 @@ func (x *CompleteDeviceRecoveryRequest) String() string {
 func (*CompleteDeviceRecoveryRequest) ProtoMessage() {}
 
 func (x *CompleteDeviceRecoveryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_auth_proto_msgTypes[39]
+	mi := &file_meza_v1_auth_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2274,7 +2362,7 @@ func (x *CompleteDeviceRecoveryRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CompleteDeviceRecoveryRequest.ProtoReflect.Descriptor instead.
 func (*CompleteDeviceRecoveryRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_auth_proto_rawDescGZIP(), []int{39}
+	return file_meza_v1_auth_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *CompleteDeviceRecoveryRequest) GetSessionId() string {
@@ -2351,7 +2439,7 @@ type CompleteDeviceRecoveryResponse struct {
 
 func (x *CompleteDeviceRecoveryResponse) Reset() {
 	*x = CompleteDeviceRecoveryResponse{}
-	mi := &file_meza_v1_auth_proto_msgTypes[40]
+	mi := &file_meza_v1_auth_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2363,7 +2451,7 @@ func (x *CompleteDeviceRecoveryResponse) String() string {
 func (*CompleteDeviceRecoveryResponse) ProtoMessage() {}
 
 func (x *CompleteDeviceRecoveryResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_auth_proto_msgTypes[40]
+	mi := &file_meza_v1_auth_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2376,7 +2464,7 @@ func (x *CompleteDeviceRecoveryResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CompleteDeviceRecoveryResponse.ProtoReflect.Descriptor instead.
 func (*CompleteDeviceRecoveryResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_auth_proto_rawDescGZIP(), []int{40}
+	return file_meza_v1_auth_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *CompleteDeviceRecoveryResponse) GetAccessToken() string {
@@ -2408,7 +2496,7 @@ type GetPendingRecoveryRequestRequest struct {
 
 func (x *GetPendingRecoveryRequestRequest) Reset() {
 	*x = GetPendingRecoveryRequestRequest{}
-	mi := &file_meza_v1_auth_proto_msgTypes[41]
+	mi := &file_meza_v1_auth_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2420,7 +2508,7 @@ func (x *GetPendingRecoveryRequestRequest) String() string {
 func (*GetPendingRecoveryRequestRequest) ProtoMessage() {}
 
 func (x *GetPendingRecoveryRequestRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_auth_proto_msgTypes[41]
+	mi := &file_meza_v1_auth_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2433,7 +2521,7 @@ func (x *GetPendingRecoveryRequestRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetPendingRecoveryRequestRequest.ProtoReflect.Descriptor instead.
 func (*GetPendingRecoveryRequestRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_auth_proto_rawDescGZIP(), []int{41}
+	return file_meza_v1_auth_proto_rawDescGZIP(), []int{43}
 }
 
 type GetPendingRecoveryRequestResponse struct {
@@ -2446,7 +2534,7 @@ type GetPendingRecoveryRequestResponse struct {
 
 func (x *GetPendingRecoveryRequestResponse) Reset() {
 	*x = GetPendingRecoveryRequestResponse{}
-	mi := &file_meza_v1_auth_proto_msgTypes[42]
+	mi := &file_meza_v1_auth_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2458,7 +2546,7 @@ func (x *GetPendingRecoveryRequestResponse) String() string {
 func (*GetPendingRecoveryRequestResponse) ProtoMessage() {}
 
 func (x *GetPendingRecoveryRequestResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_auth_proto_msgTypes[42]
+	mi := &file_meza_v1_auth_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2471,7 +2559,7 @@ func (x *GetPendingRecoveryRequestResponse) ProtoReflect() protoreflect.Message 
 
 // Deprecated: Use GetPendingRecoveryRequestResponse.ProtoReflect.Descriptor instead.
 func (*GetPendingRecoveryRequestResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_auth_proto_rawDescGZIP(), []int{42}
+	return file_meza_v1_auth_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *GetPendingRecoveryRequestResponse) GetSessionId() string {
@@ -2629,7 +2717,12 @@ const file_meza_v1_auth_proto_rawDesc = "" +
 	"\x11GetProfileRequest\x12\x17\n" +
 	"\auser_id\x18\x01 \x01(\tR\x06userId\"7\n" +
 	"\x12GetProfileResponse\x12!\n" +
-	"\x04user\x18\x01 \x01(\v2\r.meza.v1.UserR\x04user\"0\n" +
+	"\x04user\x18\x01 \x01(\v2\r.meza.v1.UserR\x04user\"\x16\n" +
+	"\x14GetMediaTokenRequest\"h\n" +
+	"\x15GetMediaTokenResponse\x12\x14\n" +
+	"\x05token\x18\x01 \x01(\tR\x05token\x129\n" +
+	"\n" +
+	"expires_at\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\"0\n" +
 	"\x18GetRecoveryBundleRequest\x12\x14\n" +
 	"\x05email\x18\x01 \x01(\tR\x05email\"\xa7\x01\n" +
 	"\x19GetRecoveryBundleResponse\x12A\n" +
@@ -2694,7 +2787,7 @@ const file_meza_v1_auth_proto_rawDesc = "" +
 	"!GetPendingRecoveryRequestResponse\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x120\n" +
-	"\x14ephemeral_public_key\x18\x02 \x01(\fR\x12ephemeralPublicKey2\xf7\r\n" +
+	"\x14ephemeral_public_key\x18\x02 \x01(\fR\x12ephemeralPublicKey2\xc7\x0e\n" +
 	"\vAuthService\x12?\n" +
 	"\bRegister\x12\x18.meza.v1.RegisterRequest\x1a\x19.meza.v1.RegisterResponse\x126\n" +
 	"\x05Login\x12\x15.meza.v1.LoginRequest\x1a\x16.meza.v1.LoginResponse\x129\n" +
@@ -2709,7 +2802,8 @@ const file_meza_v1_auth_proto_rawDesc = "" +
 	"\x0eChangePassword\x12\x1e.meza.v1.ChangePasswordRequest\x1a\x1f.meza.v1.ChangePasswordResponse\x12K\n" +
 	"\fGetKeyBundle\x12\x1c.meza.v1.GetKeyBundleRequest\x1a\x1d.meza.v1.GetKeyBundleResponse\x12E\n" +
 	"\n" +
-	"GetProfile\x12\x1a.meza.v1.GetProfileRequest\x1a\x1b.meza.v1.GetProfileResponse\x12Z\n" +
+	"GetProfile\x12\x1a.meza.v1.GetProfileRequest\x1a\x1b.meza.v1.GetProfileResponse\x12N\n" +
+	"\rGetMediaToken\x12\x1d.meza.v1.GetMediaTokenRequest\x1a\x1e.meza.v1.GetMediaTokenResponse\x12Z\n" +
 	"\x11GetRecoveryBundle\x12!.meza.v1.GetRecoveryBundleRequest\x1a\".meza.v1.GetRecoveryBundleResponse\x12Q\n" +
 	"\x0eRecoverAccount\x12\x1e.meza.v1.RecoverAccountRequest\x1a\x1f.meza.v1.RecoverAccountResponse\x12`\n" +
 	"\x13VerifyRecoveryEmail\x12#.meza.v1.VerifyRecoveryEmailRequest\x1a$.meza.v1.VerifyRecoveryEmailResponse\x12i\n" +
@@ -2732,7 +2826,7 @@ func file_meza_v1_auth_proto_rawDescGZIP() []byte {
 	return file_meza_v1_auth_proto_rawDescData
 }
 
-var file_meza_v1_auth_proto_msgTypes = make([]protoimpl.MessageInfo, 43)
+var file_meza_v1_auth_proto_msgTypes = make([]protoimpl.MessageInfo, 45)
 var file_meza_v1_auth_proto_goTypes = []any{
 	(*RegisterRequest)(nil),                   // 0: meza.v1.RegisterRequest
 	(*RegisterResponse)(nil),                  // 1: meza.v1.RegisterResponse
@@ -2761,86 +2855,91 @@ var file_meza_v1_auth_proto_goTypes = []any{
 	(*GetKeyBundleResponse)(nil),              // 24: meza.v1.GetKeyBundleResponse
 	(*GetProfileRequest)(nil),                 // 25: meza.v1.GetProfileRequest
 	(*GetProfileResponse)(nil),                // 26: meza.v1.GetProfileResponse
-	(*GetRecoveryBundleRequest)(nil),          // 27: meza.v1.GetRecoveryBundleRequest
-	(*GetRecoveryBundleResponse)(nil),         // 28: meza.v1.GetRecoveryBundleResponse
-	(*RecoverAccountRequest)(nil),             // 29: meza.v1.RecoverAccountRequest
-	(*RecoverAccountResponse)(nil),            // 30: meza.v1.RecoverAccountResponse
-	(*VerifyRecoveryEmailRequest)(nil),        // 31: meza.v1.VerifyRecoveryEmailRequest
-	(*VerifyRecoveryEmailResponse)(nil),       // 32: meza.v1.VerifyRecoveryEmailResponse
-	(*InitiateDeviceRecoveryRequest)(nil),     // 33: meza.v1.InitiateDeviceRecoveryRequest
-	(*InitiateDeviceRecoveryResponse)(nil),    // 34: meza.v1.InitiateDeviceRecoveryResponse
-	(*PollDeviceRecoveryRequest)(nil),         // 35: meza.v1.PollDeviceRecoveryRequest
-	(*PollDeviceRecoveryResponse)(nil),        // 36: meza.v1.PollDeviceRecoveryResponse
-	(*ApproveDeviceRecoveryRequest)(nil),      // 37: meza.v1.ApproveDeviceRecoveryRequest
-	(*ApproveDeviceRecoveryResponse)(nil),     // 38: meza.v1.ApproveDeviceRecoveryResponse
-	(*CompleteDeviceRecoveryRequest)(nil),     // 39: meza.v1.CompleteDeviceRecoveryRequest
-	(*CompleteDeviceRecoveryResponse)(nil),    // 40: meza.v1.CompleteDeviceRecoveryResponse
-	(*GetPendingRecoveryRequestRequest)(nil),  // 41: meza.v1.GetPendingRecoveryRequestRequest
-	(*GetPendingRecoveryRequestResponse)(nil), // 42: meza.v1.GetPendingRecoveryRequestResponse
-	(*User)(nil),                              // 43: meza.v1.User
-	(*timestamppb.Timestamp)(nil),             // 44: google.protobuf.Timestamp
-	(*AudioPreferences)(nil),                  // 45: meza.v1.AudioPreferences
-	(*UserConnection)(nil),                    // 46: meza.v1.UserConnection
+	(*GetMediaTokenRequest)(nil),              // 27: meza.v1.GetMediaTokenRequest
+	(*GetMediaTokenResponse)(nil),             // 28: meza.v1.GetMediaTokenResponse
+	(*GetRecoveryBundleRequest)(nil),          // 29: meza.v1.GetRecoveryBundleRequest
+	(*GetRecoveryBundleResponse)(nil),         // 30: meza.v1.GetRecoveryBundleResponse
+	(*RecoverAccountRequest)(nil),             // 31: meza.v1.RecoverAccountRequest
+	(*RecoverAccountResponse)(nil),            // 32: meza.v1.RecoverAccountResponse
+	(*VerifyRecoveryEmailRequest)(nil),        // 33: meza.v1.VerifyRecoveryEmailRequest
+	(*VerifyRecoveryEmailResponse)(nil),       // 34: meza.v1.VerifyRecoveryEmailResponse
+	(*InitiateDeviceRecoveryRequest)(nil),     // 35: meza.v1.InitiateDeviceRecoveryRequest
+	(*InitiateDeviceRecoveryResponse)(nil),    // 36: meza.v1.InitiateDeviceRecoveryResponse
+	(*PollDeviceRecoveryRequest)(nil),         // 37: meza.v1.PollDeviceRecoveryRequest
+	(*PollDeviceRecoveryResponse)(nil),        // 38: meza.v1.PollDeviceRecoveryResponse
+	(*ApproveDeviceRecoveryRequest)(nil),      // 39: meza.v1.ApproveDeviceRecoveryRequest
+	(*ApproveDeviceRecoveryResponse)(nil),     // 40: meza.v1.ApproveDeviceRecoveryResponse
+	(*CompleteDeviceRecoveryRequest)(nil),     // 41: meza.v1.CompleteDeviceRecoveryRequest
+	(*CompleteDeviceRecoveryResponse)(nil),    // 42: meza.v1.CompleteDeviceRecoveryResponse
+	(*GetPendingRecoveryRequestRequest)(nil),  // 43: meza.v1.GetPendingRecoveryRequestRequest
+	(*GetPendingRecoveryRequestResponse)(nil), // 44: meza.v1.GetPendingRecoveryRequestResponse
+	(*User)(nil),                              // 45: meza.v1.User
+	(*timestamppb.Timestamp)(nil),             // 46: google.protobuf.Timestamp
+	(*AudioPreferences)(nil),                  // 47: meza.v1.AudioPreferences
+	(*UserConnection)(nil),                    // 48: meza.v1.UserConnection
 }
 var file_meza_v1_auth_proto_depIdxs = []int32{
-	43, // 0: meza.v1.RegisterResponse.user:type_name -> meza.v1.User
-	43, // 1: meza.v1.LoginResponse.user:type_name -> meza.v1.User
+	45, // 0: meza.v1.RegisterResponse.user:type_name -> meza.v1.User
+	45, // 1: meza.v1.LoginResponse.user:type_name -> meza.v1.User
 	18, // 2: meza.v1.ListDevicesResponse.devices:type_name -> meza.v1.Device
-	44, // 3: meza.v1.Device.created_at:type_name -> google.protobuf.Timestamp
-	44, // 4: meza.v1.Device.last_seen_at:type_name -> google.protobuf.Timestamp
-	45, // 5: meza.v1.UpdateProfileRequest.audio_preferences:type_name -> meza.v1.AudioPreferences
-	46, // 6: meza.v1.UpdateProfileRequest.connections:type_name -> meza.v1.UserConnection
-	43, // 7: meza.v1.UpdateProfileResponse.user:type_name -> meza.v1.User
-	43, // 8: meza.v1.GetProfileResponse.user:type_name -> meza.v1.User
-	43, // 9: meza.v1.RecoverAccountResponse.user:type_name -> meza.v1.User
-	43, // 10: meza.v1.CompleteDeviceRecoveryResponse.user:type_name -> meza.v1.User
-	0,  // 11: meza.v1.AuthService.Register:input_type -> meza.v1.RegisterRequest
-	2,  // 12: meza.v1.AuthService.Login:input_type -> meza.v1.LoginRequest
-	4,  // 13: meza.v1.AuthService.Logout:input_type -> meza.v1.LogoutRequest
-	6,  // 14: meza.v1.AuthService.GetSalt:input_type -> meza.v1.GetSaltRequest
-	8,  // 15: meza.v1.AuthService.RefreshToken:input_type -> meza.v1.RefreshTokenRequest
-	10, // 16: meza.v1.AuthService.RegisterDevice:input_type -> meza.v1.RegisterDeviceRequest
-	12, // 17: meza.v1.AuthService.RevokeDevice:input_type -> meza.v1.RevokeDeviceRequest
-	14, // 18: meza.v1.AuthService.RevokeAllOtherDevices:input_type -> meza.v1.RevokeAllOtherDevicesRequest
-	16, // 19: meza.v1.AuthService.ListDevices:input_type -> meza.v1.ListDevicesRequest
-	19, // 20: meza.v1.AuthService.UpdateProfile:input_type -> meza.v1.UpdateProfileRequest
-	21, // 21: meza.v1.AuthService.ChangePassword:input_type -> meza.v1.ChangePasswordRequest
-	23, // 22: meza.v1.AuthService.GetKeyBundle:input_type -> meza.v1.GetKeyBundleRequest
-	25, // 23: meza.v1.AuthService.GetProfile:input_type -> meza.v1.GetProfileRequest
-	27, // 24: meza.v1.AuthService.GetRecoveryBundle:input_type -> meza.v1.GetRecoveryBundleRequest
-	29, // 25: meza.v1.AuthService.RecoverAccount:input_type -> meza.v1.RecoverAccountRequest
-	31, // 26: meza.v1.AuthService.VerifyRecoveryEmail:input_type -> meza.v1.VerifyRecoveryEmailRequest
-	33, // 27: meza.v1.AuthService.InitiateDeviceRecovery:input_type -> meza.v1.InitiateDeviceRecoveryRequest
-	35, // 28: meza.v1.AuthService.PollDeviceRecovery:input_type -> meza.v1.PollDeviceRecoveryRequest
-	37, // 29: meza.v1.AuthService.ApproveDeviceRecovery:input_type -> meza.v1.ApproveDeviceRecoveryRequest
-	39, // 30: meza.v1.AuthService.CompleteDeviceRecovery:input_type -> meza.v1.CompleteDeviceRecoveryRequest
-	41, // 31: meza.v1.AuthService.GetPendingRecoveryRequest:input_type -> meza.v1.GetPendingRecoveryRequestRequest
-	1,  // 32: meza.v1.AuthService.Register:output_type -> meza.v1.RegisterResponse
-	3,  // 33: meza.v1.AuthService.Login:output_type -> meza.v1.LoginResponse
-	5,  // 34: meza.v1.AuthService.Logout:output_type -> meza.v1.LogoutResponse
-	7,  // 35: meza.v1.AuthService.GetSalt:output_type -> meza.v1.GetSaltResponse
-	9,  // 36: meza.v1.AuthService.RefreshToken:output_type -> meza.v1.RefreshTokenResponse
-	11, // 37: meza.v1.AuthService.RegisterDevice:output_type -> meza.v1.RegisterDeviceResponse
-	13, // 38: meza.v1.AuthService.RevokeDevice:output_type -> meza.v1.RevokeDeviceResponse
-	15, // 39: meza.v1.AuthService.RevokeAllOtherDevices:output_type -> meza.v1.RevokeAllOtherDevicesResponse
-	17, // 40: meza.v1.AuthService.ListDevices:output_type -> meza.v1.ListDevicesResponse
-	20, // 41: meza.v1.AuthService.UpdateProfile:output_type -> meza.v1.UpdateProfileResponse
-	22, // 42: meza.v1.AuthService.ChangePassword:output_type -> meza.v1.ChangePasswordResponse
-	24, // 43: meza.v1.AuthService.GetKeyBundle:output_type -> meza.v1.GetKeyBundleResponse
-	26, // 44: meza.v1.AuthService.GetProfile:output_type -> meza.v1.GetProfileResponse
-	28, // 45: meza.v1.AuthService.GetRecoveryBundle:output_type -> meza.v1.GetRecoveryBundleResponse
-	30, // 46: meza.v1.AuthService.RecoverAccount:output_type -> meza.v1.RecoverAccountResponse
-	32, // 47: meza.v1.AuthService.VerifyRecoveryEmail:output_type -> meza.v1.VerifyRecoveryEmailResponse
-	34, // 48: meza.v1.AuthService.InitiateDeviceRecovery:output_type -> meza.v1.InitiateDeviceRecoveryResponse
-	36, // 49: meza.v1.AuthService.PollDeviceRecovery:output_type -> meza.v1.PollDeviceRecoveryResponse
-	38, // 50: meza.v1.AuthService.ApproveDeviceRecovery:output_type -> meza.v1.ApproveDeviceRecoveryResponse
-	40, // 51: meza.v1.AuthService.CompleteDeviceRecovery:output_type -> meza.v1.CompleteDeviceRecoveryResponse
-	42, // 52: meza.v1.AuthService.GetPendingRecoveryRequest:output_type -> meza.v1.GetPendingRecoveryRequestResponse
-	32, // [32:53] is the sub-list for method output_type
-	11, // [11:32] is the sub-list for method input_type
-	11, // [11:11] is the sub-list for extension type_name
-	11, // [11:11] is the sub-list for extension extendee
-	0,  // [0:11] is the sub-list for field type_name
+	46, // 3: meza.v1.Device.created_at:type_name -> google.protobuf.Timestamp
+	46, // 4: meza.v1.Device.last_seen_at:type_name -> google.protobuf.Timestamp
+	47, // 5: meza.v1.UpdateProfileRequest.audio_preferences:type_name -> meza.v1.AudioPreferences
+	48, // 6: meza.v1.UpdateProfileRequest.connections:type_name -> meza.v1.UserConnection
+	45, // 7: meza.v1.UpdateProfileResponse.user:type_name -> meza.v1.User
+	45, // 8: meza.v1.GetProfileResponse.user:type_name -> meza.v1.User
+	46, // 9: meza.v1.GetMediaTokenResponse.expires_at:type_name -> google.protobuf.Timestamp
+	45, // 10: meza.v1.RecoverAccountResponse.user:type_name -> meza.v1.User
+	45, // 11: meza.v1.CompleteDeviceRecoveryResponse.user:type_name -> meza.v1.User
+	0,  // 12: meza.v1.AuthService.Register:input_type -> meza.v1.RegisterRequest
+	2,  // 13: meza.v1.AuthService.Login:input_type -> meza.v1.LoginRequest
+	4,  // 14: meza.v1.AuthService.Logout:input_type -> meza.v1.LogoutRequest
+	6,  // 15: meza.v1.AuthService.GetSalt:input_type -> meza.v1.GetSaltRequest
+	8,  // 16: meza.v1.AuthService.RefreshToken:input_type -> meza.v1.RefreshTokenRequest
+	10, // 17: meza.v1.AuthService.RegisterDevice:input_type -> meza.v1.RegisterDeviceRequest
+	12, // 18: meza.v1.AuthService.RevokeDevice:input_type -> meza.v1.RevokeDeviceRequest
+	14, // 19: meza.v1.AuthService.RevokeAllOtherDevices:input_type -> meza.v1.RevokeAllOtherDevicesRequest
+	16, // 20: meza.v1.AuthService.ListDevices:input_type -> meza.v1.ListDevicesRequest
+	19, // 21: meza.v1.AuthService.UpdateProfile:input_type -> meza.v1.UpdateProfileRequest
+	21, // 22: meza.v1.AuthService.ChangePassword:input_type -> meza.v1.ChangePasswordRequest
+	23, // 23: meza.v1.AuthService.GetKeyBundle:input_type -> meza.v1.GetKeyBundleRequest
+	25, // 24: meza.v1.AuthService.GetProfile:input_type -> meza.v1.GetProfileRequest
+	27, // 25: meza.v1.AuthService.GetMediaToken:input_type -> meza.v1.GetMediaTokenRequest
+	29, // 26: meza.v1.AuthService.GetRecoveryBundle:input_type -> meza.v1.GetRecoveryBundleRequest
+	31, // 27: meza.v1.AuthService.RecoverAccount:input_type -> meza.v1.RecoverAccountRequest
+	33, // 28: meza.v1.AuthService.VerifyRecoveryEmail:input_type -> meza.v1.VerifyRecoveryEmailRequest
+	35, // 29: meza.v1.AuthService.InitiateDeviceRecovery:input_type -> meza.v1.InitiateDeviceRecoveryRequest
+	37, // 30: meza.v1.AuthService.PollDeviceRecovery:input_type -> meza.v1.PollDeviceRecoveryRequest
+	39, // 31: meza.v1.AuthService.ApproveDeviceRecovery:input_type -> meza.v1.ApproveDeviceRecoveryRequest
+	41, // 32: meza.v1.AuthService.CompleteDeviceRecovery:input_type -> meza.v1.CompleteDeviceRecoveryRequest
+	43, // 33: meza.v1.AuthService.GetPendingRecoveryRequest:input_type -> meza.v1.GetPendingRecoveryRequestRequest
+	1,  // 34: meza.v1.AuthService.Register:output_type -> meza.v1.RegisterResponse
+	3,  // 35: meza.v1.AuthService.Login:output_type -> meza.v1.LoginResponse
+	5,  // 36: meza.v1.AuthService.Logout:output_type -> meza.v1.LogoutResponse
+	7,  // 37: meza.v1.AuthService.GetSalt:output_type -> meza.v1.GetSaltResponse
+	9,  // 38: meza.v1.AuthService.RefreshToken:output_type -> meza.v1.RefreshTokenResponse
+	11, // 39: meza.v1.AuthService.RegisterDevice:output_type -> meza.v1.RegisterDeviceResponse
+	13, // 40: meza.v1.AuthService.RevokeDevice:output_type -> meza.v1.RevokeDeviceResponse
+	15, // 41: meza.v1.AuthService.RevokeAllOtherDevices:output_type -> meza.v1.RevokeAllOtherDevicesResponse
+	17, // 42: meza.v1.AuthService.ListDevices:output_type -> meza.v1.ListDevicesResponse
+	20, // 43: meza.v1.AuthService.UpdateProfile:output_type -> meza.v1.UpdateProfileResponse
+	22, // 44: meza.v1.AuthService.ChangePassword:output_type -> meza.v1.ChangePasswordResponse
+	24, // 45: meza.v1.AuthService.GetKeyBundle:output_type -> meza.v1.GetKeyBundleResponse
+	26, // 46: meza.v1.AuthService.GetProfile:output_type -> meza.v1.GetProfileResponse
+	28, // 47: meza.v1.AuthService.GetMediaToken:output_type -> meza.v1.GetMediaTokenResponse
+	30, // 48: meza.v1.AuthService.GetRecoveryBundle:output_type -> meza.v1.GetRecoveryBundleResponse
+	32, // 49: meza.v1.AuthService.RecoverAccount:output_type -> meza.v1.RecoverAccountResponse
+	34, // 50: meza.v1.AuthService.VerifyRecoveryEmail:output_type -> meza.v1.VerifyRecoveryEmailResponse
+	36, // 51: meza.v1.AuthService.InitiateDeviceRecovery:output_type -> meza.v1.InitiateDeviceRecoveryResponse
+	38, // 52: meza.v1.AuthService.PollDeviceRecovery:output_type -> meza.v1.PollDeviceRecoveryResponse
+	40, // 53: meza.v1.AuthService.ApproveDeviceRecovery:output_type -> meza.v1.ApproveDeviceRecoveryResponse
+	42, // 54: meza.v1.AuthService.CompleteDeviceRecovery:output_type -> meza.v1.CompleteDeviceRecoveryResponse
+	44, // 55: meza.v1.AuthService.GetPendingRecoveryRequest:output_type -> meza.v1.GetPendingRecoveryRequestResponse
+	34, // [34:56] is the sub-list for method output_type
+	12, // [12:34] is the sub-list for method input_type
+	12, // [12:12] is the sub-list for extension type_name
+	12, // [12:12] is the sub-list for extension extendee
+	0,  // [0:12] is the sub-list for field type_name
 }
 
 func init() { file_meza_v1_auth_proto_init() }
@@ -2857,7 +2956,7 @@ func file_meza_v1_auth_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_meza_v1_auth_proto_rawDesc), len(file_meza_v1_auth_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   43,
+			NumMessages:   45,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

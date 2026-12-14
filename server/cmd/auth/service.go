@@ -264,10 +264,11 @@ func (s *authService) Logout(ctx context.Context, req *connect.Request[v1.Logout
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
 
-	// Block the device ID in the token blocklist (matching access token TTL)
-	// so any outstanding access tokens are immediately rejected.
+	// Block the device ID in the token blocklist (for as long as any token
+	// issued to it can be valid) so outstanding access and media tokens are
+	// immediately rejected.
 	if s.tokenBlocklist != nil {
-		if err := s.tokenBlocklist.BlockDevice(ctx, deviceID, auth.AccessTokenExpiry); err != nil {
+		if err := s.tokenBlocklist.BlockDevice(ctx, deviceID, auth.RevocationTTL); err != nil {
 			slog.Error("logout: block device", "err", err, "device", deviceID)
 			// Non-fatal: refresh tokens are already deleted, access tokens will expire naturally.
 		}
@@ -578,6 +579,30 @@ func (s *authService) UpdateProfile(ctx context.Context, req *connect.Request[v1
 	}), nil
 }
 
+// GetMediaToken returns the caller's media token for the current window (see
+// auth.GenerateMediaToken). It is bound to the caller's device, so revoking
+// the device or logging out revokes it too.
+func (s *authService) GetMediaToken(ctx context.Context, _ *connect.Request[v1.GetMediaTokenRequest]) (*connect.Response[v1.GetMediaTokenResponse], error) {
+	userID, ok := auth.UserIDFromContext(ctx)
+	if !ok {
+		return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("authentication required"))
+	}
+	deviceID, _ := auth.DeviceIDFromContext(ctx)
+	if deviceID == "" {
+		// Without a device the token could not be revoked with it.
+		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("token has no device"))
+	}
+	token, expiresAt, err := auth.GenerateMediaToken(userID, deviceID, false, s.ed25519Keys, s.instanceURL, time.Now())
+	if err != nil {
+		slog.Error("generating media token", "err", err, "user", userID)
+		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
+	}
+	return connect.NewResponse(&v1.GetMediaTokenResponse{
+		Token:     token,
+		ExpiresAt: timestamppb.New(expiresAt),
+	}), nil
+}
+
 func (s *authService) GetProfile(ctx context.Context, req *connect.Request[v1.GetProfileRequest]) (*connect.Response[v1.GetProfileResponse], error) {
 	callerID, ok := auth.UserIDFromContext(ctx)
 	if !ok {
@@ -703,7 +728,7 @@ func (s *authService) RevokeDevice(ctx context.Context, req *connect.Request[v1.
 
 	// Block tokens for the revoked device until they naturally expire.
 	if s.tokenBlocklist != nil {
-		if err := s.tokenBlocklist.BlockDevice(ctx, req.Msg.DeviceId, auth.AccessTokenExpiry); err != nil {
+		if err := s.tokenBlocklist.BlockDevice(ctx, req.Msg.DeviceId, auth.RevocationTTL); err != nil {
 			slog.Error("blocking revoked device", "err", err, "device", req.Msg.DeviceId)
 			return nil, connect.NewError(connect.CodeInternal, errors.New("failed to block revoked device"))
 		}
@@ -731,7 +756,7 @@ func (s *authService) RevokeAllOtherDevices(ctx context.Context, req *connect.Re
 	// Block tokens for all deleted devices.
 	if s.tokenBlocklist != nil && len(deletedIDs) > 0 {
 		for _, deviceID := range deletedIDs {
-			if err := s.tokenBlocklist.BlockDevice(ctx, deviceID, auth.AccessTokenExpiry); err != nil {
+			if err := s.tokenBlocklist.BlockDevice(ctx, deviceID, auth.RevocationTTL); err != nil {
 				slog.Error("blocking revoked device", "err", err, "device", deviceID)
 				return nil, connect.NewError(connect.CodeInternal, errors.New("failed to block revoked device"))
 			}

@@ -9,7 +9,7 @@ import {
   generateImageThumbnail,
   generateVideoThumbnail,
 } from '../crypto/thumbnails.ts';
-import { useAuthStore } from '../store/auth.ts';
+import { originMediaQuery } from '../utils/media-url.ts';
 import { getBaseUrl, isCapacitor } from '../utils/platform.ts';
 import { transport } from './client.ts';
 import { enqueueMedia, type MediaTaskOptions } from './media-queue.ts';
@@ -347,17 +347,15 @@ function putFile(
 }
 
 /**
- * Returns a media URL that 302-redirects to a fresh presigned S3 URL.
- * Includes the access token as a query parameter so browser-initiated
+ * Returns a media URL that 302-redirects to a presigned S3 URL.
+ * Includes the media token as a query parameter so browser-initiated
  * requests (<img src>, <video><source src>) pass authentication.
  */
 export function getMediaURL(attachmentId: string, thumbnail = false): string {
   const prefix = getBaseUrl();
   const mediaPath = `/media/${attachmentId}`;
   const fullPath = thumbnail ? `${mediaPath}/thumb` : mediaPath;
-  const url = `${prefix}${fullPath}`;
-  const token = useAuthStore.getState().accessToken;
-  return token ? `${url}?token=${encodeURIComponent(token)}` : url;
+  return `${prefix}${fullPath}${originMediaQuery()}`;
 }
 
 /**
@@ -373,9 +371,7 @@ export function getGitHubAvatarURL(githubUserId: unknown): string | undefined {
         ? githubUserId
         : '';
   if (!/^[1-9][0-9]{0,11}$/.test(id)) return undefined;
-  const url = `${getBaseUrl()}/media/ext/github-avatar/${id}`;
-  const token = useAuthStore.getState().accessToken;
-  return token ? `${url}?token=${encodeURIComponent(token)}` : url;
+  return `${getBaseUrl()}/media/ext/github-avatar/${id}${originMediaQuery()}`;
 }
 
 /**

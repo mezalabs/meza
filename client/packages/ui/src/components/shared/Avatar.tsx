@@ -17,24 +17,17 @@ const sizeClasses: Record<AvatarSize, string> = {
   xl: 'h-16 w-16 text-2xl',
 };
 
-/** Use thumbnail for small avatar sizes for performance. */
-const useThumbnail: Record<AvatarSize, boolean> = {
-  xs: true,
-  sm: true,
-  md: true,
-  lg: false,
-  xl: false,
-};
-
 /**
  * Build a renderable URL for an avatar.
  * If the stored URL is a `/media/{id}` path, convert it via getMediaURL
- * so the browser gets a presigned S3 URL with auth token.
+ * so the browser gets a presigned S3 URL with auth token. Every size uses the
+ * thumbnail: it is a 500px WebP, sharp at any of these sizes on any display,
+ * and the same URL everywhere, so the browser downloads it once.
  */
-function resolveAvatarSrc(avatarUrl: string, size: AvatarSize): string {
+function resolveAvatarSrc(avatarUrl: string): string {
   const match = avatarUrl.match(/^\/media\/([^/?]+)/);
   if (match) {
-    return getMediaURL(match[1], useThumbnail[size]);
+    return getMediaURL(match[1], true);
   }
   return avatarUrl;
 }
@@ -51,7 +44,7 @@ export function Avatar({
   if (avatarUrl) {
     return (
       <img
-        src={resolveAvatarSrc(avatarUrl, size)}
+        src={resolveAvatarSrc(avatarUrl)}
         alt=""
         loading="lazy"
         className={`${sizeClass} flex-shrink-0 rounded-full object-cover ${className}`}
