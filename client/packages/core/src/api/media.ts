@@ -96,16 +96,37 @@ export async function completeUpload(
   };
 }
 
+/**
+ * How long a download URL is reused. The server hands out URLs valid for an
+ * hour and reuses each for at most half of that, so one is valid for at
+ * least 30 minutes after it reaches us. Reusing the same URL is what lets
+ * the browser serve the (encrypted) object from its HTTP cache.
+ */
+const DOWNLOAD_URL_MAX_AGE_MS = 20 * 60_000;
+const downloadURLs = new Map<string, { url: string; at: number }>();
+
+/** Forget remembered download URLs (session teardown, tests). */
+export function clearDownloadURLs(): void {
+  downloadURLs.clear();
+}
+
 export async function getDownloadURL(
   attachmentId: string,
   thumbnail = false,
   signal?: AbortSignal,
 ): Promise<string> {
+  const key = `${attachmentId}:${thumbnail ? 'thumb' : 'full'}`;
+  const known = downloadURLs.get(key);
+  if (known && Date.now() - known.at < DOWNLOAD_URL_MAX_AGE_MS) {
+    return known.url;
+  }
   const res = await mediaClient.getDownloadURL(
     { attachmentId, thumbnail },
     { signal },
   );
-  return normalizePresignedUrl(res.url);
+  const url = normalizePresignedUrl(res.url);
+  downloadURLs.set(key, { url, at: Date.now() });
+  return url;
 }
 
 /**
@@ -124,8 +145,15 @@ export async function fetchEncryptedMedia(
 ): Promise<Uint8Array> {
   const { signal } = opts;
   return enqueueMedia(async () => {
-    const url = await getDownloadURL(attachmentId, thumbnail, signal);
-    const response = await fetch(url, { signal });
+    let url = await getDownloadURL(attachmentId, thumbnail, signal);
+    let response = await fetch(url, { signal });
+    if (response.status === 403) {
+      // A remembered URL can be refused (expired, or signed by a server
+      // that has since rotated keys): ask for a new one, once.
+      downloadURLs.delete(`${attachmentId}:${thumbnail ? 'thumb' : 'full'}`);
+      url = await getDownloadURL(attachmentId, thumbnail, signal);
+      response = await fetch(url, { signal });
+    }
     if (!response.ok) {
       throw new Error(`Failed to fetch media: ${response.status}`);
     }

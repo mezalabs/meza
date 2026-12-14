@@ -1,11 +1,13 @@
 import type { Attachment } from '@meza/core';
 import {
   acquireBlobURL,
+  acquireCachedBlobURL,
   decryptFile,
   fetchEncryptedMedia,
   getMediaURL,
   isSessionReady,
   onSessionReady,
+  peekBlobURL,
   releaseBlobURL,
   unwrapFileKey,
 } from '@meza/core';
@@ -60,11 +62,17 @@ function useDecryptedThumbnail(
   channelId: string,
   priority: number | null,
 ): { blobUrl: string | null; error: boolean } {
-  const [blobUrl, setBlobUrl] = useState<string | null>(null);
+  const thumbKey = `thumb-${attachment.id}`;
+  // Already decrypted (still shown elsewhere, or kept from an earlier
+  // visit): start with it, so the image is there on the first frame. The
+  // effect below takes a reference before anything can evict it, or falls
+  // back to fetching if it went in between.
+  const [blobUrl, setBlobUrl] = useState<string | null>(() =>
+    peekBlobURL(thumbKey),
+  );
   const [error, setError] = useState(false);
   const [sessionOk, setSessionOk] = useState(isSessionReady);
   const mountedRef = useRef(true);
-  const thumbKey = `thumb-${attachment.id}`;
 
   // Wait for E2EE session to be ready before attempting decryption
   useEffect(() => {
@@ -76,6 +84,27 @@ function useDecryptedThumbnail(
     mountedRef.current = true;
     // Reset error on re-run (e.g., attachment updated with encryptedKey from gateway echo)
     setError(false);
+    // Release only what this run acquired: releasing a key another
+    // component holds would revoke the image it is showing.
+    let acquired = false;
+    const release = () => {
+      if (acquired) releaseBlobURL(thumbKey);
+      acquired = false;
+    };
+    if (attachment.hasThumbnail) {
+      const cached = acquireCachedBlobURL(thumbKey);
+      if (cached) {
+        acquired = true;
+        setBlobUrl(cached);
+        return () => {
+          mountedRef.current = false;
+          release();
+        };
+      }
+      // Not here (any more): drop a URL from the first render or an
+      // earlier run, which may have been revoked since.
+      setBlobUrl(null);
+    }
     if (
       !sessionOk ||
       priority === null ||
@@ -111,6 +140,7 @@ function useDecryptedThumbnail(
           type: 'image/webp',
         });
         const url = acquireBlobURL(thumbKey, blob);
+        acquired = true;
         if (mountedRef.current) setBlobUrl(url);
       } catch (err: unknown) {
         if (signal.aborted) return; // unmounted: dropped or cancelled on purpose
@@ -127,7 +157,7 @@ function useDecryptedThumbnail(
     return () => {
       controller.abort();
       mountedRef.current = false;
-      releaseBlobURL(thumbKey);
+      release();
     };
   }, [attachment, channelId, thumbKey, sessionOk, priority]);
 
@@ -419,18 +449,27 @@ function EncryptedVideoAttachment({
   const [error, setError] = useState(false);
   const mountedRef = useRef(true);
   const busyRef = useRef(false);
+  // Whether this player holds a reference to the video's blob URL.
+  const acquiredRef = useRef(false);
   const videoKey = `video-${attachment.id}`;
 
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
-      releaseBlobURL(videoKey);
+      if (acquiredRef.current) releaseBlobURL(videoKey);
+      acquiredRef.current = false;
     };
   }, [videoKey]);
 
   async function handlePlay() {
     if (videoUrl || busyRef.current || !isSessionReady()) return;
+    const cached = acquireCachedBlobURL(videoKey);
+    if (cached) {
+      acquiredRef.current = true;
+      setVideoUrl(cached);
+      return;
+    }
     busyRef.current = true;
     setLoading(true);
     setError(false);
@@ -445,7 +484,8 @@ function EncryptedVideoAttachment({
         type: attachment.contentType,
       });
       const url = acquireBlobURL(videoKey, blob);
-      if (mountedRef.current) setVideoUrl(url);
+      acquiredRef.current = true;
+      setVideoUrl(url);
     } catch (err) {
       console.error(`[E2EE] Video decrypt failed for ${attachment.id}:`, err);
       if (mountedRef.current) setError(true);

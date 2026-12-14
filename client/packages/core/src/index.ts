@@ -272,6 +272,7 @@ export {
   type AttachmentMeta,
   // File encryption
   acquireBlobURL,
+  acquireCachedBlobURL,
   aesGcmDecrypt,
   aesGcmEncrypt,
   base64ToUint8,
@@ -344,6 +345,7 @@ export {
   onSessionReady,
   type ParsedMessageContent,
   parseMessageContent,
+  peekBlobURL,
   persistIdentity,
   provisionChannelKeyBatched,
   pruneStaleVerifications,

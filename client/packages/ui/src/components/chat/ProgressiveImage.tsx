@@ -60,6 +60,10 @@ export function ProgressiveImage({
   /** Let the browser defer loading src until it's near the viewport */
   lazy?: boolean;
 }) {
+  // An image already decrypted when this mounted (kept from an earlier
+  // visit) shows as soon as it decodes, without fading in again.
+  const [readyAtMount] = useState(src);
+  const instant = src !== null && src === readyAtMount;
   // Progress belongs to the src it was made for: a new src starts over at
   // 'waiting' on the same render, without remounting the placeholder.
   const [progress, setProgress] = useState<{
@@ -111,7 +115,9 @@ export function ProgressiveImage({
           alt={alt}
           loading={lazy ? 'lazy' : undefined}
           decoding="async"
-          className={`absolute inset-0 h-full w-full transition-opacity duration-200 ${
+          className={`absolute inset-0 h-full w-full ${
+            instant ? '' : 'transition-opacity duration-200'
+          } ${
             cover ? 'object-cover' : 'object-contain'
           } ${shown ? 'opacity-100' : 'opacity-0'}`}
           onError={() => setProgress({ src, phase: 'waiting', broken: true })}
@@ -124,7 +130,11 @@ export function ProgressiveImage({
               .catch(() => {})
               .then(() => {
                 if (img.isConnected)
-                  setProgress({ src, phase: 'fading-in', broken: false });
+                  setProgress({
+                    src,
+                    phase: instant ? 'done' : 'fading-in',
+                    broken: false,
+                  });
               });
           }}
         />

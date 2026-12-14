@@ -7,8 +7,11 @@
 
 export {
   acquireBlobURL,
+  acquireCachedBlobURL,
+  peekBlobURL,
   releaseAllBlobURLs,
   releaseBlobURL,
+  setBlobRetainLimit,
 } from './blob-urls.ts';
 export {
   ChannelKeyUnavailableError,

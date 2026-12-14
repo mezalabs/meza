@@ -1,11 +1,13 @@
 import type { Attachment } from '@meza/core';
 import {
   acquireBlobURL,
+  acquireCachedBlobURL,
   decryptFile,
   fetchEncryptedMedia,
   getMediaURL,
   isSessionReady,
   onSessionReady,
+  peekBlobURL,
   releaseBlobURL,
   unwrapFileKey,
 } from '@meza/core';
@@ -102,21 +104,19 @@ function EncryptedViewerImage({
   mime: string;
 }) {
   const cache = useContext(ViewerCacheCtx).urls;
-  const [thumbUrl, setThumbUrl] = useState<string | null>(null);
-  const [fullUrl, setFullUrl] = useState<string | null>(null);
+  // The thumbnail shares the message list's key, so one decrypted there is
+  // shown here at once. The full image is kept under its own key.
+  const thumbKey = `thumb-${attachment.id}`;
+  const fullKey = `viewer-full-${attachment.id}`;
+  const [thumbUrl, setThumbUrl] = useState<string | null>(() =>
+    peekBlobURL(thumbKey),
+  );
+  const [fullUrl, setFullUrl] = useState<string | null>(() =>
+    peekBlobURL(fullKey),
+  );
   const [error, setError] = useState(false);
   const [sessionOk, setSessionOk] = useState(isSessionReady);
   const mountedRef = useRef(true);
-  const thumbKey = `viewer-thumb-${attachment.id}`;
-  const fullKey = `viewer-full-${attachment.id}`;
-
-  // Check cache for an already-decrypted URL
-  useEffect(() => {
-    const cached = cache.get(fullKey);
-    if (cached) {
-      setFullUrl(cached);
-    }
-  }, [cache, fullKey]);
 
   // Wait for E2EE session to be ready before attempting decryption
   useEffect(() => {
@@ -125,12 +125,33 @@ function EncryptedViewerImage({
   }, [sessionOk]);
 
   useEffect(() => {
-    // Skip decryption if already cached
-    if (cache.has(fullKey)) return;
-
     mountedRef.current = true;
-    if (!sessionOk) return;
     let cancelled = false;
+    // Release only what this run acquired: the keys are shared with the
+    // message list and other viewer items.
+    let thumbHeld = false;
+    let fullHeld = false;
+    const cleanup = () => {
+      cancelled = true;
+      mountedRef.current = false;
+      if (thumbHeld) releaseBlobURL(thumbKey);
+      if (fullHeld) releaseBlobURL(fullKey);
+    };
+
+    // Already decrypted: earlier in this viewer session, or kept from before.
+    const cachedFull = acquireCachedBlobURL(fullKey);
+    if (cachedFull) {
+      fullHeld = true;
+      setFullUrl(cachedFull);
+      return cleanup;
+    }
+    setFullUrl(null);
+    const cachedThumb = attachment.hasThumbnail
+      ? acquireCachedBlobURL(thumbKey)
+      : null;
+    if (cachedThumb) thumbHeld = true;
+    setThumbUrl(cachedThumb);
+    if (!sessionOk) return cleanup;
 
     (async () => {
       try {
@@ -138,7 +159,7 @@ function EncryptedViewerImage({
         if (cancelled) return;
 
         // Decrypt thumbnail first for immediate display
-        if (attachment.hasThumbnail) {
+        if (attachment.hasThumbnail && !cachedThumb) {
           const encThumb = await fetchEncryptedMedia(attachment.id, true);
           if (cancelled) return;
           const thumbBytes = await decryptFile(fileKey, encThumb);
@@ -147,6 +168,7 @@ function EncryptedViewerImage({
             type: 'image/webp',
           });
           const url = acquireBlobURL(thumbKey, blob);
+          thumbHeld = true;
           if (mountedRef.current) setThumbUrl(url);
         }
 
@@ -157,11 +179,14 @@ function EncryptedViewerImage({
         if (cancelled) return;
         const blob = new Blob([fullBytes as BlobPart], { type: mime });
         const url = acquireBlobURL(fullKey, blob);
-        // Acquire a second ref for the session cache — the component's ref is
-        // released on effect cleanup while the cache ref survives across swipes
-        // and is released when the viewer closes (see viewer-close effect).
-        acquireBlobURL(fullKey, blob);
-        cache.set(fullKey, url);
+        fullHeld = true;
+        // A second reference for the viewer session, released when the
+        // viewer closes (see the viewer-close effect), so swiping back and
+        // forth keeps it even where nothing unheld is retained (mobile).
+        if (!cache.has(fullKey)) {
+          acquireBlobURL(fullKey, blob);
+          cache.set(fullKey, url);
+        }
         if (mountedRef.current) setFullUrl(url);
       } catch (err) {
         console.error(
@@ -172,12 +197,7 @@ function EncryptedViewerImage({
       }
     })();
 
-    return () => {
-      cancelled = true;
-      mountedRef.current = false;
-      releaseBlobURL(thumbKey);
-      releaseBlobURL(fullKey);
-    };
+    return cleanup;
   }, [attachment, channelId, thumbKey, fullKey, sessionOk, cache, mime]);
 
   const displayUrl = fullUrl ?? thumbUrl;
