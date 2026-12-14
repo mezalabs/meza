@@ -316,8 +316,14 @@ test('Journey 3: Moderation & Privacy', async ({ browser }, testInfo) => {
     await expect(
       nav.locator('[data-channel-row]').filter({ hasText: one }),
     ).toBeFocused();
+    // The sidebar moves at once; the server is told after. Reload only once
+    // it has answered, or the reload can cancel the request.
+    const saved = alicePage.waitForResponse(
+      (r) => r.url().includes('/MoveChannel') && r.ok(),
+    );
     await alicePage.keyboard.press('Alt+ArrowDown');
     await expect(rowsIn(alicePage, beta)).toHaveText([one, loose]);
+    await saved;
 
     // The server kept it: a reload shows the same order.
     await alicePage.reload();
