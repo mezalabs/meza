@@ -203,6 +203,7 @@ export {
   uploadEncryptedFile,
   uploadFile,
 } from './api/media.ts';
+export { MediaPriority, type MediaTaskOptions } from './api/media-queue.ts';
 // API — notification
 export {
   getNotificationPreferences,
