@@ -14,7 +14,6 @@ End-to-end encrypted, real-time chat platform. Self-hostable with Docker Compose
 - **Real-time messaging** — WebSocket gateway with sharded connections (~5k per shard)
 - **Voice and video** — LiveKit WebRTC integration
 - **File sharing** — S3-compatible storage with thumbnails and image processing
-- **Metadata search** — Channel-scoped message filtering by author, date, attachments, and mentions
 - **Federation** — Cross-instance communication via signed JWT assertions
 - **Tiling window manager UI** — i3/sway-inspired pane layout, no traditional page routing
 - **Cross-platform** — Web, desktop (Electron), and mobile (iOS/Android via Capacitor)

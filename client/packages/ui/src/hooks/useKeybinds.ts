@@ -15,7 +15,7 @@ import {
 } from '@meza/core';
 import { useEffect, useMemo, useRef } from 'react';
 import { useNavigationStore } from '../stores/navigation.ts';
-import { openSearchPane, useTilingStore } from '../stores/tiling.ts';
+import { useTilingStore } from '../stores/tiling.ts';
 import { toggleDeafen, toggleMute } from '../utils/voiceControls.ts';
 
 interface UseKeybindsOptions {
@@ -44,7 +44,6 @@ export function useKeybinds({ onShowShortcuts }: UseKeybindsOptions) {
       'cycle-focus': () => useTilingStore.getState().cycleFocus(),
       'reset-layout': () => useTilingStore.getState().resetLayout(),
       // --- Navigation ---
-      search: () => openSearchPane(),
       'show-shortcuts': onShowShortcuts,
       // --- Voice ---
       'toggle-mute': () => {

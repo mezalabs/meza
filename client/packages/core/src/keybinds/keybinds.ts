@@ -88,12 +88,6 @@ export const KEYBINDS = {
     hotkeyOptions: { preventDefault: true },
   },
   // --- Navigation ---
-  search: {
-    keys: 'mod+k',
-    label: 'Search messages',
-    category: 'navigation',
-    hotkeyOptions: { preventDefault: true, enableOnFormTags: true },
-  },
   'show-shortcuts': {
     keys: 'shift+/',
     label: 'Show this help',

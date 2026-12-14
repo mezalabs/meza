@@ -470,7 +470,7 @@ export function closeServerScreens(
   const nav = useNavigationStore.getState();
   if (nav.mobileActiveChannel && belongs(nav.mobileActiveChannel)) {
     nav.closeMobileChannel();
-    // Members, pins, search and Space belong to that channel; user settings don't.
+    // Members, pins and Space belong to that channel; user settings don't.
     if (nav.mobileOverlay && nav.mobileOverlay !== 'settings')
       nav.closeMobileOverlay();
   }
@@ -480,36 +480,3 @@ export function closeServerScreens(
 // Leaving, being kicked or banned, and losing a federated server all end in
 // core's forgetServer.
 onServerForgotten(closeServerScreens);
-
-/**
- * Open a search pane. If a search pane already exists, focus it and
- * optionally update its query. Otherwise, replace the focused pane content.
- */
-export function openSearchPane(query?: string) {
-  const store = useTilingStore.getState();
-
-  // Capture channelId from the focused pane before replacing it.
-  const focusedContent = store.panes[store.focusedPaneId];
-  const channelId =
-    focusedContent?.type === 'channel'
-      ? focusedContent.channelId
-      : focusedContent?.type === 'dm'
-        ? focusedContent.conversationId
-        : undefined;
-
-  for (const [paneId, content] of Object.entries(store.panes)) {
-    if (content.type === 'search') {
-      store.focusPane(paneId);
-      if (query !== undefined) {
-        store.setPaneContent(paneId, { type: 'search', query, channelId });
-      }
-      return;
-    }
-  }
-
-  store.setPaneContent(store.focusedPaneId, {
-    type: 'search',
-    query,
-    channelId,
-  });
-}

@@ -343,11 +343,18 @@ The admin CLI needs `MEZA_INSTANCE_URL` set (any value will do for this command)
 5. Session is ready — messages can be encrypted/decrypted
 ```
 
-The master key is never stored in plaintext. It is encrypted with a random 32-byte session key using AES-256-GCM. The encrypted blob lives in `localStorage` (persistent); the session wrapping key lives in `sessionStorage` (per-tab, cleared on tab close). This split means an XSS attacker must access both storage mechanisms to recover the master key.
+The master key is never stored in plaintext by itself. It is encrypted with a random 32-byte session wrapping key using AES-256-GCM. Where each half lives depends on the platform (`crypto/session.ts`, `ephemeralStorage()`):
+
+| Platform | Encrypted master key (`meza-mk`) | Wrapping key (`meza-sk`) |
+|----------|----------------------------------|--------------------------|
+| Web | `localStorage` | `sessionStorage` (per tab, cleared when the tab closes) |
+| Electron desktop, Capacitor mobile | `localStorage` | `localStorage`, next to `meza-mk` |
+
+On the web the split means an XSS attacker must reach both storage mechanisms to recover the master key, and the key can't be recovered once every tab is closed. Desktop and mobile shells clear `sessionStorage` on quit or backgrounding, so there both halves are kept in `localStorage`: anyone who can read the app's storage on the device can unwrap the master key. That is within the device-trust assumption ([THREATMODEL.md](../THREATMODEL.md#memory-hygiene)); no OS keychain is used.
 
 ### Cross-tab session sharing
 
-When a new tab opens, `sessionStorage` is empty. The app uses the **BroadcastChannel API** (same-origin) to request the session key from another open tab:
+On the web, when a new tab opens, `sessionStorage` is empty. The app uses the **BroadcastChannel API** (same-origin) to request the session key from another open tab:
 
 1. New tab opens, finds no session key in `sessionStorage`
 2. Sends `session-key-request` on `meza-session-sync` BroadcastChannel
@@ -365,7 +372,7 @@ When the master key wrapping key is rotated (e.g. password change), a `session-k
 1. Broadcast session-teardown to all other tabs (triggers their logout)
 2. Flush pending channel key persistence to IndexedDB
 3. Clear channel key cache (memory)
-4. Clear master key from localStorage + session key from sessionStorage
+4. Clear master key and wrapping key (localStorage, plus sessionStorage on the web)
 5. Clear all IndexedDB crypto state (key bundles + channel key cache)
 6. Clear identity reference
 ```

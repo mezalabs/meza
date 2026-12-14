@@ -95,7 +95,6 @@ service ChatService {
   rpc ListFriends(ListFriendsRequest) returns (ListFriendsResponse);
   rpc ListFriendRequests(ListFriendRequestsRequest) returns (ListFriendRequestsResponse);
   rpc CreateServerFromTemplate(CreateServerFromTemplateRequest) returns (CreateServerFromTemplateResponse);
-  rpc SearchMessages(SearchMessagesRequest) returns (SearchMessagesResponse);
   rpc StreamEvents(StreamEventsRequest) returns (stream Event);
   rpc GetMutualServers(GetMutualServersRequest) returns (GetMutualServersResponse);
   rpc GetMutualFriends(GetMutualFriendsRequest) returns (GetMutualFriendsResponse);
@@ -1283,29 +1282,6 @@ message ListFriendRequestsRequest {}
 message ListFriendRequestsResponse {
   repeated FriendRequestEntry incoming = 1;
   repeated FriendRequestEntry outgoing = 2;
-}
-
-// Search
-
-message SearchMessagesRequest {
-  reserved 1;              // was query, removed 2026-02-28
-  reserved "query";
-  optional string server_id = 2;
-  optional string channel_id = 3;
-  optional string author_id = 4;
-  optional bool has_attachment = 5;
-  int32 limit = 6;
-  optional string before_id = 7;
-  optional string mentioned_user_id = 8;
-  optional string after_id = 9;
-  repeated MessageType message_types = 10; // filter by message type (empty = all)
-}
-
-message SearchMessagesResponse {
-  repeated Message messages = 1;
-  reserved 2;              // was total_hits, removed 2026-02-28
-  reserved "total_hits";
-  bool has_more = 3;
 }
 
 // Server update event — broadcast when server metadata (name, icon, etc.) changes.

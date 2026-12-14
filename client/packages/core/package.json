@@ -20,7 +20,6 @@
     "@scure/bip39": "^2.4.0",
     "emojibase": "^17.0.0",
     "emojibase-data": "^17.0.0",
-    "flexsearch": "^0.8.0",
     "hash-wasm": "^4.12.0",
     "immer": "^11.2.13",
     "nanoid": "^5.1.16",

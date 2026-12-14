@@ -11,7 +11,6 @@ import {
   cachedFetch,
   clearCachedFetches,
 } from '../lib/cached-fetch.ts';
-import { detachSearchState, useSearchStore } from '../search/index.ts';
 import { useAudioSettingsStore } from '../store/audioSettings.ts';
 import {
   assertAttached,
@@ -469,8 +468,6 @@ useAuthStore.subscribe((state, previous) => {
   useNotificationSettingsStore.getState().reset(true);
   useStreamSettingsStore.getState().reset(true);
   useKeybindOverridesStore.getState().resetAll(true);
-  detachSearchState();
-  useSearchStore.getState().reset();
   disconnect();
   disconnectAllSpokes();
 

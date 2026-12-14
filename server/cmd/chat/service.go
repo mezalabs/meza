@@ -1412,7 +1412,7 @@ func (s *chatService) SendMessage(ctx context.Context, req *connect.Request[v1.S
 	}
 
 	// Universal E2EE: all message content is ciphertext. Server-side indexing
-	// and content inspection are removed. Search operates client-side only.
+	// and content inspection are removed.
 
 	return connect.NewResponse(&v1.SendMessageResponse{
 		MessageId: msgID,
@@ -1576,10 +1576,6 @@ func (s *chatService) checkRateLimit(ctx context.Context, key string, userID str
 	return nil
 }
 
-// searchSemaphore limits concurrent search requests across the service instance
-// to prevent partition scans from starving real-time message CRUD operations.
-var searchSemaphore = make(chan struct{}, 5)
-
 // rateLimitScript atomically increments a counter and sets TTL on first use.
 // Returns the new count. Avoids INCR/EXPIRE race where a crash between the two
 // commands would leave the key without a TTL, permanently blocking the user.
@@ -1590,159 +1586,6 @@ if count == 1 then
 end
 return count
 `)
-
-func (s *chatService) SearchMessages(ctx context.Context, req *connect.Request[v1.SearchMessagesRequest]) (*connect.Response[v1.SearchMessagesResponse], error) {
-	userID, ok := auth.UserIDFromContext(ctx)
-	if !ok {
-		return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("missing user"))
-	}
-
-	// Per-user rate limit: 5 searches per 10 seconds (atomic Lua script).
-	// Unlike checkRateLimit, search fails CLOSED on Redis errors because
-	// search triggers expensive partition scans that could starve the database.
-	rlKey := fmt.Sprintf("search_rl:%s", userID)
-	count, err := rateLimitScript.Run(ctx, s.rdb, []string{rlKey}, 10).Int64()
-	if err != nil {
-		slog.Error("search rate limit check", "err", err, "user", userID)
-		return nil, connect.NewError(connect.CodeUnavailable, errors.New("search temporarily unavailable"))
-	}
-	if count > 5 {
-		return nil, connect.NewError(connect.CodeResourceExhausted, errors.New("search rate limit exceeded"))
-	}
-
-	// Global concurrency cap.
-	select {
-	case searchSemaphore <- struct{}{}:
-		defer func() { <-searchSemaphore }()
-	default:
-		return nil, connect.NewError(connect.CodeResourceExhausted, errors.New("too many concurrent searches"))
-	}
-
-	// Require channel_id — server-scoped search is deferred.
-	if req.Msg.ChannelId == nil || *req.Msg.ChannelId == "" {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("channel_id is required"))
-	}
-
-	// Permission check: verify channel membership and access.
-	ch, isMember, err := s.chatStore.GetChannelAndCheckMembership(ctx, *req.Msg.ChannelId, userID)
-	if err != nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.New("channel not found"))
-	}
-	if !isMember {
-		return nil, connect.NewError(connect.CodePermissionDenied, errors.New("not a member"))
-	}
-
-	// Check private channel access (server channels only; DMs already verified via channel_members).
-	if err := s.requireChannelAccess(ctx, ch, userID); err != nil {
-		return nil, err
-	}
-
-	// Permission checks (server channels only; DMs skip).
-	if ch.ServerID != "" {
-		srv, srvErr := s.chatStore.GetServer(ctx, ch.ServerID)
-		if srvErr != nil {
-			slog.Error("getting server for permission/rules check", "err", srvErr, "server", ch.ServerID)
-			return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
-		}
-
-		perms, permErr := s.resolvePermissions(ctx, userID, ch.ServerID, ch.ID)
-		if permErr != nil {
-			return nil, permErr
-		}
-		if !permissions.Has(perms, permissions.ViewChannel) {
-			return nil, connect.NewError(connect.CodePermissionDenied, errors.New("missing ViewChannel permission"))
-		}
-		if !permissions.Has(perms, permissions.ReadMessageHistory) {
-			return nil, connect.NewError(connect.CodePermissionDenied, errors.New("missing ReadMessageHistory permission"))
-		}
-
-		// Enforce rules acknowledgement before searching messages.
-		if ack, ackErr := s.checkRulesAcknowledged(ctx, userID, ch.ServerID, srv.RulesRequired); ackErr != nil {
-			return nil, ackErr
-		} else if !ack {
-			return connect.NewResponse(&v1.SearchMessagesResponse{}), nil
-		}
-	}
-
-	// Clamp limit.
-	limit := int(req.Msg.Limit)
-	if limit <= 0 {
-		limit = 25
-	}
-	if limit > 100 {
-		limit = 100
-	}
-
-	// Build search options.
-	opts := store.SearchMessagesOpts{
-		ChannelID: *req.Msg.ChannelId,
-		Limit:     limit,
-	}
-	if req.Msg.AuthorId != nil {
-		opts.AuthorID = *req.Msg.AuthorId
-	}
-	if req.Msg.HasAttachment != nil {
-		ha := *req.Msg.HasAttachment
-		opts.HasAttachment = &ha
-	}
-	if req.Msg.MentionedUserId != nil {
-		opts.MentionedUserID = *req.Msg.MentionedUserId
-	}
-	if req.Msg.BeforeId != nil && *req.Msg.BeforeId != "" {
-		if !validULID.MatchString(*req.Msg.BeforeId) {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("invalid before_id"))
-		}
-		opts.BeforeID = *req.Msg.BeforeId
-	}
-	if req.Msg.AfterId != nil && *req.Msg.AfterId != "" {
-		if !validULID.MatchString(*req.Msg.AfterId) {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("invalid after_id"))
-		}
-		opts.AfterID = *req.Msg.AfterId
-	}
-	if len(req.Msg.MessageTypes) > 0 {
-		for _, mt := range req.Msg.MessageTypes {
-			opts.MessageTypes = append(opts.MessageTypes, uint32(mt))
-		}
-	}
-
-	messages, hasMore, err := s.messageStore.SearchMessages(ctx, opts)
-	if err != nil {
-		slog.Error("search messages", "err", err, "user", userID, "channel", *req.Msg.ChannelId)
-		return nil, connect.NewError(connect.CodeInternal, errors.New("search failed"))
-	}
-
-	// Collect all attachment IDs for bulk fetch.
-	var allAttachmentIDs []string
-	for _, msg := range messages {
-		allAttachmentIDs = append(allAttachmentIDs, msg.AttachmentIDs...)
-	}
-
-	var allAttachments map[string]*models.Attachment
-	if len(allAttachmentIDs) > 0 {
-		attMap, attErr := s.mediaStore.GetAttachmentsByIDs(ctx, allAttachmentIDs)
-		if attErr != nil {
-			slog.Error("bulk fetch attachments for search", "err", attErr)
-		} else {
-			allAttachments = attMap
-		}
-	}
-
-	// Build proto response.
-	protoMessages := make([]*v1.Message, 0, len(messages))
-	for _, msg := range messages {
-		var protoAttachments []*v1.Attachment
-		if len(msg.AttachmentIDs) > 0 && allAttachments != nil {
-			protoAttachments = toProtoAttachments(msg.AttachmentIDs, allAttachments)
-		}
-		protoMessages = append(protoMessages, messageToProto(msg, protoAttachments))
-	}
-
-	return connect.NewResponse(&v1.SearchMessagesResponse{
-		Messages: protoMessages,
-		HasMore:  hasMore,
-	}), nil
-}
 
 func (s *chatService) ListServers(ctx context.Context, _ *connect.Request[v1.ListServersRequest]) (*connect.Response[v1.ListServersResponse], error) {
 	userID, ok := auth.UserIDFromContext(ctx)

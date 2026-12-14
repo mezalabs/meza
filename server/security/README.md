@@ -29,7 +29,7 @@ integration-tagged package is vetted and **compiled with `-c`, never executed**.
   the feasible full-bucket/refill range and actual 429s. An all-success slow run
   is inconclusive, not a pass. Check the small/oversized message pair, valid
   and invalid names, member reads of the seeded server/channel/message versus
-  outsider denials, seeded search filters and valid versus malformed invites.
+  outsider denials, and valid versus malformed invites.
 - `auth_test.go`: prove revocation on auth and chat, with another device on the
   same account still working against both after revocation.
 - `permissions_test.go`: change/restore send permission before the separate kick

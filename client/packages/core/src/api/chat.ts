@@ -1909,43 +1909,6 @@ async function fetchEffectivePermissions(
   }
 }
 
-export interface SearchMessagesParams {
-  channelId: string;
-  authorId?: string;
-  hasAttachment?: boolean;
-  mentionedUserId?: string;
-  beforeId?: string;
-  afterId?: string;
-  limit?: number;
-}
-
-export interface SearchMessagesResult {
-  messages: import('@meza/gen/meza/v1/models_pb.ts').Message[];
-  hasMore: boolean;
-}
-
-export async function searchMessages(
-  params: SearchMessagesParams,
-): Promise<SearchMessagesResult> {
-  try {
-    const res = await chatClient.searchMessages({
-      channelId: params.channelId,
-      authorId: params.authorId,
-      hasAttachment: params.hasAttachment,
-      mentionedUserId: params.mentionedUserId,
-      beforeId: params.beforeId,
-      afterId: params.afterId,
-      limit: params.limit ?? 25,
-    });
-    return {
-      messages: res.messages,
-      hasMore: res.hasMore,
-    };
-  } catch (err) {
-    throw new Error(mapChatError(err), { cause: err });
-  }
-}
-
 // --- E2EE key distribution helpers ---
 
 /**

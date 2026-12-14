@@ -16,7 +16,6 @@ export type PaneContent =
     }
   | { type: 'settings'; section?: string }
   | { type: 'profile'; userId: string; editing?: boolean }
-  | { type: 'search'; query?: string; channelId?: string }
   | { type: 'serverSettings'; serverId: string; section?: string }
   | { type: 'channelSettings'; serverId: string; channelId: string }
   | { type: 'space'; channelId: string; folderId?: string }
