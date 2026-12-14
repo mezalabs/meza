@@ -2,7 +2,8 @@
  * Journey 2: Communication
  *
  * Tests messaging features: send, edit, delete, reply, reactions,
- * pins, mentions, markdown, typing indicators, search, read state.
+ * pins, mentions, markdown, typing indicators, local full-text search
+ * (also across a reload), read state.
  *
  * Depends on the actors setup project (setup/actors.setup.ts: alice and bob registered, server + channels exist).
  */
@@ -282,25 +283,52 @@ test('Journey 2: Communication', async ({ browser }, testInfo) => {
   });
 
   // ---- Chapter: Search ----
-  // Search is metadata-only (E2EE — no plaintext on server). Verify the
-  // search pane opens, accepts a query, and displays results or the empty state.
-  await chapter(alicePage, testInfo, 'Search', async () => {
-    // Desktop Chrome device in Playwright has a Linux user-agent, so mod+k
-    // resolves to Ctrl+K (not Cmd+K). Use Control explicitly.
-    await alicePage.keyboard.press('Control+k');
-    const searchInput = alicePage.getByPlaceholder(/search/i);
-    await expect(searchInput).toBeVisible();
-    await searchInput.fill('test');
-    await searchInput.press('Enter');
+  // Full-text search runs on the device over decrypted messages, from an
+  // index persisted in IndexedDB (docs/ENCRYPTION.md, Local search index).
+  // A word of letters only: the tokeniser splits digits into triplets.
+  const searchWord = `zq${ts()
+    .split('')
+    .map((d) => 'abcdefghij'[Number(d)])
+    .join('')}`;
+  const searchMsg = `Searchable ${searchWord} from alice`;
 
-    // With E2EE, results are decrypted client-side and show actual content.
-    // Verify either a result row (with #channel tag) appears or the empty state.
-    await expect(
-      alicePage
-        .getByText('#general')
-        .or(alicePage.getByText(/No results found/i))
-        .first(),
-    ).toBeVisible();
+  /**
+   * Open search (Ctrl+K: Playwright's Desktop Chrome has a Linux user-agent),
+   * search all channels and expect the message, text included, as a result.
+   * Indexing is asynchronous, so the search is retried until it lands.
+   */
+  async function expectSearchFinds(page: typeof alicePage) {
+    await page.keyboard.press('Control+k');
+    const input = page.getByPlaceholder(/^Search /);
+    await expect(input).toBeVisible();
+    await page
+      .getByRole('button', { name: 'All Channels', exact: true })
+      .click();
+    const result = page.getByRole('button', { name: new RegExp(searchMsg) });
+    await expect(async () => {
+      await input.fill(searchWord);
+      await input.press('Enter');
+      await expect(result).toBeVisible({ timeout: 2_000 });
+    }).toPass({ intervals: [500], timeout: 20_000 });
+  }
+
+  await chapter(alicePage, testInfo, 'Search', async () => {
+    await alice.sendMessage(searchMsg);
+    await alice.expectMessage(searchMsg);
+    await bob.expectMessage(searchMsg);
+
+    // Alice's own message, and bob's copy of it (decrypted on arrival)
+    await expectSearchFinds(alicePage);
+    await expectSearchFinds(bobPage);
+
+    // Reloading the app empties the worker's memory; the index on disk is
+    // what is searched now.
+    await alice.goto(SERVER, CHANNEL);
+    await expectSearchFinds(alicePage);
+
+    // Later chapters expect the channel in front
+    await alice.goto(SERVER, CHANNEL);
+    await bob.goto(SERVER, CHANNEL);
   });
 
   // ---- Chapter: Read State ----

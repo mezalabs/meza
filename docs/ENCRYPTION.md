@@ -343,11 +343,18 @@ The admin CLI needs `MEZA_INSTANCE_URL` set (any value will do for this command)
 5. Session is ready — messages can be encrypted/decrypted
 ```
 
-The master key is never stored in plaintext. It is encrypted with a random 32-byte session key using AES-256-GCM. The encrypted blob lives in `localStorage` (persistent); the session wrapping key lives in `sessionStorage` (per-tab, cleared on tab close). This split means an XSS attacker must access both storage mechanisms to recover the master key.
+The master key is never stored in plaintext by itself. It is encrypted with a random 32-byte session wrapping key using AES-256-GCM. Where each half lives depends on the platform (`crypto/session.ts`, `ephemeralStorage()`):
+
+| Platform | Encrypted master key (`meza-mk`) | Wrapping key (`meza-sk`) |
+|----------|----------------------------------|--------------------------|
+| Web | `localStorage` | `sessionStorage` (per tab, cleared when the tab closes) |
+| Electron desktop, Capacitor mobile | `localStorage` | `localStorage`, next to `meza-mk` |
+
+On the web the split means an XSS attacker must reach both storage mechanisms to recover the master key, and the key can't be recovered once every tab is closed. Desktop and mobile shells clear `sessionStorage` on quit or backgrounding, so there both halves are kept in `localStorage`: anyone who can read the app's storage on the device can unwrap the master key. That is within the device-trust assumption ([THREATMODEL.md](../THREATMODEL.md#memory-hygiene)); no OS keychain is used.
 
 ### Cross-tab session sharing
 
-When a new tab opens, `sessionStorage` is empty. The app uses the **BroadcastChannel API** (same-origin) to request the session key from another open tab:
+On the web, when a new tab opens, `sessionStorage` is empty. The app uses the **BroadcastChannel API** (same-origin) to request the session key from another open tab:
 
 1. New tab opens, finds no session key in `sessionStorage`
 2. Sends `session-key-request` on `meza-session-sync` BroadcastChannel
@@ -365,10 +372,13 @@ When the master key wrapping key is rotated (e.g. password change), a `session-k
 1. Broadcast session-teardown to all other tabs (triggers their logout)
 2. Flush pending channel key persistence to IndexedDB
 3. Clear channel key cache (memory)
-4. Clear master key from localStorage + session key from sessionStorage
+4. Clear master key and wrapping key (localStorage, plus sessionStorage on the web)
 5. Clear all IndexedDB crypto state (key bundles + channel key cache)
 6. Clear identity reference
+7. Stop the search worker and delete the login's search indexes (see Local search index)
 ```
+
+Step 7 also runs when another account signs in on the device. The logout waits up to 3 seconds for the deletes; one held open by another tab completes once that tab closes the database.
 
 When any tab logs out, it broadcasts a `session-teardown` message. All other tabs tear down their sessions and clear auth state, ensuring logout is synchronized across tabs.
 
@@ -402,6 +412,41 @@ Crypto state is stored in IndexedDB (`meza-crypto`, version 4):
 | `channel-keys` | Encrypted channel key cache blob (AES-256-GCM with master key) |
 
 MLS-era stores (`provider-state`, `mls-groups`) are automatically deleted on upgrade to v4.
+
+---
+
+## Local search index
+
+The server can't read message text, so full-text search runs on the device. Every message the client decrypts (live, while scrolling, and a background backfill of each opened channel) is added to a search index **stored as plaintext in IndexedDB**. It is not encrypted at rest: the device is trusted ([THREATMODEL.md](../THREATMODEL.md#memory-hygiene)), and anyone who can read the browser profile or app data can read it.
+
+**Where.** One FlexSearch database per channel, named `flexsearch:meza-index-<login>-<channel id>` (lowercased; `<login>` is the per-login owner ID). A Web Worker owns them (`search/search-worker.ts`).
+
+**What is stored.**
+
+| Store | Contents |
+|-------|----------|
+| `map:content` | Every prefix of every word of each message (`a`, `ad`, `ade`, `aded`), lowercased, punctuation removed, repeated letters folded. Not hashed. Each maps to message IDs in five position buckets |
+| `reg` | Per message, as JSON: message ID, channel ID, author ID, timestamp (ms), has-attachment and has-mention flags, and the **decrypted message text**, which search results show without asking the server for the message |
+| `tag:authorid`, `tag:channelid` | Author or channel ID → message IDs |
+| `cfg:content` | Meza's record for the index: the channel's server ID (empty for a DM) and the newest message a backfill reached |
+
+**What can be reconstructed.** Everything indexed: the text of each message, verbatim, with its author, channel, server and time. Even without the stored text, the word prefixes alone give back each message's words in roughly their original order. Messages never decrypted on this device (channels never opened, history older than the backfill reached) are not there.
+
+**How much.** Opening a channel indexes up to its newest 3,000 messages; later opens fetch only what is newer than the last backfill. Messages that arrive or are scrolled to are added as they are decrypted. Edits replace the entry.
+
+**When it is deleted.**
+
+| Event | What goes |
+|-------|-----------|
+| Logout, or another account signing in on the device | All of the login's indexes (`store/auth.ts`) |
+| Kicked, banned or left a server; removed from a federated server | The server's indexes (`forgetServer`) |
+| Removed from a private channel or group DM | That channel's index |
+| Channel deleted | That channel's index |
+| `ViewChannel` lost through a role or override change | Indexes of the server's channels its channel list no longer includes (each refetch of a server's channels reconciles) |
+| Any of the above while the app was closed | On connect, indexes of channels the home server's READY no longer lists. Federated servers' channels are reconciled when their channel list is next fetched |
+| Message deleted or bulk-deleted | The message's entries, in memory and on disk |
+
+Each delete removes the IndexedDB database (or the message's rows in it); nothing waits for eviction. Reconciling needs `indexedDB.databases()` (not in Firefox before 126); without it, only the per-event deletes apply. Content that arrives for a channel after its index was deleted is dropped until the user opens the channel again.
 
 ---
 

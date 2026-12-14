@@ -29,6 +29,7 @@ import {
   setKeyRecipientGuard,
   wrapKeyForMembers,
 } from '../crypto/index.ts';
+import { reconcileSearchForServer } from '../search/indexer.ts';
 import { useAuthStore } from '../store/auth.ts';
 import { useBlockStore } from '../store/blocks.ts';
 import { useChannelGroupStore } from '../store/channel-groups.ts';
@@ -145,6 +146,12 @@ export async function listChannels(serverId: string) {
   try {
     const res = await chatClient.listChannels({ serverId });
     store.setChannels(serverId, res.channels);
+    // The list is what the user can see (ViewChannel resolved); search
+    // indexes of the server's other channels go, e.g. after a role change.
+    reconcileSearchForServer(
+      serverId,
+      res.channels.map((ch) => ch.id),
+    );
     return res.channels;
   } catch (err) {
     store.setError(mapChatError(err));

@@ -26,20 +26,36 @@ export interface SearchHit {
   readonly createdAt: number;
   readonly hasAttachment: boolean;
   readonly hasMention: boolean;
-  // content NOT stored in FlexSearch — fetched from message store on demand
+  /**
+   * The message's decrypted text, as the index stores it on the device
+   * (see docs/ENCRYPTION.md, Local search index). Empty for an entry
+   * written before the text was stored.
+   */
+  readonly content: string;
 }
+
+/**
+ * The channel's server, '' for a DM or group DM, or null when the caller
+ * doesn't know. Recorded with the index so it can be reconciled.
+ */
+export type IndexServerId = string | null;
 
 // Worker RPC protocol
 export type WorkerRequest =
-  | { id: number; method: 'initChannel'; args: [string] }
-  | { id: number; method: 'addMessages'; args: [string, IndexableMessage[]] }
-  | { id: number; method: 'updateMessage'; args: [string, IndexableMessage] }
-  | { id: number; method: 'removeMessage'; args: [string, string] }
+  | { id: number; method: 'initChannel'; args: [string, IndexServerId] }
+  | {
+      id: number;
+      method: 'addMessages';
+      args: [string, IndexableMessage[], IndexServerId];
+    }
   | { id: number; method: 'removeMessages'; args: [string, string[]] }
   | { id: number; method: 'search'; args: [string, SearchOpts] }
   | { id: number; method: 'flush'; args: [] }
-  | { id: number; method: 'clearChannel'; args: [string] }
-  | { id: number; method: 'clearAll'; args: [] };
+  | { id: number; method: 'getNewestIndexed'; args: [string] }
+  | { id: number; method: 'setNewestIndexed'; args: [string, string] }
+  | { id: number; method: 'clearChannels'; args: [string[]] }
+  | { id: number; method: 'reconcileReady'; args: [string[], string[]] }
+  | { id: number; method: 'reconcileServer'; args: [string, string[]] };
 
 export type WorkerResponse =
   | { id: number; result: unknown }

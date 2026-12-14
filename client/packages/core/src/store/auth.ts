@@ -105,19 +105,46 @@ export function boundOwner() {
 // The IDB auth transaction cannot include a FlexSearch database. New indexes
 // use an owner-specific name; erase only the retired owner's (and never reused
 // pre-upgrade) namespace. Lack of enumeration is not authority for a wildcard.
+// A delete completes once the retired login's search worker has closed its
+// connections, which the auth subscriber does right after publishing.
 async function eraseClosedIndexes(owner: string) {
   try {
-    for (const db of await indexedDB.databases()) {
-      if (
-        db.name &&
-        (db.name.startsWith(`flexsearch:meza-index-${owner}-`) ||
-          db.name.startsWith('flexsearch:meza-search-'))
-      )
-        indexedDB.deleteDatabase(db.name);
-    }
+    const names = (await indexedDB.databases())
+      .map((db) => db.name)
+      .filter(
+        (name): name is string =>
+          !!name &&
+          (name.startsWith(`flexsearch:meza-index-${owner}-`) ||
+            name.startsWith('flexsearch:meza-search-')),
+      );
+    await Promise.allSettled(
+      names.map(
+        (name) =>
+          new Promise<void>((resolve) => {
+            const req = indexedDB.deleteDatabase(name);
+            req.onsuccess = req.onerror = () => resolve();
+          }),
+      ),
+    );
   } catch {
     /* enumeration unavailable on older webviews */
   }
+}
+let erasing: Promise<void> = Promise.resolve();
+/**
+ * Wait (bounded) for the retired login's search indexes to be deleted, so a
+ * logout or account switch returns with them gone. A delete still blocked
+ * after the bound (another tab holding a connection) finishes on its own.
+ */
+export async function settleIndexErasure(timeoutMs = 3000): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([
+    erasing,
+    new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, timeoutMs);
+    }),
+  ]);
+  clearTimeout(timer);
 }
 export function publishAuth(expected: string | null, snapshot: Snapshot) {
   const state = useAuthStore.getState();
@@ -125,7 +152,7 @@ export function publishAuth(expected: string | null, snapshot: Snapshot) {
   if (state.owner === snapshot.owner && state.revision >= snapshot.revision)
     return;
   if (expected !== null && expected !== snapshot.owner)
-    void eraseClosedIndexes(expected);
+    erasing = eraseClosedIndexes(expected);
   if (expected !== snapshot.owner && snapshot.status === 'active')
     useFederationStore.getState().restore(snapshot.directory ?? {});
   const active = snapshot.status === 'active' ? snapshot.tuple : null;
@@ -225,6 +252,7 @@ export const useAuthStore = create<AuthState & AuthActions>()(
         material,
       );
       publishAuth(expectedOwner, active);
+      await settleIndexErasure();
       return active.owner;
     },
     clearAuth: async (owner) => {
@@ -241,6 +269,7 @@ export const useAuthStore = create<AuthState & AuthActions>()(
           });
         throw e;
       }
+      await settleIndexErasure();
     },
     setLoading: (loading) => {
       set((state) => {

@@ -133,24 +133,83 @@ export async function decryptFetchedMessages(
   const encrypted = msgs.filter(
     (m) => m.keyVersion > 0 && stored?.[m.id]?.keyVersion !== 0,
   );
-  if (encrypted.length === 0 || !isSessionReady()) return 0;
+  if (encrypted.length === 0) return 0;
+  const pubKeys = await prepareDecryption(channelId, encrypted);
+  if (!pubKeys) return 0;
+  return decryptAndUpdateMessages(channelId, encrypted, pubKeys);
+}
+
+/**
+ * Fetch what decrypting `msgs` needs: the channel key and the authors'
+ * public keys. Null when the session isn't ready or either is unavailable
+ * (left encrypted; ChannelView re-decrypts once keys arrive).
+ */
+async function prepareDecryption(
+  channelId: string,
+  msgs: ReadonlyArray<Pick<Message, 'authorId'>>,
+): Promise<Record<string, Uint8Array> | null> {
+  if (!isSessionReady()) return null;
   if (!hasChannelKey(channelId)) {
     try {
       await fetchAndCacheChannelKeys(channelId);
     } catch {
-      // Left encrypted; ChannelView re-decrypts once keys arrive.
+      // handled below
     }
   }
-  if (!hasChannelKey(channelId)) return 0;
-  let pubKeys: Record<string, Uint8Array>;
+  if (!hasChannelKey(channelId)) return null;
   try {
-    pubKeys = await getPublicKeys([
-      ...new Set(encrypted.map((m) => m.authorId)),
-    ]);
+    return await getPublicKeys([...new Set(msgs.map((m) => m.authorId))]);
   } catch {
-    return 0;
+    return null;
   }
-  return decryptAndUpdateMessages(channelId, encrypted, pubKeys);
+}
+
+/**
+ * Decrypt a page of history for the search index, without touching the
+ * message store (its window is what the user is looking at). Copies the
+ * store already holds as plaintext are reused. `complete` is false when the
+ * channel or author keys weren't available, so the page should be tried
+ * again later; a single message that fails to decrypt or verify is skipped.
+ */
+export async function decryptForIndex(
+  channelId: string,
+  msgs: readonly Message[],
+): Promise<{ messages: Message[]; complete: boolean }> {
+  const stored = useMessageStore.getState().byId[channelId];
+  const messages: Message[] = [];
+  const encrypted: Message[] = [];
+  for (const msg of msgs) {
+    const copy = stored?.[msg.id];
+    if (msg.keyVersion === 0) messages.push(msg);
+    else if (copy?.keyVersion === 0) messages.push(copy);
+    else if (msg.encryptedContent?.length) encrypted.push(msg);
+  }
+  if (encrypted.length === 0) return { messages, complete: true };
+  const pubKeys = await prepareDecryption(channelId, encrypted);
+  if (!pubKeys) return { messages, complete: false };
+
+  const settled = await Promise.allSettled(
+    encrypted
+      .filter((msg) => pubKeys[msg.authorId])
+      .map(async (msg): Promise<Message> => {
+        const plaintext = await decryptMessage(
+          channelId,
+          msg.keyVersion,
+          msg.encryptedContent,
+          pubKeys[msg.authorId],
+        );
+        const { text } = parseMessageContent(plaintext);
+        return {
+          ...msg,
+          encryptedContent: new TextEncoder().encode(text),
+          keyVersion: 0,
+        };
+      }),
+  );
+  for (const entry of settled) {
+    if (entry.status === 'fulfilled') messages.push(entry.value);
+  }
+  return { messages, complete: true };
 }
 
 /**

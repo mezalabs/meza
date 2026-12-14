@@ -1,7 +1,9 @@
 import { assertAttached, boundOwner } from '../store/auth.ts';
+import { searchNamespace } from './index-names.ts';
 // search-service.ts — main thread wrapper for the search worker
 import type {
   IndexableMessage,
+  IndexServerId,
   SearchHit,
   SearchOpts,
   WorkerResponse,
@@ -24,7 +26,7 @@ function getWorker(): Worker {
     }
     worker = new Worker(new URL('./search-worker.ts', import.meta.url), {
       type: 'module',
-      name: `meza-index-${owner}-`,
+      name: searchNamespace(owner),
     });
     worker.onmessage = (e: MessageEvent<WorkerResponse>) => {
       const p = pending.get(e.data.id);
@@ -33,7 +35,8 @@ function getWorker(): Worker {
       if ('error' in e.data) p.reject(new Error(e.data.error));
       else p.resolve(e.data.result);
     };
-    worker.onerror = () => {
+    worker.onerror = (e) => {
+      console.error('[Search] worker crashed:', e.message);
       // Reject all pending promises on worker crash
       for (const [, p] of pending) {
         p.reject(new Error('Search worker crashed'));
@@ -54,26 +57,24 @@ function call<T>(method: string, args: unknown[]): Promise<T> {
   });
 }
 
-export function initSearchChannel(id: string): Promise<void> {
-  return call('initChannel', [id]);
+/** Mount a channel the user opened (undoes an earlier clear this session). */
+export function initSearchChannel(
+  id: string,
+  serverId: IndexServerId = null,
+): Promise<void> {
+  return call('initChannel', [id, serverId]);
 }
 
 export function addSearchMessages(
   id: string,
   msgs: IndexableMessage[],
+  serverId: IndexServerId = null,
 ): Promise<number> {
-  return call('addMessages', [id, msgs]);
-}
-
-export function updateSearchMessage(
-  id: string,
-  msg: IndexableMessage,
-): Promise<void> {
-  return call('updateMessage', [id, msg]);
+  return call('addMessages', [id, msgs, serverId]);
 }
 
 export function removeSearchMessage(id: string, msgId: string): Promise<void> {
-  return call('removeMessage', [id, msgId]);
+  return call('removeMessages', [id, [msgId]]);
 }
 
 export function removeSearchMessages(
@@ -90,12 +91,32 @@ export function searchIndex(
   return call('search', [query, opts]);
 }
 
-export function clearSearchChannel(id: string): Promise<void> {
-  return call('clearChannel', [id]);
+/** Newest message a completed backfill indexed, or null before one. */
+export function getNewestIndexed(id: string): Promise<string | null> {
+  return call('getNewestIndexed', [id]);
 }
 
-export function clearAllSearchIndexes(): Promise<void> {
-  return call('clearAll', []);
+export function setNewestIndexed(id: string, newestId: string): Promise<void> {
+  return call('setNewestIndexed', [id, newestId]);
+}
+
+/** Delete channels' indexes from the device. Resolves to how many. */
+export function clearSearchChannels(ids: string[]): Promise<number> {
+  return call('clearChannels', [ids]);
+}
+
+export function reconcileSearchReady(
+  readyChannelIds: string[],
+  federatedServerIds: string[],
+): Promise<number> {
+  return call('reconcileReady', [readyChannelIds, federatedServerIds]);
+}
+
+export function reconcileSearchServer(
+  serverId: string,
+  visibleChannelIds: string[],
+): Promise<number> {
+  return call('reconcileServer', [serverId, visibleChannelIds]);
 }
 
 export function terminateSearchWorker(): void {

@@ -119,7 +119,9 @@ export const useSearchStore = create<SearchState & SearchActions>()(
         // Build local results
         const localResults: SearchResultItem[] = localHits.map((hit) => ({
           localHit: hit,
-          decryptedContent: null, // content fetched from message store by UI
+          // The index stores the text, so results don't depend on the
+          // message being loaded (or on asking the server for it).
+          decryptedContent: hit.content || null,
           source: 'local' as const,
         }));
 

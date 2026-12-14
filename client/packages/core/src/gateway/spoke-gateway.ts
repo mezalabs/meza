@@ -12,6 +12,10 @@ import {
   GatewayOpCode,
 } from '@meza/gen/meza/v1/gateway_pb.ts';
 import { removeSpokeTransport } from '../api/federation-transport.ts';
+import {
+  forgetSearchChannels,
+  forgetSearchMessages,
+} from '../search/indexer.ts';
 import { useAuthStore } from '../store/auth.ts';
 import { useChannelGroupStore } from '../store/channel-groups.ts';
 import { useChannelStore } from '../store/channels.ts';
@@ -336,6 +340,7 @@ function dispatchSpokeEvent(
   } else if (event.payload.case === 'messageDelete' && event.payload.value) {
     const { channelId, messageId } = event.payload.value;
     useMessageStore.getState().removeMessage(channelId, messageId);
+    forgetSearchMessages(channelId, [messageId]);
   } else if (
     event.payload.case === 'messageBulkDelete' &&
     event.payload.value
@@ -344,6 +349,7 @@ function dispatchSpokeEvent(
     for (const id of messageIds) {
       useMessageStore.getState().removeMessage(channelId, id);
     }
+    forgetSearchMessages(channelId, messageIds);
 
     // --- Typing ---
   } else if (event.payload.case === 'typingStart' && event.payload.value) {
@@ -359,6 +365,7 @@ function dispatchSpokeEvent(
     useChannelStore.getState().updateChannel(event.payload.value);
   } else if (event.payload.case === 'channelDelete' && event.payload.value) {
     useChannelStore.getState().removeChannel(event.payload.value.channelId);
+    forgetSearchChannels([event.payload.value.channelId]);
 
     // --- Member events ---
   } else if (event.payload.case === 'memberJoin' && event.payload.value) {

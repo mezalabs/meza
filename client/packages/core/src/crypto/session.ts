@@ -9,11 +9,13 @@
  * IndexedDB can be decrypted without re-entering the password on page
  * reload or app restart (including Capacitor mobile shells).
  *
- * Security: the master key is never stored in plaintext. A random session
- * key held in sessionStorage encrypts (AES-256-GCM) the master key before
- * it is persisted to localStorage. An XSS attacker must access both storage
- * mechanisms to recover the master key; sessionStorage is cleared on tab
- * close, limiting the exposure window.
+ * Security: the master key is never stored in plaintext by itself. A random
+ * session key encrypts (AES-256-GCM) the master key before it is persisted
+ * to localStorage. On the web that key is held in sessionStorage: an XSS
+ * attacker must access both storage mechanisms to recover the master key,
+ * and sessionStorage is cleared on tab close, limiting the exposure window.
+ * Electron and Capacitor keep it in localStorage too (see
+ * ephemeralStorage), so there the device's storage alone unwraps it.
  *
  * Cross-tab support: when a new tab opens (sessionStorage is empty), we use
  * the BroadcastChannel API to request the session key from an existing tab.

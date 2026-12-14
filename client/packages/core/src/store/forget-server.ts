@@ -1,4 +1,5 @@
 import { forgetChannelKeys } from '../crypto/channel-keys.ts';
+import { forgetSearchServer } from '../search/indexer.ts';
 import { useChannelGroupStore } from './channel-groups.ts';
 import { useChannelStore } from './channels.ts';
 import { useEmojiStore } from './emojis.ts';
@@ -29,6 +30,8 @@ export function forgetServer(serverId: string) {
     (useChannelStore.getState().byServer[serverId] ?? []).map((ch) => ch.id),
   );
   forgetChannelKeys([...channelIds]);
+  // Its search indexes too, including any for channels the store didn't have.
+  forgetSearchServer(serverId, channelIds);
   useServerStore.getState().removeServer(serverId);
   useChannelStore.getState().removeServerChannels(serverId);
   useRoleStore.getState().removeServerRoles(serverId);

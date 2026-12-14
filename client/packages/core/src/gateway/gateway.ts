@@ -42,11 +42,12 @@ import {
   decideForMessage,
   loadNotificationPreferences,
 } from '../notify/prefs.ts';
-import { indexIncomingMessage } from '../search/indexer.ts';
 import {
-  removeSearchMessage,
-  removeSearchMessages,
-} from '../search/search-service.ts';
+  forgetSearchChannels,
+  forgetSearchMessages,
+  indexIncomingMessage,
+  reconcileSearchAfterReady,
+} from '../search/indexer.ts';
 import type { SoundType } from '../sound/SoundManager.ts';
 import { soundManager } from '../sound/SoundManager.ts';
 import {
@@ -88,7 +89,7 @@ import { retryWithBackoff } from '../utils/retry.ts';
  */
 function validateReadyPayload(data: unknown): data is {
   user_id?: string;
-  channel_ids?: string[];
+  channel_ids?: string[] | null;
   read_states?: Array<{
     channel_id: string;
     last_read_message_id: string;
@@ -604,6 +605,12 @@ function dispatch(op: GatewayOpCode, payload: Uint8Array) {
             );
           }
         }
+        // Search indexes of channels READY no longer lists (left, removed
+        // or deleted while this app was closed) are deleted.
+        // Go encodes an empty list as null: no channels at all.
+        if (readyData.channel_ids === null) reconcileSearchAfterReady([]);
+        else if (Array.isArray(readyData.channel_ids))
+          reconcileSearchAfterReady(readyData.channel_ids);
         // Prefetch channel keys for all channels so switching is instant.
         // Runs after session bootstrap completes (may already be ready).
         if (
@@ -765,8 +772,10 @@ function dispatch(op: GatewayOpCode, payload: Uint8Array) {
               .finally(() => pendingDMFetchChannels.delete(msg.channelId));
           }
         }
-        // Index for local search (best-effort, no-ops if decrypt unavailable)
-        indexIncomingMessage(msg.channelId, msg);
+        // Index for local search. Our own echo is ciphertext; the plaintext
+        // is the optimistic copy kept above. Others' encrypted messages are
+        // indexed once decryptInBackground has decrypted them.
+        indexIncomingMessage(msg.channelId, existingOwn ?? msg);
       } else if (
         event.payload.case === 'messageUpdate' &&
         event.payload.value
@@ -786,14 +795,14 @@ function dispatch(op: GatewayOpCode, payload: Uint8Array) {
       ) {
         const { channelId, messageId } = event.payload.value;
         useMessageStore.getState().removeMessage(channelId, messageId);
-        removeSearchMessage(channelId, messageId).catch(() => {});
+        forgetSearchMessages(channelId, [messageId]);
       } else if (
         event.payload.case === 'messageBulkDelete' &&
         event.payload.value
       ) {
         const { channelId, messageIds } = event.payload.value;
         useMessageStore.getState().removeMessages(channelId, messageIds);
-        removeSearchMessages(channelId, messageIds).catch(() => {});
+        forgetSearchMessages(channelId, messageIds);
       } else if (event.payload.case === 'typingStart' && event.payload.value) {
         const { channelId, userId } = event.payload.value;
         if (userId !== currentUserId) {
@@ -830,6 +839,7 @@ function dispatch(op: GatewayOpCode, payload: Uint8Array) {
         const { channelId } = event.payload.value;
         useChannelStore.getState().removeChannel(channelId);
         useSpaceStore.getState().clearChannel(channelId);
+        forgetSearchChannels([channelId]);
         // Clean up typing throttle for the deleted channel
         typingThrottles.delete(channelId);
         // Disconnect voice if the deleted channel is the one we're connected to
@@ -1038,6 +1048,9 @@ function dispatch(op: GatewayOpCode, payload: Uint8Array) {
         if (removeChId && userId === currentUserId) {
           typingThrottles.delete(removeChId);
           forgetChannelKeys([removeChId]);
+          // ...and its search index: a private channel or group DM we were
+          // removed from must not stay searchable on this device.
+          forgetSearchChannels([removeChId]);
         }
         // Note: no key rotation on member removal (universal E2EE with static keys)
       } else if (

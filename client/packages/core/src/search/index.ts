@@ -1,23 +1,29 @@
 export {
+  BACKFILL_MAX_PAGES,
+  BACKFILL_PAGE_SIZE,
   backfillChannel,
   cancelBackfill,
   detachSearchState,
+  forgetSearchChannels,
+  forgetSearchMessages,
+  forgetSearchServer,
   indexIncomingMessage,
   indexIncomingMessages,
-  resetSearchState,
+  pageToIndex,
+  reconcileSearchAfterReady,
+  reconcileSearchForServer,
+  serverIdOf,
   toIndexable,
 } from './indexer.ts';
 export { type ParsedQuery, parseQuery } from './query-parser.ts';
 export {
   addSearchMessages,
-  clearAllSearchIndexes,
-  clearSearchChannel,
+  clearSearchChannels,
   initSearchChannel,
   removeSearchMessage,
   removeSearchMessages,
   searchIndex,
   terminateSearchWorker,
-  updateSearchMessage,
 } from './search-service.ts';
 export {
   type SearchActions,
