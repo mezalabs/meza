@@ -29,6 +29,8 @@ const {
   buildSpaceShareContent,
   base64ToUint8,
   buildMessageContent,
+  decodeMicroThumb,
+  MAX_MICRO_THUMB_BYTES,
   decryptMessage,
   encryptMessage,
   parseMessageContent,
@@ -323,6 +325,31 @@ describe('buildMessageContent', () => {
     const content = buildMessageContent('text only', new Map());
     const json = JSON.parse(new TextDecoder().decode(content.subarray(1)));
     expect(json.a).toBeUndefined();
+  });
+});
+
+describe('decodeMicroThumb', () => {
+  it('decodes a base64 micro-thumbnail', () => {
+    expect(Array.from(decodeMicroThumb('AQID') ?? [])).toEqual([1, 2, 3]);
+  });
+
+  it.each([
+    ['undefined', undefined],
+    ['null', null],
+    ['a number', 42],
+    ['an object', { bytes: [1] }],
+    ['empty', ''],
+    ['not base64', '!!not base64!!'],
+  ])('returns undefined for %s', (_label, mt) => {
+    expect(decodeMicroThumb(mt)).toBeUndefined();
+  });
+
+  it('accepts the largest allowed size and rejects anything bigger', () => {
+    const max = btoa('x'.repeat(MAX_MICRO_THUMB_BYTES));
+    expect(decodeMicroThumb(max)).toHaveLength(MAX_MICRO_THUMB_BYTES);
+    expect(
+      decodeMicroThumb(btoa('x'.repeat(MAX_MICRO_THUMB_BYTES + 3))),
+    ).toBeUndefined();
   });
 });
 

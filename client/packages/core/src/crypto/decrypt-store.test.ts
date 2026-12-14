@@ -285,7 +285,7 @@ describe('concurrent decrypt idempotency', () => {
 });
 
 describe('attachment metadata enrichment', () => {
-  it('enriches attachment filename/contentType from V1 JSON payload', async () => {
+  it('enriches attachment filename, contentType and micro-thumbnail from V1 JSON payload', async () => {
     createChannelKey('01HZXK5M8E3J6Q9P2RVTYWN4AB');
 
     // Build content with attachment metadata
@@ -355,6 +355,75 @@ describe('attachment metadata enrichment', () => {
       ];
     expect(stored?.attachments[0].filename).toBe('photo.jpg');
     expect(stored?.attachments[0].contentType).toBe('image/jpeg');
+    expect(Array.from(stored?.attachments[0].microThumbnail ?? [])).toEqual([
+      1, 2, 3,
+    ]);
+  });
+
+  it.each([
+    ['missing', undefined],
+    ['not a string', 42],
+    ['not base64', '!!not base64!!'],
+    ['oversized', 'A'.repeat(64 * 1024)],
+  ])('still decrypts when mt is %s', async (_label, mt) => {
+    const channelId = '01HZXK5M8E3J6Q9P2RVTYWN4AB';
+    createChannelKey(channelId);
+
+    // A sender's client controls the JSON, so build it by hand.
+    const json = JSON.stringify({
+      t: 'look at this',
+      a: { 'att-1': { mt, fn: 'photo.jpg', ct: 'image/jpeg' } },
+    });
+    const jsonBytes = new TextEncoder().encode(json);
+    const content = new Uint8Array(1 + jsonBytes.length);
+    content[0] = 0x01;
+    content.set(jsonBytes, 1);
+    const encrypted = await encryptMessage(channelId, content);
+
+    const msg = {
+      id: 'msg-bad-mt',
+      channelId,
+      authorId: 'alice',
+      encryptedContent: encrypted.data,
+      keyVersion: encrypted.keyVersion,
+      attachments: [
+        {
+          id: 'att-1',
+          filename: '',
+          contentType: '',
+          sizeBytes: BigInt(1024),
+          url: '',
+          encryptedKey: new Uint8Array(),
+          width: 0,
+          height: 0,
+          hasThumbnail: true,
+          microThumbnail: new Uint8Array(),
+          isSpoiler: false,
+          $typeName: 'meza.v1.Attachment' as const,
+          $unknown: undefined,
+        },
+      ],
+      createdAt: undefined,
+      editedAt: undefined,
+      replyToId: '',
+      replyPreview: undefined,
+      embeds: [],
+      $typeName: 'meza.v1.Message' as const,
+      $unknown: undefined,
+    };
+    useMessageStore.getState().setMessages(channelId, [msg as never]);
+
+    const result = await decryptAndUpdateMessage(
+      channelId,
+      msg,
+      alice.publicKey,
+    );
+    expect(result).toBe(true);
+
+    const stored = useMessageStore.getState().byId[channelId]?.['msg-bad-mt'];
+    expect(stored?.keyVersion).toBe(0);
+    expect(stored?.attachments[0].filename).toBe('photo.jpg');
+    expect(stored?.attachments[0].microThumbnail).toHaveLength(0);
   });
 
   it('preserves attachments unchanged when no metadata in content', async () => {
