@@ -21,6 +21,9 @@ export function resolveMediaUrl(
   path: string,
   opts?: { thumb?: boolean },
 ): string {
+  // The URL carries a credential, so a server-supplied path must name one of
+  // our media objects and nothing that could change the host ("//x", ".x").
+  if (!/^\/media\/[0-9A-Za-z]+$/.test(path)) return '';
   const instanceUrl = useFederationStore.getState().serverIndex[serverId];
   const base = instanceUrl ?? getBaseUrl();
   const suffix = opts?.thumb ? '/thumb' : '';

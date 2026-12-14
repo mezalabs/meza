@@ -1,6 +1,6 @@
 import { useDraggable } from '@dnd-kit/core';
 import type { DropPosition } from '@meza/core';
-import { getBaseUrl, originMediaQuery, useAuthStore } from '@meza/core';
+import { getMediaURL, useAuthStore } from '@meza/core';
 import {
   ChatIcon,
   GearIcon,
@@ -60,10 +60,10 @@ export function Pane({
   const [iconHovered, setIconHovered] = useState(false);
   // Re-render when the session's tokens change.
   useAuthStore((s) => s.accessToken);
-  const base = getBaseUrl();
-  const iconSrc = serverIconUrl
-    ? `${base}${serverIconUrl}${iconHovered ? '' : '/thumb'}${originMediaQuery()}`
-    : undefined;
+  // Only ever one of our own media objects: the URL carries the media
+  // credential, so a server-supplied value must not pick the host.
+  const iconId = serverIconUrl?.match(/^\/media\/([0-9A-Za-z]+)$/)?.[1];
+  const iconSrc = iconId ? getMediaURL(iconId, !iconHovered) : undefined;
 
   const {
     attributes: dragAttributes,

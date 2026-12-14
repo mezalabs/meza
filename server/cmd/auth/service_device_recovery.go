@@ -535,7 +535,7 @@ func (s *authService) CompleteDeviceRecovery(ctx context.Context, req *connect.R
 		if approverDeviceID != "" {
 			excludeDevices = append(excludeDevices, approverDeviceID)
 		}
-		_, err = s.store.RecoverAccount(ctx, user.Email, newAuthKeyHash, r.NewSalt, newBundle,
+		_, endedDevices, err := s.store.RecoverAccount(ctx, user.Email, newAuthKeyHash, r.NewSalt, newBundle,
 			func(storedHash []byte) bool { return true },
 			excludeDevices...,
 		)
@@ -543,6 +543,7 @@ func (s *authService) CompleteDeviceRecovery(ctx context.Context, req *connect.R
 			slog.Error("device recovery account update", "err", err)
 			return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 		}
+		s.blockEndedDevices(ctx, endedDevices)
 
 		// Create new device + JWT for requesting device
 		platform := r.Platform

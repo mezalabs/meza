@@ -204,6 +204,10 @@ export {
   uploadFile,
 } from './api/media.ts';
 export { MediaPriority, type MediaTaskOptions } from './api/media-queue.ts';
+export {
+  prefetchMediaToken,
+  useMediaTokenStore,
+} from './api/media-token.ts';
 // API — notification
 export {
   getNotificationPreferences,

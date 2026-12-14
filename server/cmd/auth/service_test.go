@@ -313,14 +313,14 @@ func (m *mockAuthStore) GetRecoveryBundle(_ context.Context, email string) ([]by
 	return nil, nil, nil, fmt.Errorf("user not found")
 }
 
-func (m *mockAuthStore) RecoverAccount(_ context.Context, email, newAuthKeyHash string, newSalt []byte, newBundle models.EncryptedBundle, verifyVerifier func(storedHash []byte) bool, excludeDeviceIDs ...string) (string, error) {
+func (m *mockAuthStore) RecoverAccount(_ context.Context, email, newAuthKeyHash string, newSalt []byte, newBundle models.EncryptedBundle, verifyVerifier func(storedHash []byte) bool, excludeDeviceIDs ...string) (string, []string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	for _, u := range m.users {
 		if u.Email == email {
 			if !verifyVerifier(m.verifierHashes[u.ID]) {
-				return "", store.ErrInvalidRecoveryProof
+				return "", nil, store.ErrInvalidRecoveryProof
 			}
 			ad := m.authData[u.ID]
 			ad.AuthKeyHash = newAuthKeyHash
@@ -330,10 +330,10 @@ func (m *mockAuthStore) RecoverAccount(_ context.Context, email, newAuthKeyHash 
 			if newBundle.RecoveryVerifierHash != nil {
 				m.verifierHashes[u.ID] = newBundle.RecoveryVerifierHash
 			}
-			return u.ID, nil
+			return u.ID, nil, nil
 		}
 	}
-	return "", fmt.Errorf("user not found")
+	return "", nil, fmt.Errorf("user not found")
 }
 
 // mockDeviceStore implements store.DeviceStorer for testing.

@@ -15,10 +15,15 @@ vi.stubGlobal('localStorage', {
 });
 
 const { useAuthStore } = await import('../store/auth.ts');
-const { clearMediaToken, getMediaToken, prefetchMediaToken } = await import(
-  './media-token.ts'
+const {
+  clearMediaToken,
+  getMediaToken,
+  prefetchMediaToken,
+  useMediaTokenStore,
+} = await import('./media-token.ts');
+const { originMediaQuery, resolveMediaUrl } = await import(
+  '../utils/media-url.ts'
 );
-const { originMediaQuery } = await import('../utils/media-url.ts');
 
 const HOUR = 60 * 60 * 1000;
 const NOW = Date.UTC(2026, 11, 13, 7, 0, 0);
@@ -30,8 +35,9 @@ function issue(token: string, expiresAt: number) {
   });
 }
 
-function signIn(id = 'u1') {
+function signIn(id = 'u1', owner = `owner-${id}`) {
   useAuthStore.setState({
+    owner,
     isAuthenticated: true,
     accessToken: 'access-1',
     user: { id } as never,
@@ -84,6 +90,7 @@ describe('media token', () => {
     vi.resetModules();
     const freshAuth = await import('../store/auth.ts');
     freshAuth.useAuthStore.setState({
+      owner: 'owner-u1',
       isAuthenticated: true,
       user: { id: 'u1' } as never,
     });
@@ -136,5 +143,66 @@ describe('media token', () => {
     useAuthStore.setState({ isAuthenticated: false, user: null });
     expect(getMediaToken()).toBeNull();
     expect(getMediaTokenRpc).not.toHaveBeenCalled();
+  });
+
+  it('settles once a token is in hand or the server refuses', async () => {
+    expect(useMediaTokenStore.getState().settled).toBe(false);
+    issue('media-1', NOW + 11 * HOUR);
+    await prefetchMediaToken();
+    expect(useMediaTokenStore.getState().settled).toBe(true);
+
+    clearMediaToken();
+    expect(useMediaTokenStore.getState().settled).toBe(false);
+    getMediaTokenRpc.mockRejectedValueOnce(new Error('unimplemented'));
+    await prefetchMediaToken();
+    expect(useMediaTokenStore.getState().settled).toBe(true);
+  });
+
+  it('drops the token, and a fetch in flight, when the login changes', async () => {
+    issue('media-1', NOW + 11 * HOUR);
+    await prefetchMediaToken();
+
+    // Signed in again as the same user: a new login, a new device.
+    let resolve!: (v: unknown) => void;
+    getMediaTokenRpc.mockReturnValueOnce(new Promise((r) => (resolve = r)));
+    signIn('u1', 'owner-u1-again');
+    expect(getMediaToken()).toBeNull();
+    expect(storage.size).toBe(0);
+
+    // A response for the previous login arriving now is dropped.
+    signIn('u1', 'owner-u1-third');
+    resolve({
+      token: 'stale',
+      expiresAt: { seconds: BigInt(NOW / 1000 + 39600) },
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(storage.size).toBe(0);
+  });
+
+  it('does not keep renewing when this clock runs ahead of the server', async () => {
+    // The server hands out a token this client already thinks is due.
+    issue('media-1', NOW + 3 * HOUR);
+    await prefetchMediaToken();
+    for (let i = 0; i < 20; i++) getMediaToken();
+    expect(getMediaTokenRpc).toHaveBeenCalledTimes(1);
+
+    vi.setSystemTime(NOW + 31 * 60 * 1000);
+    issue('media-1', NOW + 3 * HOUR);
+    getMediaToken();
+    await prefetchMediaToken();
+    expect(getMediaTokenRpc).toHaveBeenCalledTimes(2);
+  });
+
+  it('builds no URL from a server path that is not a media object', () => {
+    for (const bad of [
+      '//evil.example/i',
+      '.evil.example/i',
+      '/media/x/../../evil',
+      '/media//evil.example',
+    ]) {
+      expect(resolveMediaUrl('s1', bad)).toBe('');
+    }
+    expect(resolveMediaUrl('s1', '/media/abc123')).toContain('/media/abc123');
   });
 });

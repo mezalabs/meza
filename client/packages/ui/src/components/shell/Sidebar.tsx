@@ -1322,7 +1322,7 @@ function ServerIcon({
   // Show the static thumbnail by default; swap to the full (possibly animated) URL on hover.
   // resolveMediaUrl handles both origin and federated server URLs/tokens.
   const iconSrc = iconUrl
-    ? resolveMediaUrl(serverId, iconUrl, { thumb: !hovered })
+    ? resolveMediaUrl(serverId, iconUrl, { thumb: !hovered }) || undefined
     : undefined;
   const muted = useOwnMuted('server', serverId);
   // Notification preferences live on the origin; a federated server has none.

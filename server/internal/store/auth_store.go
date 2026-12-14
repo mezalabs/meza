@@ -457,13 +457,13 @@ func (s *AuthStore) GetRecoveryBundle(ctx context.Context, email string) ([]byte
 // ErrInvalidRecoveryProof is returned when the recovery verifier does not match.
 var ErrInvalidRecoveryProof = errors.New("invalid recovery proof")
 
-func (s *AuthStore) RecoverAccount(ctx context.Context, email, newAuthKeyHash string, newSalt []byte, newBundle models.EncryptedBundle, verifyVerifier func(storedHash []byte) bool, excludeDeviceIDs ...string) (string, error) {
+func (s *AuthStore) RecoverAccount(ctx context.Context, email, newAuthKeyHash string, newSalt []byte, newBundle models.EncryptedBundle, verifyVerifier func(storedHash []byte) bool, excludeDeviceIDs ...string) (string, []string, error) {
 	ctx, cancel := context.WithTimeout(ctx, defaultQueryTimeout)
 	defer cancel()
 
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return "", fmt.Errorf("begin tx: %w", err)
+		return "", nil, fmt.Errorf("begin tx: %w", err)
 	}
 	defer tx.Rollback(ctx)
 
@@ -477,12 +477,12 @@ func (s *AuthStore) RecoverAccount(ctx context.Context, email, newAuthKeyHash st
 	).Scan(&storedHash)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return "", fmt.Errorf("user not found")
+			return "", nil, fmt.Errorf("user not found")
 		}
-		return "", fmt.Errorf("query recovery verifier: %w", err)
+		return "", nil, fmt.Errorf("query recovery verifier: %w", err)
 	}
 	if !verifyVerifier(storedHash) {
-		return "", ErrInvalidRecoveryProof
+		return "", nil, ErrInvalidRecoveryProof
 	}
 
 	// Update credentials and key bundle.
@@ -504,23 +504,45 @@ func (s *AuthStore) RecoverAccount(ctx context.Context, email, newAuthKeyHash st
 	).Scan(&userID)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return "", fmt.Errorf("user not found")
+			return "", nil, fmt.Errorf("user not found")
 		}
-		return "", fmt.Errorf("recover account: %w", err)
+		return "", nil, fmt.Errorf("recover account: %w", err)
 	}
 
-	// Invalidate existing sessions by deleting refresh tokens (optionally excluding specific devices).
-	if len(excludeDeviceIDs) > 0 {
-		_, err = tx.Exec(ctx, `DELETE FROM refresh_tokens WHERE user_id = $1 AND device_id != ALL($2)`, userID, excludeDeviceIDs)
-	} else {
-		_, err = tx.Exec(ctx, `DELETE FROM refresh_tokens WHERE user_id = $1`, userID)
+	// Invalidate existing sessions by deleting refresh tokens (optionally
+	// excluding specific devices), and report the devices whose sessions end
+	// so the caller can block their still-valid access and media tokens.
+	if excludeDeviceIDs == nil {
+		excludeDeviceIDs = []string{}
 	}
+	rows, err := tx.Query(ctx,
+		`DELETE FROM refresh_tokens WHERE user_id = $1 AND device_id != ALL($2) RETURNING COALESCE(device_id, '')`,
+		userID, excludeDeviceIDs)
 	if err != nil {
-		return "", fmt.Errorf("delete refresh tokens during recovery: %w", err)
+		return "", nil, fmt.Errorf("delete refresh tokens during recovery: %w", err)
+	}
+	ended := map[string]struct{}{}
+	for rows.Next() {
+		var deviceID string
+		if err := rows.Scan(&deviceID); err != nil {
+			rows.Close()
+			return "", nil, fmt.Errorf("scan ended device: %w", err)
+		}
+		if deviceID != "" {
+			ended[deviceID] = struct{}{}
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return "", nil, fmt.Errorf("delete refresh tokens during recovery: %w", err)
+	}
+	endedDevices := make([]string, 0, len(ended))
+	for id := range ended {
+		endedDevices = append(endedDevices, id)
 	}
 
 	if err := tx.Commit(ctx); err != nil {
-		return "", fmt.Errorf("commit recovery tx: %w", err)
+		return "", nil, fmt.Errorf("commit recovery tx: %w", err)
 	}
 
 	slog.Info("account recovered",
@@ -529,5 +551,5 @@ func (s *AuthStore) RecoverAccount(ctx context.Context, email, newAuthKeyHash st
 		"email", email,
 	)
 
-	return userID, nil
+	return userID, endedDevices, nil
 }

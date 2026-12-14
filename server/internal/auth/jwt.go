@@ -216,7 +216,11 @@ func GenerateFederationAssertion(userID, displayName, avatarURL string, keys *Ed
 // The token is deterministic for a user, device and MediaTokenWindow: no jti,
 // iat at the window start, and Ed25519 signatures are deterministic. Every
 // request in a window gets the same string, so media URLs stay stable.
-func GenerateMediaToken(userID, deviceID string, isFederated bool, keys *Ed25519Keys, issuer string, now time.Time) (string, time.Time, error) {
+func GenerateMediaToken(userID, deviceID string, keys *Ed25519Keys, issuer string, now time.Time) (string, time.Time, error) {
+	if userID == "" || deviceID == "" {
+		// Without a device the token could not be revoked with it.
+		return "", time.Time{}, fmt.Errorf("media token needs a user and a device")
+	}
 	windowStart := now.Truncate(MediaTokenWindow)
 	expiresAt := windowStart.Add(MediaTokenLifetime)
 	claims := jwt.MapClaims{
@@ -226,9 +230,6 @@ func GenerateMediaToken(userID, deviceID string, isFederated bool, keys *Ed25519
 		"purpose":   mediaTokenPurpose,
 		"iat":       windowStart.Unix(),
 		"exp":       expiresAt.Unix(),
-	}
-	if isFederated {
-		claims["is_federated"] = true
 	}
 	token := jwt.NewWithClaims(jwt.SigningMethodEdDSA, claims)
 	token.Header["kid"] = keys.KeyID
@@ -266,15 +267,18 @@ func ValidateMediaToken(tokenString string, publicKey ed25519.PublicKey) (*Claim
 	if err != nil || exp == nil {
 		return nil, fmt.Errorf("media token without expiry")
 	}
+	// The device is what logout and revocation block; a token without one
+	// could not be revoked.
 	deviceID, _ := mapClaims["device_id"].(string)
+	if deviceID == "" {
+		return nil, fmt.Errorf("media token without device")
+	}
 	iss, _ := mapClaims["iss"].(string)
-	isFederated, _ := mapClaims["is_federated"].(bool)
 	return &Claims{
-		UserID:      sub,
-		DeviceID:    deviceID,
-		IsFederated: isFederated,
-		Issuer:      iss,
-		ExpiresAt:   exp.Time,
+		UserID:    sub,
+		DeviceID:  deviceID,
+		Issuer:    iss,
+		ExpiresAt: exp.Time,
 	}, nil
 }
 

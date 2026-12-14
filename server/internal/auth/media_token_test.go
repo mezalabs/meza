@@ -8,17 +8,18 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"github.com/golang-jwt/jwt/v5"
 )
 
 func TestMediaTokenStableWithinWindow(t *testing.T) {
 	keys := generateTestKeys(t)
 	start := time.Date(2026, 12, 13, 6, 0, 0, 0, time.UTC)
 
-	a, expA, err := GenerateMediaToken("u1", "d1", false, keys, "https://meza.example", start.Add(time.Minute))
+	a, expA, err := GenerateMediaToken("u1", "d1", keys, "https://meza.example", start.Add(time.Minute))
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, expB, err := GenerateMediaToken("u1", "d1", false, keys, "https://meza.example", start.Add(MediaTokenWindow-time.Second))
+	b, expB, err := GenerateMediaToken("u1", "d1", keys, "https://meza.example", start.Add(MediaTokenWindow-time.Second))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -29,14 +30,14 @@ func TestMediaTokenStableWithinWindow(t *testing.T) {
 		t.Errorf("expiry = %v, want %v", expA, want)
 	}
 
-	next, _, err := GenerateMediaToken("u1", "d1", false, keys, "https://meza.example", start.Add(MediaTokenWindow))
+	next, _, err := GenerateMediaToken("u1", "d1", keys, "https://meza.example", start.Add(MediaTokenWindow))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if next == a {
 		t.Error("the next window returned the same token")
 	}
-	other, _, err := GenerateMediaToken("u1", "d2", false, keys, "https://meza.example", start.Add(time.Minute))
+	other, _, err := GenerateMediaToken("u1", "d2", keys, "https://meza.example", start.Add(time.Minute))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,7 +48,7 @@ func TestMediaTokenStableWithinWindow(t *testing.T) {
 
 func TestMediaTokenRoundTrip(t *testing.T) {
 	keys := generateTestKeys(t)
-	tok, _, err := GenerateMediaToken("u1", "d1", false, keys, "https://meza.example", time.Now())
+	tok, _, err := GenerateMediaToken("u1", "d1", keys, "https://meza.example", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +63,7 @@ func TestMediaTokenRoundTrip(t *testing.T) {
 
 func TestMediaTokenIsNotAnAccessToken(t *testing.T) {
 	keys := generateTestKeys(t)
-	tok, _, err := GenerateMediaToken("u1", "d1", false, keys, "", time.Now())
+	tok, _, err := GenerateMediaToken("u1", "d1", keys, "", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +99,7 @@ func TestValidateMediaTokenRefusesOtherTokens(t *testing.T) {
 		}
 	}
 
-	expired, _, err := GenerateMediaToken("u1", "d1", false, keys, "", time.Now().Add(-MediaTokenLifetime-MediaTokenWindow))
+	expired, _, err := GenerateMediaToken("u1", "d1", keys, "", time.Now().Add(-MediaTokenLifetime-MediaTokenWindow))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +108,7 @@ func TestValidateMediaTokenRefusesOtherTokens(t *testing.T) {
 	}
 
 	otherKeys := generateTestKeys(t)
-	forged, _, err := GenerateMediaToken("u1", "d1", false, otherKeys, "", time.Now())
+	forged, _, err := GenerateMediaToken("u1", "d1", otherKeys, "", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,7 +119,7 @@ func TestValidateMediaTokenRefusesOtherTokens(t *testing.T) {
 
 func TestHTTPAuthMediaTokens(t *testing.T) {
 	keys := generateTestKeys(t)
-	media, _, err := GenerateMediaToken("u1", "d1", false, keys, "", time.Now())
+	media, _, err := GenerateMediaToken("u1", "d1", keys, "", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,6 +149,22 @@ func TestHTTPAuthMediaTokens(t *testing.T) {
 	}
 	if code, _ := serve([]HTTPAuthOption{WithHTTPMediaTokens()}, refresh); code != http.StatusUnauthorized {
 		t.Errorf("refresh token: %d, want 401", code)
+	}
+}
+
+func TestMediaTokenNeedsDevice(t *testing.T) {
+	keys := generateTestKeys(t)
+	if _, _, err := GenerateMediaToken("u1", "", keys, "", time.Now()); err == nil {
+		t.Error("GenerateMediaToken issued a token without a device")
+	}
+	// Signed by the right key but without a device: refused.
+	claims := jwt.MapClaims{"sub": "u1", "purpose": "media", "exp": time.Now().Add(time.Hour).Unix()}
+	tok, err := jwt.NewWithClaims(jwt.SigningMethodEdDSA, claims).SignedString(keys.PrivateKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ValidateMediaToken(tok, keys.PublicKey); err == nil {
+		t.Error("ValidateMediaToken accepted a token without a device")
 	}
 }
 

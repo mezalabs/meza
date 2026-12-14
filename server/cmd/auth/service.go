@@ -93,6 +93,20 @@ func verifyRecoveryVerifier(storedHash, submittedVerifier []byte) bool {
 	return hmac.Equal(storedHash, h[:])
 }
 
+// blockEndedDevices blocks devices whose sessions an account recovery ended,
+// so their access and media tokens stop working now rather than at expiry.
+// Best-effort, like Logout: the refresh tokens are already gone.
+func (s *authService) blockEndedDevices(ctx context.Context, deviceIDs []string) {
+	if s.tokenBlocklist == nil {
+		return
+	}
+	for _, id := range deviceIDs {
+		if err := s.tokenBlocklist.BlockDevice(ctx, id, auth.RevocationTTL); err != nil {
+			slog.Error("recovery: block device", "err", err, "device", id)
+		}
+	}
+}
+
 // generateTokenPair creates an Ed25519 signed access + refresh JWT pair.
 func (s *authService) generateTokenPair(userID, deviceID string) (string, string, error) {
 	return auth.GenerateTokenPairEd25519(userID, deviceID, s.ed25519Keys, s.instanceURL, false)
@@ -592,7 +606,7 @@ func (s *authService) GetMediaToken(ctx context.Context, _ *connect.Request[v1.G
 		// Without a device the token could not be revoked with it.
 		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("token has no device"))
 	}
-	token, expiresAt, err := auth.GenerateMediaToken(userID, deviceID, false, s.ed25519Keys, s.instanceURL, time.Now())
+	token, expiresAt, err := auth.GenerateMediaToken(userID, deviceID, s.ed25519Keys, s.instanceURL, time.Now())
 	if err != nil {
 		slog.Error("generating media token", "err", err, "user", userID)
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
@@ -936,7 +950,7 @@ func (s *authService) RecoverAccount(ctx context.Context, req *connect.Request[v
 	}
 
 	// Verifier check happens inside the transaction (FOR UPDATE) to prevent TOCTOU races.
-	userID, err := s.store.RecoverAccount(ctx, r.Email, newAuthKeyHash, r.NewSalt, newBundle, func(storedHash []byte) bool {
+	userID, endedDevices, err := s.store.RecoverAccount(ctx, r.Email, newAuthKeyHash, r.NewSalt, newBundle, func(storedHash []byte) bool {
 		return verifyRecoveryVerifier(storedHash, r.RecoveryVerifier)
 	})
 	if err != nil {
@@ -949,6 +963,7 @@ func (s *authService) RecoverAccount(ctx context.Context, req *connect.Request[v
 	}
 
 	// Refresh tokens already deleted inside RecoverAccount transaction.
+	s.blockEndedDevices(ctx, endedDevices)
 	deviceID := models.NewID()
 	ua := req.Header().Get("User-Agent")
 	deviceName := auth.DeviceNameFromUA(ua)
