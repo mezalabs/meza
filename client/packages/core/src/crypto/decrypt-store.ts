@@ -178,16 +178,20 @@ async function decryptMessageInPlace(
   const stored = useMessageStore.getState().byId[channelId]?.[msg.id];
   if (!stored || stored.keyVersion === 0) return null;
 
-  // Enrich attachments with metadata from the encrypted JSON payload
+  // Enrich attachments with metadata from the encrypted JSON payload. E2EE
+  // attachments carry their micro-thumbnail only there, inside the
+  // ciphertext; the server's copy is always empty for them.
   let enrichedAttachments: Attachment[] = stored.attachments;
-  if (parsed.attachmentMeta && stored.attachments.length > 0) {
+  const meta = parsed.attachmentMeta;
+  if (meta && stored.attachments.length > 0) {
     enrichedAttachments = stored.attachments.map((att) => {
-      const meta = parsed.attachmentMeta?.[att.id];
-      if (!meta) return att;
+      const info = meta.get(att.id);
+      if (!info) return att;
       return {
         ...att,
-        filename: meta.fn || att.filename,
-        contentType: meta.ct || att.contentType,
+        filename: info.filename ?? att.filename,
+        contentType: info.contentType ?? att.contentType,
+        microThumbnail: info.microThumbnail ?? att.microThumbnail,
       };
     });
   }

@@ -15,31 +15,32 @@ import {
   EyeSlashIcon,
   FileTextIcon,
 } from '@phosphor-icons/react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  type ReactNode,
+  type Ref,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import { useLoadPriority } from '../../hooks/useLoadPriority.ts';
 import { useContentWarningStore } from '../../stores/contentWarnings.ts';
 import { useDangerousDownloadStore } from '../../stores/dangerousDownload.ts';
 import { useImageViewerStore } from '../../stores/imageViewer.ts';
 import { isDangerousFile } from '../../utils/dangerousFiles.ts';
 import {
   attachmentPreviewPlan,
-  isPreviewable,
+  splitAttachmentsForDisplay,
 } from '../../utils/filePreview.ts';
+import { imageBoxStyle } from '../../utils/imageBox.ts';
 import { AttachmentMenu, InnerMenu } from './ContentMenus.tsx';
+import { ProgressiveImage } from './ProgressiveImage.tsx';
 
 function formatFileSize(bytes: bigint): string {
   const n = Number(bytes);
   if (n < 1024) return `${n} B`;
   if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
   return `${(n / (1024 * 1024)).toFixed(1)} MB`;
-}
-
-/** Convert raw bytes to a base64 data URI for inline display. */
-function microThumbDataURI(data: Uint8Array): string {
-  let binary = '';
-  for (let i = 0; i < data.length; i++) {
-    binary += String.fromCharCode(data[i]);
-  }
-  return `data:image/webp;base64,${btoa(binary)}`;
 }
 
 /** Check if an attachment is encrypted (has a wrapped file key). */
@@ -49,9 +50,15 @@ function isEncrypted(attachment: Attachment): boolean {
 
 // --- Shared hook for decrypting and displaying an encrypted thumbnail ---
 
+/**
+ * Fetch and decrypt an attachment's thumbnail once `priority` is set (see
+ * useLoadPriority), queued at that priority. Unmounting drops a request that
+ * hasn't started and cancels one in flight.
+ */
 function useDecryptedThumbnail(
   attachment: Attachment,
   channelId: string,
+  priority: number | null,
 ): { blobUrl: string | null; error: boolean } {
   const [blobUrl, setBlobUrl] = useState<string | null>(null);
   const [error, setError] = useState(false);
@@ -69,24 +76,33 @@ function useDecryptedThumbnail(
     mountedRef.current = true;
     // Reset error on re-run (e.g., attachment updated with encryptedKey from gateway echo)
     setError(false);
-    if (!sessionOk || !isEncrypted(attachment) || !attachment.hasThumbnail)
+    if (
+      !sessionOk ||
+      priority === null ||
+      !isEncrypted(attachment) ||
+      !attachment.hasThumbnail
+    )
       return;
     // Skip if encryptedKey is missing — the gateway echo hasn't merged yet.
     // The effect will re-run once the attachment reference updates.
     if (attachment.encryptedKey.length === 0) return;
 
-    let cancelled = false;
+    const controller = new AbortController();
+    const { signal } = controller;
     (async () => {
       let step = 'fetch';
       try {
-        const encThumb = await fetchEncryptedMedia(attachment.id, true);
-        if (cancelled) return;
+        const encThumb = await fetchEncryptedMedia(attachment.id, true, {
+          priority,
+          signal,
+        });
+        if (signal.aborted) return;
         step = 'unwrap';
         const fileKey = await unwrapFileKey(channelId, attachment.encryptedKey);
-        if (cancelled) return;
+        if (signal.aborted) return;
         step = 'decrypt';
         const thumbBytes = await decryptFile(fileKey, encThumb);
-        if (cancelled) return;
+        if (signal.aborted) return;
         // Thumbnails are images the sender's client made. Never give the
         // blob the sender's content type: image/svg+xml would make it a
         // document that runs script if the blob URL is opened in a tab.
@@ -97,6 +113,7 @@ function useDecryptedThumbnail(
         const url = acquireBlobURL(thumbKey, blob);
         if (mountedRef.current) setBlobUrl(url);
       } catch (err: unknown) {
+        if (signal.aborted) return; // unmounted: dropped or cancelled on purpose
         const e = err as { name?: string; message?: string };
         console.error(
           `[E2EE] Thumbnail ${step} failed for ${attachment.id}:`,
@@ -108,92 +125,166 @@ function useDecryptedThumbnail(
     })();
 
     return () => {
-      cancelled = true;
+      controller.abort();
       mountedRef.current = false;
       releaseBlobURL(thumbKey);
     };
-  }, [attachment, channelId, thumbKey, sessionOk]);
+  }, [attachment, channelId, thumbKey, sessionOk, priority]);
 
   return { blobUrl, error };
 }
 
-// --- Plaintext components (existing) ---
+// --- Images ---
 
-function ImageAttachment({
-  attachment,
-  gallery,
-  indexInGroup,
-  channelId,
-  cover,
-}: {
+type ImageProps = {
   attachment: Attachment;
   /** Every previewable attachment of the message, as the viewer's gallery */
   gallery: Attachment[];
-  indexInGroup: number;
   channelId: string;
+  /** Fill a grid cell rather than size the box from the image */
   cover?: boolean;
-}) {
-  const [thumbLoaded, setThumbLoaded] = useState(false);
-  const [thumbError, setThumbError] = useState(false);
-  const thumbSrc = getMediaURL(attachment.id, attachment.hasThumbnail);
-  const openViewer = useImageViewerStore((s) => s.openViewer);
+};
 
-  const hasMicroThumb = attachment.microThumbnail.length > 0;
-  const hasAspectRatio = attachment.width > 0 && attachment.height > 0;
+/**
+ * An image's box, which opens the viewer at it. The box owns its size (the
+ * same box as the skeleton before the message decrypted); its children are
+ * all absolutely positioned, so adding or removing them never shifts the
+ * layout.
+ */
+function ImageTile({
+  attachment,
+  gallery,
+  channelId,
+  cover,
+  ref,
+  src,
+  failed,
+  lazy,
+  children,
+}: ImageProps & {
+  ref?: Ref<HTMLButtonElement>;
+  src: string | null;
+  failed?: boolean;
+  lazy?: boolean;
+  children?: ReactNode;
+}) {
+  const openViewer = useImageViewerStore((s) => s.openViewer);
+  const index = gallery.indexOf(attachment);
 
   return (
     <button
+      ref={ref}
       type="button"
-      onClick={() =>
-        indexInGroup >= 0 && openViewer(gallery, indexInGroup, channelId)
-      }
+      onClick={() => index >= 0 && openViewer(gallery, index, channelId)}
       className="cursor-pointer rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus relative overflow-hidden"
       aria-label={`View ${attachment.filename} in image viewer`}
       style={
-        hasAspectRatio && !cover
-          ? {
-              aspectRatio: `${attachment.width}/${attachment.height}`,
-              maxWidth: Math.min(400, attachment.width),
-              maxHeight: 300,
-            }
-          : cover
-            ? { width: '100%', height: '100%' }
-            : { maxWidth: 400, maxHeight: 300 }
+        cover
+          ? { width: '100%', height: '100%' }
+          : imageBoxStyle(attachment.width, attachment.height)
       }
     >
-      {/* Micro thumbnail placeholder (instant, blurred) — kept until real image loads */}
-      {hasMicroThumb && (
-        <img
-          src={microThumbDataURI(attachment.microThumbnail)}
-          alt=""
-          aria-hidden="true"
-          className={`absolute inset-0 w-full h-full object-cover blur-xl scale-110 rounded-md transition-opacity duration-300 ${
-            thumbLoaded || thumbError ? 'opacity-0' : 'opacity-100'
-          }`}
-        />
-      )}
-
-      {/* Display thumbnail (loaded from S3) */}
-      <img
-        src={thumbSrc}
+      <ProgressiveImage
+        src={src}
         alt={attachment.filename}
-        loading="lazy"
-        decoding="async"
-        className={`rounded-md transition-opacity duration-300 ${
-          cover
-            ? 'w-full h-full object-cover'
-            : 'max-w-full max-h-[300px] object-contain'
-        } ${thumbLoaded ? 'opacity-100' : hasMicroThumb ? 'opacity-0' : 'opacity-100'}`}
-        width={!cover && attachment.width ? attachment.width : undefined}
-        height={!cover && attachment.height ? attachment.height : undefined}
-        onLoad={() => setThumbLoaded(true)}
-        onError={() => setThumbError(true)}
+        microThumbnail={attachment.microThumbnail}
+        cover={cover}
+        failed={failed}
+        lazy={lazy}
       />
+      {children}
     </button>
   );
 }
 
-/** Grid layout for multiple image attachments. */
+function PlaintextImage(props: ImageProps) {
+  const { attachment } = props;
+  return (
+    <ImageTile
+      {...props}
+      src={getMediaURL(attachment.id, attachment.hasThumbnail)}
+      lazy
+    />
+  );
+}
+
+function EncryptedImage(props: ImageProps) {
+  const boxRef = useRef<HTMLButtonElement>(null);
+  const priority = useLoadPriority(boxRef);
+  const { blobUrl, error } = useDecryptedThumbnail(
+    props.attachment,
+    props.channelId,
+    priority,
+  );
+  return (
+    <ImageTile {...props} ref={boxRef} src={blobUrl} failed={error}>
+      {error && (
+        <div className="absolute inset-0 flex items-center justify-center text-text-muted text-xs">
+          Decrypt failed
+        </div>
+      )}
+    </ImageTile>
+  );
+}
+
+/** An image with its context menu, behind its spoiler cover if it has one. */
+function MessageImage(props: ImageProps) {
+  const { attachment, gallery, channelId } = props;
+  const inner = isEncrypted(attachment) ? (
+    <EncryptedImage {...props} />
+  ) : (
+    <PlaintextImage {...props} />
+  );
+  return (
+    <InnerMenu
+      body={AttachmentMenu}
+      props={{ attachment, gallery, channelId, kind: 'image' }}
+    >
+      <div className="contents">
+        {attachment.isSpoiler ? (
+          <SpoilerOverlay attachmentId={attachment.id}>{inner}</SpoilerOverlay>
+        ) : (
+          inner
+        )}
+      </div>
+    </InnerMenu>
+  );
+}
+
+/**
+ * The cells of a message's image grid (2 or more images), each filled by
+ * `cell`. Shared with the skeleton shown before the message decrypts, so the
+ * two always line up: with 3 images the first is a tall cell on the left.
+ */
+export function ImageGridLayout<T extends { id: string }>({
+  items,
+  cell,
+}: {
+  items: T[];
+  cell: (item: T) => ReactNode;
+}) {
+  const tallFirst = items.length === 3;
+  return (
+    <div
+      className={`grid grid-cols-2 ${tallFirst ? 'grid-rows-2 ' : ''}gap-1 w-full max-w-[400px] rounded-md overflow-hidden`}
+    >
+      {items.map((item, i) => {
+        const tall = tallFirst && i === 0;
+        return (
+          <div
+            key={item.id}
+            className={`relative ${tall ? 'row-span-2' : ''}`}
+            style={{ aspectRatio: tall ? '1/2' : '1/1' }}
+          >
+            {cell(item)}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/** One image at its own size, or a grid of cropped cells for 2 or more. */
 function ImageGrid({
   images,
   gallery,
@@ -204,97 +295,27 @@ function ImageGrid({
   gallery: Attachment[];
   channelId: string;
 }) {
-  const count = images.length;
-
-  if (count === 1) {
-    const att = images[0];
-    const inner = isEncrypted(att) ? (
-      <EncryptedImageAttachment
-        attachment={att}
-        gallery={gallery}
-        indexInGroup={gallery.indexOf(att)}
-        channelId={channelId}
-      />
-    ) : (
-      <ImageAttachment
-        attachment={att}
-        gallery={gallery}
-        indexInGroup={gallery.indexOf(att)}
-        channelId={channelId}
-      />
-    );
+  if (images.length === 1) {
     return (
-      <InnerMenu
-        body={AttachmentMenu}
-        props={{ attachment: att, gallery, channelId, kind: 'image' }}
-      >
-        <div className="contents">
-          {att.isSpoiler ? (
-            <SpoilerOverlay attachmentId={att.id}>{inner}</SpoilerOverlay>
-          ) : (
-            inner
-          )}
-        </div>
-      </InnerMenu>
+      <MessageImage
+        attachment={images[0]}
+        gallery={gallery}
+        channelId={channelId}
+      />
     );
   }
-
-  // For 2+ images, use a grid with object-fit: cover
-  const gridClass =
-    count === 2
-      ? 'grid grid-cols-2 gap-1'
-      : count === 3
-        ? 'grid grid-cols-2 grid-rows-2 gap-1'
-        : 'grid grid-cols-2 gap-1';
-
   return (
-    <div
-      className={`${gridClass} w-full max-w-[400px] rounded-md overflow-hidden`}
-    >
-      {images.map((img, i) => (
-        <div
-          key={img.id}
-          className={`relative ${count === 3 && i === 0 ? 'row-span-2' : ''}`}
-          style={{ aspectRatio: count === 3 && i === 0 ? '1/2' : '1/1' }}
-        >
-          {(() => {
-            const inner = isEncrypted(img) ? (
-              <EncryptedImageAttachment
-                attachment={img}
-                gallery={gallery}
-                indexInGroup={gallery.indexOf(img)}
-                channelId={channelId}
-                cover
-              />
-            ) : (
-              <ImageAttachment
-                attachment={img}
-                gallery={gallery}
-                indexInGroup={gallery.indexOf(img)}
-                channelId={channelId}
-                cover
-              />
-            );
-            return (
-              <InnerMenu
-                body={AttachmentMenu}
-                props={{ attachment: img, gallery, channelId, kind: 'image' }}
-              >
-                <div className="contents">
-                  {img.isSpoiler ? (
-                    <SpoilerOverlay attachmentId={img.id}>
-                      {inner}
-                    </SpoilerOverlay>
-                  ) : (
-                    inner
-                  )}
-                </div>
-              </InnerMenu>
-            );
-          })()}
-        </div>
-      ))}
-    </div>
+    <ImageGridLayout
+      items={images}
+      cell={(img) => (
+        <MessageImage
+          attachment={img}
+          gallery={gallery}
+          channelId={channelId}
+          cover
+        />
+      )}
+    />
   );
 }
 
@@ -352,91 +373,6 @@ function FileAttachment({ attachment }: { attachment: Attachment }) {
 
 // --- Encrypted components ---
 
-function EncryptedImageAttachment({
-  attachment,
-  gallery,
-  indexInGroup,
-  channelId,
-  cover,
-}: {
-  attachment: Attachment;
-  gallery: Attachment[];
-  indexInGroup: number;
-  channelId: string;
-  cover?: boolean;
-}) {
-  const [thumbLoaded, setThumbLoaded] = useState(false);
-  const { blobUrl, error } = useDecryptedThumbnail(attachment, channelId);
-  const openViewer = useImageViewerStore((s) => s.openViewer);
-
-  const hasMicroThumb = attachment.microThumbnail.length > 0;
-  const hasAspectRatio = attachment.width > 0 && attachment.height > 0;
-
-  // Compute the display width that accounts for the maxHeight cap, so the
-  // container is exactly the size the image will render at — no excess space.
-  const containerStyle = (() => {
-    if (cover) return { width: '100%', height: '100%' };
-    if (!hasAspectRatio) return { maxWidth: 400, maxHeight: 300 };
-    const cappedW = Math.min(400, attachment.width);
-    const heightAtCappedW = (cappedW * attachment.height) / attachment.width;
-    const displayW =
-      heightAtCappedW > 300
-        ? Math.round((300 * attachment.width) / attachment.height)
-        : cappedW;
-    return {
-      aspectRatio: `${attachment.width}/${attachment.height}`,
-      width: displayW,
-      maxWidth: '100%',
-      maxHeight: 300,
-    };
-  })();
-
-  // Container owns its dimensions — children are all absolutely positioned
-  // so adding/removing them never causes layout shift.
-  return (
-    <button
-      type="button"
-      onClick={() =>
-        indexInGroup >= 0 && openViewer(gallery, indexInGroup, channelId)
-      }
-      className="cursor-pointer rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus relative overflow-hidden"
-      aria-label={`View ${attachment.filename} in image viewer`}
-      style={containerStyle}
-    >
-      {/* Micro thumbnail — blurred preview, fades out when real image loads */}
-      {hasMicroThumb && (
-        <img
-          src={microThumbDataURI(attachment.microThumbnail)}
-          alt=""
-          aria-hidden="true"
-          className={`absolute inset-0 w-full h-full object-cover blur-xl scale-110 rounded-md transition-opacity duration-300 ${
-            thumbLoaded || error ? 'opacity-0' : 'opacity-100'
-          }`}
-        />
-      )}
-
-      {/* Decrypted thumbnail — absolute overlay, crossfades in */}
-      {blobUrl && (
-        <img
-          src={blobUrl}
-          alt={attachment.filename}
-          className={`absolute inset-0 w-full h-full rounded-md transition-opacity duration-300 ${
-            cover ? 'object-cover' : 'object-contain'
-          } ${thumbLoaded ? 'opacity-100' : hasMicroThumb ? 'opacity-0' : 'opacity-100'}`}
-          onLoad={() => setThumbLoaded(true)}
-        />
-      )}
-
-      {/* Error state */}
-      {error && (
-        <div className="absolute inset-0 flex items-center justify-center text-text-muted text-xs">
-          Decrypt failed
-        </div>
-      )}
-    </button>
-  );
-}
-
 /** Opens an item of the message's gallery in the viewer. */
 function ExpandButton({
   attachment,
@@ -471,7 +407,13 @@ function EncryptedVideoAttachment({
   channelId: string;
   gallery: Attachment[];
 }) {
-  const { blobUrl: posterUrl } = useDecryptedThumbnail(attachment, channelId);
+  const posterRef = useRef<HTMLButtonElement>(null);
+  const priority = useLoadPriority(posterRef);
+  const { blobUrl: posterUrl } = useDecryptedThumbnail(
+    attachment,
+    channelId,
+    priority,
+  );
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(false);
@@ -537,41 +479,24 @@ function EncryptedVideoAttachment({
     );
   }
 
-  const hasMicroThumb = attachment.microThumbnail.length > 0;
-
   return (
     <div className="relative">
       <button
+        ref={posterRef}
         type="button"
         onClick={handlePlay}
         disabled={loading}
-        className="relative cursor-pointer rounded-md overflow-hidden max-w-[400px] max-h-[300px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+        className="relative block cursor-pointer rounded-md overflow-hidden focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
         aria-label={`Play ${attachment.filename}`}
-        style={
-          attachment.width > 0 && attachment.height > 0
-            ? {
-                aspectRatio: `${attachment.width}/${attachment.height}`,
-                maxWidth: Math.min(400, attachment.width),
-              }
-            : { minWidth: 200, minHeight: 120 }
-        }
+        style={imageBoxStyle(attachment.width, attachment.height)}
       >
-        {/* Poster or micro-thumbnail */}
-        {posterUrl ? (
-          <img
-            src={posterUrl}
-            alt=""
-            className="w-full h-full object-cover rounded-md"
-          />
-        ) : hasMicroThumb ? (
-          <img
-            src={microThumbDataURI(attachment.microThumbnail)}
-            alt=""
-            className="w-full h-full object-cover blur-xl scale-110 rounded-md"
-          />
-        ) : (
-          <div className="w-full h-full bg-bg-elevated rounded-md" />
-        )}
+        {/* Poster, over the micro-thumbnail until it has loaded */}
+        <ProgressiveImage
+          src={posterUrl}
+          alt=""
+          microThumbnail={attachment.microThumbnail}
+          cover
+        />
 
         {/* Play button overlay */}
         <div className="absolute inset-0 flex items-center justify-center">
@@ -795,25 +720,11 @@ export function AttachmentRenderer({
 }) {
   // Images (with a thumbnail tile) are those shown as images: not, say, an
   // "image/png" named setup.exe, which gets a plain download card.
-  const { imageAttachments, nonImageAttachments, gallery } = useMemo(() => {
-    const images: Attachment[] = [];
-    const others: Attachment[] = [];
-    for (const a of attachments) {
-      const kind = attachmentPreviewPlan(a).kind;
-      if (
-        a.contentType.startsWith('image/') &&
-        (kind === 'image' || kind === 'svg')
-      )
-        images.push(a);
-      else others.push(a);
-    }
-    // The viewer's gallery follows the order on screen: images, then the rest.
-    return {
-      imageAttachments: images,
-      nonImageAttachments: others,
-      gallery: [...images, ...others].filter((a) => isPreviewable(a)),
-    };
-  }, [attachments]);
+  const {
+    images: imageAttachments,
+    others: nonImageAttachments,
+    gallery,
+  } = useMemo(() => splitAttachmentsForDisplay(attachments), [attachments]);
 
   if (attachments.length === 0) return null;
 

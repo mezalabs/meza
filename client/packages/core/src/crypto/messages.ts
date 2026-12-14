@@ -113,9 +113,17 @@ export function buildMessageContent(
   return result;
 }
 
+/** An attachment's details from decrypted message JSON, checked and decoded. */
+export interface AttachmentInfo {
+  filename?: string;
+  contentType?: string;
+  microThumbnail?: Uint8Array;
+}
+
 export interface ParsedMessageContent {
   text: string;
-  attachmentMeta?: Record<string, AttachmentMeta>;
+  /** Keyed by attachment ID */
+  attachmentMeta?: Map<string, AttachmentInfo>;
   spaceRefs?: SpaceRef[];
   /** text was generated for clients that cannot render spaceRefs */
   textIsFallback?: boolean;
@@ -155,6 +163,28 @@ function parseSpaceRefs(raw: unknown): SpaceRef[] | undefined {
 }
 
 /**
+ * Check and decode `a`, the attachment metadata. The sender's client wrote
+ * it, so anything that isn't the expected shape is left out rather than
+ * passed on: a non-string name or type, a malformed micro-thumbnail.
+ */
+function parseAttachmentMeta(
+  raw: unknown,
+): Map<string, AttachmentInfo> | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const out = new Map<string, AttachmentInfo>();
+  for (const [id, meta] of Object.entries(raw)) {
+    if (!meta || typeof meta !== 'object') continue;
+    const { fn, ct, mt } = meta as Record<string, unknown>;
+    out.set(id, {
+      filename: typeof fn === 'string' && fn ? fn : undefined,
+      contentType: typeof ct === 'string' && ct ? ct : undefined,
+      microThumbnail: decodeMicroThumb(mt),
+    });
+  }
+  return out.size > 0 ? out : undefined;
+}
+
+/**
  * Parse decrypted content bytes.
  * Detects V1 JSON format (0x01 prefix) vs legacy raw UTF-8.
  */
@@ -169,7 +199,7 @@ export function parseMessageContent(content: Uint8Array): ParsedMessageContent {
     const spaceRefs = parseSpaceRefs(json.s);
     return {
       text: json.t,
-      attachmentMeta: json.a,
+      attachmentMeta: parseAttachmentMeta(json.a),
       ...(spaceRefs ? { spaceRefs, textIsFallback: json.sf === 1 } : {}),
     };
   }
@@ -192,7 +222,7 @@ export function safeParseMessageText(content: Uint8Array): string {
 
 // --- Base64 helpers ---
 
-function uint8ToBase64(bytes: Uint8Array): string {
+export function uint8ToBase64(bytes: Uint8Array): string {
   let binary = '';
   for (let i = 0; i < bytes.length; i++) {
     binary += String.fromCharCode(bytes[i]);
@@ -202,6 +232,30 @@ function uint8ToBase64(bytes: Uint8Array): string {
 
 export function base64ToUint8(b64: string): Uint8Array {
   return Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+}
+
+/**
+ * Largest micro-thumbnail accepted from a message. The client draws a ≤20 px
+ * WebP of a few hundred bytes; anything far larger is not one.
+ */
+export const MAX_MICRO_THUMB_BYTES = 8 * 1024;
+
+/**
+ * Decode an attachment's `mt` (base64 micro-thumbnail) from decrypted message
+ * JSON. The sender controls it, so a missing, non-string, malformed or
+ * oversized value gives undefined rather than throwing: the attachment then
+ * renders without the blurred placeholder.
+ */
+export function decodeMicroThumb(mt: unknown): Uint8Array | undefined {
+  if (typeof mt !== 'string' || mt.length === 0) return undefined;
+  // Base64 of MAX_MICRO_THUMB_BYTES, so an oversized one isn't decoded.
+  if (mt.length > Math.ceil(MAX_MICRO_THUMB_BYTES / 3) * 4) return undefined;
+  try {
+    const bytes = base64ToUint8(mt);
+    return bytes.length > 0 ? bytes : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 export interface EncryptedMessage {

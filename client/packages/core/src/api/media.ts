@@ -12,7 +12,7 @@ import {
 import { useAuthStore } from '../store/auth.ts';
 import { getBaseUrl, isCapacitor } from '../utils/platform.ts';
 import { transport } from './client.ts';
-import { enqueueMedia } from './media-queue.ts';
+import { enqueueMedia, type MediaTaskOptions } from './media-queue.ts';
 
 /**
  * In Capacitor DEV mode, the phone can't reach the S3 host (localhost:9000)
@@ -99,8 +99,12 @@ export async function completeUpload(
 export async function getDownloadURL(
   attachmentId: string,
   thumbnail = false,
+  signal?: AbortSignal,
 ): Promise<string> {
-  const res = await mediaClient.getDownloadURL({ attachmentId, thumbnail });
+  const res = await mediaClient.getDownloadURL(
+    { attachmentId, thumbnail },
+    { signal },
+  );
   return normalizePresignedUrl(res.url);
 }
 
@@ -108,16 +112,20 @@ export async function getDownloadURL(
  * Fetch encrypted media bytes from the server.
  * Downloads via presigned URL and returns the raw encrypted bytes.
  *
- * Requests are queued through a shared concurrency semaphore to avoid
+ * Requests are queued through a shared concurrency limit to avoid
  * overwhelming the server rate limit when many thumbnails load at once.
+ * `opts.priority` orders waiting requests (default: user, first); aborting
+ * `opts.signal` drops a waiting request, or cancels one in flight.
  */
 export async function fetchEncryptedMedia(
   attachmentId: string,
   thumbnail = false,
+  opts: MediaTaskOptions = {},
 ): Promise<Uint8Array> {
+  const { signal } = opts;
   return enqueueMedia(async () => {
-    const url = await getDownloadURL(attachmentId, thumbnail);
-    const response = await fetch(url);
+    const url = await getDownloadURL(attachmentId, thumbnail, signal);
+    const response = await fetch(url, { signal });
     if (!response.ok) {
       throw new Error(`Failed to fetch media: ${response.status}`);
     }
@@ -128,7 +136,7 @@ export async function fetchEncryptedMedia(
       );
     }
     return new Uint8Array(await response.arrayBuffer());
-  });
+  }, opts);
 }
 
 /**

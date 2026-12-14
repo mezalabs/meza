@@ -10,6 +10,7 @@ import {
   pdfPreviewSupported,
   planPreview,
   safeImageMime,
+  splitAttachmentsForDisplay,
   svgRasterSize,
   textView,
   truncationPoint,
@@ -255,6 +256,34 @@ describe('attachmentPreviewPlan', () => {
         altFilename: 'orig.go',
       }),
     ).toMatchObject({ kind: 'text', language: 'go' });
+  });
+});
+
+describe('splitAttachmentsForDisplay', () => {
+  const att = (filename: string, contentType: string) => ({
+    filename,
+    contentType,
+    encryptedKey: new Uint8Array(8),
+  });
+  const caps = { pdf: true };
+
+  it('puts images first and keeps the rest in order', () => {
+    const photo = att('photo.jpg', 'image/jpeg');
+    const clip = att('clip.mp4', 'video/mp4');
+    const notes = att('notes.txt', 'text/plain');
+    const logo = att('logo.svg', 'image/svg+xml');
+    const split = splitAttachmentsForDisplay([clip, photo, notes, logo], caps);
+    expect(split.images).toEqual([photo, logo]);
+    expect(split.others).toEqual([clip, notes]);
+    expect(split.gallery).toEqual([photo, logo, clip, notes]);
+  });
+
+  it('shows an image-typed executable as a file, not an image', () => {
+    const exe = att('screenshot.png.exe', 'image/png');
+    const split = splitAttachmentsForDisplay([exe], caps);
+    expect(split.images).toEqual([]);
+    expect(split.others).toEqual([exe]);
+    expect(split.gallery).toEqual([]);
   });
 });
 

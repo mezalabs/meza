@@ -5,11 +5,23 @@
  * Videos: hidden <video> element + seek + canvas capture.
  *
  * Produces two outputs per file:
- *   - thumb: ~500px max dimension, WebP quality 0.7 (encrypted, uploaded to S3)
+ *   - thumb: ≤800px max dimension, WebP quality 0.7 (encrypted, uploaded to S3)
  *   - micro: ~20px max dimension, WebP quality 0.6 (embedded in message JSON as base64)
  */
 
-const THUMB_MAX_DIM = 500;
+import {
+  CHAT_IMAGE_MAX_HEIGHT,
+  CHAT_IMAGE_MAX_WIDTH,
+} from '../utils/chat-image-box.ts';
+
+/**
+ * Longest side of the display thumbnail: twice the longer side of the chat
+ * image box, so the thumbnail stays sharp on a 2× screen for every aspect
+ * ratio. (It was 500, which a 2× screen upscaled by up to 1.6.) Older
+ * attachments keep their 500 px thumbnails.
+ */
+export const THUMB_MAX_DIM =
+  2 * Math.max(CHAT_IMAGE_MAX_WIDTH, CHAT_IMAGE_MAX_HEIGHT);
 const MICRO_MAX_DIM = 20;
 const THUMB_QUALITY = 0.7;
 const MICRO_QUALITY = 0.6;
@@ -25,7 +37,7 @@ interface ThumbnailResult {
 /**
  * Compute scaled dimensions that fit within maxDim while preserving aspect ratio.
  */
-function fitDimensions(
+export function fitDimensions(
   srcWidth: number,
   srcHeight: number,
   maxDim: number,

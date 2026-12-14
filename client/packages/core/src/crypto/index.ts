@@ -77,6 +77,7 @@ export {
   deriveKeys,
 } from './keys.ts';
 export {
+  type AttachmentInfo,
   type AttachmentMeta,
   base64ToUint8,
   buildMessageContent,
@@ -89,6 +90,7 @@ export {
   parseMessageContent,
   type SpaceRef,
   safeParseMessageText,
+  uint8ToBase64,
 } from './messages.ts';
 export {
   clearAesKeyCache,

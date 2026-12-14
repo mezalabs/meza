@@ -27,8 +27,9 @@ vi.mock('./session.ts', () => ({
 
 const {
   buildSpaceShareContent,
-  base64ToUint8,
   buildMessageContent,
+  decodeMicroThumb,
+  MAX_MICRO_THUMB_BYTES,
   decryptMessage,
   encryptMessage,
   parseMessageContent,
@@ -326,6 +327,31 @@ describe('buildMessageContent', () => {
   });
 });
 
+describe('decodeMicroThumb', () => {
+  it('decodes a base64 micro-thumbnail', () => {
+    expect(Array.from(decodeMicroThumb('AQID') ?? [])).toEqual([1, 2, 3]);
+  });
+
+  it.each([
+    ['undefined', undefined],
+    ['null', null],
+    ['a number', 42],
+    ['an object', { bytes: [1] }],
+    ['empty', ''],
+    ['not base64', '!!not base64!!'],
+  ])('returns undefined for %s', (_label, mt) => {
+    expect(decodeMicroThumb(mt)).toBeUndefined();
+  });
+
+  it('accepts the largest allowed size and rejects anything bigger', () => {
+    const max = btoa('x'.repeat(MAX_MICRO_THUMB_BYTES));
+    expect(decodeMicroThumb(max)).toHaveLength(MAX_MICRO_THUMB_BYTES);
+    expect(
+      decodeMicroThumb(btoa('x'.repeat(MAX_MICRO_THUMB_BYTES + 3))),
+    ).toBeUndefined();
+  });
+});
+
 describe('parseMessageContent', () => {
   it('parses V1 text-only content', () => {
     const content = buildMessageContent('hello world');
@@ -353,13 +379,12 @@ describe('parseMessageContent', () => {
 
     expect(parsed.text).toBe('watch this');
     expect(parsed.attachmentMeta).toBeDefined();
-    expect(parsed.attachmentMeta?.['att-1'].fn).toBe('video.mp4');
-    expect(parsed.attachmentMeta?.['att-1'].ct).toBe('video/mp4');
-
-    // Verify micro-thumbnail round-trips through base64
-    // biome-ignore lint/style/noNonNullAssertion: asserted defined above
-    const recoveredThumb = base64ToUint8(parsed.attachmentMeta!['att-1'].mt);
-    expect(recoveredThumb).toEqual(microThumb);
+    expect(parsed.attachmentMeta?.get('att-1')).toEqual({
+      filename: 'video.mp4',
+      contentType: 'video/mp4',
+      // The micro-thumbnail round-trips through base64
+      microThumbnail: microThumb,
+    });
   });
 
   it('parses legacy raw UTF-8 content', () => {
@@ -406,10 +431,51 @@ describe('parseMessageContent', () => {
     const parsed = parseMessageContent(content);
 
     expect(parsed.text).toBe('files attached');
-    // biome-ignore lint/style/noNonNullAssertion: test assertion — attachmentMeta is guaranteed present
-    expect(Object.keys(parsed.attachmentMeta!)).toHaveLength(2);
-    expect(parsed.attachmentMeta?.['att-1'].fn).toBe('photo.jpg');
-    expect(parsed.attachmentMeta?.['att-2'].fn).toBe('doc.pdf');
+    expect(parsed.attachmentMeta?.size).toBe(2);
+    expect(parsed.attachmentMeta?.get('att-1')?.filename).toBe('photo.jpg');
+    expect(parsed.attachmentMeta?.get('att-2')?.filename).toBe('doc.pdf');
+  });
+
+  /** V1 content with `a` as given: a sender's client controls the JSON. */
+  const v1 = (a: unknown) => {
+    const json = new TextEncoder().encode(JSON.stringify({ t: 'hi', a }));
+    return Uint8Array.of(0x01, ...json);
+  };
+
+  it.each([
+    ['missing', undefined],
+    ['not a string', 42],
+    ['not base64', '!!not base64!!'],
+    ['oversized', 'A'.repeat(64 * 1024)],
+  ])('leaves out a micro-thumbnail that is %s', (_label, mt) => {
+    const parsed = parseMessageContent(
+      v1({ 'att-1': { mt, fn: 'photo.jpg', ct: 'image/jpeg' } }),
+    );
+    expect(parsed.attachmentMeta?.get('att-1')).toEqual({
+      filename: 'photo.jpg',
+      contentType: 'image/jpeg',
+      microThumbnail: undefined,
+    });
+  });
+
+  it('leaves out a name or type that is not a non-empty string', () => {
+    const parsed = parseMessageContent(
+      v1({ 'att-1': { fn: { x: 1 }, ct: '' }, 'att-2': 'nonsense' }),
+    );
+    expect(parsed.attachmentMeta?.get('att-1')).toEqual({
+      filename: undefined,
+      contentType: undefined,
+      microThumbnail: undefined,
+    });
+    expect(parsed.attachmentMeta?.has('att-2')).toBe(false);
+  });
+
+  it.each([
+    ['an array', [1, 2]],
+    ['a string', 'nope'],
+    ['empty', {}],
+  ])('has no attachment metadata when `a` is %s', (_label, a) => {
+    expect(parseMessageContent(v1(a)).attachmentMeta).toBeUndefined();
   });
 });
 
@@ -461,11 +527,11 @@ describe('buildMessageContent + encryptMessage round-trip', () => {
 
     const parsed = parseMessageContent(decrypted);
     expect(parsed.text).toBe('beautiful sunset');
-    expect(parsed.attachmentMeta?.['att-1'].fn).toBe('sunset.webp');
-
-    // biome-ignore lint/style/noNonNullAssertion: asserted defined above
-    const thumb = base64ToUint8(parsed.attachmentMeta!['att-1'].mt);
-    expect(thumb).toEqual(new Uint8Array([255, 128, 0]));
+    expect(parsed.attachmentMeta?.get('att-1')).toEqual({
+      filename: 'sunset.webp',
+      contentType: 'image/webp',
+      microThumbnail: new Uint8Array([255, 128, 0]),
+    });
   });
 });
 
@@ -533,7 +599,7 @@ describe('space share content', () => {
     expect(parsed.text).toBe('check it out');
     expect(parsed.textIsFallback).toBe(false);
     expect(parsed.spaceRefs).toEqual([{ e: 'e1', n: 'mockup.png' }]);
-    expect(parsed.attachmentMeta?.att1?.fn).toBe('shot.png');
+    expect(parsed.attachmentMeta?.get('att1')?.filename).toBe('shot.png');
   });
 
   it('rejects empty and oversized shares', () => {

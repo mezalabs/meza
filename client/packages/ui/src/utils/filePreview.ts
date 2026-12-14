@@ -529,6 +529,37 @@ export function isPreviewable(
   return attachmentPreviewPlan(att, caps).kind !== 'none';
 }
 
+/**
+ * Split a message's attachments the way it shows them: images (a thumbnail
+ * tile, in a grid when several) and the rest (videos and file cards). An
+ * "image/png" named setup.exe is not an image here, it gets a download card.
+ * The skeleton shown before decryption uses the same split, so it reserves
+ * the same boxes. `gallery` is the viewer's order: images, then the rest.
+ */
+export function splitAttachmentsForDisplay<
+  T extends Parameters<typeof attachmentPreviewPlan>[0],
+>(
+  attachments: readonly T[],
+  caps?: PreviewCaps,
+): { images: T[]; others: T[]; gallery: T[] } {
+  const images: T[] = [];
+  const others: T[] = [];
+  for (const a of attachments) {
+    const kind = attachmentPreviewPlan(a, caps).kind;
+    if (
+      a.contentType.startsWith('image/') &&
+      (kind === 'image' || kind === 'svg')
+    )
+      images.push(a);
+    else others.push(a);
+  }
+  return {
+    images,
+    others,
+    gallery: [...images, ...others].filter((a) => isPreviewable(a, caps)),
+  };
+}
+
 // --- Decoding text ------------------------------------------------------------
 
 /** Magic numbers of executables, refused whatever the name says. */

@@ -285,7 +285,7 @@ describe('concurrent decrypt idempotency', () => {
 });
 
 describe('attachment metadata enrichment', () => {
-  it('enriches attachment filename/contentType from V1 JSON payload', async () => {
+  it('enriches attachment filename, contentType and micro-thumbnail from V1 JSON payload', async () => {
     createChannelKey('01HZXK5M8E3J6Q9P2RVTYWN4AB');
 
     // Build content with attachment metadata
@@ -355,6 +355,70 @@ describe('attachment metadata enrichment', () => {
       ];
     expect(stored?.attachments[0].filename).toBe('photo.jpg');
     expect(stored?.attachments[0].contentType).toBe('image/jpeg');
+    expect(Array.from(stored?.attachments[0].microThumbnail ?? [])).toEqual([
+      1, 2, 3,
+    ]);
+  });
+
+  it('still decrypts, keeping the stored values, when the metadata is malformed', async () => {
+    const channelId = '01HZXK5M8E3J6Q9P2RVTYWN4AB';
+    createChannelKey(channelId);
+
+    // A sender's client controls the JSON, so build it by hand. The details
+    // of what's rejected are parseMessageContent's tests.
+    const json = new TextEncoder().encode(
+      JSON.stringify({
+        t: 'look at this',
+        a: { 'att-1': { mt: '!!not base64!!', fn: 42, ct: 'image/jpeg' } },
+      }),
+    );
+    const encrypted = await encryptMessage(
+      channelId,
+      Uint8Array.of(0x01, ...json),
+    );
+    const msg = {
+      id: 'msg-bad-meta',
+      channelId,
+      authorId: 'alice',
+      encryptedContent: encrypted.data,
+      keyVersion: encrypted.keyVersion,
+      attachments: [
+        {
+          id: 'att-1',
+          filename: 'stored.jpg',
+          contentType: '',
+          sizeBytes: BigInt(1024),
+          url: '',
+          encryptedKey: new Uint8Array(),
+          width: 0,
+          height: 0,
+          hasThumbnail: true,
+          microThumbnail: new Uint8Array(),
+          isSpoiler: false,
+          $typeName: 'meza.v1.Attachment' as const,
+          $unknown: undefined,
+        },
+      ],
+      createdAt: undefined,
+      editedAt: undefined,
+      replyToId: '',
+      replyPreview: undefined,
+      embeds: [],
+      $typeName: 'meza.v1.Message' as const,
+      $unknown: undefined,
+    };
+    useMessageStore.getState().setMessages(channelId, [msg as never]);
+
+    await expect(
+      decryptAndUpdateMessage(channelId, msg, alice.publicKey),
+    ).resolves.toBe(true);
+
+    const att =
+      useMessageStore.getState().byId[channelId]?.['msg-bad-meta']
+        ?.attachments[0];
+    expect(att?.filename).toBe('stored.jpg');
+    expect(att?.contentType).toBe('image/jpeg');
+    expect(att?.microThumbnail).toHaveLength(0);
   });
 
   it('preserves attachments unchanged when no metadata in content', async () => {
