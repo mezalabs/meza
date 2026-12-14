@@ -15,7 +15,14 @@ import {
   EyeSlashIcon,
   FileTextIcon,
 } from '@phosphor-icons/react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  type ReactNode,
+  type Ref,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { useLoadPriority } from '../../hooks/useLoadPriority.ts';
 import { useContentWarningStore } from '../../stores/contentWarnings.ts';
 import { useDangerousDownloadStore } from '../../stores/dangerousDownload.ts';
@@ -80,22 +87,22 @@ function useDecryptedThumbnail(
     // The effect will re-run once the attachment reference updates.
     if (attachment.encryptedKey.length === 0) return;
 
-    let cancelled = false;
     const controller = new AbortController();
+    const { signal } = controller;
     (async () => {
       let step = 'fetch';
       try {
         const encThumb = await fetchEncryptedMedia(attachment.id, true, {
           priority,
-          signal: controller.signal,
+          signal,
         });
-        if (cancelled) return;
+        if (signal.aborted) return;
         step = 'unwrap';
         const fileKey = await unwrapFileKey(channelId, attachment.encryptedKey);
-        if (cancelled) return;
+        if (signal.aborted) return;
         step = 'decrypt';
         const thumbBytes = await decryptFile(fileKey, encThumb);
-        if (cancelled) return;
+        if (signal.aborted) return;
         // Thumbnails are images the sender's client made. Never give the
         // blob the sender's content type: image/svg+xml would make it a
         // document that runs script if the blob URL is opened in a tab.
@@ -106,7 +113,7 @@ function useDecryptedThumbnail(
         const url = acquireBlobURL(thumbKey, blob);
         if (mountedRef.current) setBlobUrl(url);
       } catch (err: unknown) {
-        if (cancelled) return; // unmounted: dropped or cancelled on purpose
+        if (signal.aborted) return; // unmounted: dropped or cancelled on purpose
         const e = err as { name?: string; message?: string };
         console.error(
           `[E2EE] Thumbnail ${step} failed for ${attachment.id}:`,
@@ -118,7 +125,6 @@ function useDecryptedThumbnail(
     })();
 
     return () => {
-      cancelled = true;
       controller.abort();
       mountedRef.current = false;
       releaseBlobURL(thumbKey);
@@ -128,31 +134,48 @@ function useDecryptedThumbnail(
   return { blobUrl, error };
 }
 
-// --- Plaintext components (existing) ---
+// --- Images ---
 
-function ImageAttachment({
-  attachment,
-  gallery,
-  indexInGroup,
-  channelId,
-  cover,
-}: {
+type ImageProps = {
   attachment: Attachment;
   /** Every previewable attachment of the message, as the viewer's gallery */
   gallery: Attachment[];
-  indexInGroup: number;
   channelId: string;
+  /** Fill a grid cell rather than size the box from the image */
   cover?: boolean;
+};
+
+/**
+ * An image's box, which opens the viewer at it. The box owns its size (the
+ * same box as the skeleton before the message decrypted); its children are
+ * all absolutely positioned, so adding or removing them never shifts the
+ * layout.
+ */
+function ImageTile({
+  attachment,
+  gallery,
+  channelId,
+  cover,
+  ref,
+  src,
+  failed,
+  lazy,
+  children,
+}: ImageProps & {
+  ref?: Ref<HTMLButtonElement>;
+  src: string | null;
+  failed?: boolean;
+  lazy?: boolean;
+  children?: ReactNode;
 }) {
-  const thumbSrc = getMediaURL(attachment.id, attachment.hasThumbnail);
   const openViewer = useImageViewerStore((s) => s.openViewer);
+  const index = gallery.indexOf(attachment);
 
   return (
     <button
+      ref={ref}
       type="button"
-      onClick={() =>
-        indexInGroup >= 0 && openViewer(gallery, indexInGroup, channelId)
-      }
+      onClick={() => index >= 0 && openViewer(gallery, index, channelId)}
       className="cursor-pointer rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus relative overflow-hidden"
       aria-label={`View ${attachment.filename} in image viewer`}
       style={
@@ -162,17 +185,106 @@ function ImageAttachment({
       }
     >
       <ProgressiveImage
-        src={thumbSrc}
+        src={src}
         alt={attachment.filename}
         microThumbnail={attachment.microThumbnail}
         cover={cover}
-        lazy
+        failed={failed}
+        lazy={lazy}
       />
+      {children}
     </button>
   );
 }
 
-/** Grid layout for multiple image attachments. */
+function PlaintextImage(props: ImageProps) {
+  const { attachment } = props;
+  return (
+    <ImageTile
+      {...props}
+      src={getMediaURL(attachment.id, attachment.hasThumbnail)}
+      lazy
+    />
+  );
+}
+
+function EncryptedImage(props: ImageProps) {
+  const boxRef = useRef<HTMLButtonElement>(null);
+  const priority = useLoadPriority(boxRef);
+  const { blobUrl, error } = useDecryptedThumbnail(
+    props.attachment,
+    props.channelId,
+    priority,
+  );
+  return (
+    <ImageTile {...props} ref={boxRef} src={blobUrl} failed={error}>
+      {error && (
+        <div className="absolute inset-0 flex items-center justify-center text-text-muted text-xs">
+          Decrypt failed
+        </div>
+      )}
+    </ImageTile>
+  );
+}
+
+/** An image with its context menu, behind its spoiler cover if it has one. */
+function MessageImage(props: ImageProps) {
+  const { attachment, gallery, channelId } = props;
+  const inner = isEncrypted(attachment) ? (
+    <EncryptedImage {...props} />
+  ) : (
+    <PlaintextImage {...props} />
+  );
+  return (
+    <InnerMenu
+      body={AttachmentMenu}
+      props={{ attachment, gallery, channelId, kind: 'image' }}
+    >
+      <div className="contents">
+        {attachment.isSpoiler ? (
+          <SpoilerOverlay attachmentId={attachment.id}>{inner}</SpoilerOverlay>
+        ) : (
+          inner
+        )}
+      </div>
+    </InnerMenu>
+  );
+}
+
+/**
+ * The cells of a message's image grid (2 or more images), each filled by
+ * `cell`. Shared with the skeleton shown before the message decrypts, so the
+ * two always line up: with 3 images the first is a tall cell on the left.
+ */
+export function ImageGridLayout<T extends { id: string }>({
+  items,
+  cell,
+}: {
+  items: T[];
+  cell: (item: T) => ReactNode;
+}) {
+  const tallFirst = items.length === 3;
+  return (
+    <div
+      className={`grid grid-cols-2 ${tallFirst ? 'grid-rows-2 ' : ''}gap-1 w-full max-w-[400px] rounded-md overflow-hidden`}
+    >
+      {items.map((item, i) => {
+        const tall = tallFirst && i === 0;
+        return (
+          <div
+            key={item.id}
+            className={`relative ${tall ? 'row-span-2' : ''}`}
+            style={{ aspectRatio: tall ? '1/2' : '1/1' }}
+          >
+            {cell(item)}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/** One image at its own size, or a grid of cropped cells for 2 or more. */
 function ImageGrid({
   images,
   gallery,
@@ -183,97 +295,27 @@ function ImageGrid({
   gallery: Attachment[];
   channelId: string;
 }) {
-  const count = images.length;
-
-  if (count === 1) {
-    const att = images[0];
-    const inner = isEncrypted(att) ? (
-      <EncryptedImageAttachment
-        attachment={att}
-        gallery={gallery}
-        indexInGroup={gallery.indexOf(att)}
-        channelId={channelId}
-      />
-    ) : (
-      <ImageAttachment
-        attachment={att}
-        gallery={gallery}
-        indexInGroup={gallery.indexOf(att)}
-        channelId={channelId}
-      />
-    );
+  if (images.length === 1) {
     return (
-      <InnerMenu
-        body={AttachmentMenu}
-        props={{ attachment: att, gallery, channelId, kind: 'image' }}
-      >
-        <div className="contents">
-          {att.isSpoiler ? (
-            <SpoilerOverlay attachmentId={att.id}>{inner}</SpoilerOverlay>
-          ) : (
-            inner
-          )}
-        </div>
-      </InnerMenu>
+      <MessageImage
+        attachment={images[0]}
+        gallery={gallery}
+        channelId={channelId}
+      />
     );
   }
-
-  // For 2+ images, use a grid with object-fit: cover
-  const gridClass =
-    count === 2
-      ? 'grid grid-cols-2 gap-1'
-      : count === 3
-        ? 'grid grid-cols-2 grid-rows-2 gap-1'
-        : 'grid grid-cols-2 gap-1';
-
   return (
-    <div
-      className={`${gridClass} w-full max-w-[400px] rounded-md overflow-hidden`}
-    >
-      {images.map((img, i) => (
-        <div
-          key={img.id}
-          className={`relative ${count === 3 && i === 0 ? 'row-span-2' : ''}`}
-          style={{ aspectRatio: count === 3 && i === 0 ? '1/2' : '1/1' }}
-        >
-          {(() => {
-            const inner = isEncrypted(img) ? (
-              <EncryptedImageAttachment
-                attachment={img}
-                gallery={gallery}
-                indexInGroup={gallery.indexOf(img)}
-                channelId={channelId}
-                cover
-              />
-            ) : (
-              <ImageAttachment
-                attachment={img}
-                gallery={gallery}
-                indexInGroup={gallery.indexOf(img)}
-                channelId={channelId}
-                cover
-              />
-            );
-            return (
-              <InnerMenu
-                body={AttachmentMenu}
-                props={{ attachment: img, gallery, channelId, kind: 'image' }}
-              >
-                <div className="contents">
-                  {img.isSpoiler ? (
-                    <SpoilerOverlay attachmentId={img.id}>
-                      {inner}
-                    </SpoilerOverlay>
-                  ) : (
-                    inner
-                  )}
-                </div>
-              </InnerMenu>
-            );
-          })()}
-        </div>
-      ))}
-    </div>
+    <ImageGridLayout
+      items={images}
+      cell={(img) => (
+        <MessageImage
+          attachment={img}
+          gallery={gallery}
+          channelId={channelId}
+          cover
+        />
+      )}
+    />
   );
 }
 
@@ -330,63 +372,6 @@ function FileAttachment({ attachment }: { attachment: Attachment }) {
 }
 
 // --- Encrypted components ---
-
-function EncryptedImageAttachment({
-  attachment,
-  gallery,
-  indexInGroup,
-  channelId,
-  cover,
-}: {
-  attachment: Attachment;
-  gallery: Attachment[];
-  indexInGroup: number;
-  channelId: string;
-  cover?: boolean;
-}) {
-  const boxRef = useRef<HTMLButtonElement>(null);
-  const priority = useLoadPriority(boxRef);
-  const { blobUrl, error } = useDecryptedThumbnail(
-    attachment,
-    channelId,
-    priority,
-  );
-  const openViewer = useImageViewerStore((s) => s.openViewer);
-
-  // The container owns its size (the same box as the skeleton before the
-  // message decrypted); its children are all absolutely positioned, so
-  // adding or removing them never shifts the layout.
-  return (
-    <button
-      ref={boxRef}
-      type="button"
-      onClick={() =>
-        indexInGroup >= 0 && openViewer(gallery, indexInGroup, channelId)
-      }
-      className="cursor-pointer rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus relative overflow-hidden"
-      aria-label={`View ${attachment.filename} in image viewer`}
-      style={
-        cover
-          ? { width: '100%', height: '100%' }
-          : imageBoxStyle(attachment.width, attachment.height)
-      }
-    >
-      <ProgressiveImage
-        src={blobUrl}
-        alt={attachment.filename}
-        microThumbnail={attachment.microThumbnail}
-        cover={cover}
-        failed={error}
-      />
-
-      {error && (
-        <div className="absolute inset-0 flex items-center justify-center text-text-muted text-xs">
-          Decrypt failed
-        </div>
-      )}
-    </button>
-  );
-}
 
 /** Opens an item of the message's gallery in the viewer. */
 function ExpandButton({

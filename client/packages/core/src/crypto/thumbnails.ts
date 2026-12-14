@@ -9,13 +9,19 @@
  *   - micro: ~20px max dimension, WebP quality 0.6 (embedded in message JSON as base64)
  */
 
+import {
+  CHAT_IMAGE_MAX_HEIGHT,
+  CHAT_IMAGE_MAX_WIDTH,
+} from '../utils/chat-image-box.ts';
+
 /**
- * Longest side of the display thumbnail. Chat shows an image in a box of up
- * to 400 × 300 CSS px, which on a 2× screen is 800 × 600 device pixels, so
- * 800 keeps every aspect ratio sharp there. (It was 500, which a 2× screen
- * upscaled by 1.6.) Older attachments keep their 500 px thumbnails.
+ * Longest side of the display thumbnail: twice the longer side of the chat
+ * image box, so the thumbnail stays sharp on a 2× screen for every aspect
+ * ratio. (It was 500, which a 2× screen upscaled by up to 1.6.) Older
+ * attachments keep their 500 px thumbnails.
  */
-export const THUMB_MAX_DIM = 800;
+export const THUMB_MAX_DIM =
+  2 * Math.max(CHAT_IMAGE_MAX_WIDTH, CHAT_IMAGE_MAX_HEIGHT);
 const MICRO_MAX_DIM = 20;
 const THUMB_QUALITY = 0.7;
 const MICRO_QUALITY = 0.6;

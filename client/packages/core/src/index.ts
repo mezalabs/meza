@@ -268,6 +268,7 @@ export { startBadgeSync, stopBadgeSync } from './badge/sync.ts';
 export { LOBBY_SERVER_ID } from './constants.ts';
 // Crypto — E2EE static channel key operations
 export {
+  type AttachmentInfo,
   type AttachmentMeta,
   // File encryption
   acquireBlobURL,
@@ -358,6 +359,7 @@ export {
   signMessage,
   storeKeyBundle,
   teardownSession,
+  uint8ToBase64,
   unwrapChannelKey,
   unwrapFileKey,
   type VerificationRecord,
@@ -650,6 +652,10 @@ export {
   planChannelMove,
   sidebarSections,
 } from './utils/channel-move.ts';
+export {
+  CHAT_IMAGE_MAX_HEIGHT,
+  CHAT_IMAGE_MAX_WIDTH,
+} from './utils/chat-image-box.ts';
 // Utils
 export type { DeepLinkInvite } from './utils/deep-link.ts';
 export {

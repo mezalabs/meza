@@ -1,13 +1,17 @@
 import { describe, expect, it } from 'vitest';
+import {
+  CHAT_IMAGE_MAX_HEIGHT,
+  CHAT_IMAGE_MAX_WIDTH,
+} from '../utils/chat-image-box.ts';
 import { fitDimensions, THUMB_MAX_DIM } from './thumbnails.ts';
-
-/** The largest box chat shows an image in, in CSS px (ui/utils/imageBox.ts). */
-const BOX_W = 400;
-const BOX_H = 300;
 
 /** The box's size for an image, as chat lays it out: fit, never upscale. */
 function chatBox(w: number, h: number) {
-  const scale = Math.min(1, BOX_W / w, BOX_H / h);
+  const scale = Math.min(
+    1,
+    CHAT_IMAGE_MAX_WIDTH / w,
+    CHAT_IMAGE_MAX_HEIGHT / h,
+  );
   return { width: w * scale, height: h * scale };
 }
 

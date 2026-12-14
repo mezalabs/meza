@@ -1,6 +1,5 @@
 import { MediaPriority } from '@meza/core';
 import { type RefObject, useEffect, useState } from 'react';
-import { screenProximity } from '../utils/screenProximity.ts';
 
 /** The nearest ancestor that scrolls vertically, or null for the viewport. */
 function scrollParent(el: Element): Element | null {
@@ -35,15 +34,11 @@ export function useLoadPriority(ref: RefObject<Element | null>): number | null {
         const view = root
           ? root.getBoundingClientRect()
           : { top: 0, bottom: window.innerHeight };
-        const proximity = screenProximity(
-          entry.boundingClientRect,
-          view,
-          view.bottom - view.top,
-        );
-        if (proximity === 'far') return;
-        setPriority(
-          proximity === 'visible' ? MediaPriority.visible : MediaPriority.near,
-        );
+        // Intersecting the widened root means within a screen; overlapping
+        // the root itself means on screen now.
+        const { top, bottom } = entry.boundingClientRect;
+        const onScreen = bottom > view.top && top < view.bottom;
+        setPriority(onScreen ? MediaPriority.visible : MediaPriority.near);
         observer.disconnect();
       },
       // One screen above and below the scroll container counts as near.

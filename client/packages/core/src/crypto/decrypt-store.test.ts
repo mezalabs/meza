@@ -360,28 +360,24 @@ describe('attachment metadata enrichment', () => {
     ]);
   });
 
-  it.each([
-    ['missing', undefined],
-    ['not a string', 42],
-    ['not base64', '!!not base64!!'],
-    ['oversized', 'A'.repeat(64 * 1024)],
-  ])('still decrypts when mt is %s', async (_label, mt) => {
+  it('still decrypts, keeping the stored values, when the metadata is malformed', async () => {
     const channelId = '01HZXK5M8E3J6Q9P2RVTYWN4AB';
     createChannelKey(channelId);
 
-    // A sender's client controls the JSON, so build it by hand.
-    const json = JSON.stringify({
-      t: 'look at this',
-      a: { 'att-1': { mt, fn: 'photo.jpg', ct: 'image/jpeg' } },
-    });
-    const jsonBytes = new TextEncoder().encode(json);
-    const content = new Uint8Array(1 + jsonBytes.length);
-    content[0] = 0x01;
-    content.set(jsonBytes, 1);
-    const encrypted = await encryptMessage(channelId, content);
-
+    // A sender's client controls the JSON, so build it by hand. The details
+    // of what's rejected are parseMessageContent's tests.
+    const json = new TextEncoder().encode(
+      JSON.stringify({
+        t: 'look at this',
+        a: { 'att-1': { mt: '!!not base64!!', fn: 42, ct: 'image/jpeg' } },
+      }),
+    );
+    const encrypted = await encryptMessage(
+      channelId,
+      Uint8Array.of(0x01, ...json),
+    );
     const msg = {
-      id: 'msg-bad-mt',
+      id: 'msg-bad-meta',
       channelId,
       authorId: 'alice',
       encryptedContent: encrypted.data,
@@ -389,7 +385,7 @@ describe('attachment metadata enrichment', () => {
       attachments: [
         {
           id: 'att-1',
-          filename: '',
+          filename: 'stored.jpg',
           contentType: '',
           sizeBytes: BigInt(1024),
           url: '',
@@ -413,17 +409,16 @@ describe('attachment metadata enrichment', () => {
     };
     useMessageStore.getState().setMessages(channelId, [msg as never]);
 
-    const result = await decryptAndUpdateMessage(
-      channelId,
-      msg,
-      alice.publicKey,
-    );
-    expect(result).toBe(true);
+    await expect(
+      decryptAndUpdateMessage(channelId, msg, alice.publicKey),
+    ).resolves.toBe(true);
 
-    const stored = useMessageStore.getState().byId[channelId]?.['msg-bad-mt'];
-    expect(stored?.keyVersion).toBe(0);
-    expect(stored?.attachments[0].filename).toBe('photo.jpg');
-    expect(stored?.attachments[0].microThumbnail).toHaveLength(0);
+    const att =
+      useMessageStore.getState().byId[channelId]?.['msg-bad-meta']
+        ?.attachments[0];
+    expect(att?.filename).toBe('stored.jpg');
+    expect(att?.contentType).toBe('image/jpeg');
+    expect(att?.microThumbnail).toHaveLength(0);
   });
 
   it('preserves attachments unchanged when no metadata in content', async () => {

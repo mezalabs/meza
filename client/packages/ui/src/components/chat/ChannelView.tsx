@@ -85,7 +85,7 @@ import { stripMarkdown } from '../shared/stripMarkdown.ts';
 import { parseRenderableContent } from '../spaces/renderableContent.ts';
 import { SpaceRefCards } from '../spaces/SpaceRefCard.tsx';
 import { useChatSpaceDrop } from '../spaces/spaceDrag.tsx';
-import { AttachmentRenderer } from './AttachmentRenderer.tsx';
+import { AttachmentRenderer, ImageGridLayout } from './AttachmentRenderer.tsx';
 import { ContentWarningInterstitial } from './ContentWarningInterstitial.tsx';
 import type { ComposerEditorHandle } from './composer/schema.ts';
 import { DeleteMessageDialog } from './DeleteMessageDialog.tsx';
@@ -106,7 +106,7 @@ const ComposerEditor = lazy(() =>
 );
 
 import { PinnedMessagesPanel } from './PinnedMessagesPanel.tsx';
-import { MicroThumbBlur } from './ProgressiveImage.tsx';
+import { ProgressiveImage } from './ProgressiveImage.tsx';
 import { QuickReactionBar } from './QuickReactionBar.tsx';
 import { ReactionBar } from './ReactionBar.tsx';
 import { ReactionsDialog } from './ReactionsDialog.tsx';
@@ -1085,43 +1085,34 @@ function SingleImagePlaceholder({ attachment }: { attachment: Attachment }) {
   return (
     <div
       data-attachment-skeleton=""
-      className="relative overflow-hidden rounded-md bg-bg-surface"
+      className="relative overflow-hidden rounded-md"
       style={imageBoxStyle(attachment.width, attachment.height)}
     >
-      {attachment.microThumbnail.length > 0 && (
-        <MicroThumbBlur data={attachment.microThumbnail} />
-      )}
+      <ProgressiveImage
+        src={null}
+        alt=""
+        microThumbnail={attachment.microThumbnail}
+      />
     </div>
   );
 }
 
-/** Multi-image grid: mirrors ImageGrid layout with square cells. */
+/** Multi-image grid: the same cells as the real grid. */
 function ImageGridPlaceholder({ images }: { images: Attachment[] }) {
-  const count = images.length;
-  const gridClass =
-    count === 2
-      ? 'grid grid-cols-2 gap-1'
-      : count === 3
-        ? 'grid grid-cols-2 grid-rows-2 gap-1'
-        : 'grid grid-cols-2 gap-1';
-
   return (
-    <div
-      className={`${gridClass} w-full max-w-[400px] rounded-md overflow-hidden`}
-    >
-      {images.map((img, i) => (
-        <div
-          key={img.id}
-          data-attachment-skeleton=""
-          className={`relative bg-bg-surface overflow-hidden ${count === 3 && i === 0 ? 'row-span-2' : ''}`}
-          style={{ aspectRatio: count === 3 && i === 0 ? '1/2' : '1/1' }}
-        >
-          {img.microThumbnail.length > 0 && (
-            <MicroThumbBlur data={img.microThumbnail} />
-          )}
+    <ImageGridLayout
+      items={images}
+      cell={(img) => (
+        <div data-attachment-skeleton="" className="absolute inset-0">
+          <ProgressiveImage
+            src={null}
+            alt=""
+            microThumbnail={img.microThumbnail}
+            cover
+          />
         </div>
-      ))}
-    </div>
+      )}
+    />
   );
 }
 

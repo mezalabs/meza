@@ -1,16 +1,8 @@
+import { uint8ToBase64 } from '@meza/core';
 import { useEffect, useMemo, useState } from 'react';
 
 /** How long an image takes to fade in over its placeholder, in ms. */
 const FADE_MS = 200;
-
-/** Raw micro-thumbnail bytes (a ≤20 px WebP) as a data URI. */
-export function microThumbDataURI(data: Uint8Array): string {
-  let binary = '';
-  for (let i = 0; i < data.length; i++) {
-    binary += String.fromCharCode(data[i]);
-  }
-  return `data:image/webp;base64,${btoa(binary)}`;
-}
 
 /**
  * The blurred micro-thumbnail, filling its positioned parent. It is drawn
@@ -18,8 +10,12 @@ export function microThumbDataURI(data: Uint8Array): string {
  * parent clips it: a blur at the box's own edge would pull in transparency
  * and darken the rim.
  */
-export function MicroThumbBlur({ data }: { data: Uint8Array }) {
-  const src = useMemo(() => microThumbDataURI(data), [data]);
+function MicroThumbBlur({ data }: { data: Uint8Array }) {
+  // Raw micro-thumbnail bytes are a ≤20 px WebP.
+  const src = useMemo(
+    () => `data:image/webp;base64,${uint8ToBase64(data)}`,
+    [data],
+  );
   return (
     <img
       src={src}
@@ -64,24 +60,31 @@ export function ProgressiveImage({
   /** Let the browser defer loading src until it's near the viewport */
   lazy?: boolean;
 }) {
-  const [phase, setPhase] = useState<Phase>('waiting');
-  const [broken, setBroken] = useState(false);
-
-  // A new image starts over.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: reset on src change
-  useEffect(() => {
-    setPhase('waiting');
-    setBroken(false);
-  }, [src]);
+  // Progress belongs to the src it was made for: a new src starts over at
+  // 'waiting' on the same render, without remounting the placeholder.
+  const [progress, setProgress] = useState<{
+    src: string | null;
+    phase: Phase;
+    broken: boolean;
+  }>({ src, phase: 'waiting', broken: false });
+  const { phase, broken } =
+    progress.src === src
+      ? progress
+      : { phase: 'waiting' as Phase, broken: false };
 
   useEffect(() => {
     if (phase !== 'fading-in' && phase !== 'clearing') return;
     const t = setTimeout(
-      () => setPhase(phase === 'fading-in' ? 'clearing' : 'done'),
+      () =>
+        setProgress({
+          src,
+          phase: phase === 'fading-in' ? 'clearing' : 'done',
+          broken: false,
+        }),
       FADE_MS,
     );
     return () => clearTimeout(t);
-  }, [phase]);
+  }, [phase, src]);
 
   const showPlaceholder = phase !== 'done';
   const gaveUp = failed || broken;
@@ -111,7 +114,7 @@ export function ProgressiveImage({
           className={`absolute inset-0 h-full w-full transition-opacity duration-200 ${
             cover ? 'object-cover' : 'object-contain'
           } ${shown ? 'opacity-100' : 'opacity-0'}`}
-          onError={() => setBroken(true)}
+          onError={() => setProgress({ src, phase: 'waiting', broken: true })}
           onLoad={(e) => {
             const img = e.currentTarget;
             // Decoded before the fade starts, so the fade never begins on a
@@ -120,7 +123,8 @@ export function ProgressiveImage({
               .decode()
               .catch(() => {})
               .then(() => {
-                if (img.isConnected) setPhase('fading-in');
+                if (img.isConnected)
+                  setProgress({ src, phase: 'fading-in', broken: false });
               });
           }}
         />

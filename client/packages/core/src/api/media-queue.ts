@@ -42,7 +42,6 @@ interface Waiting {
   priority: number;
   seq: number;
   start: () => void;
-  signal?: AbortSignal;
 }
 
 export function makeMediaQueue(max: number) {
@@ -78,7 +77,6 @@ export function makeMediaQueue(max: number) {
       // quiet. Nothing more urgent is waiting, or it would have been picked.
       if (isBackground(task.priority) && activeForeground > 0) return;
       waiting.splice(i, 1);
-      if (task.signal?.aborted) continue;
       task.start();
     }
   }
@@ -108,7 +106,6 @@ export function makeMediaQueue(max: number) {
       const entry: Waiting = {
         priority,
         seq: seq++,
-        signal,
         start: () => {
           signal?.removeEventListener('abort', onAbort);
           active++;
