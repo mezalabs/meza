@@ -204,6 +204,30 @@ export function base64ToUint8(b64: string): Uint8Array {
   return Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
 }
 
+/**
+ * Largest micro-thumbnail accepted from a message. The client draws a ≤20 px
+ * WebP of a few hundred bytes; anything far larger is not one.
+ */
+export const MAX_MICRO_THUMB_BYTES = 8 * 1024;
+
+/**
+ * Decode an attachment's `mt` (base64 micro-thumbnail) from decrypted message
+ * JSON. The sender controls it, so a missing, non-string, malformed or
+ * oversized value gives undefined rather than throwing: the attachment then
+ * renders without the blurred placeholder.
+ */
+export function decodeMicroThumb(mt: unknown): Uint8Array | undefined {
+  if (typeof mt !== 'string' || mt.length === 0) return undefined;
+  // Base64 of MAX_MICRO_THUMB_BYTES, so an oversized one isn't decoded.
+  if (mt.length > Math.ceil(MAX_MICRO_THUMB_BYTES / 3) * 4) return undefined;
+  try {
+    const bytes = base64ToUint8(mt);
+    return bytes.length > 0 ? bytes : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export interface EncryptedMessage {
   keyVersion: number;
   /** nonce(12) || ciphertext(signature(64) + content + auth_tag(16)) */

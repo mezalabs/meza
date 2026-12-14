@@ -18,7 +18,11 @@ import {
 } from '../search/indexer.ts';
 import { useMessageStore } from '../store/messages.ts';
 import { fetchAndCacheChannelKeys, hasChannelKey } from './channel-keys.ts';
-import { decryptMessage, parseMessageContent } from './messages.ts';
+import {
+  decodeMicroThumb,
+  decryptMessage,
+  parseMessageContent,
+} from './messages.ts';
 import { isSessionReady } from './session.ts';
 
 /**
@@ -183,11 +187,14 @@ async function decryptMessageInPlace(
   if (parsed.attachmentMeta && stored.attachments.length > 0) {
     enrichedAttachments = stored.attachments.map((att) => {
       const meta = parsed.attachmentMeta?.[att.id];
-      if (!meta) return att;
+      if (!meta || typeof meta !== 'object') return att;
       return {
         ...att,
         filename: meta.fn || att.filename,
         contentType: meta.ct || att.contentType,
+        // E2EE attachments carry their micro-thumbnail only here, inside the
+        // ciphertext; the server's copy is always empty for them.
+        microThumbnail: decodeMicroThumb(meta.mt) ?? att.microThumbnail,
       };
     });
   }
