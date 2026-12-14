@@ -245,7 +245,13 @@ export function ChannelView({
     () => groupJoinMessages(messages),
     [messages],
   );
-  const isLoading = useMessageStore((s) => !!s.isLoading[channelId]);
+  // Until the first fetch for this channel lands (or fails), it is
+  // loading, not empty.
+  const isLoading = useMessageStore(
+    (s) =>
+      !!s.isLoading[channelId] ||
+      (!s.error[channelId] && !(channelId in s.byChannel)),
+  );
   const error = useMessageStore((s) => s.error[channelId]);
   const viewMode = useMessageStore((s) => s.viewMode[channelId] ?? 'live');
   const currentUser = useAuthStore((s) => s.user);

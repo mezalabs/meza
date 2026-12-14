@@ -5,6 +5,8 @@ import { useFederationStore } from './federation.ts';
 
 export interface ServerState {
   servers: Record<string, Server>;
+  /** The server list has arrived at least once since sign-in. */
+  loaded: boolean;
   isLoading: boolean;
   error: string | null;
 }
@@ -21,6 +23,7 @@ export interface ServerActions {
 export const useServerStore = create<ServerState & ServerActions>()(
   immer((set) => ({
     servers: {},
+    loaded: false,
     isLoading: false,
     error: null,
 
@@ -40,6 +43,7 @@ export const useServerStore = create<ServerState & ServerActions>()(
         for (const s of servers) {
           state.servers[s.id] = s;
         }
+        state.loaded = true;
         state.isLoading = false;
       });
     },
@@ -72,6 +76,7 @@ export const useServerStore = create<ServerState & ServerActions>()(
     reset: () => {
       set((state) => {
         state.servers = {};
+        state.loaded = false;
         state.isLoading = false;
         state.error = null;
       });

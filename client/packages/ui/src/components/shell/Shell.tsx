@@ -96,6 +96,7 @@ function DesktopShell() {
   // Auto-open Get Started pane for newly registered users with no servers
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const servers = useServerStore((s) => s.servers);
+  const serversLoaded = useServerStore((s) => s.loaded);
 
   // Hydrate verification store on authentication
   useEffect(() => {
@@ -107,6 +108,8 @@ function DesktopShell() {
   useEffect(() => {
     // Only trigger for authenticated users
     if (!isAuthenticated) return;
+    // An empty map before the list arrives says nothing about the user.
+    if (!serversLoaded) return;
 
     // Check if dismissed this session
     if (sessionStorage.getItem('meza:getStartedDismissed') === 'true') return;
@@ -119,7 +122,7 @@ function DesktopShell() {
     // Open Get Started pane
     const { focusedPaneId, setPaneContent } = useTilingStore.getState();
     setPaneContent(focusedPaneId, { type: 'getStarted' });
-  }, [isAuthenticated, servers]);
+  }, [isAuthenticated, servers, serversLoaded]);
 
   const handleSidebarResize = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
