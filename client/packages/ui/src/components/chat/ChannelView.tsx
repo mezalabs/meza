@@ -17,6 +17,8 @@ import {
   listMembers,
   listRoles,
   listUserEmojis,
+  loadNewerMessages,
+  loadOlderMessages,
   MessageType,
   onKeyboardWillShow,
   safeParseMessageText,
@@ -40,6 +42,7 @@ import {
   PencilSimpleIcon,
   PushPinIcon,
   SmileyIcon,
+  SpinnerGapIcon,
   TrashIcon,
 } from '@phosphor-icons/react';
 import { ProsemirrorAdapterProvider } from '@prosemirror-adapter/react';
@@ -97,6 +100,7 @@ import { MobileEmojiPanel } from './MobileEmojiPanel.tsx';
 import { messageActions } from './messageActions.ts';
 import { type Focusable, neighborMessageRow } from './messageFocus.ts';
 import { UserMenu } from './UserMenu.tsx';
+import { useHistoryScroll } from './useHistoryScroll.ts';
 
 const ComposerEditor = lazy(() =>
   import('./composer/ComposerEditor.tsx').then((m) => ({
@@ -228,6 +232,65 @@ function highlightAndScroll(
   highlightRef.current = { el, timer };
 }
 
+/**
+ * The top or bottom edge of the loaded history: a spinner while a page
+ * loads, a retry after one failed and, at the top, a marker once the
+ * channel's first message is loaded.
+ */
+function HistoryEdge({
+  edge,
+  status,
+  hasMore,
+  channelName,
+  onRetry,
+}: {
+  edge: 'start' | 'end';
+  status: 'loading' | 'error' | undefined;
+  hasMore: boolean | undefined;
+  channelName?: string;
+  onRetry: () => void;
+}) {
+  const which = edge === 'start' ? 'older' : 'newer';
+  if (status === 'loading') {
+    return (
+      <output
+        className="flex items-center justify-center gap-2 py-3 text-xs text-text-muted"
+        data-testid={`history-loading-${which}`}
+      >
+        <SpinnerGapIcon className="size-4 animate-spin" aria-hidden="true" />
+        Loading {which} messages…
+      </output>
+    );
+  }
+  if (status === 'error') {
+    return (
+      <div className="flex items-center justify-center gap-2 py-3 text-xs text-text-muted">
+        Couldn't load {which} messages.
+        <button
+          type="button"
+          className="font-medium text-accent hover:underline"
+          onClick={onRetry}
+        >
+          Retry
+        </button>
+      </div>
+    );
+  }
+  if (edge === 'start' && hasMore === false) {
+    return (
+      <div
+        className="px-2 pt-6 pb-3 text-sm text-text-muted"
+        data-testid="channel-start"
+      >
+        {channelName
+          ? `This is the start of #${channelName}.`
+          : 'This is the start of the conversation.'}
+      </div>
+    );
+  }
+  return null;
+}
+
 interface ChannelViewProps {
   channelId: string;
   showMembers?: boolean;
@@ -259,9 +322,21 @@ export function ChannelView({
   );
   const error = useMessageStore((s) => s.error[channelId]);
   const viewMode = useMessageStore((s) => s.viewMode[channelId] ?? 'live');
+  // Paging: undefined until the first page says whether older ones exist.
+  const hasOlder = useMessageStore((s) => s.hasMore[channelId]);
+  const hasNewer = useMessageStore((s) => !!s.hasMoreAfter[channelId]);
+  const olderStatus = useMessageStore((s) => s.paging[channelId]?.older);
+  const newerStatus = useMessageStore((s) => s.paging[channelId]?.newer);
   const currentUser = useAuthStore((s) => s.user);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
   const wasNearBottomRef = useRef(true);
+  const history = useHistoryScroll({
+    channelId,
+    scrollRef,
+    contentRef,
+    wasNearBottomRef,
+  });
   const lastAckedIdRef = useRef<string | null>(null);
   // Ref to the "New Activity" divider, used to detect when all unread
   // messages are visible on screen so the floating indicator can auto-dismiss.
@@ -467,6 +542,11 @@ export function ChannelView({
   // biome-ignore lint/correctness/useExhaustiveDependencies: reconnectCount is an intentional trigger to re-fetch after gateway reconnect
   useEffect(() => {
     if (!isAuthenticated) return;
+    // Viewing history (a jump, possibly still loading): the latest page
+    // would replace that window. Paging down reaches the present instead.
+    if (useMessageStore.getState().viewMode[channelId] === 'historical') {
+      return;
+    }
     let ignore = false;
     getMessages(channelId)
       .then(async (res) => {
@@ -553,6 +633,15 @@ export function ChannelView({
   // Ack the latest message when the user is at the bottom of the scroll
   const ackLatest = useCallback(() => {
     if (!isAuthenticated || !messages.length) return;
+    // Only the present: the bottom of a window into history isn't the
+    // latest message, and acking it would move the read marker back.
+    const store = useMessageStore.getState();
+    if (
+      store.viewMode[channelId] === 'historical' ||
+      store.hasMoreAfter[channelId]
+    ) {
+      return;
+    }
     const lastMsg = messages[messages.length - 1];
     if (!lastMsg || lastAckedIdRef.current === lastMsg.id) return;
     lastAckedIdRef.current = lastMsg.id;
@@ -681,13 +770,17 @@ export function ChannelView({
   // biome-ignore lint/correctness/useExhaustiveDependencies: channelId triggers reset on channel switch
   useLayoutEffect(() => {
     wasNearBottomRef.current = true;
+    history.reset();
   }, [channelId]);
 
-  // Auto-scroll to bottom on new messages or content changes (e.g. decryption
-  // resolving placeholder → real text), or scroll to a jump target.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: _scrollTick is an intentional trigger to re-run this effect when scrollToMessage is called; messages triggers it when decryption updates content heights
+  // After the rows change: scroll to a jump target, or keep the view where
+  // it was (pinned to the bottom at the live end, otherwise anchored on the
+  // rows on screen as pages arrive above), then load more history if the
+  // reader is near an end.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: _scrollTick is an intentional trigger to re-run this effect when scrollToMessage is called; messages and the paging statuses trigger it when rows or indicators change
   useLayoutEffect(() => {
     if (jumpTargetRef.current && scrollRef.current) {
+      history.settle();
       highlightAndScroll(
         scrollRef.current,
         jumpTargetRef.current,
@@ -696,10 +789,8 @@ export function ChannelView({
       jumpTargetRef.current = null;
       return;
     }
-    if (wasNearBottomRef.current && scrollRef.current) {
-      scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
-    }
-  }, [messages, _scrollTick]);
+    history.afterRender();
+  }, [messages, _scrollTick, olderStatus, newerStatus, hasOlder]);
 
   const scrollToMessage = useCallback(
     async (messageId: string) => {
@@ -746,6 +837,7 @@ export function ChannelView({
     wasNearBottomRef.current = nearBottom;
     if (nearBottom) ackLatest();
     maybeAutoDismissUnread();
+    history.onScroll();
   }
 
   // Channel-level content warning gate
@@ -799,7 +891,8 @@ export function ChannelView({
         {/* Message list */}
         <div
           ref={scrollRef}
-          className="flex flex-1 flex-col overflow-y-auto px-4 pt-2 pb-4"
+          // overflow-anchor: none, as useHistoryScroll anchors the rows itself.
+          className="flex flex-1 flex-col overflow-y-auto px-4 pt-2 pb-4 [overflow-anchor:none]"
           onScroll={handleScroll}
           onTouchStart={() => {
             // On mobile, tapping the message list dismisses keyboard and emoji panel
@@ -821,7 +914,16 @@ export function ChannelView({
             </div>
           )}
 
-          <div className="mt-auto">
+          <div ref={contentRef} className="mt-auto">
+            {messages.length > 0 && (
+              <HistoryEdge
+                edge="start"
+                status={olderStatus}
+                hasMore={hasOlder}
+                channelName={channel?.name}
+                onRetry={() => loadOlderMessages(channelId)}
+              />
+            )}
             {messages.map((msg, idx) => {
               // Skip messages absorbed into a grouped join
               if (hiddenIds.has(msg.id)) return null;
@@ -867,10 +969,10 @@ export function ChannelView({
                       needsEncryption={needsEncryption}
                       timeTick={timeTick}
                       isEditing={editingMessageId === msg.id}
-                      onStartEdit={() => requestEdit(msg.id)}
+                      onStartEdit={requestEdit}
                       onCancelEdit={cancelEdit}
                       onEditDirtyChange={setEditDirty}
-                      onReply={() => handleReply(msg)}
+                      onReply={handleReply}
                       onJumpToMessage={scrollToMessage}
                       canManageMessages={canManageMessages}
                       composerFocusRef={composerFocusRef}
@@ -879,6 +981,14 @@ export function ChannelView({
                 </Fragment>
               );
             })}
+            {hasNewer && (
+              <HistoryEdge
+                edge="end"
+                status={newerStatus}
+                hasMore
+                onRetry={() => loadNewerMessages(channelId)}
+              />
+            )}
           </div>
         </div>
 
@@ -1195,10 +1305,10 @@ const MessageItem = memo(function MessageItem({
   needsEncryption,
   timeTick: _timeTick,
   isEditing,
-  onStartEdit,
+  onStartEdit: startEditById,
   onCancelEdit,
   onEditDirtyChange,
-  onReply,
+  onReply: replyTo,
   onJumpToMessage,
   canManageMessages,
   webhookGrouped = false,
@@ -1211,10 +1321,11 @@ const MessageItem = memo(function MessageItem({
   needsEncryption: boolean;
   timeTick: number;
   isEditing: boolean;
-  onStartEdit: () => void;
+  /** Stable across rows (takes the id), so memo holds as the list changes. */
+  onStartEdit: (messageId: string) => void;
   onCancelEdit: () => void;
   onEditDirtyChange: (dirty: boolean) => void;
-  onReply: () => void;
+  onReply: (msg: Message) => void;
   onJumpToMessage: (messageId: string) => void;
   canManageMessages: boolean;
   /** A webhook message continuing the previous one's group. */
@@ -1222,6 +1333,11 @@ const MessageItem = memo(function MessageItem({
   /** Where focus goes after deleting a message with no neighbor to land on. */
   composerFocusRef: RefObject<Focusable | null>;
 }) {
+  const onStartEdit = useCallback(
+    () => startEditById(msg.id),
+    [startEditById, msg.id],
+  );
+  const onReply = useCallback(() => replyTo(msg), [replyTo, msg]);
   const isOwn = msg.authorId === currentUserId;
   const actions = messageActions({
     isOwn,

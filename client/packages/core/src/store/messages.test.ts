@@ -1,4 +1,6 @@
+import type { Message } from '@meza/gen/meza/v1/models_pb.ts';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { MESSAGE_WINDOW_MAX } from '../utils/message-paging.ts';
 import { useMessageStore } from './messages.ts';
 
 const msg1 = { id: 'm1', channelId: 'c1', authorId: 'u1' } as never;
@@ -10,6 +12,9 @@ beforeEach(() => {
     byChannel: {},
     byId: {},
     hasMore: {},
+    hasMoreAfter: {},
+    jumpEpoch: {},
+    paging: {},
     isLoading: {},
     error: {},
     viewMode: {},
@@ -198,5 +203,244 @@ describe('carryDecrypted (no flicker on refetch)', () => {
     useMessageStore.getState().setMessages('c1', [refetched]);
     useMessageStore.getState().hydrateMessages('c1', [refetched]);
     expect(useMessageStore.getState().byId.c1.e1.keyVersion).toBe(3);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// History paging
+// ---------------------------------------------------------------------------
+
+/** Encrypted messages c1/m000, m001, ...: ids sort like ULIDs. */
+const pm = (n: number, extra: Record<string, unknown> = {}) =>
+  ({
+    id: `m${String(n).padStart(4, '0')}`,
+    channelId: 'c1',
+    authorId: 'u1',
+    keyVersion: 2,
+    ...extra,
+  }) as never as Message;
+const pmRange = (from: number, to: number) =>
+  Array.from({ length: to - from }, (_, i) => pm(from + i));
+const windowIds = () =>
+  (useMessageStore.getState().byChannel.c1 ?? []).map((x) => x.id);
+const idOf = (n: number) => `m${String(n).padStart(4, '0')}`;
+
+describe('history paging', () => {
+  it('applyOlderPage joins a page in front and indexes it', () => {
+    const s = useMessageStore.getState();
+    s.hydrateMessages('c1', pmRange(50, 100), true);
+    expect(s.applyOlderPage('c1', pmRange(0, 50), idOf(50), false)).toBe(true);
+
+    const st = useMessageStore.getState();
+    expect(windowIds()).toEqual(pmRange(0, 100).map((x) => x.id));
+    expect(st.byId.c1[idOf(0)]).toBeDefined();
+    expect(st.hasMore.c1).toBe(false);
+    expect(st.viewMode.c1).toBeUndefined();
+  });
+
+  it('applyOlderPage drops a page that no longer joins the window', () => {
+    const s = useMessageStore.getState();
+    s.hydrateMessages('c1', pmRange(50, 100), true);
+    // A jump replaced the window while the page was loading.
+    s.setAroundWindow('c1', pmRange(200, 250));
+    expect(s.applyOlderPage('c1', pmRange(0, 50), idOf(50), true)).toBe(false);
+    expect(windowIds()).toEqual(pmRange(200, 250).map((x) => x.id));
+  });
+
+  it('an empty older page ends paging even if the server says more', () => {
+    const s = useMessageStore.getState();
+    s.hydrateMessages('c1', pmRange(50, 100), true);
+    s.applyOlderPage('c1', [], idOf(50), true);
+    expect(useMessageStore.getState().hasMore.c1).toBe(false);
+  });
+
+  it('keeps plaintext this device already decrypted when a page repeats it', () => {
+    const s = useMessageStore.getState();
+    const plain = new TextEncoder().encode('hi');
+    s.setMessages('c1', [
+      pm(49, { keyVersion: 0, encryptedContent: plain }),
+      ...pmRange(50, 60),
+    ]);
+    s.applyOlderPage('c1', pmRange(40, 50), idOf(49), true);
+    // m049 came again, encrypted; the window kept the decrypted copy.
+    expect(useMessageStore.getState().byId.c1[idOf(49)].keyVersion).toBe(0);
+    expect(windowIds()[0]).toBe(idOf(40));
+  });
+
+  it('paging up past the bound drops the newest and leaves the present', () => {
+    const s = useMessageStore.getState();
+    const start = 1000;
+    s.hydrateMessages('c1', pmRange(start, start + MESSAGE_WINDOW_MAX), true);
+    s.applyOlderPage('c1', pmRange(start - 50, start), idOf(start), true);
+
+    const st = useMessageStore.getState();
+    expect(st.byChannel.c1).toHaveLength(MESSAGE_WINDOW_MAX);
+    expect(windowIds()[0]).toBe(idOf(start - 50));
+    // The newest 50 went, from the window and from the index.
+    const newest = idOf(start + MESSAGE_WINDOW_MAX - 1);
+    expect(windowIds()).not.toContain(newest);
+    expect(st.byId.c1[newest]).toBeUndefined();
+    expect(st.hasMoreAfter.c1).toBe(true);
+    expect(st.viewMode.c1).toBe('historical');
+  });
+
+  it('paging keeps reply parents fetched by id in the index', () => {
+    const s = useMessageStore.getState();
+    s.hydrateMessages('c1', pmRange(50, 100), true);
+    // A reply's parent, fetched on its own, is indexed outside the window.
+    useMessageStore.setState((st) => {
+      st.byId.c1.p01 = pm(1, { id: 'p01' });
+    });
+    s.applyOlderPage('c1', pmRange(0, 50), idOf(50), true);
+    expect(useMessageStore.getState().byId.c1.p01).toBeDefined();
+  });
+
+  it('setAroundWindow opens both ends and enters historical mode', () => {
+    const s = useMessageStore.getState();
+    s.setAroundWindow('c1', pmRange(100, 151));
+    let st = useMessageStore.getState();
+    expect(st.hasMore.c1).toBe(true);
+    expect(st.hasMoreAfter.c1).toBe(true);
+    expect(st.viewMode.c1).toBe('historical');
+    expect(st.jumpEpoch.c1).toBe(1);
+    s.setAroundWindow('c1', pmRange(10, 61));
+    st = useMessageStore.getState();
+    expect(st.jumpEpoch.c1).toBe(2);
+  });
+
+  it('applyNewerPage joins pages toward the present, then goes live with what was buffered', () => {
+    const s = useMessageStore.getState();
+    s.setAroundWindow('c1', pmRange(100, 151));
+    // Arrived over the gateway while viewing history: buffered, not shown.
+    s.addMessage('c1', pm(300));
+    expect(windowIds()).not.toContain(idOf(300));
+
+    expect(s.applyNewerPage('c1', pmRange(151, 201), idOf(150), true)).toBe(
+      true,
+    );
+    let st = useMessageStore.getState();
+    expect(st.viewMode.c1).toBe('historical');
+    expect(st.hasMoreAfter.c1).toBe(true);
+
+    // The last page reaches the present (hasMore false).
+    s.applyNewerPage('c1', pmRange(201, 230), idOf(200), false);
+    st = useMessageStore.getState();
+    expect(st.viewMode.c1).toBe('live');
+    expect(st.hasMoreAfter.c1).toBeUndefined();
+    expect(st.pendingMessages.c1).toBeUndefined();
+    expect(windowIds().at(-1)).toBe(idOf(300));
+    expect(windowIds()).toHaveLength(130 + 1);
+  });
+
+  it('applyNewerPage drops a page that no longer joins the window', () => {
+    const s = useMessageStore.getState();
+    s.setAroundWindow('c1', pmRange(100, 151));
+    expect(s.applyNewerPage('c1', pmRange(151, 201), idOf(140), true)).toBe(
+      false,
+    );
+    expect(windowIds()).toHaveLength(51);
+  });
+
+  it('paging down past the bound drops the oldest and reopens older paging', () => {
+    const s = useMessageStore.getState();
+    s.setAroundWindow('c1', pmRange(0, MESSAGE_WINDOW_MAX));
+    // Say paging up had found the start.
+    s.applyOlderPage('c1', [], idOf(0), false);
+    expect(useMessageStore.getState().hasMore.c1).toBe(false);
+
+    s.applyNewerPage(
+      'c1',
+      pmRange(MESSAGE_WINDOW_MAX, MESSAGE_WINDOW_MAX + 50),
+      idOf(MESSAGE_WINDOW_MAX - 1),
+      true,
+    );
+    const st = useMessageStore.getState();
+    expect(st.byChannel.c1).toHaveLength(MESSAGE_WINDOW_MAX);
+    expect(windowIds()[0]).toBe(idOf(50));
+    expect(st.byId.c1[idOf(0)]).toBeUndefined();
+    expect(st.hasMore.c1).toBe(true);
+  });
+
+  it('hydrateMessages keeps history scrolled back through, and its hasMore', () => {
+    const s = useMessageStore.getState();
+    s.hydrateMessages('c1', pmRange(150, 200), true);
+    s.applyOlderPage('c1', pmRange(100, 150), idOf(150), true);
+    // A reconnect refetches the latest page; two new messages arrived.
+    s.hydrateMessages('c1', pmRange(152, 202), true);
+    expect(windowIds()).toEqual(pmRange(100, 202).map((x) => x.id));
+    expect(useMessageStore.getState().hasMore.c1).toBe(true);
+
+    // Had paging found the start, a refetch must not reopen it.
+    s.applyOlderPage('c1', [], idOf(100), false);
+    s.hydrateMessages('c1', pmRange(152, 202), true);
+    expect(useMessageStore.getState().hasMore.c1).toBe(false);
+  });
+
+  it('hydrateMessages opens paging for history built from live messages alone', () => {
+    // The channel was not on screen: its window is just what the gateway
+    // delivered, with no hasMore. Opening it fetches the latest page, which
+    // overlaps those messages.
+    const s = useMessageStore.getState();
+    for (let i = 100; i < 180; i++) s.addMessage('c1', pm(i));
+    expect(useMessageStore.getState().hasMore.c1).toBeUndefined();
+    s.hydrateMessages('c1', pmRange(130, 180), true);
+    expect(windowIds()).toEqual(pmRange(100, 180).map((x) => x.id));
+    expect(useMessageStore.getState().hasMore.c1).toBe(true);
+  });
+
+  it('hydrateMessages takes the server hasMore when the page replaces the window', () => {
+    const s = useMessageStore.getState();
+    s.hydrateMessages('c1', pmRange(0, 10), false);
+    expect(useMessageStore.getState().hasMore.c1).toBe(false);
+    // Long gone: 100 new messages, no overlap. The page is the new window.
+    s.hydrateMessages('c1', pmRange(100, 150), true);
+    expect(windowIds()).toEqual(pmRange(100, 150).map((x) => x.id));
+    expect(useMessageStore.getState().hasMore.c1).toBe(true);
+  });
+
+  it('live messages past the bound push out the oldest and reopen older paging', () => {
+    const s = useMessageStore.getState();
+    s.hydrateMessages('c1', pmRange(0, MESSAGE_WINDOW_MAX), false);
+    s.addMessage('c1', pm(MESSAGE_WINDOW_MAX));
+    const st = useMessageStore.getState();
+    expect(st.byChannel.c1).toHaveLength(MESSAGE_WINDOW_MAX);
+    expect(st.byId.c1[idOf(0)]).toBeUndefined();
+    expect(st.hasMore.c1).toBe(true);
+  });
+
+  it('bounds the buffer of live messages while viewing history', () => {
+    const s = useMessageStore.getState();
+    s.setAroundWindow('c1', pmRange(0, 10));
+    for (let i = 0; i < MESSAGE_WINDOW_MAX + 20; i++) {
+      s.addMessage('c1', pm(1000 + i));
+    }
+    const pending = useMessageStore.getState().pendingMessages.c1;
+    expect(pending).toHaveLength(MESSAGE_WINDOW_MAX);
+    // The oldest went; paging down fetches them from the server again.
+    expect(pending[0].id).toBe(idOf(1020));
+  });
+
+  it('setPaging tracks each direction and clears when idle', () => {
+    const s = useMessageStore.getState();
+    s.setPaging('c1', 'older', 'loading');
+    s.setPaging('c1', 'newer', 'error');
+    expect(useMessageStore.getState().paging.c1).toEqual({
+      older: 'loading',
+      newer: 'error',
+    });
+    s.setPaging('c1', 'older', null);
+    s.setPaging('c1', 'newer', null);
+    expect(useMessageStore.getState().paging.c1).toBeUndefined();
+  });
+
+  it('returnToPresent clears paging state', () => {
+    const s = useMessageStore.getState();
+    s.setAroundWindow('c1', pmRange(0, 10));
+    s.setPaging('c1', 'older', 'error');
+    s.returnToPresent('c1');
+    const st = useMessageStore.getState();
+    expect(st.hasMoreAfter.c1).toBeUndefined();
+    expect(st.paging.c1).toBeUndefined();
+    expect(st.viewMode.c1).toBeUndefined();
   });
 });
