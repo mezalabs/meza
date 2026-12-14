@@ -21,6 +21,17 @@ vi.mock('./client.ts', () => ({
   transport: {},
 }));
 
+// Run queued media tasks straight away, recording the options they were
+// queued with.
+const mockEnqueueMedia = vi.fn((fn: () => Promise<unknown>, _opts?: unknown) =>
+  fn(),
+);
+vi.mock('./media-queue.ts', async (importOriginal) => ({
+  ...((await importOriginal()) as Record<string, unknown>),
+  enqueueMedia: (fn: () => Promise<unknown>, opts?: unknown) =>
+    mockEnqueueMedia(fn, opts),
+}));
+
 beforeEach(() => {
   vi.clearAllMocks();
 });
@@ -86,10 +97,62 @@ describe('getDownloadURL', () => {
     mockMediaClient.getDownloadURL.mockResolvedValue({ url: '/thumb' });
 
     await getDownloadURL('att1', true);
-    expect(mockMediaClient.getDownloadURL).toHaveBeenCalledWith({
-      attachmentId: 'att1',
-      thumbnail: true,
+    expect(mockMediaClient.getDownloadURL).toHaveBeenCalledWith(
+      { attachmentId: 'att1', thumbnail: true },
+      { signal: undefined },
+    );
+  });
+
+  it('passes the abort signal to the RPC', async () => {
+    const { getDownloadURL } = await import('./media.ts');
+    mockMediaClient.getDownloadURL.mockResolvedValue({ url: '/thumb' });
+    const controller = new AbortController();
+
+    await getDownloadURL('att1', true, controller.signal);
+    expect(mockMediaClient.getDownloadURL).toHaveBeenCalledWith(
+      { attachmentId: 'att1', thumbnail: true },
+      { signal: controller.signal },
+    );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// fetchEncryptedMedia
+// ---------------------------------------------------------------------------
+describe('fetchEncryptedMedia', () => {
+  it('queues at the given priority and passes the signal through', async () => {
+    const { fetchEncryptedMedia } = await import('./media.ts');
+    mockMediaClient.getDownloadURL.mockResolvedValue({
+      url: 'https://cdn.example.com/thumb.enc',
     });
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(new Uint8Array([1, 2, 3]), {
+        headers: { 'content-type': 'application/octet-stream' },
+      }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const controller = new AbortController();
+    try {
+      const bytes = await fetchEncryptedMedia('att1', true, {
+        priority: 2,
+        signal: controller.signal,
+      });
+      expect(Array.from(bytes)).toEqual([1, 2, 3]);
+      expect(mockEnqueueMedia).toHaveBeenCalledWith(expect.any(Function), {
+        priority: 2,
+        signal: controller.signal,
+      });
+      expect(mockMediaClient.getDownloadURL).toHaveBeenCalledWith(
+        { attachmentId: 'att1', thumbnail: true },
+        { signal: controller.signal },
+      );
+      expect(fetchMock).toHaveBeenCalledWith(
+        'https://cdn.example.com/thumb.enc',
+        { signal: controller.signal },
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 

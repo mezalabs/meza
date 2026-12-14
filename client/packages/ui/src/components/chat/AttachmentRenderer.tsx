@@ -16,6 +16,7 @@ import {
   FileTextIcon,
 } from '@phosphor-icons/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useLoadPriority } from '../../hooks/useLoadPriority.ts';
 import { useContentWarningStore } from '../../stores/contentWarnings.ts';
 import { useDangerousDownloadStore } from '../../stores/dangerousDownload.ts';
 import { useImageViewerStore } from '../../stores/imageViewer.ts';
@@ -42,9 +43,15 @@ function isEncrypted(attachment: Attachment): boolean {
 
 // --- Shared hook for decrypting and displaying an encrypted thumbnail ---
 
+/**
+ * Fetch and decrypt an attachment's thumbnail once `priority` is set (see
+ * useLoadPriority), queued at that priority. Unmounting drops a request that
+ * hasn't started and cancels one in flight.
+ */
 function useDecryptedThumbnail(
   attachment: Attachment,
   channelId: string,
+  priority: number | null,
 ): { blobUrl: string | null; error: boolean } {
   const [blobUrl, setBlobUrl] = useState<string | null>(null);
   const [error, setError] = useState(false);
@@ -62,17 +69,26 @@ function useDecryptedThumbnail(
     mountedRef.current = true;
     // Reset error on re-run (e.g., attachment updated with encryptedKey from gateway echo)
     setError(false);
-    if (!sessionOk || !isEncrypted(attachment) || !attachment.hasThumbnail)
+    if (
+      !sessionOk ||
+      priority === null ||
+      !isEncrypted(attachment) ||
+      !attachment.hasThumbnail
+    )
       return;
     // Skip if encryptedKey is missing — the gateway echo hasn't merged yet.
     // The effect will re-run once the attachment reference updates.
     if (attachment.encryptedKey.length === 0) return;
 
     let cancelled = false;
+    const controller = new AbortController();
     (async () => {
       let step = 'fetch';
       try {
-        const encThumb = await fetchEncryptedMedia(attachment.id, true);
+        const encThumb = await fetchEncryptedMedia(attachment.id, true, {
+          priority,
+          signal: controller.signal,
+        });
         if (cancelled) return;
         step = 'unwrap';
         const fileKey = await unwrapFileKey(channelId, attachment.encryptedKey);
@@ -90,6 +106,7 @@ function useDecryptedThumbnail(
         const url = acquireBlobURL(thumbKey, blob);
         if (mountedRef.current) setBlobUrl(url);
       } catch (err: unknown) {
+        if (cancelled) return; // unmounted: dropped or cancelled on purpose
         const e = err as { name?: string; message?: string };
         console.error(
           `[E2EE] Thumbnail ${step} failed for ${attachment.id}:`,
@@ -102,10 +119,11 @@ function useDecryptedThumbnail(
 
     return () => {
       cancelled = true;
+      controller.abort();
       mountedRef.current = false;
       releaseBlobURL(thumbKey);
     };
-  }, [attachment, channelId, thumbKey, sessionOk]);
+  }, [attachment, channelId, thumbKey, sessionOk, priority]);
 
   return { blobUrl, error };
 }
@@ -326,7 +344,13 @@ function EncryptedImageAttachment({
   channelId: string;
   cover?: boolean;
 }) {
-  const { blobUrl, error } = useDecryptedThumbnail(attachment, channelId);
+  const boxRef = useRef<HTMLButtonElement>(null);
+  const priority = useLoadPriority(boxRef);
+  const { blobUrl, error } = useDecryptedThumbnail(
+    attachment,
+    channelId,
+    priority,
+  );
   const openViewer = useImageViewerStore((s) => s.openViewer);
 
   // The container owns its size (the same box as the skeleton before the
@@ -334,6 +358,7 @@ function EncryptedImageAttachment({
   // adding or removing them never shifts the layout.
   return (
     <button
+      ref={boxRef}
       type="button"
       onClick={() =>
         indexInGroup >= 0 && openViewer(gallery, indexInGroup, channelId)
@@ -397,7 +422,13 @@ function EncryptedVideoAttachment({
   channelId: string;
   gallery: Attachment[];
 }) {
-  const { blobUrl: posterUrl } = useDecryptedThumbnail(attachment, channelId);
+  const posterRef = useRef<HTMLButtonElement>(null);
+  const priority = useLoadPriority(posterRef);
+  const { blobUrl: posterUrl } = useDecryptedThumbnail(
+    attachment,
+    channelId,
+    priority,
+  );
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(false);
@@ -466,6 +497,7 @@ function EncryptedVideoAttachment({
   return (
     <div className="relative">
       <button
+        ref={posterRef}
         type="button"
         onClick={handlePlay}
         disabled={loading}
