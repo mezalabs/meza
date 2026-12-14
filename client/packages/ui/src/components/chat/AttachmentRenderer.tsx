@@ -22,24 +22,17 @@ import { useImageViewerStore } from '../../stores/imageViewer.ts';
 import { isDangerousFile } from '../../utils/dangerousFiles.ts';
 import {
   attachmentPreviewPlan,
-  isPreviewable,
+  splitAttachmentsForDisplay,
 } from '../../utils/filePreview.ts';
+import { imageBoxStyle } from '../../utils/imageBox.ts';
 import { AttachmentMenu, InnerMenu } from './ContentMenus.tsx';
+import { ProgressiveImage } from './ProgressiveImage.tsx';
 
 function formatFileSize(bytes: bigint): string {
   const n = Number(bytes);
   if (n < 1024) return `${n} B`;
   if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
   return `${(n / (1024 * 1024)).toFixed(1)} MB`;
-}
-
-/** Convert raw bytes to a base64 data URI for inline display. */
-function microThumbDataURI(data: Uint8Array): string {
-  let binary = '';
-  for (let i = 0; i < data.length; i++) {
-    binary += String.fromCharCode(data[i]);
-  }
-  return `data:image/webp;base64,${btoa(binary)}`;
 }
 
 /** Check if an attachment is encrypted (has a wrapped file key). */
@@ -133,13 +126,8 @@ function ImageAttachment({
   channelId: string;
   cover?: boolean;
 }) {
-  const [thumbLoaded, setThumbLoaded] = useState(false);
-  const [thumbError, setThumbError] = useState(false);
   const thumbSrc = getMediaURL(attachment.id, attachment.hasThumbnail);
   const openViewer = useImageViewerStore((s) => s.openViewer);
-
-  const hasMicroThumb = attachment.microThumbnail.length > 0;
-  const hasAspectRatio = attachment.width > 0 && attachment.height > 0;
 
   return (
     <button
@@ -150,44 +138,17 @@ function ImageAttachment({
       className="cursor-pointer rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus relative overflow-hidden"
       aria-label={`View ${attachment.filename} in image viewer`}
       style={
-        hasAspectRatio && !cover
-          ? {
-              aspectRatio: `${attachment.width}/${attachment.height}`,
-              maxWidth: Math.min(400, attachment.width),
-              maxHeight: 300,
-            }
-          : cover
-            ? { width: '100%', height: '100%' }
-            : { maxWidth: 400, maxHeight: 300 }
+        cover
+          ? { width: '100%', height: '100%' }
+          : imageBoxStyle(attachment.width, attachment.height)
       }
     >
-      {/* Micro thumbnail placeholder (instant, blurred) — kept until real image loads */}
-      {hasMicroThumb && (
-        <img
-          src={microThumbDataURI(attachment.microThumbnail)}
-          alt=""
-          aria-hidden="true"
-          className={`absolute inset-0 w-full h-full object-cover blur-xl scale-110 rounded-md transition-opacity duration-300 ${
-            thumbLoaded || thumbError ? 'opacity-0' : 'opacity-100'
-          }`}
-        />
-      )}
-
-      {/* Display thumbnail (loaded from S3) */}
-      <img
+      <ProgressiveImage
         src={thumbSrc}
         alt={attachment.filename}
-        loading="lazy"
-        decoding="async"
-        className={`rounded-md transition-opacity duration-300 ${
-          cover
-            ? 'w-full h-full object-cover'
-            : 'max-w-full max-h-[300px] object-contain'
-        } ${thumbLoaded ? 'opacity-100' : hasMicroThumb ? 'opacity-0' : 'opacity-100'}`}
-        width={!cover && attachment.width ? attachment.width : undefined}
-        height={!cover && attachment.height ? attachment.height : undefined}
-        onLoad={() => setThumbLoaded(true)}
-        onError={() => setThumbError(true)}
+        microThumbnail={attachment.microThumbnail}
+        cover={cover}
+        lazy
       />
     </button>
   );
@@ -365,34 +326,12 @@ function EncryptedImageAttachment({
   channelId: string;
   cover?: boolean;
 }) {
-  const [thumbLoaded, setThumbLoaded] = useState(false);
   const { blobUrl, error } = useDecryptedThumbnail(attachment, channelId);
   const openViewer = useImageViewerStore((s) => s.openViewer);
 
-  const hasMicroThumb = attachment.microThumbnail.length > 0;
-  const hasAspectRatio = attachment.width > 0 && attachment.height > 0;
-
-  // Compute the display width that accounts for the maxHeight cap, so the
-  // container is exactly the size the image will render at — no excess space.
-  const containerStyle = (() => {
-    if (cover) return { width: '100%', height: '100%' };
-    if (!hasAspectRatio) return { maxWidth: 400, maxHeight: 300 };
-    const cappedW = Math.min(400, attachment.width);
-    const heightAtCappedW = (cappedW * attachment.height) / attachment.width;
-    const displayW =
-      heightAtCappedW > 300
-        ? Math.round((300 * attachment.width) / attachment.height)
-        : cappedW;
-    return {
-      aspectRatio: `${attachment.width}/${attachment.height}`,
-      width: displayW,
-      maxWidth: '100%',
-      maxHeight: 300,
-    };
-  })();
-
-  // Container owns its dimensions — children are all absolutely positioned
-  // so adding/removing them never causes layout shift.
+  // The container owns its size (the same box as the skeleton before the
+  // message decrypted); its children are all absolutely positioned, so
+  // adding or removing them never shifts the layout.
   return (
     <button
       type="button"
@@ -401,33 +340,20 @@ function EncryptedImageAttachment({
       }
       className="cursor-pointer rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus relative overflow-hidden"
       aria-label={`View ${attachment.filename} in image viewer`}
-      style={containerStyle}
+      style={
+        cover
+          ? { width: '100%', height: '100%' }
+          : imageBoxStyle(attachment.width, attachment.height)
+      }
     >
-      {/* Micro thumbnail — blurred preview, fades out when real image loads */}
-      {hasMicroThumb && (
-        <img
-          src={microThumbDataURI(attachment.microThumbnail)}
-          alt=""
-          aria-hidden="true"
-          className={`absolute inset-0 w-full h-full object-cover blur-xl scale-110 rounded-md transition-opacity duration-300 ${
-            thumbLoaded || error ? 'opacity-0' : 'opacity-100'
-          }`}
-        />
-      )}
+      <ProgressiveImage
+        src={blobUrl}
+        alt={attachment.filename}
+        microThumbnail={attachment.microThumbnail}
+        cover={cover}
+        failed={error}
+      />
 
-      {/* Decrypted thumbnail — absolute overlay, crossfades in */}
-      {blobUrl && (
-        <img
-          src={blobUrl}
-          alt={attachment.filename}
-          className={`absolute inset-0 w-full h-full rounded-md transition-opacity duration-300 ${
-            cover ? 'object-cover' : 'object-contain'
-          } ${thumbLoaded ? 'opacity-100' : hasMicroThumb ? 'opacity-0' : 'opacity-100'}`}
-          onLoad={() => setThumbLoaded(true)}
-        />
-      )}
-
-      {/* Error state */}
       {error && (
         <div className="absolute inset-0 flex items-center justify-center text-text-muted text-xs">
           Decrypt failed
@@ -537,41 +463,23 @@ function EncryptedVideoAttachment({
     );
   }
 
-  const hasMicroThumb = attachment.microThumbnail.length > 0;
-
   return (
     <div className="relative">
       <button
         type="button"
         onClick={handlePlay}
         disabled={loading}
-        className="relative cursor-pointer rounded-md overflow-hidden max-w-[400px] max-h-[300px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+        className="relative block cursor-pointer rounded-md overflow-hidden focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
         aria-label={`Play ${attachment.filename}`}
-        style={
-          attachment.width > 0 && attachment.height > 0
-            ? {
-                aspectRatio: `${attachment.width}/${attachment.height}`,
-                maxWidth: Math.min(400, attachment.width),
-              }
-            : { minWidth: 200, minHeight: 120 }
-        }
+        style={imageBoxStyle(attachment.width, attachment.height)}
       >
-        {/* Poster or micro-thumbnail */}
-        {posterUrl ? (
-          <img
-            src={posterUrl}
-            alt=""
-            className="w-full h-full object-cover rounded-md"
-          />
-        ) : hasMicroThumb ? (
-          <img
-            src={microThumbDataURI(attachment.microThumbnail)}
-            alt=""
-            className="w-full h-full object-cover blur-xl scale-110 rounded-md"
-          />
-        ) : (
-          <div className="w-full h-full bg-bg-elevated rounded-md" />
-        )}
+        {/* Poster, over the micro-thumbnail until it has loaded */}
+        <ProgressiveImage
+          src={posterUrl}
+          alt=""
+          microThumbnail={attachment.microThumbnail}
+          cover
+        />
 
         {/* Play button overlay */}
         <div className="absolute inset-0 flex items-center justify-center">
@@ -795,25 +703,11 @@ export function AttachmentRenderer({
 }) {
   // Images (with a thumbnail tile) are those shown as images: not, say, an
   // "image/png" named setup.exe, which gets a plain download card.
-  const { imageAttachments, nonImageAttachments, gallery } = useMemo(() => {
-    const images: Attachment[] = [];
-    const others: Attachment[] = [];
-    for (const a of attachments) {
-      const kind = attachmentPreviewPlan(a).kind;
-      if (
-        a.contentType.startsWith('image/') &&
-        (kind === 'image' || kind === 'svg')
-      )
-        images.push(a);
-      else others.push(a);
-    }
-    // The viewer's gallery follows the order on screen: images, then the rest.
-    return {
-      imageAttachments: images,
-      nonImageAttachments: others,
-      gallery: [...images, ...others].filter((a) => isPreviewable(a)),
-    };
-  }, [attachments]);
+  const {
+    images: imageAttachments,
+    others: nonImageAttachments,
+    gallery,
+  } = useMemo(() => splitAttachmentsForDisplay(attachments), [attachments]);
 
   if (attachments.length === 0) return null;
 
