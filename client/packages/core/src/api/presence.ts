@@ -3,6 +3,7 @@ import {
   PresenceService,
   PresenceStatus,
 } from '@meza/gen/meza/v1/presence_pb.ts';
+import { cachedFetch } from '../lib/cached-fetch.ts';
 import { usePresenceStore } from '../store/presence.ts';
 import { transport } from './client.ts';
 
@@ -35,7 +36,16 @@ export async function updatePresence(
   }
 }
 
-export async function getPresence(userId: string) {
+export async function getPresence(
+  userId: string,
+  opts?: { maxAgeMs?: number },
+) {
+  return cachedFetch(`presence:${userId}`, () => fetchPresence(userId), {
+    maxAgeMs: opts?.maxAgeMs,
+  });
+}
+
+async function fetchPresence(userId: string) {
   try {
     const res = await presenceClient.getPresence({ userId });
     usePresenceStore

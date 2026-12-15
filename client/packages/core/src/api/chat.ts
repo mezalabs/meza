@@ -29,6 +29,7 @@ import {
   setKeyRecipientGuard,
   wrapKeyForMembers,
 } from '../crypto/index.ts';
+import { CACHE_KEY, cachedFetch } from '../lib/cached-fetch.ts';
 import { useAuthStore } from '../store/auth.ts';
 import { useBlockStore } from '../store/blocks.ts';
 import { useChannelGroupStore } from '../store/channel-groups.ts';
@@ -302,6 +303,20 @@ export async function joinServer(inviteCode: string) {
 }
 
 export async function listMembers(
+  serverId: string,
+  opts?: { after?: string; limit?: number; maxAgeMs?: number },
+) {
+  // Only the first page is shared and reused; later pages always fetch.
+  if (opts?.after) return fetchMembers(serverId, opts);
+  const limit = opts?.limit ?? 200;
+  return cachedFetch(
+    `${CACHE_KEY.members}${serverId}:${limit}`,
+    () => fetchMembers(serverId, { limit }),
+    { maxAgeMs: opts?.maxAgeMs },
+  );
+}
+
+async function fetchMembers(
   serverId: string,
   opts?: { after?: string; limit?: number },
 ) {
@@ -624,7 +639,20 @@ export async function listBans(serverId: string) {
 
 // --- Role API ---
 
-export async function listRoles(serverId: string) {
+export async function listRoles(
+  serverId: string,
+  opts?: { maxAgeMs?: number },
+) {
+  return cachedFetch(
+    `${CACHE_KEY.roles}${serverId}`,
+    () => fetchRoles(serverId),
+    {
+      maxAgeMs: opts?.maxAgeMs,
+    },
+  );
+}
+
+async function fetchRoles(serverId: string) {
   const store = useRoleStore.getState();
   store.setLoading(true);
   store.setError(null);
@@ -1694,7 +1722,13 @@ export async function removeFriend(userId: string) {
   }
 }
 
-export async function listFriends() {
+export async function listFriends(opts?: { maxAgeMs?: number }) {
+  return cachedFetch(CACHE_KEY.friends, fetchFriends, {
+    maxAgeMs: opts?.maxAgeMs,
+  });
+}
+
+async function fetchFriends() {
   const store = useFriendStore.getState();
   try {
     const res = await chatClient.listFriends({});
@@ -1705,7 +1739,13 @@ export async function listFriends() {
   }
 }
 
-export async function listFriendRequests() {
+export async function listFriendRequests(opts?: { maxAgeMs?: number }) {
+  return cachedFetch(CACHE_KEY.friendRequests, fetchFriendRequests, {
+    maxAgeMs: opts?.maxAgeMs,
+  });
+}
+
+async function fetchFriendRequests() {
   const store = useFriendStore.getState();
   try {
     const res = await chatClient.listFriendRequests({});
@@ -1840,6 +1880,19 @@ export async function listPermissionOverrides(targetId: string) {
 }
 
 export async function getEffectivePermissions(
+  serverId: string,
+  channelId?: string,
+  userId?: string,
+  opts?: { maxAgeMs?: number },
+) {
+  return cachedFetch(
+    `${CACHE_KEY.permissions}${serverId}:${channelId ?? ''}:${userId ?? ''}`,
+    () => fetchEffectivePermissions(serverId, channelId, userId),
+    { maxAgeMs: opts?.maxAgeMs },
+  );
+}
+
+async function fetchEffectivePermissions(
   serverId: string,
   channelId?: string,
   userId?: string,

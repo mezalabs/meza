@@ -276,7 +276,8 @@ export function Sidebar({ style }: { style?: React.CSSProperties }) {
   // biome-ignore lint/correctness/useExhaustiveDependencies: reconnectCount is an intentional trigger to re-fetch after gateway reconnect
   useEffect(() => {
     if (!isAuthenticated || !showDMs) return;
-    listFriends().catch(() => {});
+    // Friend events keep the list current; a reconnect clears the cache.
+    listFriends({ maxAgeMs: 60_000 }).catch(() => {});
   }, [showDMs, isAuthenticated, reconnectCount]);
 
   // Fetch channels and channel groups when selected server changes (and on reconnect)
@@ -301,8 +302,9 @@ export function Sidebar({ style }: { style?: React.CSSProperties }) {
     // Skip for federated servers — data comes from spoke gateway events
     if (useFederationStore.getState().serverIndex[selectedServerId]) return;
 
-    const fetchPresence = () => {
-      listMembers(selectedServerId, { limit: 200 })
+    // On a server switch a recent member list is reused; the poll refetches.
+    const fetchPresence = (maxAgeMs = 0) => {
+      listMembers(selectedServerId, { limit: 200, maxAgeMs })
         .then((members) => {
           const userIds = members.map((m) => m.userId);
           if (userIds.length > 0) getBulkPresence(userIds).catch(() => {});
@@ -310,8 +312,8 @@ export function Sidebar({ style }: { style?: React.CSSProperties }) {
         .catch(() => {});
     };
 
-    fetchPresence();
-    presenceIntervalRef.current = setInterval(fetchPresence, 60_000);
+    fetchPresence(30_000);
+    presenceIntervalRef.current = setInterval(() => fetchPresence(), 60_000);
     return () => {
       if (presenceIntervalRef.current)
         clearInterval(presenceIntervalRef.current);

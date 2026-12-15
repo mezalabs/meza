@@ -136,29 +136,40 @@ function ProfileCardContent({
   // Track the userId that initiated the fetch so we can discard stale results.
   const fetchIdRef = useRef(0);
 
+  // Follow live profile changes (userUpdate events, the fetch below).
+  useEffect(() => {
+    if (cachedProfile) setProfile(cachedProfile);
+  }, [cachedProfile]);
+
+  // Runs per user opened, not per profile change: the profile it fetches
+  // lands in the store, and re-running on that would fetch everything again.
   useEffect(() => {
     const id = ++fetchIdRef.current;
+    const stored = useUsersStore.getState().profiles[userId];
 
     // If cached profile is fresh (<5min old), skip the network fetch.
     // With userUpdate events keeping profiles current during active sessions,
     // the TTL is a safety net for missed events (e.g., reconnection).
     const fresh = useUsersStore.getState().isProfileFresh(userId, 300_000);
     const profilePromise =
-      fresh && cachedProfile
-        ? Promise.resolve(cachedProfile)
-        : getProfile(userId);
+      fresh && stored ? Promise.resolve(stored) : getProfile(userId);
 
     if (!fresh) setLoading(true);
 
     const fetchMutual = !isOwnProfile && !isBlocked;
     Promise.all([
       profilePromise,
-      getPresence(userId).catch(() => {}),
+      // Reopening a card soon after reuses these instead of refetching.
+      getPresence(userId, { maxAgeMs: 30_000 }).catch(() => {}),
       fetchMutual
-        ? getUserVoiceActivity(userId).catch(() => [] as VoiceActivity[])
+        ? getUserVoiceActivity(userId, { maxAgeMs: 15_000 }).catch(
+            () => [] as VoiceActivity[],
+          )
         : ([] as VoiceActivity[]),
       fetchMutual
-        ? getMutualServers(userId).catch(() => [] as StoredServer[])
+        ? getMutualServers(userId, { maxAgeMs: 60_000 }).catch(
+            () => [] as StoredServer[],
+          )
         : ([] as StoredServer[]),
     ])
       .then(([p, , va, ms]) => {
@@ -179,7 +190,7 @@ function ProfileCardContent({
       // Bump the counter so any in-flight fetch is discarded on cleanup.
       fetchIdRef.current++;
     };
-  }, [userId, isOwnProfile, isBlocked, cachedProfile]);
+  }, [userId, isOwnProfile, isBlocked]);
 
   if (loading && !profile) {
     return <ProfileCardSkeleton />;

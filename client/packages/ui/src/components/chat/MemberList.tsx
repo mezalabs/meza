@@ -39,12 +39,10 @@ export function MemberList({ serverId }: MemberListProps) {
 
   useEffect(() => {
     if (!isAuthenticated || !serverId) return;
-    listMembers(serverId, { limit: 200 })
-      .then((result) => {
-        useMemberStore.getState().setMembers(serverId, result);
-      })
-      .catch(() => {});
-    listRoles(serverId).catch(() => {});
+    // Gateway events keep members and roles current; refetch only when the
+    // last fetch is old (or a reconnect cleared it).
+    listMembers(serverId, { limit: 200, maxAgeMs: 60_000 }).catch(() => {});
+    listRoles(serverId, { maxAgeMs: 60_000 }).catch(() => {});
   }, [serverId, isAuthenticated]);
 
   const groups = useMemo(() => {

@@ -78,7 +78,10 @@ export function useChannelPermission(
   useEffect(() => {
     if (!serverId || !currentUserId || isOwner) return;
     let live = true;
-    getEffectivePermissions(serverId, channelId)
+    // Reused for a minute; events that can change permissions drop it.
+    getEffectivePermissions(serverId, channelId, undefined, {
+      maxAgeMs: 60_000,
+    })
       .then((perms) => {
         if (live) setResolved({ key, value: hasPermission(perms, permission) });
       })

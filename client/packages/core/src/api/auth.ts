@@ -6,6 +6,11 @@ import { registerPublicKey } from '../crypto/credentials.ts';
 import { bootstrapSession, getIdentity } from '../crypto/session.ts';
 import { disconnect } from '../gateway/gateway.ts';
 import { disconnectAllSpokes } from '../gateway/spoke-gateway.ts';
+import {
+  CACHE_KEY,
+  cachedFetch,
+  clearCachedFetches,
+} from '../lib/cached-fetch.ts';
 import { detachSearchState, useSearchStore } from '../search/index.ts';
 import { useAudioSettingsStore } from '../store/audioSettings.ts';
 import {
@@ -282,20 +287,48 @@ export async function updateProfile(params: {
   }
 }
 
-export async function getProfile(userId: string): Promise<StoredUser> {
+/** GetProfile found no such user (webhook authors, deleted accounts). */
+export class ProfileNotFoundError extends Error {
+  constructor(options?: ErrorOptions) {
+    super('User not found', options);
+    this.name = 'ProfileNotFoundError';
+  }
+}
+
+/** How long a "no such user" answer is remembered. IDs don't come back. */
+const PROFILE_NOT_FOUND_MAX_AGE_MS = 10 * 60_000;
+
+/**
+ * Fetch a profile into the users store. Concurrent calls for one user share
+ * a request, and "not found" is remembered, so authors without a profile
+ * (webhooks) are not looked up again on every render or channel visit.
+ */
+export function getProfile(userId: string): Promise<StoredUser> {
+  return cachedFetch(
+    `${CACHE_KEY.profile}${userId}`,
+    () => fetchProfile(userId),
+    {
+      isNegative: (err) => err instanceof ProfileNotFoundError,
+      negativeMaxAgeMs: PROFILE_NOT_FOUND_MAX_AGE_MS,
+    },
+  );
+}
+
+async function fetchProfile(userId: string): Promise<StoredUser> {
   const owner = boundOwner();
   try {
     const res = await authClient.getProfile({ userId });
     if (!res.user) {
-      throw new Error('User not found');
+      throw new ProfileNotFoundError();
     }
     const profile = toStoredUser(res.user);
     assertAttached(owner);
     useUsersStore.getState().setProfile(userId, profile);
     return profile;
   } catch (err) {
+    if (err instanceof ProfileNotFoundError) throw err;
     if (err instanceof ConnectError && err.code === Code.NotFound) {
-      throw new Error('User not found');
+      throw new ProfileNotFoundError({ cause: err });
     }
     throw new Error(mapAuthError(err));
   }
@@ -444,6 +477,7 @@ useAuthStore.subscribe((state, previous) => {
   useVoiceStore.getState().disconnect();
   useVoiceParticipantsStore.getState().clearAll();
   useServerStore.getState().reset();
+  clearCachedFetches();
   useUsersStore.setState({ profiles: {}, profileFetchedAt: {} });
   useChannelStore.getState().reset();
   useChannelGroupStore.getState().reset();

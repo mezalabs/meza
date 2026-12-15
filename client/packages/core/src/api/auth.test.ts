@@ -1,6 +1,7 @@
 import { Code, ConnectError } from '@connectrpc/connect';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { initTestAuth } from '../auth/test-store.ts';
+import { clearCachedFetches } from '../lib/cached-fetch.ts';
 import { boundOwner, useAuthStore } from '../store/auth.ts';
 import { useChannelStore } from '../store/channels.ts';
 import { useMessageStore } from '../store/messages.ts';
@@ -17,6 +18,7 @@ const mockAuthClient: Record<string, ReturnType<typeof vi.fn>> = {
   login: vi.fn(),
   getSalt: vi.fn(),
   updateProfile: vi.fn(),
+  getProfile: vi.fn(),
 };
 
 vi.mock('@connectrpc/connect', async (importOriginal) => {
@@ -39,6 +41,7 @@ const mockStorage = new Map<string, string>();
 
 beforeEach(async () => {
   vi.clearAllMocks();
+  clearCachedFetches();
   mockStorage.clear();
   vi.stubGlobal('localStorage', {
     getItem: (key: string) => mockStorage.get(key) ?? null,
@@ -322,6 +325,30 @@ describe('logout', () => {
 // ---------------------------------------------------------------------------
 // Non-ConnectError maps to network error
 // ---------------------------------------------------------------------------
+describe('getProfile', () => {
+  it('remembers that a user does not exist', async () => {
+    const { getProfile, ProfileNotFoundError } = await import('./auth.ts');
+    mockAuthClient.getProfile.mockRejectedValue(
+      new ConnectError('no such user', Code.NotFound),
+    );
+    await expect(getProfile('webhook-1')).rejects.toBeInstanceOf(
+      ProfileNotFoundError,
+    );
+    await expect(getProfile('webhook-1')).rejects.toThrow('User not found');
+    expect(mockAuthClient.getProfile).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not remember other failures', async () => {
+    const { getProfile } = await import('./auth.ts');
+    mockAuthClient.getProfile.mockRejectedValue(
+      new ConnectError('down', Code.Unavailable),
+    );
+    await expect(getProfile('u1')).rejects.toThrow();
+    await expect(getProfile('u1')).rejects.toThrow();
+    expect(mockAuthClient.getProfile).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe('error mapping', () => {
   it('maps non-ConnectError to network error message', async () => {
     const { login } = await import('./auth.ts');
