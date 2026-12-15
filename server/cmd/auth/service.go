@@ -37,6 +37,7 @@ type authService struct {
 	registrationDisabled bool                // Spoke: block local user registration
 	redisClient          *redis.Client       // Optional Redis client for rate limiting
 	tokenBlocklist       *auth.TokenBlocklist // Optional blocklist for revoked devices
+	blockRetrier         *deviceBlockRetrier  // Blocks ended sessions' devices, retrying failures
 	nc                   *nats.Conn          // NATS connection for publishing recovery events
 	emailSender          email.Sender        // Email sender for OTP
 }
@@ -95,15 +96,14 @@ func verifyRecoveryVerifier(storedHash, submittedVerifier []byte) bool {
 
 // blockEndedDevices blocks devices whose sessions an account recovery ended,
 // so their access and media tokens stop working now rather than at expiry.
-// Best-effort, like Logout: the refresh tokens are already gone.
+// Like Logout, it doesn't fail the request: the refresh tokens are already
+// gone, and a block that fails is retried in the background.
 func (s *authService) blockEndedDevices(ctx context.Context, deviceIDs []string) {
-	if s.tokenBlocklist == nil {
+	if s.blockRetrier == nil {
 		return
 	}
 	for _, id := range deviceIDs {
-		if err := s.tokenBlocklist.BlockDevice(ctx, id, auth.RevocationTTL); err != nil {
-			slog.Error("recovery: block device", "err", err, "device", id)
-		}
+		s.blockRetrier.Block(ctx, id)
 	}
 }
 
@@ -280,12 +280,11 @@ func (s *authService) Logout(ctx context.Context, req *connect.Request[v1.Logout
 
 	// Block the device ID in the token blocklist (for as long as any token
 	// issued to it can be valid) so outstanding access and media tokens are
-	// immediately rejected.
-	if s.tokenBlocklist != nil {
-		if err := s.tokenBlocklist.BlockDevice(ctx, deviceID, auth.RevocationTTL); err != nil {
-			slog.Error("logout: block device", "err", err, "device", deviceID)
-			// Non-fatal: refresh tokens are already deleted, access tokens will expire naturally.
-		}
+	// immediately rejected. Logout must not fail for the user, so a block
+	// that fails is persisted and retried in the background until it
+	// succeeds or the tokens have expired.
+	if s.blockRetrier != nil {
+		s.blockRetrier.Block(ctx, deviceID)
 	}
 
 	slog.Info("user logged out", "user", userID, "device", deviceID)

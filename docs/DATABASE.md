@@ -22,6 +22,7 @@ The canonical schema lives in `server/migrations/`. Key tables:
 | `user_auth` | Argon2id auth hash, salt, encrypted key bundle, signing public key, recovery bundle |
 | `devices` | Per-device records with push notification credentials |
 | `refresh_tokens` | SHA-256 hashed refresh tokens with expiry |
+| `device_block_retries` | Device blocks that failed at logout or account recovery (Redis unreachable), retried by the auth service with backoff until they succeed or the device's tokens expire |
 | `servers` | Guilds/servers (name, icon, owner, onboarding settings) |
 | `channels` | Text, voice, DM, and group DM channels (with `dm_pair_key` deduplication) |
 | `members` | Server membership (user + server + nickname) |

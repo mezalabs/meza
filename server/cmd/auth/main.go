@@ -95,6 +95,8 @@ func main() {
 	defer rdb.Close()
 	svc.redisClient = rdb
 	svc.tokenBlocklist = auth.NewTokenBlocklist(rdb)
+	svc.blockRetrier = newDeviceBlockRetrier(svc.tokenBlocklist, store.NewDeviceBlockRetryStore(pool))
+	go svc.blockRetrier.Run(ctx, deviceBlockRetryInterval)
 
 	// Connect NATS for publishing device recovery events.
 	nc, err := bfnats.NewClient(cfg.NatsURL)

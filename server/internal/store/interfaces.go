@@ -391,6 +391,14 @@ type DeviceStorer interface {
 	PruneStaleWebDevices(ctx context.Context, olderThan time.Duration) (int64, error)
 }
 
+// DeviceBlockRetryStorer persists device blocks that failed, for retry.
+type DeviceBlockRetryStorer interface {
+	EnqueueDeviceBlock(ctx context.Context, deviceID string, until, nextAttempt time.Time) error
+	DueDeviceBlocks(ctx context.Context, now time.Time, limit int) ([]PendingDeviceBlock, error)
+	RescheduleDeviceBlock(ctx context.Context, deviceID string, attempts int, nextAttempt time.Time) error
+	DeleteDeviceBlock(ctx context.Context, deviceID string) error
+}
+
 // NotificationPreferenceStorer provides access to notification preference data in Postgres.
 type NotificationPreferenceStorer interface {
 	GetPreferences(ctx context.Context, userID string) ([]*models.NotificationPreference, error)
