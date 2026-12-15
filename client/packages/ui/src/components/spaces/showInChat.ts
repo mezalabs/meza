@@ -7,7 +7,7 @@ import { showChannelPane } from '../../stores/tiling.ts';
 
 /**
  * "Show in chat": bring up the channel and jump to the message a Space file
- * was posted in, the way search results do. The Space pane stays open.
+ * was posted in. The Space pane stays open.
  */
 export function showMessageInChat(
   channelId: string,

@@ -36,9 +36,6 @@ importers:
       '@radix-ui/react-hover-card':
         specifier: 1.2.1
         version: 1.2.1(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      flexsearch:
-        specifier: ^0.8.212
-        version: 0.8.212
     devDependencies:
       '@biomejs/biome':
         specifier: ^2.3.15
@@ -121,9 +118,6 @@ importers:
       emojibase-data:
         specifier: ^17.0.0
         version: 17.0.0(emojibase@17.0.0)
-      flexsearch:
-        specifier: ^0.8.0
-        version: 0.8.212
       hash-wasm:
         specifier: ^4.12.0
         version: 4.12.0
@@ -3352,9 +3346,6 @@ packages:
   flattie@1.1.1:
     resolution: {integrity: sha512-9UbaD6XdAL97+k/n+N7JwX46K/M6Zc6KcFYskrYL8wbBV/Uyk0CTAMY0VT+qiK5PM7AIc9aTWYtq65U7T+aCNQ==}
     engines: {node: '>=8'}
-
-  flexsearch@0.8.212:
-    resolution: {integrity: sha512-wSyJr1GUWoOOIISRu+X2IXiOcVfg9qqBRyCPRUdLMIGJqPzMo+jMRlvE83t14v1j0dRMEaBbER/adQjp6Du2pw==}
 
   fnv1a-64@0.1.2:
     resolution: {integrity: sha512-mJbcILTPybAR1jdOwt/lVv8N2cffeJFFP+gVbSAwLEx1ujXH27RpPd8Rokec/KX9c76UYIB6Co+H4lQzxPnJfA==}
@@ -8278,8 +8269,6 @@ snapshots:
       minimatch: 10.2.6
 
   flattie@1.1.1: {}
-
-  flexsearch@0.8.212: {}
 
   fnv1a-64@0.1.2: {}
 

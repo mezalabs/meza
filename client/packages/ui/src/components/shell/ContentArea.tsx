@@ -23,7 +23,6 @@ import {
   FolderOpenIcon,
   GearIcon,
   HashIcon,
-  MagnifyingGlassIcon,
   MonitorIcon,
   RocketIcon,
   SparkleIcon,
@@ -42,7 +41,6 @@ import {
 import { ChannelView } from '../chat/ChannelView.tsx';
 import { FriendsPane } from '../chat/FriendsPane.tsx';
 import { MessageRequestsPane } from '../chat/MessageRequestsPane.tsx';
-import { SearchPane } from '../chat/SearchPane.tsx';
 import { DMsHomePane } from '../dm/DMsHomePane.tsx';
 import { CreateServerWizard } from '../onboarding/CreateServerWizard.tsx';
 import { GetStartedView } from '../onboarding/GetStartedView.tsx';
@@ -133,8 +131,6 @@ function paneMeta(
         label: resolveDisplayName(content.userId),
       };
     }
-    case 'search':
-      return { label: content.query ?? 'Search' };
     case 'space': {
       for (const [serverId, channels] of Object.entries(channelsByServer)) {
         const match = channels.find((c) => c.id === content.channelId);
@@ -284,14 +280,6 @@ function renderPaneContent(
           paneId={opts.paneId}
         />
       );
-    case 'search':
-      return (
-        <SearchPane
-          initialQuery={content.query}
-          serverId={opts.serverId}
-          channelId={content.channelId}
-        />
-      );
     default:
       return null;
   }
@@ -326,8 +314,6 @@ function paneIcon(
       return <GearIcon {...sm} aria-hidden="true" />;
     case 'profile':
       return <UserIcon {...sm} aria-hidden="true" />;
-    case 'search':
-      return <MagnifyingGlassIcon {...sm} aria-hidden="true" />;
     case 'space':
       return <FolderOpenIcon {...sm} aria-hidden="true" />;
     case 'serverOnboarding':

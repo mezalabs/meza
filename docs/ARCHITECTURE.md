@@ -119,7 +119,6 @@ It supports text messaging, voice, and video — with end-to-end encryption by d
 - Channel members (add, remove, list per channel)
 - Friends and blocks (send/accept/decline requests, block/unblock users)
 - Server onboarding (rules acknowledgment, onboarding completion)
-- Message metadata search (direct ScyllaDB queries, channel-scoped: author, date, attachments, mentions)
 - Link preview embedding (via NATS embed worker)
 - Server templates (create server from template)
 - Persists messages to ScyllaDB

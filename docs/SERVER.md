@@ -203,16 +203,6 @@ granting everything, and an empty mask as granting nothing.
 
 ---
 
-## Search Security
-
-Search queries ScyllaDB metadata directly — no plaintext content (E2EE). Enforces:
-- Mandatory scoping by `channel_id`
-- Channel membership verification
-- Per-user rate limiting (5 req/10s) and global concurrency limits
-- Scan depth cap (10,000 rows) to prevent resource exhaustion
-
----
-
 ## Rate Limiting
 
 All services have per-IP rate limiting using in-memory token buckets:

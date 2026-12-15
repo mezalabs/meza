@@ -1,7 +1,6 @@
 import type { Attachment, MessageState } from '@meza/core';
 import {
   ackMessage,
-  backfillChannel,
   buildMessageContent,
   decryptAndUpdateMessages,
   decryptFetchedMessages,
@@ -474,9 +473,6 @@ export function ChannelView({
         if (ignore || !res?.messages.length) return;
         const ids = res.messages.map((m: { id: string }) => m.id);
         getReactions(channelId, ids).catch(() => {});
-        // Background-index historical messages for local search
-        backfillChannel(channelId).catch(() => {});
-
         // Decrypt historical messages (a no-op for plaintext ones). Copies
         // this device already decrypted were kept by the store.
         if (!ignore) await decryptFetchedMessages(channelId, res.messages);

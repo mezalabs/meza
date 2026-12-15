@@ -263,9 +263,6 @@ const (
 	// ChatServiceCreateServerFromTemplateProcedure is the fully-qualified name of the ChatService's
 	// CreateServerFromTemplate RPC.
 	ChatServiceCreateServerFromTemplateProcedure = "/meza.v1.ChatService/CreateServerFromTemplate"
-	// ChatServiceSearchMessagesProcedure is the fully-qualified name of the ChatService's
-	// SearchMessages RPC.
-	ChatServiceSearchMessagesProcedure = "/meza.v1.ChatService/SearchMessages"
 	// ChatServiceStreamEventsProcedure is the fully-qualified name of the ChatService's StreamEvents
 	// RPC.
 	ChatServiceStreamEventsProcedure = "/meza.v1.ChatService/StreamEvents"
@@ -443,7 +440,6 @@ type ChatServiceClient interface {
 	ListFriends(context.Context, *connect.Request[v1.ListFriendsRequest]) (*connect.Response[v1.ListFriendsResponse], error)
 	ListFriendRequests(context.Context, *connect.Request[v1.ListFriendRequestsRequest]) (*connect.Response[v1.ListFriendRequestsResponse], error)
 	CreateServerFromTemplate(context.Context, *connect.Request[v1.CreateServerFromTemplateRequest]) (*connect.Response[v1.CreateServerFromTemplateResponse], error)
-	SearchMessages(context.Context, *connect.Request[v1.SearchMessagesRequest]) (*connect.Response[v1.SearchMessagesResponse], error)
 	StreamEvents(context.Context, *connect.Request[v1.StreamEventsRequest]) (*connect.ServerStreamForClient[v1.Event], error)
 	GetMutualServers(context.Context, *connect.Request[v1.GetMutualServersRequest]) (*connect.Response[v1.GetMutualServersResponse], error)
 	GetMutualFriends(context.Context, *connect.Request[v1.GetMutualFriendsRequest]) (*connect.Response[v1.GetMutualFriendsResponse], error)
@@ -1019,12 +1015,6 @@ func NewChatServiceClient(httpClient connect.HTTPClient, baseURL string, opts ..
 			connect.WithSchema(chatServiceMethods.ByName("CreateServerFromTemplate")),
 			connect.WithClientOptions(opts...),
 		),
-		searchMessages: connect.NewClient[v1.SearchMessagesRequest, v1.SearchMessagesResponse](
-			httpClient,
-			baseURL+ChatServiceSearchMessagesProcedure,
-			connect.WithSchema(chatServiceMethods.ByName("SearchMessages")),
-			connect.WithClientOptions(opts...),
-		),
 		streamEvents: connect.NewClient[v1.StreamEventsRequest, v1.Event](
 			httpClient,
 			baseURL+ChatServiceStreamEventsProcedure,
@@ -1298,7 +1288,6 @@ type chatServiceClient struct {
 	listFriends               *connect.Client[v1.ListFriendsRequest, v1.ListFriendsResponse]
 	listFriendRequests        *connect.Client[v1.ListFriendRequestsRequest, v1.ListFriendRequestsResponse]
 	createServerFromTemplate  *connect.Client[v1.CreateServerFromTemplateRequest, v1.CreateServerFromTemplateResponse]
-	searchMessages            *connect.Client[v1.SearchMessagesRequest, v1.SearchMessagesResponse]
 	streamEvents              *connect.Client[v1.StreamEventsRequest, v1.Event]
 	getMutualServers          *connect.Client[v1.GetMutualServersRequest, v1.GetMutualServersResponse]
 	getMutualFriends          *connect.Client[v1.GetMutualFriendsRequest, v1.GetMutualFriendsResponse]
@@ -1771,11 +1760,6 @@ func (c *chatServiceClient) CreateServerFromTemplate(ctx context.Context, req *c
 	return c.createServerFromTemplate.CallUnary(ctx, req)
 }
 
-// SearchMessages calls meza.v1.ChatService.SearchMessages.
-func (c *chatServiceClient) SearchMessages(ctx context.Context, req *connect.Request[v1.SearchMessagesRequest]) (*connect.Response[v1.SearchMessagesResponse], error) {
-	return c.searchMessages.CallUnary(ctx, req)
-}
-
 // StreamEvents calls meza.v1.ChatService.StreamEvents.
 func (c *chatServiceClient) StreamEvents(ctx context.Context, req *connect.Request[v1.StreamEventsRequest]) (*connect.ServerStreamForClient[v1.Event], error) {
 	return c.streamEvents.CallServerStream(ctx, req)
@@ -2016,7 +2000,6 @@ type ChatServiceHandler interface {
 	ListFriends(context.Context, *connect.Request[v1.ListFriendsRequest]) (*connect.Response[v1.ListFriendsResponse], error)
 	ListFriendRequests(context.Context, *connect.Request[v1.ListFriendRequestsRequest]) (*connect.Response[v1.ListFriendRequestsResponse], error)
 	CreateServerFromTemplate(context.Context, *connect.Request[v1.CreateServerFromTemplateRequest]) (*connect.Response[v1.CreateServerFromTemplateResponse], error)
-	SearchMessages(context.Context, *connect.Request[v1.SearchMessagesRequest]) (*connect.Response[v1.SearchMessagesResponse], error)
 	StreamEvents(context.Context, *connect.Request[v1.StreamEventsRequest], *connect.ServerStream[v1.Event]) error
 	GetMutualServers(context.Context, *connect.Request[v1.GetMutualServersRequest]) (*connect.Response[v1.GetMutualServersResponse], error)
 	GetMutualFriends(context.Context, *connect.Request[v1.GetMutualFriendsRequest]) (*connect.Response[v1.GetMutualFriendsResponse], error)
@@ -2588,12 +2571,6 @@ func NewChatServiceHandler(svc ChatServiceHandler, opts ...connect.HandlerOption
 		connect.WithSchema(chatServiceMethods.ByName("CreateServerFromTemplate")),
 		connect.WithHandlerOptions(opts...),
 	)
-	chatServiceSearchMessagesHandler := connect.NewUnaryHandler(
-		ChatServiceSearchMessagesProcedure,
-		svc.SearchMessages,
-		connect.WithSchema(chatServiceMethods.ByName("SearchMessages")),
-		connect.WithHandlerOptions(opts...),
-	)
 	chatServiceStreamEventsHandler := connect.NewServerStreamHandler(
 		ChatServiceStreamEventsProcedure,
 		svc.StreamEvents,
@@ -2952,8 +2929,6 @@ func NewChatServiceHandler(svc ChatServiceHandler, opts ...connect.HandlerOption
 			chatServiceListFriendRequestsHandler.ServeHTTP(w, r)
 		case ChatServiceCreateServerFromTemplateProcedure:
 			chatServiceCreateServerFromTemplateHandler.ServeHTTP(w, r)
-		case ChatServiceSearchMessagesProcedure:
-			chatServiceSearchMessagesHandler.ServeHTTP(w, r)
 		case ChatServiceStreamEventsProcedure:
 			chatServiceStreamEventsHandler.ServeHTTP(w, r)
 		case ChatServiceGetMutualServersProcedure:
@@ -3373,10 +3348,6 @@ func (UnimplementedChatServiceHandler) ListFriendRequests(context.Context, *conn
 
 func (UnimplementedChatServiceHandler) CreateServerFromTemplate(context.Context, *connect.Request[v1.CreateServerFromTemplateRequest]) (*connect.Response[v1.CreateServerFromTemplateResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("meza.v1.ChatService.CreateServerFromTemplate is not implemented"))
-}
-
-func (UnimplementedChatServiceHandler) SearchMessages(context.Context, *connect.Request[v1.SearchMessagesRequest]) (*connect.Response[v1.SearchMessagesResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("meza.v1.ChatService.SearchMessages is not implemented"))
 }
 
 func (UnimplementedChatServiceHandler) StreamEvents(context.Context, *connect.Request[v1.StreamEventsRequest], *connect.ServerStream[v1.Event]) error {

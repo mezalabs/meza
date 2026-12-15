@@ -102,18 +102,12 @@ export function boundOwner() {
   if (!owner) throw new Error('Session unavailable. Reload to sign in.');
   return owner;
 }
-// The IDB auth transaction cannot include a FlexSearch database. New indexes
-// use an owner-specific name; erase only the retired owner's (and never reused
-// pre-upgrade) namespace. Lack of enumeration is not authority for a wildcard.
-async function eraseClosedIndexes(owner: string) {
+// Message search was removed. Delete any FlexSearch databases an earlier
+// version left on this device.
+async function eraseSearchIndexes() {
   try {
     for (const db of await indexedDB.databases()) {
-      if (
-        db.name &&
-        (db.name.startsWith(`flexsearch:meza-index-${owner}-`) ||
-          db.name.startsWith('flexsearch:meza-search-'))
-      )
-        indexedDB.deleteDatabase(db.name);
+      if (db.name?.startsWith('flexsearch:')) indexedDB.deleteDatabase(db.name);
     }
   } catch {
     /* enumeration unavailable on older webviews */
@@ -124,8 +118,6 @@ export function publishAuth(expected: string | null, snapshot: Snapshot) {
   if (state.owner !== expected) throw new Error('Session superseded');
   if (state.owner === snapshot.owner && state.revision >= snapshot.revision)
     return;
-  if (expected !== null && expected !== snapshot.owner)
-    void eraseClosedIndexes(expected);
   if (expected !== snapshot.owner && snapshot.status === 'active')
     useFederationStore.getState().restore(snapshot.directory ?? {});
   const active = snapshot.status === 'active' ? snapshot.tuple : null;
@@ -166,6 +158,7 @@ export function detachAuth(
 }
 export async function hydrateAuth() {
   if (useAuthStore.getState().hydrated) return;
+  void eraseSearchIndexes();
   const snapshot = await repository().restore();
   if (!useAuthStore.getState().hydrated) publishAuth(null, snapshot);
 }

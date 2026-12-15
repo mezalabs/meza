@@ -3,7 +3,6 @@ import { hideKeyboard, useChannelStore, useVoiceStore } from '@meza/core';
 import {
   ArrowLeftIcon,
   IconContext,
-  MagnifyingGlassIcon,
   PushPinIcon,
   UsersIcon,
 } from '@phosphor-icons/react';
@@ -22,7 +21,6 @@ import { FriendsPane } from '../chat/FriendsPane.tsx';
 import { ImageViewer } from '../chat/ImageViewer.tsx';
 import { MemberList } from '../chat/MemberList.tsx';
 import { MessageRequestsPane } from '../chat/MessageRequestsPane.tsx';
-import { SearchPane } from '../chat/SearchPane.tsx';
 import { CreateServerWizard } from '../onboarding/CreateServerWizard.tsx';
 import { GetStartedView } from '../onboarding/GetStartedView.tsx';
 import { ServerOnboardingView } from '../onboarding/ServerOnboardingView.tsx';
@@ -51,7 +49,7 @@ import { ToastContainer } from './ToastContainer.tsx';
  * - Base layer: Sidebar (server rail + channel list + footer)
  * - Slide-over layer: Channel/DM content (slides in from right)
  * - Voice fullscreen: Full-screen voice view
- * - Overlays: Member list, pinned messages, search, settings
+ * - Overlays: Member list, pinned messages, settings
  */
 export function MobileShell() {
   const mobileActiveChannel = useNavigationStore((s) => s.mobileActiveChannel);
@@ -152,7 +150,6 @@ export function MobileShell() {
                   showPins={showPins}
                   onTogglePins={() => setShowPins((p) => !p)}
                   onOpenMembers={() => openMobileOverlay('members')}
-                  onOpenSearch={() => openMobileOverlay('search')}
                   onOpenSpace={() => openMobileSpace()}
                 />
               )}
@@ -189,18 +186,6 @@ export function MobileShell() {
           title="Pinned Messages"
         >
           <MobileOverlayPlaceholder label="Pinned Messages" />
-        </MobileOverlay>
-
-        <MobileOverlay
-          open={mobileOverlay === 'search'}
-          onClose={closeMobileOverlay}
-          title="Search"
-        >
-          {mobileActiveChannel?.type === 'channel' ? (
-            <SearchPane channelId={mobileActiveChannel.channelId} />
-          ) : (
-            <SearchPane />
-          )}
         </MobileOverlay>
 
         <MobileOverlay
@@ -269,7 +254,6 @@ function MobileChannelContent({
   showPins,
   onTogglePins,
   onOpenMembers,
-  onOpenSearch,
   onOpenSpace,
 }: {
   content: PaneContent;
@@ -277,7 +261,6 @@ function MobileChannelContent({
   showPins: boolean;
   onTogglePins: () => void;
   onOpenMembers: () => void;
-  onOpenSearch: () => void;
   onOpenSpace: () => void;
 }) {
   const channelName = useContentLabel(content);
@@ -301,14 +284,6 @@ function MobileChannelContent({
         {/* Toolbar: only show for channel/dm types */}
         {(content.type === 'channel' || content.type === 'dm') && (
           <div className="flex items-center">
-            <button
-              type="button"
-              onClick={onOpenSearch}
-              className="p-2 text-text-muted hover:text-text transition-colors"
-              aria-label="Search"
-            >
-              <MagnifyingGlassIcon size={20} aria-hidden="true" />
-            </button>
             <button
               type="button"
               onClick={onTogglePins}
@@ -471,14 +446,6 @@ function renderMobileContent(
           initialFolderId={content.folderId}
         />
       );
-    case 'search':
-      return (
-        <SearchPane
-          initialQuery={content.query}
-          serverId={serverId}
-          channelId={content.channelId}
-        />
-      );
     default:
       return null;
   }
@@ -519,8 +486,6 @@ function useContentLabel(content: PaneContent): string {
       return 'Category Settings';
     case 'profile':
       return 'Profile';
-    case 'search':
-      return 'Search';
     case 'space':
       return 'Space';
     case 'serverOnboarding':

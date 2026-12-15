@@ -2,7 +2,7 @@
  * Journey 2: Communication
  *
  * Tests messaging features: send, edit, delete, reply, reactions,
- * pins, mentions, markdown, typing indicators, search, read state.
+ * pins, mentions, markdown, typing indicators, read state.
  *
  * Depends on the actors setup project (setup/actors.setup.ts: alice and bob registered, server + channels exist).
  */
@@ -279,28 +279,6 @@ test('Journey 2: Communication', async ({ browser }, testInfo) => {
       await bob.expectTypingIndicator(1_000);
     }).toPass({ intervals: [250], timeout: 10_000 });
     await alice.composer.fill('');
-  });
-
-  // ---- Chapter: Search ----
-  // Search is metadata-only (E2EE — no plaintext on server). Verify the
-  // search pane opens, accepts a query, and displays results or the empty state.
-  await chapter(alicePage, testInfo, 'Search', async () => {
-    // Desktop Chrome device in Playwright has a Linux user-agent, so mod+k
-    // resolves to Ctrl+K (not Cmd+K). Use Control explicitly.
-    await alicePage.keyboard.press('Control+k');
-    const searchInput = alicePage.getByPlaceholder(/search/i);
-    await expect(searchInput).toBeVisible();
-    await searchInput.fill('test');
-    await searchInput.press('Enter');
-
-    // With E2EE, results are decrypted client-side and show actual content.
-    // Verify either a result row (with #channel tag) appears or the empty state.
-    await expect(
-      alicePage
-        .getByText('#general')
-        .or(alicePage.getByText(/No results found/i))
-        .first(),
-    ).toBeVisible();
   });
 
   // ---- Chapter: Read State ----

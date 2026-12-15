@@ -22,7 +22,7 @@ For release maintainers: both architectures read `latest-mac.yml`. The installed
 The Meza client uses an **i3/sway-inspired tiling window manager** as its primary UI model.
 There is no router — the tiling system replaces traditional page navigation.
 
-**Core principle:** Every view is a pane. Chats, settings, profiles, search, voice — all render
+**Core principle:** Every view is a pane. Chats, settings, profiles, voice — all render
 as tiling panes that can be split horizontally/vertically, resized, focused, and closed.
 
 The canonical list of pane types lives in the `PaneContent` union in
@@ -35,7 +35,6 @@ The canonical list of pane types lives in the `PaneContent` union in
 - `settings` — User settings (with optional section)
 - `serverSettings` — Server-specific settings
 - `profile` — User profile view
-- `search` — Search interface
 - `serverOnboarding` — Server welcome/rules/onboarding flow
 - `getStarted` — New user get started view
 - `createServer` — Server creation wizard
@@ -68,8 +67,7 @@ client/
 │   │       ├── gateway/            # WebSocket gateway client (binary protobuf, auto-reconnect)
 │   │       ├── push/               # Web Push notification manager
 │   │       ├── store/              # Zustand state management (~26 stores)
-│   │       ├── tiling/             # i3-style tiling window manager
-│   │       └── search/             # Full-text search
+│   │       └── tiling/             # i3-style tiling window manager
 │   ├── ui/                         # React component library
 │   │   └── src/
 │   │       ├── components/         # chat/, lobby/, profile/, settings/, shell/, voice/, onboarding/

@@ -13,7 +13,9 @@
  * key held in sessionStorage encrypts (AES-256-GCM) the master key before
  * it is persisted to localStorage. An XSS attacker must access both storage
  * mechanisms to recover the master key; sessionStorage is cleared on tab
- * close, limiting the exposure window.
+ * close, limiting the exposure window. Electron and Capacitor keep it in
+ * localStorage too (see ephemeralStorage), so there the device's storage
+ * alone unwraps it.
  *
  * Cross-tab support: when a new tab opens (sessionStorage is empty), we use
  * the BroadcastChannel API to request the session key from an existing tab.

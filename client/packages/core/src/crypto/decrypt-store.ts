@@ -12,10 +12,6 @@
 
 import type { Attachment, Message } from '@meza/gen/meza/v1/models_pb.ts';
 import { getPublicKeys } from '../api/keys.ts';
-import {
-  indexIncomingMessage,
-  indexIncomingMessages,
-} from '../search/indexer.ts';
 import { useMessageStore } from '../store/messages.ts';
 import { fetchAndCacheChannelKeys, hasChannelKey } from './channel-keys.ts';
 import { decryptMessage, parseMessageContent } from './messages.ts';
@@ -68,8 +64,6 @@ export async function decryptAndUpdateMessage(
   if (!result) return false;
 
   useMessageStore.getState().updateMessage(channelId, result);
-  // Index the now-decrypted message for local search
-  indexIncomingMessage(channelId, result);
   return true;
 }
 
@@ -104,8 +98,6 @@ export async function decryptAndUpdateMessages(
   }
   if (results.length > 0) {
     useMessageStore.getState().bulkUpdateMessages(channelId, results);
-    // Index the now-decrypted messages for local search (batched)
-    indexIncomingMessages(channelId, results);
   }
   return results.length;
 }

@@ -19,7 +19,7 @@ interface MobileOverlayProps {
 /**
  * Generic full-screen overlay for mobile secondary panels.
  * Covers the entire viewport (including server rail).
- * Used for member list, pinned messages, search, and settings.
+ * Used for member list, pinned messages, and settings.
  *
  * Always rendered in the DOM with CSS transforms for slide animation
  * and swipe-back gesture support (matching MobileSlideOver pattern).
