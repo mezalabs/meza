@@ -28,7 +28,7 @@
     "immer": "^11.2.13",
     "livekit-client": "2.17.3",
     "lowlight": "3.3.0",
-    "nanoid": "^5.1.16",
+    "nanoid": "^6.0.2",
     "pdfjs-dist": "6.5.438",
     "prosemirror-autocomplete": "^0.4.3",
     "prosemirror-commands": "^1.7.2",
