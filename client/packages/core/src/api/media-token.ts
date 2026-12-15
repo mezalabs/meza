@@ -162,6 +162,7 @@ function renew(): void {
  * background when the token is missing or due.
  */
 export function getMediaToken(): string | null {
+  watchOwner();
   const now = Date.now();
   const usable = usableToken(now);
   if (!useAuthStore.getState().isAuthenticated) return null;
@@ -192,13 +193,22 @@ export function clearMediaToken(): void {
 
 // A different login (another account, or this one signed in again) in this
 // tab: drop what belongs to the previous one, including a fetch in flight.
-useAuthStore.subscribe((state, previous) => {
-  if (state.owner === previous.owner) return;
-  generation++;
-  inFlight = null;
-  lastFailure = 0;
-  lastRenewal = 0;
-  useMediaTokenStore.setState({ settled: false });
-  const stored = load();
-  if (stored && stored.owner !== state.owner) save(null);
-});
+// Subscribed on first use rather than at import, since this module is
+// imported (through media-url) by code whose tests mock the auth store; until
+// then there is no state to drop, and a stored token of another login is
+// never used (usableToken checks its owner).
+let watchingOwner = false;
+function watchOwner(): void {
+  if (watchingOwner) return;
+  watchingOwner = true;
+  useAuthStore.subscribe((state, previous) => {
+    if (state.owner === previous.owner) return;
+    generation++;
+    inFlight = null;
+    lastFailure = 0;
+    lastRenewal = 0;
+    useMediaTokenStore.setState({ settled: false });
+    const stored = load();
+    if (stored && stored.owner !== state.owner) save(null);
+  });
+}
