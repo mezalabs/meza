@@ -5,6 +5,8 @@ import { immer } from 'zustand/middleware/immer';
 export interface DMState {
   dmChannels: DMChannel[];
   messageRequests: DMChannel[];
+  /** The DM list has arrived at least once since sign-in. */
+  loaded: boolean;
   isLoading: boolean;
   error: string | null;
 }
@@ -29,12 +31,14 @@ export const useDMStore = create<DMState & DMActions>()(
   immer((set) => ({
     dmChannels: [],
     messageRequests: [],
+    loaded: false,
     isLoading: false,
     error: null,
 
     setDMChannels: (channels) => {
       set((state) => {
         state.dmChannels = channels;
+        state.loaded = true;
         state.isLoading = false;
       });
     },
@@ -145,6 +149,7 @@ export const useDMStore = create<DMState & DMActions>()(
       set((state) => {
         state.dmChannels = [];
         state.messageRequests = [];
+        state.loaded = false;
         state.isLoading = false;
         state.error = null;
       });

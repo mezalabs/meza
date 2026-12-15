@@ -139,9 +139,13 @@ const EMPTY_ARR: readonly never[] = [];
 export function Sidebar({ style }: { style?: React.CSSProperties }) {
   const isMobile = useMobile();
   const servers = useServerStore((s) => s.servers);
-  const serversLoading = useServerStore((s) => s.isLoading);
-  const channelsLoading = useChannelStore((s) => s.isLoading);
+  const serversLoaded = useServerStore((s) => s.loaded);
   const selectedServerId = useNavigationStore((s) => s.selectedServerId);
+  // Whether this server's channels have arrived at least once. Refetches
+  // keep showing the list already in the store rather than a placeholder.
+  const channelsLoaded = useChannelStore(
+    (s) => !!selectedServerId && selectedServerId in s.byServer,
+  );
   const isFederatedServer = useFederationStore(
     (s) => !!(selectedServerId && s.serverIndex[selectedServerId]),
   );
@@ -154,7 +158,7 @@ export function Sidebar({ style }: { style?: React.CSSProperties }) {
   const serverError = useServerStore((s) => s.error);
   const channelError = useChannelStore((s) => s.error);
   const dmChannels = useDMStore((s) => s.dmChannels);
-  const dmLoading = useDMStore((s) => s.isLoading);
+  const dmLoaded = useDMStore((s) => s.loaded);
   const dmError = useDMStore((s) => s.error);
   const pendingRequestCount = useDMStore((s) => s.messageRequests.length);
   const friendRequestCount = useFriendStore((s) => s.incomingRequests.length);
@@ -510,7 +514,7 @@ export function Sidebar({ style }: { style?: React.CSSProperties }) {
 
           <div className="h-2" />
 
-          {serversLoading ? (
+          {!serversLoaded && !serverError ? (
             <div className="text-sm text-text-subtle">Loading…</div>
           ) : null}
           {serverError && (
@@ -639,7 +643,7 @@ export function Sidebar({ style }: { style?: React.CSSProperties }) {
                 </button>
               )}
 
-              {dmLoading ? (
+              {!dmLoaded && !dmError ? (
                 <div className="px-2 py-1 text-sm text-text-subtle">
                   Loading…
                 </div>
@@ -784,7 +788,7 @@ export function Sidebar({ style }: { style?: React.CSSProperties }) {
                 </div>
               ) : (
                 <>
-                  {channelsLoading ? (
+                  {!channelsLoaded && !channelError ? (
                     <div className="px-2 py-1 text-sm text-text-subtle">
                       Loading…
                     </div>

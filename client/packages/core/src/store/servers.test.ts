@@ -17,6 +17,7 @@ const server2 = {
 beforeEach(() => {
   useServerStore.setState({
     servers: {},
+    loaded: false,
     isLoading: false,
     error: null,
   });
@@ -35,6 +36,14 @@ describe('server store', () => {
     expect(state.servers.s1).toEqual(server1);
     expect(state.servers.s2).toEqual(server2);
     expect(state.isLoading).toBe(false);
+  });
+
+  it('is loaded only once a list has arrived, even an empty one', () => {
+    expect(useServerStore.getState().loaded).toBe(false);
+    useServerStore.getState().setServers([]);
+    expect(useServerStore.getState().loaded).toBe(true);
+    useServerStore.getState().reset();
+    expect(useServerStore.getState().loaded).toBe(false);
   });
 
   it('setServers clears previous servers', () => {
