@@ -49,6 +49,7 @@ const {
   fetchAndCacheChannelKeys,
   flushChannelKeys,
   forgetChannelKeys,
+  forgetKeyRecipient,
   getCachedChannelIds,
   getChannelKey,
   getLatestKeyVersion,
@@ -293,6 +294,133 @@ describe('key recipient guard', () => {
     await redistributeChannelKeys([TEST_CH]);
     await distributeKeyToMember(TEST_CH, 'bob', bob.publicKey);
     expect(storeKeyEnvelopes).not.toHaveBeenCalled();
+  });
+});
+
+describe('redistribution on reconnect', () => {
+  const charlie = generateIdentityKeypair();
+  const page = (...ids: string[]) => {
+    const keys: Record<string, Uint8Array> = {
+      alice: alice.publicKey,
+      bob: bob.publicKey,
+      charlie: charlie.publicKey,
+    };
+    return {
+      members: ids.map((userId) => ({
+        userId,
+        signingPublicKey: keys[userId],
+      })),
+      nextCursor: '',
+    };
+  };
+  const stored = () =>
+    vi
+      .mocked(storeKeyEnvelopes)
+      .mock.calls.map((c) => c[2].map((e) => e.userId).sort());
+  const reconnect = () =>
+    redistributeChannelKeys([TEST_CH], { onlyNewRecipients: true });
+
+  beforeEach(() => {
+    vi.mocked(storeKeyEnvelopes).mockResolvedValue();
+    createChannelKey(TEST_CH);
+  });
+
+  it('wraps only for members who joined since the last distribution', async () => {
+    vi.mocked(listMembersWithViewChannel).mockResolvedValue(
+      page('alice', 'bob'),
+    );
+    await reconnect();
+    await reconnect();
+    vi.mocked(listMembersWithViewChannel).mockResolvedValue(
+      page('alice', 'bob', 'charlie'),
+    );
+    await reconnect();
+
+    expect(stored()).toEqual([['alice', 'bob'], ['charlie']]);
+  });
+
+  it('wraps again for a member whose signing key changed', async () => {
+    vi.mocked(listMembersWithViewChannel).mockResolvedValue(page('bob'));
+    await reconnect();
+    vi.mocked(listMembersWithViewChannel).mockResolvedValue({
+      members: [{ userId: 'bob', signingPublicKey: charlie.publicKey }],
+      nextCursor: '',
+    });
+    await reconnect();
+
+    expect(stored()).toEqual([['bob'], ['bob']]);
+  });
+
+  it('wraps for everyone after a new key version', async () => {
+    vi.mocked(listMembersWithViewChannel).mockResolvedValue(
+      page('alice', 'bob'),
+    );
+    await reconnect();
+    vi.mocked(rotateChannelKeyRpc).mockResolvedValue(2);
+    await rotateChannelKey(TEST_CH, new Map(), 1);
+    expect(getLatestKeyVersion(TEST_CH)).toBe(2);
+    await reconnect();
+
+    expect(stored()).toEqual([
+      ['alice', 'bob'],
+      ['alice', 'bob'],
+    ]);
+  });
+
+  it('wraps again for a member who left and came back', async () => {
+    vi.mocked(listMembersWithViewChannel).mockResolvedValue(
+      page('alice', 'bob'),
+    );
+    await reconnect();
+    // Left while we were offline: not listed on the next reconnect.
+    vi.mocked(listMembersWithViewChannel).mockResolvedValue(page('alice'));
+    await reconnect();
+    vi.mocked(listMembersWithViewChannel).mockResolvedValue(
+      page('alice', 'bob'),
+    );
+    await reconnect();
+
+    expect(stored()).toEqual([['alice', 'bob'], ['bob']]);
+  });
+
+  it('wraps again for a member the gateway reported removed', async () => {
+    vi.mocked(listMembersWithViewChannel).mockResolvedValue(
+      page('alice', 'bob'),
+    );
+    await reconnect();
+    forgetKeyRecipient('bob', TEST_CH);
+    await reconnect();
+    forgetKeyRecipient('alice');
+    await reconnect();
+
+    expect(stored()).toEqual([['alice', 'bob'], ['bob'], ['alice']]);
+  });
+
+  it('does not record a member whose envelope failed to store', async () => {
+    vi.mocked(listMembersWithViewChannel).mockResolvedValue(
+      page('alice', 'bob'),
+    );
+    vi.mocked(storeKeyEnvelopes).mockRejectedValueOnce(new Error('503'));
+    await reconnect();
+    await reconnect();
+
+    expect(stored()).toEqual([
+      ['alice', 'bob'],
+      ['alice', 'bob'],
+    ]);
+  });
+
+  it('a permission-change redistribution still wraps for everyone', async () => {
+    vi.mocked(listMembersWithViewChannel).mockResolvedValue(
+      page('alice', 'bob'),
+    );
+    await reconnect();
+    await redistributeChannelKeys([TEST_CH]);
+
+    expect(stored()).toEqual([
+      ['alice', 'bob'],
+      ['alice', 'bob'],
+    ]);
   });
 });
 

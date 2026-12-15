@@ -49,6 +49,7 @@ vi.mock('../api/presence.ts', () => ({
 // Channel-key side effects, observed rather than run (no identity here).
 const keyMocks = vi.hoisted(() => ({
   forgetChannelKeys: vi.fn(),
+  forgetKeyRecipient: vi.fn(),
   redistributeChannelKeys: vi.fn().mockResolvedValue(undefined),
   prefetchChannelKeys: vi.fn().mockResolvedValue(undefined),
   getCachedChannelIds: vi.fn((): string[] => []),
@@ -1272,6 +1273,42 @@ describe('gateway', () => {
       expect(keyMocks.forgetChannelKeys).toHaveBeenCalledWith(['c1', 'c2']);
     });
 
+    it('memberRemove of someone else forgets the keys we gave them', async () => {
+      useAuthStore.setState({ user: ME_USER });
+      const sock = await connectAndOpen();
+
+      deliverEnvelope(
+        sock,
+        GatewayOpCode.GATEWAY_OP_EVENT,
+        toBinary(
+          EventSchema,
+          create(EventSchema, {
+            payload: {
+              case: 'memberRemove',
+              value: { serverId: 's1', userId: 'bob' } as never,
+            },
+          }),
+        ),
+      );
+      deliverEnvelope(
+        sock,
+        GatewayOpCode.GATEWAY_OP_EVENT,
+        toBinary(
+          EventSchema,
+          create(EventSchema, {
+            payload: {
+              case: 'channelMemberRemove',
+              value: { serverId: 's1', channelId: 'c1', userId: 'carol' },
+            },
+          }),
+        ),
+      );
+
+      expect(keyMocks.forgetKeyRecipient).toHaveBeenCalledWith('bob');
+      expect(keyMocks.forgetKeyRecipient).toHaveBeenCalledWith('carol', 'c1');
+      expect(keyMocks.forgetChannelKeys).not.toHaveBeenCalled();
+    });
+
     it('READY redistributes keys only for channels it still lists', async () => {
       // Clear the module's redistribution cooldown from earlier tests.
       vi.setSystemTime(Date.now() + 60_000);
@@ -1287,7 +1324,9 @@ describe('gateway', () => {
         ),
       );
 
-      expect(keyMocks.redistributeChannelKeys).toHaveBeenCalledWith(['kept']);
+      expect(keyMocks.redistributeChannelKeys).toHaveBeenCalledWith(['kept'], {
+        onlyNewRecipients: true,
+      });
     });
 
     it('channelDelete disconnects voice if active channel', async () => {
@@ -1566,6 +1605,8 @@ describe('gateway', () => {
 
     it('coalesces a burst of rapid reconnects into a single refetch bump', async () => {
       useAuthStore.setState({ accessToken: 'tok' });
+      const { listUserEmojis } = await import('../api/chat.ts');
+      const emojiFetches = () => vi.mocked(listUserEmojis).mock.calls.length;
 
       let sock = await connectAndOpen();
       deliverReady(sock); // cold connect — sets the "connected before" flag
@@ -1578,15 +1619,17 @@ describe('gateway', () => {
       await openSocket(sock);
       deliverReady(sock);
       expect(useGatewayStore.getState().reconnectCount).toBe(before + 1);
+      const fetchesAfterBump = emojiFetches();
 
       // A second reconnect inside the cooldown window does NOT bump again —
-      // a flapping socket collapses into one refetch.
+      // a flapping socket collapses into one refetch, emoji catch-up included.
       sock.onclose?.();
       await vi.advanceTimersByTimeAsync(1000); // < RECONNECT_REFETCH_COOLDOWN_MS since the bump
       sock = latestSocket();
       await openSocket(sock);
       deliverReady(sock);
       expect(useGatewayStore.getState().reconnectCount).toBe(before + 1);
+      expect(emojiFetches()).toBe(fetchesAfterBump);
 
       // Once the cooldown elapses, a later reconnect bumps again.
       sock.onclose?.();
@@ -1595,6 +1638,7 @@ describe('gateway', () => {
       await openSocket(sock);
       deliverReady(sock);
       expect(useGatewayStore.getState().reconnectCount).toBe(before + 2);
+      expect(emojiFetches()).toBe(fetchesAfterBump + 1);
     });
   });
 

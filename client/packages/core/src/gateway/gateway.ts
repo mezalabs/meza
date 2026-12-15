@@ -29,6 +29,7 @@ import {
   distributeKeyToMember,
   fetchAndCacheChannelKeys,
   forgetChannelKeys,
+  forgetKeyRecipient,
   getCachedChannelIds,
   hasChannelKey,
   prefetchChannelKeys,
@@ -622,19 +623,27 @@ function dispatch(op: GatewayOpCode, payload: Uint8Array) {
         useNotificationPrefsStore
           .getState()
           .setMyRoles(readyData.member_roles ?? {});
-        // Preferences can change on another device while this one is
-        // offline; refetch on every (re)connect. Best-effort: until it
-        // lands, defaults (or the last copy) apply.
-        loadNotificationPreferences().catch((err) =>
-          console.warn('[Gateway] notification preferences fetch failed:', err),
-        );
-        if (
-          hasConnectedBefore &&
-          Date.now() - lastReconnectRefetch > RECONNECT_REFETCH_COOLDOWN_MS
-        ) {
+        // Catch up on what may have changed while disconnected: on the
+        // first connect, and on a reconnect at most once per
+        // RECONNECT_REFETCH_COOLDOWN_MS, so a flapping socket collapses
+        // into one refetch instead of one per reconnect.
+        const firstConnect = !hasConnectedBefore;
+        const catchUp =
+          firstConnect ||
+          Date.now() - lastReconnectRefetch > RECONNECT_REFETCH_COOLDOWN_MS;
+        if (catchUp) {
+          // Preferences can change on another device while this one is
+          // offline. Best-effort: until it lands, defaults (or the last
+          // copy) apply.
+          loadNotificationPreferences().catch((err) =>
+            console.warn(
+              '[Gateway] notification preferences fetch failed:',
+              err,
+            ),
+          );
+        }
+        if (catchUp && !firstConnect) {
           // Reconnect: bump counter so UI re-fetches, reset ephemeral stores.
-          // Throttled (see RECONNECT_REFETCH_COOLDOWN_MS) so a flapping socket
-          // collapses into one refetch instead of one per reconnect.
           lastReconnectRefetch = Date.now();
           // Events may have been missed: no cached read is trusted.
           clearCachedFetches();
@@ -647,7 +656,9 @@ function dispatch(op: GatewayOpCode, payload: Uint8Array) {
         // E2EE: redistribute cached channel keys to all members.
         // Covers both initial connection (Bob opens a fresh tab while
         // Charlie is waiting for keys) and reconnects (missed memberJoin).
-        // Cooldown prevents flooding on flapping connections.
+        // Cooldown prevents flooding on flapping connections, and members
+        // this session already stored the key for are skipped, so a
+        // reconnect wraps only for those who joined meanwhile.
         // UPSERT semantics make duplicates safe. Only channels READY still
         // lists as ours: a key cached for one we have left (removed while
         // offline) would be refused.
@@ -661,7 +672,9 @@ function dispatch(op: GatewayOpCode, payload: Uint8Array) {
           );
           if (channelIds.length > 0) {
             lastRedistributeTime = Date.now();
-            redistributeChannelKeys(channelIds).catch((err) =>
+            redistributeChannelKeys(channelIds, {
+              onlyNewRecipients: true,
+            }).catch((err) =>
               console.error(
                 '[E2EE] key redistribution on connect failed:',
                 err,
@@ -706,11 +719,13 @@ function dispatch(op: GatewayOpCode, payload: Uint8Array) {
         // Catch up on any emoji changes missed during disconnection.
         // On first connect the UI components also trigger fetches, but
         // the dedup logic in chat.ts collapses duplicate in-flight requests.
-        const serverIds = Object.keys(useServerStore.getState().servers);
-        for (const sid of serverIds) {
-          listEmojis(sid).catch(() => {});
+        if (catchUp) {
+          const serverIds = Object.keys(useServerStore.getState().servers);
+          for (const sid of serverIds) {
+            listEmojis(sid).catch(() => {});
+          }
+          listUserEmojis().catch(() => {});
         }
-        listUserEmojis().catch(() => {});
       } catch (err) {
         console.error(
           '[Gateway] READY payload parse failed, reconnecting:',
@@ -982,6 +997,8 @@ function dispatch(op: GatewayOpCode, payload: Uint8Array) {
       } else if (event.payload.case === 'memberRemove' && event.payload.value) {
         const { serverId, userId } = event.payload.value;
         useMemberStore.getState().removeMember(serverId, userId);
+        // Leaving a server deletes the user's envelopes for its channels.
+        forgetKeyRecipient(userId);
         // If the removed user is us, clean up all server-related state.
         if (userId === currentUserId) forgetServer(serverId);
       } else if (event.payload.case === 'roleCreate' && event.payload.value) {
@@ -1098,6 +1115,8 @@ function dispatch(op: GatewayOpCode, payload: Uint8Array) {
             fetchDMChannels().catch(() => {});
           }
         }
+        // The server deleted their envelope for this channel.
+        if (removeChId) forgetKeyRecipient(userId, removeChId);
         // We were removed: clean up the typing throttle and drop the
         // channel's key, so it is neither used nor redistributed (the
         // server would refuse) on a later connect.
