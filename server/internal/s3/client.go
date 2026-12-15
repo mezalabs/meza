@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/minio/minio-go/v7"
@@ -22,7 +23,25 @@ type Client struct {
 	accessKey string
 	secretKey string
 	region    string
+
+	// Presigned GET URLs already handed out, reused while at least half of
+	// their lifetime is left. The signature covers the signing time, so a
+	// fresh one per request gives every request a new URL and the browser
+	// cache never matches.
+	presignMu sync.Mutex
+	presigned map[string]presignedURL
+	now       func() time.Time
 }
+
+type presignedURL struct {
+	url        string
+	issued     time.Time
+	validUntil time.Time
+}
+
+// presignCacheMax bounds the reuse cache; past it, expired entries are
+// swept, and if that is not enough the cache starts over.
+const presignCacheMax = 20000
 
 // NewClient creates a new S3 client using the given endpoint and credentials.
 // The endpoint can be a bare host:port (e.g. "localhost:9000") or a URL
@@ -132,7 +151,66 @@ func (c *Client) GeneratePresignedPUT(ctx context.Context, objectKey, contentTyp
 // object. When inline is true, the Content-Disposition header is set to "inline"
 // (suitable for images/videos rendered in <img>/<video> tags). When false, it is
 // set to "attachment" which forces a download (safer for PDFs, ZIPs, etc.).
+//
+// See PresignedGET for when the same URL is returned again.
 func (c *Client) GeneratePresignedGET(ctx context.Context, objectKey, filename string, expiry time.Duration, inline bool) (string, error) {
+	u, _, err := c.PresignedGET(ctx, objectKey, filename, expiry, inline)
+	return u, err
+}
+
+// PresignedGET is GeneratePresignedGET that also reports until when the URL
+// is valid. A URL issued for the same object, filename, disposition and
+// expiry is returned again while at least half its lifetime is left, so
+// repeat requests get the same URL and the browser can serve the object
+// from its cache. No URL is ever valid longer than expiry after it was
+// issued. Callers must check access before calling: the cache does not.
+//
+// The response asks the client to cache the object for as long as the URL
+// lives ("private": the URL is a bearer credential, so not shared caches).
+func (c *Client) PresignedGET(ctx context.Context, objectKey, filename string, expiry time.Duration, inline bool) (string, time.Time, error) {
+	key := fmt.Sprintf("%s\x00%s\x00%t\x00%d", objectKey, filename, inline, expiry)
+	now := c.clock()
+
+	c.presignMu.Lock()
+	if p, ok := c.presigned[key]; ok && now.Before(p.issued.Add(expiry/2)) {
+		c.presignMu.Unlock()
+		return p.url, p.validUntil, nil
+	}
+	c.presignMu.Unlock()
+
+	u, err := c.presignGET(ctx, objectKey, filename, expiry, inline)
+	if err != nil {
+		return "", time.Time{}, err
+	}
+	p := presignedURL{url: u, issued: now, validUntil: now.Add(expiry)}
+
+	c.presignMu.Lock()
+	defer c.presignMu.Unlock()
+	if c.presigned == nil {
+		c.presigned = make(map[string]presignedURL)
+	}
+	if len(c.presigned) >= presignCacheMax {
+		for k, v := range c.presigned {
+			if !now.Before(v.issued.Add(expiry / 2)) {
+				delete(c.presigned, k)
+			}
+		}
+		if len(c.presigned) >= presignCacheMax {
+			clear(c.presigned)
+		}
+	}
+	c.presigned[key] = p
+	return p.url, p.validUntil, nil
+}
+
+func (c *Client) clock() time.Time {
+	if c.now != nil {
+		return c.now()
+	}
+	return time.Now()
+}
+
+func (c *Client) presignGET(ctx context.Context, objectKey, filename string, expiry time.Duration, inline bool) (string, error) {
 	reqParams := make(url.Values)
 	// Sanitize filename for Content-Disposition: strip quotes and backslashes to
 	// prevent header injection.
@@ -143,6 +221,7 @@ func (c *Client) GeneratePresignedGET(ctx context.Context, objectKey, filename s
 	}
 	reqParams.Set("response-content-disposition", fmt.Sprintf(`%s; filename="%s"`, disposition, safe))
 	reqParams.Set("response-content-type-options", "nosniff")
+	reqParams.Set("response-cache-control", fmt.Sprintf("private, max-age=%d", int(expiry.Seconds())))
 
 	u, err := c.client.PresignedGetObject(ctx, c.bucket, objectKey, expiry, reqParams)
 	if err != nil {
@@ -224,4 +303,3 @@ func (c *Client) DeleteObject(ctx context.Context, objectKey string) error {
 
 	return nil
 }
-
