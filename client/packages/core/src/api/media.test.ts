@@ -32,8 +32,11 @@ vi.mock('./media-queue.ts', async (importOriginal) => ({
     mockEnqueueMedia(fn, opts),
 }));
 
-beforeEach(() => {
+beforeEach(async () => {
   vi.clearAllMocks();
+  // Download URLs are remembered for reuse; each test starts without any.
+  const { clearDownloadURLs } = await import('./media.ts');
+  clearDownloadURLs();
 });
 
 // ---------------------------------------------------------------------------
@@ -82,6 +85,28 @@ describe('completeUpload', () => {
 // getDownloadURL
 // ---------------------------------------------------------------------------
 describe('getDownloadURL', () => {
+  it('reuses a URL it was given for the same object and variant', async () => {
+    const { getDownloadURL } = await import('./media.ts');
+    mockMediaClient.getDownloadURL
+      .mockResolvedValueOnce({ url: '/full-1' })
+      .mockResolvedValueOnce({ url: '/thumb-1' });
+    const a = await getDownloadURL('att1');
+    const b = await getDownloadURL('att1');
+    const t = await getDownloadURL('att1', true);
+    expect(a).toBe(b);
+    expect(t).not.toBe(a);
+    expect(mockMediaClient.getDownloadURL).toHaveBeenCalledTimes(2);
+  });
+
+  it('forgets URLs on clearDownloadURLs', async () => {
+    const { getDownloadURL, clearDownloadURLs } = await import('./media.ts');
+    mockMediaClient.getDownloadURL.mockResolvedValue({ url: '/full' });
+    await getDownloadURL('att1');
+    clearDownloadURLs();
+    await getDownloadURL('att1');
+    expect(mockMediaClient.getDownloadURL).toHaveBeenCalledTimes(2);
+  });
+
   it('returns the URL', async () => {
     const { getDownloadURL } = await import('./media.ts');
     mockMediaClient.getDownloadURL.mockResolvedValue({

@@ -1,8 +1,11 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   acquireBlobURL,
+  acquireCachedBlobURL,
+  peekBlobURL,
   releaseAllBlobURLs,
   releaseBlobURL,
+  setBlobRetainLimit,
 } from './blob-urls.ts';
 
 // Spy on URL.createObjectURL and URL.revokeObjectURL
@@ -11,6 +14,7 @@ const revokeSpy = vi.spyOn(URL, 'revokeObjectURL');
 
 afterEach(() => {
   releaseAllBlobURLs();
+  setBlobRetainLimit(64 * 1024 * 1024);
   vi.clearAllMocks();
 });
 
@@ -36,6 +40,9 @@ describe('acquireBlobURL', () => {
 });
 
 describe('releaseBlobURL', () => {
+  // Nothing unheld is retained (as on mobile): the last release revokes.
+  beforeEach(() => setBlobRetainLimit(0));
+
   it('revokes when refcount reaches zero', () => {
     const blob = new Blob(['test']);
     createSpy.mockReturnValue('blob:test-url');
@@ -101,5 +108,60 @@ describe('releaseAllBlobURLs', () => {
     const url = acquireBlobURL('key-1', blob);
     expect(url).toBe('blob:new');
     expect(createSpy).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('retaining released blobs', () => {
+  beforeEach(() => {
+    let n = 0;
+    createSpy.mockImplementation(() => `blob:url-${++n}`);
+    setBlobRetainLimit(10);
+  });
+
+  it('keeps a released blob for the next acquire, without a new URL', () => {
+    const url = acquireBlobURL('k', new Blob(['12345']));
+    releaseBlobURL('k');
+    expect(revokeSpy).not.toHaveBeenCalled();
+    expect(peekBlobURL('k')).toBe(url);
+    expect(acquireCachedBlobURL('k')).toBe(url);
+    expect(createSpy).toHaveBeenCalledOnce();
+  });
+
+  it('returns null for keys it does not have', () => {
+    expect(acquireCachedBlobURL('missing')).toBeNull();
+    expect(peekBlobURL('missing')).toBeNull();
+  });
+
+  it('evicts the least recently used unheld blobs past the limit', () => {
+    const a = acquireBlobURL('a', new Blob(['12345'])); // 5 bytes
+    const b = acquireBlobURL('b', new Blob(['12345']));
+    const c = acquireBlobURL('c', new Blob(['12345']));
+    releaseBlobURL('a');
+    releaseBlobURL('b');
+    expect(revokeSpy).not.toHaveBeenCalled(); // 10 bytes unheld: at the limit
+    acquireCachedBlobURL('a'); // touch a, then let it go again
+    releaseBlobURL('a');
+    releaseBlobURL('c'); // 15 bytes: the oldest unheld (b) goes
+    expect(revokeSpy).toHaveBeenCalledWith(b);
+    expect(revokeSpy).not.toHaveBeenCalledWith(a);
+    expect(revokeSpy).not.toHaveBeenCalledWith(c);
+  });
+
+  it('never evicts a blob someone holds', () => {
+    const held = acquireBlobURL('held', new Blob(['123456789012']));
+    acquireBlobURL('x', new Blob(['12345']));
+    releaseBlobURL('x');
+    setBlobRetainLimit(0);
+    expect(revokeSpy).not.toHaveBeenCalledWith(held);
+    expect(peekBlobURL('held')).toBe(held);
+  });
+
+  it('ignores a release with no reference left', () => {
+    const url = acquireBlobURL('k', new Blob(['1']));
+    releaseBlobURL('k');
+    releaseBlobURL('k'); // an extra release from a component that never held it
+    const again = acquireCachedBlobURL('k');
+    expect(again).toBe(url);
+    expect(revokeSpy).not.toHaveBeenCalled();
   });
 });

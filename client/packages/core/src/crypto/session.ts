@@ -26,6 +26,7 @@
  * origin, which could also read sessionStorage directly.
  */
 
+import { clearDownloadURLs } from '../api/media.ts';
 import { prepareMaterial } from '../auth/login-material.ts';
 import {
   assertAttached,
@@ -34,6 +35,7 @@ import {
   repository,
 } from '../store/auth.ts';
 import { isCapacitor, isElectron } from '../utils/platform.ts';
+import { releaseAllBlobURLs } from './blob-urls.ts';
 import {
   clearChannelKeyCache,
   initChannelKeys,
@@ -565,6 +567,9 @@ export async function teardownSession(broadcast = true): Promise<void> {
   }
   clearChannelKeyCache();
   clearAesKeyCache();
+  // Decrypted media and the URLs that fetch it don't outlive the session.
+  releaseAllBlobURLs();
+  clearDownloadURLs();
   stopSessionKeyResponder();
   identity = null;
   sessionReady = false;
