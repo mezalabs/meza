@@ -205,6 +205,10 @@ export {
   prefetchMediaToken,
   useMediaTokenStore,
 } from './api/media-token.ts';
+export {
+  loadNewerMessages,
+  loadOlderMessages,
+} from './api/message-history.ts';
 // API — notification
 export {
   getNotificationPreferences,
@@ -540,7 +544,11 @@ export {
 } from './store/memberPermissions.ts';
 export type { MemberActions, MemberState } from './store/members.ts';
 export { useMemberStore } from './store/members.ts';
-export type { MessageActions, MessageState } from './store/messages.ts';
+export type {
+  MessageActions,
+  MessageState,
+  PagingStatus,
+} from './store/messages.ts';
 export { useMessageStore } from './store/messages.ts';
 export { useNotificationPrefsStore } from './store/notificationPrefs.ts';
 export type {
@@ -673,6 +681,14 @@ export {
   onKeyboardWillShow,
 } from './utils/keyboard.ts';
 export { originMediaQuery, resolveMediaUrl } from './utils/media-url.ts';
+export {
+  anchorCorrection,
+  anchorRowIndex,
+  MESSAGE_PAGE_SIZE,
+  MESSAGE_WINDOW_MAX,
+  pagingNeed,
+  type ScrollAnchor,
+} from './utils/message-paging.ts';
 export type { DetectedOS } from './utils/os-detection.ts';
 export { detectOS, isMobileOS } from './utils/os-detection.ts';
 export type { PendingPushNav } from './utils/pending-channel.ts';

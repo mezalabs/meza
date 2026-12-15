@@ -17,6 +17,12 @@ var deletedContentSentinel = []byte{}
 const (
 	defaultMessageLimit = 50
 	maxMessageLimit     = 100
+
+	// maxDeletedRunScans bounds how many more pages GetMessages scans past
+	// a page whose rows are all soft-deleted (see skipDeletedRuns).
+	maxDeletedRunScans = 10
+
+	messageColumns = `channel_id, message_id, author_id, encrypted_content, attachment_ids, reply_to_id, mentioned_user_ids, mentioned_role_ids, mention_everyone, created_at, edited_at, deleted, key_version, message_type`
 )
 
 // MessageStore implements MessageStorer using ScyllaDB.
@@ -152,11 +158,7 @@ func (s *MessageStore) GetMessages(ctx context.Context, channelID string, opts G
 		messages = append(beforeMsgs, afterMsgs...)
 
 	case opts.Before != "":
-		msgs, err := s.scanMessages(ctx,
-			`SELECT channel_id, message_id, author_id, encrypted_content, attachment_ids, reply_to_id, mentioned_user_ids, mentioned_role_ids, mention_everyone, created_at, edited_at, deleted, key_version, message_type
-			 FROM messages WHERE channel_id = ? AND message_id < ? LIMIT ?`,
-			channelID, opts.Before, limit,
-		)
+		msgs, err := s.scanOlder(ctx, channelID, opts.Before, limit)
 		if err != nil {
 			return nil, false, fmt.Errorf("query messages: %w", err)
 		}
@@ -165,11 +167,17 @@ func (s *MessageStore) GetMessages(ctx context.Context, channelID string, opts G
 		messages = msgs
 
 	case opts.After != "":
-		msgs, err := s.scanMessages(ctx,
-			`SELECT channel_id, message_id, author_id, encrypted_content, attachment_ids, reply_to_id, mentioned_user_ids, mentioned_role_ids, mention_everyone, created_at, edited_at, deleted, key_version, message_type
-			 FROM messages WHERE channel_id = ? AND message_id > ? ORDER BY message_id ASC LIMIT ?`,
-			channelID, opts.After, limit,
-		)
+		scanNewer := func(after string) ([]*models.Message, error) {
+			return s.scanMessages(ctx,
+				`SELECT `+messageColumns+`
+				 FROM messages WHERE channel_id = ? AND message_id > ? ORDER BY message_id ASC LIMIT ?`,
+				channelID, after, limit,
+			)
+		}
+		msgs, err := scanNewer(opts.After)
+		if err == nil {
+			msgs, err = skipDeletedRuns(msgs, limit, scanNewer)
+		}
 		if err != nil {
 			return nil, false, fmt.Errorf("query messages: %w", err)
 		}
@@ -177,11 +185,7 @@ func (s *MessageStore) GetMessages(ctx context.Context, channelID string, opts G
 		messages = msgs
 
 	default:
-		msgs, err := s.scanMessages(ctx,
-			`SELECT channel_id, message_id, author_id, encrypted_content, attachment_ids, reply_to_id, mentioned_user_ids, mentioned_role_ids, mention_everyone, created_at, edited_at, deleted, key_version, message_type
-			 FROM messages WHERE channel_id = ? LIMIT ?`,
-			channelID, limit,
-		)
+		msgs, err := s.scanOlder(ctx, channelID, "", limit)
 		if err != nil {
 			return nil, false, fmt.Errorf("query messages: %w", err)
 		}
@@ -204,6 +208,49 @@ func (s *MessageStore) GetMessages(ctx context.Context, channelID string, opts G
 	hasMore := totalFetched >= limit
 
 	return messages, hasMore, nil
+}
+
+// scanOlder scans up to limit rows before the message `before` (or the
+// newest rows, for ""), newest first, past any run of soft-deleted rows.
+func (s *MessageStore) scanOlder(ctx context.Context, channelID, before string, limit int) ([]*models.Message, error) {
+	scan := func(before string) ([]*models.Message, error) {
+		if before == "" {
+			return s.scanMessages(ctx,
+				`SELECT `+messageColumns+` FROM messages WHERE channel_id = ? LIMIT ?`,
+				channelID, limit,
+			)
+		}
+		return s.scanMessages(ctx,
+			`SELECT `+messageColumns+` FROM messages WHERE channel_id = ? AND message_id < ? LIMIT ?`,
+			channelID, before, limit,
+		)
+	}
+	rows, err := scan(before)
+	if err != nil {
+		return nil, err
+	}
+	return skipDeletedRuns(rows, limit, scan)
+}
+
+// skipDeletedRuns scans on past full pages whose rows are all soft-deleted.
+//
+// Deleted rows are filtered out after the scan, so such a page would reach
+// the client empty while has_more says there is more: it has no message
+// to page from and would ask for the same page again, stopping at the gap
+// a bulk delete leaves. rows are in scan order, and next scans the page
+// after the given message id in the same direction. Gives up after
+// maxDeletedRunScans pages, returning the last (still all-deleted) page.
+func skipDeletedRuns(rows []*models.Message, limit int, next func(cursor string) ([]*models.Message, error)) ([]*models.Message, error) {
+	for range maxDeletedRunScans {
+		if len(rows) < limit || slices.ContainsFunc(rows, func(m *models.Message) bool { return !m.Deleted }) {
+			return rows, nil
+		}
+		var err error
+		if rows, err = next(rows[len(rows)-1].MessageID); err != nil {
+			return nil, err
+		}
+	}
+	return rows, nil
 }
 
 // scanMessages executes a CQL query and scans the results into a slice.

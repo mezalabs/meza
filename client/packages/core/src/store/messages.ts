@@ -1,12 +1,37 @@
 import type { LinkEmbed, Message } from '@meza/gen/meza/v1/models_pb.ts';
 import { create } from 'zustand';
 import { immer } from 'zustand/middleware/immer';
+import {
+  appendLive,
+  joinNewer,
+  joinOlder,
+  MESSAGE_WINDOW_MAX,
+  mergeLatest,
+  trimWindow,
+} from '../utils/message-paging.ts';
+
+/** A direction of history paging that is loading, or failed and awaits a retry. */
+export type PagingStatus = 'loading' | 'error';
 
 export interface MessageState {
   byChannel: Record<string, Message[]>;
   /** Fast O(1) lookup by channelId then messageId. Subsumes the old dedup index. */
   byId: Record<string, Record<string, Message>>;
+  /** More messages exist before the oldest loaded one. */
   hasMore: Record<string, boolean>;
+  /**
+   * More messages exist after the newest loaded one: the window stops short
+   * of the live end (after a jump, or once paging up pushed the newest out).
+   */
+  hasMoreAfter: Record<string, boolean>;
+  /**
+   * Bumped each time a jump replaces the window (setAroundWindow), so views
+   * can tell a jump from paging: they hold paging until the jump's scroll
+   * has settled.
+   */
+  jumpEpoch: Record<string, number>;
+  /** Paging older / newer history, per channel. Absent when idle. */
+  paging: Record<string, { older?: PagingStatus; newer?: PagingStatus }>;
   isLoading: Record<string, boolean>;
   error: Record<string, string>;
   /** 'live' = at conversation tail (default), 'historical' = viewing old messages after jump */
@@ -25,7 +50,44 @@ export interface MessageActions {
    * prevents the race where setMessages overwrites messages that arrived via
    * gateway while the HTTP fetch was in flight.
    */
-  hydrateMessages: (channelId: string, messages: Message[]) => void;
+  hydrateMessages: (
+    channelId: string,
+    messages: Message[],
+    hasMore?: boolean,
+  ) => void;
+  /**
+   * Replace the window with history around a message (a jump). The window
+   * may stop short of either end, so both directions are open for paging and
+   * the channel is in historical mode until paging down reaches the present.
+   */
+  setAroundWindow: (channelId: string, messages: Message[]) => void;
+  /**
+   * Join a page fetched with `before: cursor` onto the window's front.
+   * Returns false, changing nothing, when the window has moved on and the
+   * page no longer joins it.
+   */
+  applyOlderPage: (
+    channelId: string,
+    page: Message[],
+    cursor: string,
+    hasMore: boolean,
+  ) => boolean;
+  /**
+   * Join a page fetched with `after: cursor` onto the window's back. When it
+   * reaches the present, messages buffered meanwhile are added and the
+   * channel goes back to live.
+   */
+  applyNewerPage: (
+    channelId: string,
+    page: Message[],
+    cursor: string,
+    hasMore: boolean,
+  ) => boolean;
+  setPaging: (
+    channelId: string,
+    direction: 'older' | 'newer',
+    status: PagingStatus | null,
+  ) => void;
   prependMessages: (channelId: string, messages: Message[]) => void;
   addMessage: (channelId: string, message: Message) => void;
   updateMessage: (channelId: string, message: Message) => void;
@@ -91,11 +153,40 @@ function sameEdit(a: Message, b: Message): boolean {
   return x.seconds === y.seconds && x.nanos === y.nanos;
 }
 
+type Draft = MessageState;
+
+/** Drop messages that left the window from the id index. */
+function unindex(state: Draft, channelId: string, dropped: Message[]) {
+  const index = state.byId[channelId];
+  if (!index) return;
+  for (const m of dropped) delete index[m.id];
+}
+
+/**
+ * Bring the id index in line with a window that gained and lost messages.
+ * Incremental, so entries the index holds beyond the window (reply parents
+ * fetched by id) stay.
+ */
+function reindex(
+  state: Draft,
+  channelId: string,
+  window: Message[],
+  dropped: Message[],
+) {
+  if (!state.byId[channelId]) state.byId[channelId] = {};
+  const idx = state.byId[channelId];
+  for (const m of window) idx[m.id] = m;
+  unindex(state, channelId, dropped);
+}
+
 export const useMessageStore = create<MessageState & MessageActions>()(
   immer((set) => ({
     byChannel: {},
     byId: {},
     hasMore: {},
+    hasMoreAfter: {},
+    jumpEpoch: {},
+    paging: {},
     isLoading: {},
     error: {},
     viewMode: {},
@@ -111,54 +202,121 @@ export const useMessageStore = create<MessageState & MessageActions>()(
       });
     },
 
-    hydrateMessages: (channelId, raw) => {
+    hydrateMessages: (channelId, raw, serverHasMore) => {
       set((state) => {
         const fetched = carryDecrypted(raw, state.byId[channelId]);
-        const existing = state.byChannel[channelId];
-        const pending = state.pendingMessages[channelId];
+        const existing = state.byChannel[channelId] ?? [];
+        const pending = state.pendingMessages[channelId] ?? [];
 
-        if (
-          (!existing || existing.length === 0) &&
-          (!pending || pending.length === 0)
-        ) {
-          state.byChannel[channelId] = fetched;
-          state.byId[channelId] = buildByIdIndex(fetched);
-          delete state.isLoading[channelId];
-          return;
-        }
-
-        // Messages use ULIDs (chronologically sortable). Any existing message
-        // with an ID greater than the last fetched message was delivered in
-        // real-time while the HTTP request was in flight. Pending messages are
-        // those buffered during historical-view mode.
-        const fetchedIndex = buildByIdIndex(fetched);
-        const lastFetchedId =
-          fetched.length > 0 ? fetched[fetched.length - 1].id : '';
-
-        const trailing: Message[] = [];
-        if (existing) {
-          for (const m of existing) {
-            if (m.id > lastFetchedId && !fetchedIndex[m.id]) {
-              trailing.push(m);
-            }
-          }
-        }
-        if (pending) {
-          for (const m of pending) {
-            if (!fetchedIndex[m.id] && !trailing.some((t) => t.id === m.id)) {
-              trailing.push(m);
-            }
-          }
-          // Sort pending into chronological order (ULIDs sort lexicographically)
-          trailing.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-          delete state.pendingMessages[channelId];
-        }
-
-        const merged =
-          trailing.length > 0 ? [...fetched, ...trailing] : fetched;
-        state.byChannel[channelId] = merged;
-        state.byId[channelId] = buildByIdIndex(merged);
+        // Keep real-time messages that arrived while the request was in
+        // flight, messages buffered in historical mode, and the older
+        // history already scrolled through when it joins the page (see
+        // mergeLatest).
+        const merged = mergeLatest(existing, fetched, pending);
+        const { kept, dropped } = trimWindow(
+          merged.messages,
+          MESSAGE_WINDOW_MAX,
+          'end',
+        );
+        state.byChannel[channelId] = kept;
+        state.byId[channelId] = buildByIdIndex(kept);
+        delete state.pendingMessages[channelId];
         delete state.isLoading[channelId];
+        delete state.hasMoreAfter[channelId];
+        if (dropped.length > 0) {
+          state.hasMore[channelId] = true;
+        } else if (merged.keptOlder) {
+          // The kept prefix's own hasMore stands. A prefix built from live
+          // messages alone (they arrived while the channel was elsewhere)
+          // never had one: assume more, and paging finds out.
+          state.hasMore[channelId] ??= true;
+        } else if (serverHasMore !== undefined) {
+          // The page is now the window's oldest part, so its hasMore holds.
+          state.hasMore[channelId] = serverHasMore;
+        }
+      });
+    },
+
+    setAroundWindow: (channelId, raw) => {
+      set((state) => {
+        const messages = carryDecrypted(raw, state.byId[channelId]);
+        state.byChannel[channelId] = messages;
+        state.byId[channelId] = buildByIdIndex(messages);
+        delete state.isLoading[channelId];
+        delete state.paging[channelId];
+        // The server's hasMore for an around fetch only says both halves
+        // were full; paging finds each end (an empty page closes it).
+        state.hasMore[channelId] = messages.length > 0;
+        state.hasMoreAfter[channelId] = messages.length > 0;
+        state.viewMode[channelId] = 'historical';
+        state.jumpEpoch[channelId] = (state.jumpEpoch[channelId] ?? 0) + 1;
+      });
+    },
+
+    applyOlderPage: (channelId, raw, cursor, serverHasMore) => {
+      let joined = false;
+      set((state) => {
+        const page = carryDecrypted(raw, state.byId[channelId]);
+        const window = joinOlder(
+          state.byChannel[channelId] ?? [],
+          page,
+          cursor,
+        );
+        if (!window) return;
+        joined = true;
+        // Reading older history: the newest end makes room.
+        const { kept, dropped } = trimWindow(
+          window,
+          MESSAGE_WINDOW_MAX,
+          'start',
+        );
+        state.byChannel[channelId] = kept;
+        reindex(state, channelId, kept, dropped);
+        // An empty page makes no progress, so treat it as the start even if
+        // the server thinks more exist (all of them deleted).
+        state.hasMore[channelId] = serverHasMore && raw.length > 0;
+        if (dropped.length > 0) {
+          state.hasMoreAfter[channelId] = true;
+          state.viewMode[channelId] = 'historical';
+        }
+      });
+      return joined;
+    },
+
+    applyNewerPage: (channelId, raw, cursor, serverHasMore) => {
+      let joined = false;
+      set((state) => {
+        const page = carryDecrypted(raw, state.byId[channelId]);
+        let window = joinNewer(state.byChannel[channelId] ?? [], page, cursor);
+        if (!window) return;
+        joined = true;
+        const atPresent = !serverHasMore || raw.length === 0;
+        if (atPresent) {
+          // Everything up to the request is in the page; what arrived over
+          // the gateway while viewing history (or during the request) follows.
+          window = appendLive(window, state.pendingMessages[channelId] ?? []);
+          delete state.pendingMessages[channelId];
+          delete state.hasMoreAfter[channelId];
+          state.viewMode[channelId] = 'live';
+        } else {
+          state.hasMoreAfter[channelId] = true;
+        }
+        // Reading toward the present: the oldest end makes room.
+        const { kept, dropped } = trimWindow(window, MESSAGE_WINDOW_MAX, 'end');
+        state.byChannel[channelId] = kept;
+        reindex(state, channelId, kept, dropped);
+        if (dropped.length > 0) state.hasMore[channelId] = true;
+      });
+      return joined;
+    },
+
+    setPaging: (channelId, direction, status) => {
+      set((state) => {
+        const entry = state.paging[channelId] ?? {};
+        if (status) entry[direction] = status;
+        else delete entry[direction];
+        if (entry.older || entry.newer) state.paging[channelId] = entry;
+        else delete state.paging[channelId];
       });
     },
 
@@ -191,6 +349,11 @@ export const useMessageStore = create<MessageState & MessageActions>()(
           const pending = state.pendingMessages[channelId];
           if (pending.some((m) => m.id === message.id)) return;
           pending.push(message);
+          // Bounded like the window. Paging down to the present fetches
+          // anything dropped here from the server again.
+          if (pending.length > MESSAGE_WINDOW_MAX) {
+            pending.splice(0, pending.length - MESSAGE_WINDOW_MAX);
+          }
           return;
         }
         // O(1) duplicate check
@@ -200,16 +363,13 @@ export const useMessageStore = create<MessageState & MessageActions>()(
         }
         const arr = state.byChannel[channelId];
         arr.push(message);
-        // Trim from the front if over 500, removing evicted IDs from the index
-        const excess = arr.length - 500;
+        // Trim from the front past the window's bound, removing evicted IDs
+        // from the index. Paging up fetches them again.
+        const excess = arr.length - MESSAGE_WINDOW_MAX;
         if (excess > 0) {
           const evicted = arr.splice(0, excess);
-          const index = state.byId[channelId];
-          if (index) {
-            for (const m of evicted) {
-              delete index[m.id];
-            }
-          }
+          unindex(state, channelId, evicted);
+          state.hasMore[channelId] = true;
         }
         // Index the new message
         if (!state.byId[channelId]) {
@@ -313,6 +473,8 @@ export const useMessageStore = create<MessageState & MessageActions>()(
         delete state.byChannel[channelId];
         delete state.byId[channelId];
         delete state.hasMore[channelId];
+        delete state.hasMoreAfter[channelId];
+        delete state.paging[channelId];
         delete state.viewMode[channelId];
         // Clear pending buffer — the re-fetch from getMessages will pick up
         // any messages that arrived while in historical mode.
@@ -348,6 +510,9 @@ export const useMessageStore = create<MessageState & MessageActions>()(
         state.byChannel = {};
         state.byId = {};
         state.hasMore = {};
+        state.hasMoreAfter = {};
+        state.jumpEpoch = {};
+        state.paging = {};
         state.isLoading = {};
         state.error = {};
         state.viewMode = {};

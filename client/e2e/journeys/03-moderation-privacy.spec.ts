@@ -288,35 +288,45 @@ test('Journey 3: Moderation & Privacy', async ({ browser }, testInfo) => {
       await alicePage.keyboard.press('Enter');
       await expect(category(alicePage, name)).toBeVisible();
     }
+    // The sidebar moves at once and the server is told after. Quick moves
+    // can reach the server out of order, and a reload can cancel one, so
+    // each move waits until it has been saved.
+    const saved = async (move: () => Promise<unknown>) => {
+      const response = alicePage.waitForResponse(
+        (r) => r.url().includes('/MoveChannel') && r.ok(),
+      );
+      await move();
+      await response;
+    };
     await createChannel(one, alpha);
     await createChannel(two, alpha);
     await createChannel(loose);
     await expect(rowsIn(alicePage, alpha)).toHaveText([one, two]);
 
     // Drag an uncategorised channel onto a category's header.
-    await drag(loose, { category: beta });
+    await saved(() => drag(loose, { category: beta }));
     await expect(rowsIn(alicePage, beta)).toHaveText([loose]);
 
     // Reorder within a category: drop on the upper half of a row.
-    await drag(two, { channel: one }, 'upper');
+    await saved(() => drag(two, { channel: one }, 'upper'));
     await expect(rowsIn(alicePage, alpha)).toHaveText([two, one]);
 
     // Keyboard: Alt+Down past the end of Alpha moves into the top of Beta,
     // and focus stays on the moved row.
     const oneRow = nav.locator('[data-channel-row]').filter({ hasText: one });
     await oneRow.focus();
-    await alicePage.keyboard.press('Alt+ArrowDown');
+    await saved(() => alicePage.keyboard.press('Alt+ArrowDown'));
     await expect(rowsIn(alicePage, beta)).toHaveText([one, loose]);
     await expect(rowsIn(alicePage, alpha)).toHaveText([two]);
     await expect(
       nav.locator('[data-channel-row]').filter({ hasText: one }),
     ).toBeFocused();
-    await alicePage.keyboard.press('Alt+ArrowUp');
+    await saved(() => alicePage.keyboard.press('Alt+ArrowUp'));
     await expect(rowsIn(alicePage, alpha)).toHaveText([two, one]);
     await expect(
       nav.locator('[data-channel-row]').filter({ hasText: one }),
     ).toBeFocused();
-    await alicePage.keyboard.press('Alt+ArrowDown');
+    await saved(() => alicePage.keyboard.press('Alt+ArrowDown'));
     await expect(rowsIn(alicePage, beta)).toHaveText([one, loose]);
 
     // The server kept it: a reload shows the same order.

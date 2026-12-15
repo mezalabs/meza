@@ -214,16 +214,16 @@ export async function getMessages(
       limit,
     });
     if (opts?.around) {
-      // Around replaces the entire message window
-      store.setMessages(channelId, res.messages);
+      // Around replaces the entire message window, open at both ends.
+      store.setAroundWindow(channelId, res.messages);
     } else if (opts?.before) {
       store.prependMessages(channelId, res.messages);
+      store.setHasMore(channelId, res.hasMore);
     } else {
-      // Hydrate: merge with any real-time messages that arrived during fetch
-      store.hydrateMessages(channelId, res.messages);
+      // Hydrate: merge with any real-time messages that arrived during
+      // fetch, and the older history already loaded; sets hasMore.
+      store.hydrateMessages(channelId, res.messages, res.hasMore);
     }
-    // Use server-provided hasMore instead of length heuristic
-    store.setHasMore(channelId, res.hasMore);
     store.setLoading(channelId, false);
     return res;
   } catch (err) {

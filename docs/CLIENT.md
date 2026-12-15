@@ -342,6 +342,30 @@ export const useMessageStore = create<MessageState>((set) => ({
 }));
 ```
 
+### Message history
+
+The message store holds one contiguous window of each channel's messages,
+oldest first, at most `MESSAGE_WINDOW_MAX` (500). A channel opens on its
+latest page. Scrolling near the top loads the page `before` the oldest
+loaded message, and after a jump (`around` a message) scrolling near the
+bottom loads the page `after` the newest, until the live end. A page that
+would push the window past its bound drops messages from the far end, so
+paging up a long way leaves the present: the channel goes to historical
+mode, live messages are buffered, and paging back down (or Return to
+Present) returns to it.
+
+- `core/src/utils/message-paging.ts`: the pure parts (joining a page onto
+  the window, dedupe, trimming, merging a refetched latest page, which pages
+  a scroll position calls for, scroll anchoring). Unit-tested.
+- `core/src/api/message-history.ts`: `loadOlderMessages` and
+  `loadNewerMessages`, one request per channel and direction, each page
+  decrypted through `decryptFetchedMessages` (which fetches older key
+  versions on demand).
+- `ui/src/components/chat/useHistoryScroll.ts`: triggers paging and keeps
+  the rows on screen still as pages, images, embeds and decryption change
+  the height above them. The list sets `overflow-anchor: none` and anchors
+  itself, as WebKit has no native scroll anchoring.
+
 ---
 
 ## WebSocket Gateway Client

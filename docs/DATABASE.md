@@ -68,6 +68,10 @@ and natural time-series partitioning.
 
 - Fetch latest messages: `WHERE channel_id = ? LIMIT 50`
 - Cursor pagination: `WHERE channel_id = ? AND message_id < ? LIMIT 50`
+  (or `>` with `ORDER BY message_id ASC` for newer pages). Soft-deleted rows
+  are filtered after the scan, so a full page of them (a bulk delete) would
+  reach the client empty with nothing to page on from: `GetMessages` scans
+  on past such pages, up to 10 of them.
 - Always query by partition key. Never do full table scans.
 - Use `LIMIT` on all queries.
 - Avoid `IN` queries on partition keys (scatter to multiple nodes).
