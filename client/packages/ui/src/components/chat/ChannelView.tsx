@@ -1,6 +1,7 @@
 import type { Attachment, MessageState } from '@meza/core';
 import {
   ackMessage,
+  beginLatestFetch,
   buildMessageContent,
   decryptAndUpdateMessages,
   decryptFetchedMessages,
@@ -12,6 +13,7 @@ import {
   getPublicKeys,
   getReactions,
   hideKeyboard,
+  isLatestFresh,
   isSessionReady,
   listEmojis,
   listMembers,
@@ -20,6 +22,7 @@ import {
   loadNewerMessages,
   loadOlderMessages,
   MessageType,
+  markStale,
   onKeyboardWillShow,
   safeParseMessageText,
   toISO,
@@ -547,12 +550,18 @@ export function ChannelView({
     if (useMessageStore.getState().viewMode[channelId] === 'historical') {
       return;
     }
+    // Fetched during this gateway connection and still at the present:
+    // gateway events have kept the window current, so show it as it is.
+    // A reconnect forgets this (and bumps reconnectCount, re-running this).
+    if (isLatestFresh(channelId)) return;
     let ignore = false;
+    const fetched = beginLatestFetch(channelId);
     getMessages(channelId)
       .then(async (res) => {
+        fetched();
         if (ignore || !res?.messages.length) return;
         const ids = res.messages.map((m: { id: string }) => m.id);
-        getReactions(channelId, ids).catch(() => {});
+        getReactions(channelId, ids).catch(() => markStale(channelId));
         // Decrypt historical messages (a no-op for plaintext ones). Copies
         // this device already decrypted were kept by the store.
         if (!ignore) await decryptFetchedMessages(channelId, res.messages);

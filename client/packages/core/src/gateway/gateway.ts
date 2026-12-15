@@ -18,6 +18,7 @@ import {
   listUserEmojis,
 } from '../api/chat.ts';
 import { getPublicKeys } from '../api/keys.ts';
+import { onGatewayReady } from '../api/message-freshness.ts';
 import { notifyPrefFromProto } from '../api/notification.ts';
 import {
   clearStatusOverride,
@@ -600,6 +601,9 @@ function dispatch(op: GatewayOpCode, payload: Uint8Array) {
           scheduleReconnect();
           return;
         }
+        // Events may have been missed before this READY: channel windows
+        // fetched earlier are no longer known to be current.
+        onGatewayReady();
         if (Array.isArray(readyData.read_states)) {
           useReadStateStore.getState().setReadStates(
             readyData.read_states.map(

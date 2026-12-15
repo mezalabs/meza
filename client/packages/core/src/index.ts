@@ -206,6 +206,11 @@ export {
   useMediaTokenStore,
 } from './api/media-token.ts';
 export {
+  beginLatestFetch,
+  isLatestFresh,
+  markStale,
+} from './api/message-freshness.ts';
+export {
   loadNewerMessages,
   loadOlderMessages,
 } from './api/message-history.ts';
