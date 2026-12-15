@@ -5,7 +5,10 @@ const ACCESS = 'meza:access_token';
 const REFRESH = 'meza:refresh_token';
 const USER = 'meza:user';
 
-/** Transient only. The three legacy slots remain the only persisted bearer copy. */
+/**
+ * Transient only. The three legacy slots remain the only persisted bearer copy
+ * of these; the narrower media token (api/media-token.ts) has its own slot.
+ */
 export interface Tuple {
   accessToken: string;
   refreshToken: string;

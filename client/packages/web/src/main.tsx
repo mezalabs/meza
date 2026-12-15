@@ -19,12 +19,14 @@ import {
   onCrossTabTeardown,
   onSessionReady,
   parseDeepLink,
+  prefetchMediaToken,
   startBadgeSync,
   startPushRegistration,
   stopBadgeSync,
   teardownSession,
   useAuthStore,
   useInviteStore,
+  useMediaTokenStore,
 } from '@meza/core';
 import {
   DeepLinkInviteOverlay,
@@ -249,6 +251,20 @@ function App() {
   // This prevents a brief flash of the chat UI that immediately vanishes
   // when bootstrap fails (e.g. new tab with no peer to share session key).
   const [sessionReady, setSessionReady] = useState(isSessionReady());
+  // Media URLs carry the media token, not the access token. Hold the shell
+  // until it is in hand (or the server can't give one, or a few seconds
+  // passed), so the first images don't use the access-token fallback. The
+  // E2EE bootstrap above usually takes longer anyway.
+  const mediaTokenSettled = useMediaTokenStore((s) => s.settled);
+  const [mediaTokenWaitOver, setMediaTokenWaitOver] = useState(false);
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    setMediaTokenWaitOver(false);
+    void prefetchMediaToken();
+    const timer = setTimeout(() => setMediaTokenWaitOver(true), 3_000);
+    return () => clearTimeout(timer);
+  }, [isAuthenticated]);
+  const mediaReady = mediaTokenSettled || mediaTokenWaitOver;
   // biome-ignore lint/correctness/useExhaustiveDependencies: isAuthenticated is intentionally included to re-register the listener after a teardown/re-auth cycle clears readyListeners
   useEffect(() => {
     if (sessionReady) return;
@@ -291,7 +307,7 @@ function App() {
   }, [sessionReady, isAuthenticated]);
 
   let content: React.ReactNode;
-  if (isAuthenticated && sessionReady)
+  if (isAuthenticated && sessionReady && mediaReady)
     content = (
       <>
         <Shell />

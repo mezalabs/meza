@@ -1,3 +1,4 @@
+import { getMediaToken } from '../api/media-token.ts';
 import { useAuthStore } from '../store/auth.ts';
 import { useFederationStore } from '../store/federation.ts';
 import { getBaseUrl } from './platform.ts';
@@ -5,27 +6,42 @@ import { getBaseUrl } from './platform.ts';
 /**
  * Resolve a media URL that works for both origin and spoke servers.
  *
- * For origin servers: uses getBaseUrl() + origin access token.
+ * For origin servers: uses getBaseUrl() + the media token (see
+ * originMediaQuery).
  * For federated servers: uses the spoke's instanceUrl + spoke access token.
  *
- * SECURITY NOTE: The access token is appended as a query parameter, which
- * means it appears in server logs, browser history, and Referer headers.
- * For spoke servers this means the spoke operator can observe the token.
- * Access token TTL is 1 hour — a meaningful exposure window. A future
- * improvement would use Authorization-header-based fetch + blob URLs
- * (like E2EE media) to avoid token exposure in URLs.
+ * SECURITY NOTE: For spoke servers the spoke's access token is still
+ * appended as a query parameter, so it appears in server logs and browser
+ * history, and the spoke operator can observe it. Access token TTL is 1 hour.
+ * Spokes refuse GetMediaToken to federated users, so moving them to media
+ * tokens needs server work of its own.
  */
 export function resolveMediaUrl(
   serverId: string,
   path: string,
   opts?: { thumb?: boolean },
 ): string {
+  // The URL carries a credential, so a server-supplied path must name one of
+  // our media objects and nothing that could change the host ("//x", ".x").
+  if (!/^\/media\/[0-9A-Za-z]+$/.test(path)) return '';
   const instanceUrl = useFederationStore.getState().serverIndex[serverId];
   const base = instanceUrl ?? getBaseUrl();
-  const token = instanceUrl
-    ? useFederationStore.getState().spokes[instanceUrl]?.accessToken
-    : useAuthStore.getState().accessToken;
   const suffix = opts?.thumb ? '/thumb' : '';
+  if (!instanceUrl) return `${base}${path}${suffix}${originMediaQuery()}`;
+  const token = useFederationStore.getState().spokes[instanceUrl]?.accessToken;
   const query = token ? `?token=${encodeURIComponent(token)}` : '';
   return `${base}${path}${suffix}${query}`;
+}
+
+/**
+ * The query string that authenticates a browser-initiated request (an
+ * `<img>` or `<video>`, which can't send an Authorization header) to the
+ * origin's media service: the media token, which only the media service
+ * accepts and which stays the same for hours, so the URL does too. Until
+ * there is one (just after sign-in, or against a server without
+ * GetMediaToken), the access token as before.
+ */
+export function originMediaQuery(): string {
+  const token = getMediaToken() ?? useAuthStore.getState().accessToken;
+  return token ? `?token=${encodeURIComponent(token)}` : '';
 }

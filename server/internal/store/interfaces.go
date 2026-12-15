@@ -82,7 +82,7 @@ type AuthStorer interface {
 	// RecoverAccount atomically verifies the recovery verifier and resets credentials.
 	// verifyVerifier is called with the stored hash inside the transaction; if it returns
 	// false, the transaction is rolled back and ErrInvalidRecoveryProof is returned.
-	RecoverAccount(ctx context.Context, email, newAuthKeyHash string, newSalt []byte, newBundle models.EncryptedBundle, verifyVerifier func(storedHash []byte) bool, excludeDeviceIDs ...string) (userID string, err error)
+	RecoverAccount(ctx context.Context, email, newAuthKeyHash string, newSalt []byte, newBundle models.EncryptedBundle, verifyVerifier func(storedHash []byte) bool, excludeDeviceIDs ...string) (userID string, endedDevices []string, err error)
 }
 
 // ChatStorer provides access to server/channel/member data in Postgres.
@@ -376,6 +376,14 @@ type DeviceStorer interface {
 	DeleteAllOtherDevices(ctx context.Context, userID, currentDeviceID string) ([]string, error)
 	TouchLastSeen(ctx context.Context, userID, deviceID string) error
 	PruneStaleWebDevices(ctx context.Context, olderThan time.Duration) (int64, error)
+}
+
+// DeviceBlockRetryStorer persists device blocks that failed, for retry.
+type DeviceBlockRetryStorer interface {
+	EnqueueDeviceBlock(ctx context.Context, deviceID string, until, nextAttempt time.Time) error
+	DueDeviceBlocks(ctx context.Context, now time.Time, limit int) ([]PendingDeviceBlock, error)
+	RescheduleDeviceBlock(ctx context.Context, deviceID string, attempts int, nextAttempt time.Time) error
+	DeleteDeviceBlock(ctx context.Context, deviceID string) error
 }
 
 // NotificationPreferenceStorer provides access to notification preference data in Postgres.

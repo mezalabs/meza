@@ -637,6 +637,19 @@ func (s *chatService) requireChannelAccess(ctx context.Context, ch *models.Chann
 	return nil
 }
 
+// mediaPathRe is the only form a server icon or banner URL may take: the
+// path of one of our own media objects. Clients put it after their API base
+// and add their media credential, so anything else (a "//host" or ".host"
+// prefix, a "..") could send that credential to another host.
+var mediaPathRe = regexp.MustCompile(`^/media/[0-9A-Za-z]{1,64}$`)
+
+func validateMediaPath(field, v string) error {
+	if !mediaPathRe.MatchString(v) {
+		return connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("%s must be a /media/<id> path", field))
+	}
+	return nil
+}
+
 func (s *chatService) CreateServer(ctx context.Context, req *connect.Request[v1.CreateServerRequest]) (*connect.Response[v1.CreateServerResponse], error) {
 	userID, ok := auth.UserIDFromContext(ctx)
 	if !ok {
@@ -648,6 +661,9 @@ func (s *chatService) CreateServer(ctx context.Context, req *connect.Request[v1.
 
 	var iconURL *string
 	if req.Msg.IconUrl != nil && *req.Msg.IconUrl != "" {
+		if err := validateMediaPath("icon_url", *req.Msg.IconUrl); err != nil {
+			return nil, err
+		}
 		iconURL = req.Msg.IconUrl
 	}
 
@@ -817,6 +833,11 @@ func (s *chatService) CreateServerFromTemplate(ctx context.Context, req *connect
 
 	var iconURL *string
 	if req.Msg.IconUrl != nil {
+		if *req.Msg.IconUrl != "" {
+			if err := validateMediaPath("icon_url", *req.Msg.IconUrl); err != nil {
+				return nil, err
+			}
+		}
 		iconURL = req.Msg.IconUrl
 	}
 	var welcomeMessage *string
@@ -2416,13 +2437,9 @@ func (s *chatService) UpdateServer(ctx context.Context, req *connect.Request[v1.
 		if urlField.val == nil {
 			continue
 		}
-		v := *urlField.val
-		if v != "" {
-			if !strings.HasPrefix(v, "/media/") {
-				return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("%s must start with /media/", urlField.name))
-			}
-			if len(v) > 256 {
-				return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("%s too long", urlField.name))
+		if v := *urlField.val; v != "" {
+			if err := validateMediaPath(urlField.name, v); err != nil {
+				return nil, err
 			}
 		}
 	}

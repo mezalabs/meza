@@ -12,6 +12,15 @@ type HTTPAuthOption func(*httpAuthConfig)
 
 type httpAuthConfig struct {
 	tokenBlocklist *TokenBlocklist
+	mediaTokens    bool
+}
+
+// WithHTTPMediaTokens also accepts media tokens (GenerateMediaToken). Only the
+// media service's routes should enable it.
+func WithHTTPMediaTokens() HTTPAuthOption {
+	return func(cfg *httpAuthConfig) {
+		cfg.mediaTokens = true
+	}
 }
 
 // WithHTTPTokenBlocklist enables device revocation checking on HTTP endpoints.
@@ -41,6 +50,9 @@ func RequireHTTPAuth(ed25519PubKey ed25519.PublicKey, opts ...HTTPAuthOption) fu
 			}
 
 			claims, err := ValidateTokenEd25519(token, ed25519PubKey)
+			if err != nil && cfg.mediaTokens {
+				claims, err = ValidateMediaToken(token, ed25519PubKey)
+			}
 			if err != nil {
 				http.Error(w, "invalid token", http.StatusUnauthorized)
 				return

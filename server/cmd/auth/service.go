@@ -37,6 +37,7 @@ type authService struct {
 	registrationDisabled bool                // Spoke: block local user registration
 	redisClient          *redis.Client       // Optional Redis client for rate limiting
 	tokenBlocklist       *auth.TokenBlocklist // Optional blocklist for revoked devices
+	blockRetrier         *deviceBlockRetrier  // Blocks ended sessions' devices, retrying failures
 	nc                   *nats.Conn          // NATS connection for publishing recovery events
 	emailSender          email.Sender        // Email sender for OTP
 }
@@ -91,6 +92,19 @@ func verifyRecoveryVerifier(storedHash, submittedVerifier []byte) bool {
 	}
 	h := sha256.Sum256(submittedVerifier)
 	return hmac.Equal(storedHash, h[:])
+}
+
+// blockEndedDevices blocks devices whose sessions an account recovery ended,
+// so their access and media tokens stop working now rather than at expiry.
+// Like Logout, it doesn't fail the request: the refresh tokens are already
+// gone, and a block that fails is retried in the background.
+func (s *authService) blockEndedDevices(ctx context.Context, deviceIDs []string) {
+	if s.blockRetrier == nil {
+		return
+	}
+	for _, id := range deviceIDs {
+		s.blockRetrier.Block(ctx, id)
+	}
 }
 
 // generateTokenPair creates an Ed25519 signed access + refresh JWT pair.
@@ -264,13 +278,13 @@ func (s *authService) Logout(ctx context.Context, req *connect.Request[v1.Logout
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
 
-	// Block the device ID in the token blocklist (matching access token TTL)
-	// so any outstanding access tokens are immediately rejected.
-	if s.tokenBlocklist != nil {
-		if err := s.tokenBlocklist.BlockDevice(ctx, deviceID, auth.AccessTokenExpiry); err != nil {
-			slog.Error("logout: block device", "err", err, "device", deviceID)
-			// Non-fatal: refresh tokens are already deleted, access tokens will expire naturally.
-		}
+	// Block the device ID in the token blocklist (for as long as any token
+	// issued to it can be valid) so outstanding access and media tokens are
+	// immediately rejected. Logout must not fail for the user, so a block
+	// that fails is persisted and retried in the background until it
+	// succeeds or the tokens have expired.
+	if s.blockRetrier != nil {
+		s.blockRetrier.Block(ctx, deviceID)
 	}
 
 	slog.Info("user logged out", "user", userID, "device", deviceID)
@@ -578,6 +592,30 @@ func (s *authService) UpdateProfile(ctx context.Context, req *connect.Request[v1
 	}), nil
 }
 
+// GetMediaToken returns the caller's media token for the current window (see
+// auth.GenerateMediaToken). It is bound to the caller's device, so revoking
+// the device or logging out revokes it too.
+func (s *authService) GetMediaToken(ctx context.Context, _ *connect.Request[v1.GetMediaTokenRequest]) (*connect.Response[v1.GetMediaTokenResponse], error) {
+	userID, ok := auth.UserIDFromContext(ctx)
+	if !ok {
+		return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("authentication required"))
+	}
+	deviceID, _ := auth.DeviceIDFromContext(ctx)
+	if deviceID == "" {
+		// Without a device the token could not be revoked with it.
+		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("token has no device"))
+	}
+	token, expiresAt, err := auth.GenerateMediaToken(userID, deviceID, s.ed25519Keys, s.instanceURL, time.Now())
+	if err != nil {
+		slog.Error("generating media token", "err", err, "user", userID)
+		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
+	}
+	return connect.NewResponse(&v1.GetMediaTokenResponse{
+		Token:     token,
+		ExpiresAt: timestamppb.New(expiresAt),
+	}), nil
+}
+
 func (s *authService) GetProfile(ctx context.Context, req *connect.Request[v1.GetProfileRequest]) (*connect.Response[v1.GetProfileResponse], error) {
 	callerID, ok := auth.UserIDFromContext(ctx)
 	if !ok {
@@ -703,7 +741,7 @@ func (s *authService) RevokeDevice(ctx context.Context, req *connect.Request[v1.
 
 	// Block tokens for the revoked device until they naturally expire.
 	if s.tokenBlocklist != nil {
-		if err := s.tokenBlocklist.BlockDevice(ctx, req.Msg.DeviceId, auth.AccessTokenExpiry); err != nil {
+		if err := s.tokenBlocklist.BlockDevice(ctx, req.Msg.DeviceId, auth.RevocationTTL); err != nil {
 			slog.Error("blocking revoked device", "err", err, "device", req.Msg.DeviceId)
 			return nil, connect.NewError(connect.CodeInternal, errors.New("failed to block revoked device"))
 		}
@@ -731,7 +769,7 @@ func (s *authService) RevokeAllOtherDevices(ctx context.Context, req *connect.Re
 	// Block tokens for all deleted devices.
 	if s.tokenBlocklist != nil && len(deletedIDs) > 0 {
 		for _, deviceID := range deletedIDs {
-			if err := s.tokenBlocklist.BlockDevice(ctx, deviceID, auth.AccessTokenExpiry); err != nil {
+			if err := s.tokenBlocklist.BlockDevice(ctx, deviceID, auth.RevocationTTL); err != nil {
 				slog.Error("blocking revoked device", "err", err, "device", deviceID)
 				return nil, connect.NewError(connect.CodeInternal, errors.New("failed to block revoked device"))
 			}
@@ -911,7 +949,7 @@ func (s *authService) RecoverAccount(ctx context.Context, req *connect.Request[v
 	}
 
 	// Verifier check happens inside the transaction (FOR UPDATE) to prevent TOCTOU races.
-	userID, err := s.store.RecoverAccount(ctx, r.Email, newAuthKeyHash, r.NewSalt, newBundle, func(storedHash []byte) bool {
+	userID, endedDevices, err := s.store.RecoverAccount(ctx, r.Email, newAuthKeyHash, r.NewSalt, newBundle, func(storedHash []byte) bool {
 		return verifyRecoveryVerifier(storedHash, r.RecoveryVerifier)
 	})
 	if err != nil {
@@ -924,6 +962,7 @@ func (s *authService) RecoverAccount(ctx context.Context, req *connect.Request[v
 	}
 
 	// Refresh tokens already deleted inside RecoverAccount transaction.
+	s.blockEndedDevices(ctx, endedDevices)
 	deviceID := models.NewID()
 	ua := req.Header().Get("User-Agent")
 	deviceName := auth.DeviceNameFromUA(ua)

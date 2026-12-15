@@ -52,6 +52,7 @@ import { useVoiceStore } from '../store/voice.ts';
 import { useVoiceParticipantsStore } from '../store/voiceParticipants.ts';
 import { getBaseUrl } from '../utils/platform.ts';
 import { transport } from './client.ts';
+import { clearMediaToken } from './media-token.ts';
 import { clearSpaceResolveCache } from './spaces.ts';
 
 export { refreshAccessToken } from './client.ts';
@@ -440,12 +441,19 @@ export async function recoverAccount(
   }
 }
 
+/** How long logout waits for the server before finishing without it. */
+export const LOGOUT_NOTIFY_TIMEOUT_MS = 5_000;
+
 export async function logout() {
   // Notify the server to invalidate the session (revoke refresh tokens and
-  // block the device's access tokens). This is best-effort -- we still clear
-  // local state even if the server call fails.
+  // block the device's access tokens). This is best-effort: local state is
+  // cleared whether the call fails or never answers, so logout can't fail or
+  // hang. If the server can't block the device right away, it retries that
+  // itself (see deviceBlockRetrier in the auth service).
   const { owner, accessToken, clearAuth } = useAuthStore.getState();
   if (!owner || !accessToken) return;
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), LOGOUT_NOTIFY_TIMEOUT_MS);
   const notification = fetch(`${getBaseUrl()}/meza.v1.AuthService/Logout`, {
     method: 'POST',
     headers: {
@@ -454,7 +462,10 @@ export async function logout() {
       Authorization: `Bearer ${accessToken}`,
     },
     body: '{}',
-  }).catch(() => {});
+    signal: abort.signal,
+  })
+    .catch(() => {})
+    .finally(() => clearTimeout(timer));
   const close = clearAuth(owner);
   await Promise.all([close, notification]);
 }
@@ -463,6 +474,7 @@ export async function logout() {
 // same synchronous disconnect. Shared erasure belongs to the committed CAS.
 useAuthStore.subscribe((state, previous) => {
   if (!previous.isAuthenticated || state.isAuthenticated) return;
+  clearMediaToken();
   useFederationStore.getState().reset();
   useAudioSettingsStore.getState().reset(true);
   useNotificationSettingsStore.getState().reset(true);

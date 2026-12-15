@@ -322,6 +322,61 @@ describe('logout', () => {
   });
 });
 
+describe('logout when the server does not answer', () => {
+  it('finishes after the timeout and still clears local state', async () => {
+    const { logout, LOGOUT_NOTIFY_TIMEOUT_MS } = await import('./auth.ts');
+    let aborted = false;
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(
+      (_url, init) =>
+        new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => {
+            aborted = true;
+            reject(new DOMException('aborted', 'AbortError'));
+          });
+        }),
+    );
+    await useAuthStore.getState().setAuth(
+      'tok',
+      'r',
+      {
+        id: 'u1',
+        username: 'me',
+        displayName: 'Me',
+        avatarUrl: '',
+        emojiScale: 1,
+        bio: '',
+        pronouns: '',
+        bannerUrl: '',
+        themeColorPrimary: '',
+        themeColorSecondary: '',
+        simpleMode: false,
+        dmPrivacy: 'message_requests',
+        friendRequestPrivacy: 'everyone',
+        profilePrivacy: 'everyone',
+        connections: [],
+        createdAt: '',
+      },
+      boundOwner(),
+    );
+    vi.useFakeTimers();
+    try {
+      let done = false;
+      const p = logout().then(() => {
+        done = true;
+      });
+      await vi.advanceTimersByTimeAsync(LOGOUT_NOTIFY_TIMEOUT_MS - 1);
+      expect(done).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      await p;
+      expect(aborted).toBe(true);
+      expect(useAuthStore.getState().accessToken).toBeNull();
+    } finally {
+      vi.useRealTimers();
+      fetchSpy.mockRestore();
+    }
+  });
+});
+
 // ---------------------------------------------------------------------------
 // Non-ConnectError maps to network error
 // ---------------------------------------------------------------------------

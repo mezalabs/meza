@@ -17,10 +17,25 @@ import (
 )
 
 const (
-	// AccessTokenExpiry is the lifetime of an access token. Exported so that
-	// the token blocklist TTL (set when revoking a device) stays in sync.
+	// AccessTokenExpiry is the lifetime of an access token.
 	AccessTokenExpiry   = 1 * time.Hour
 	refreshTokenExpiry  = 30 * 24 * time.Hour
+
+	// MediaTokenWindow is how long the server hands out the same media
+	// token: every request in one window gets an identical token, so media
+	// URLs (and the browser cache entries keyed by them) stay the same for
+	// that long instead of changing with every access-token refresh.
+	MediaTokenWindow = 6 * time.Hour
+	// MediaTokenLifetime is how long a media token is valid from the start
+	// of its window. Twice the window, so a token fetched at the end of one
+	// still has a full window left.
+	MediaTokenLifetime = 2 * MediaTokenWindow
+
+	// RevocationTTL is how long a revoked device stays on the blocklist: as
+	// long as any token issued to it can still be valid.
+	RevocationTTL = MediaTokenLifetime
+
+	mediaTokenPurpose = "media"
 )
 
 // Claims holds the structured JWT claims for a Meza token.
@@ -190,6 +205,81 @@ func GenerateFederationAssertion(userID, displayName, avatarURL string, keys *Ed
 	token := jwt.NewWithClaims(jwt.SigningMethodEdDSA, claims)
 	token.Header["kid"] = keys.KeyID
 	return token.SignedString(keys.PrivateKey)
+}
+
+// GenerateMediaToken creates a token that only the media service accepts, for
+// the query string of <img> and <video> URLs, which can't carry an
+// Authorization header. Its "purpose" claim makes every other service refuse
+// it (see extractClaims), so a copy that leaks from a URL can load the user's
+// media and nothing else.
+//
+// The token is deterministic for a user, device and MediaTokenWindow: no jti,
+// iat at the window start, and Ed25519 signatures are deterministic. Every
+// request in a window gets the same string, so media URLs stay stable.
+func GenerateMediaToken(userID, deviceID string, keys *Ed25519Keys, issuer string, now time.Time) (string, time.Time, error) {
+	if userID == "" || deviceID == "" {
+		// Without a device the token could not be revoked with it.
+		return "", time.Time{}, fmt.Errorf("media token needs a user and a device")
+	}
+	windowStart := now.Truncate(MediaTokenWindow)
+	expiresAt := windowStart.Add(MediaTokenLifetime)
+	claims := jwt.MapClaims{
+		"sub":       userID,
+		"device_id": deviceID,
+		"iss":       issuer,
+		"purpose":   mediaTokenPurpose,
+		"iat":       windowStart.Unix(),
+		"exp":       expiresAt.Unix(),
+	}
+	token := jwt.NewWithClaims(jwt.SigningMethodEdDSA, claims)
+	token.Header["kid"] = keys.KeyID
+	signed, err := token.SignedString(keys.PrivateKey)
+	if err != nil {
+		return "", time.Time{}, fmt.Errorf("signing media token: %w", err)
+	}
+	return signed, expiresAt, nil
+}
+
+// ValidateMediaToken validates a token from GenerateMediaToken. It refuses
+// access, refresh and federation tokens.
+func ValidateMediaToken(tokenString string, publicKey ed25519.PublicKey) (*Claims, error) {
+	token, err := jwt.Parse(tokenString, func(t *jwt.Token) (interface{}, error) {
+		return publicKey, nil
+	}, jwt.WithValidMethods([]string{"EdDSA"}))
+	if err != nil {
+		return nil, fmt.Errorf("parsing media token: %w", err)
+	}
+	mapClaims, ok := token.Claims.(jwt.MapClaims)
+	if !ok || !token.Valid {
+		return nil, fmt.Errorf("invalid media token")
+	}
+	if purpose, _ := mapClaims["purpose"].(string); purpose != mediaTokenPurpose {
+		return nil, fmt.Errorf("not a media token")
+	}
+	if typ, _ := mapClaims["typ"].(string); typ != "" {
+		return nil, fmt.Errorf("not a media token")
+	}
+	sub, _ := mapClaims["sub"].(string)
+	if sub == "" {
+		return nil, fmt.Errorf("missing sub claim")
+	}
+	exp, err := mapClaims.GetExpirationTime()
+	if err != nil || exp == nil {
+		return nil, fmt.Errorf("media token without expiry")
+	}
+	// The device is what logout and revocation block; a token without one
+	// could not be revoked.
+	deviceID, _ := mapClaims["device_id"].(string)
+	if deviceID == "" {
+		return nil, fmt.Errorf("media token without device")
+	}
+	iss, _ := mapClaims["iss"].(string)
+	return &Claims{
+		UserID:    sub,
+		DeviceID:  deviceID,
+		Issuer:    iss,
+		ExpiresAt: exp.Time,
+	}, nil
 }
 
 // ValidateTokenEd25519 validates a JWT using only Ed25519.
