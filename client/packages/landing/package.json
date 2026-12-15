@@ -10,13 +10,13 @@
     "check": "astro check --minimumFailingSeverity hint"
   },
   "dependencies": {
-    "@astrojs/check": "^0.9.4",
-    "@astrojs/sitemap": "^3.2.1",
-    "@fontsource-variable/geist": "^5.2.8",
-    "@fontsource-variable/geist-mono": "^5.2.7",
+    "@astrojs/check": "^0.9.12",
+    "@astrojs/sitemap": "^3.7.7",
+    "@fontsource-variable/geist": "^5.3.1",
+    "@fontsource-variable/geist-mono": "^5.3.1",
     "@tailwindcss/vite": "4.3.5",
     "astro": "7.4.14",
-    "sharp": "0.35.5",
+    "sharp": "0.35.6",
     "tailwindcss": "4.3.5"
   },
   "devDependencies": {
