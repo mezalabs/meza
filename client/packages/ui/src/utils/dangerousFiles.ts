@@ -1,3 +1,5 @@
+import { stripInvisibleControls } from '@meza/core';
+
 /**
  * Detects file types that warrant a "potentially dangerous download" warning
  * before the user opens them.
@@ -122,7 +124,11 @@ const DANGEROUS_EXTENSIONS: ReadonlySet<string> = new Set([
  * there is none. Dotfiles like `.bashrc` and trailing-dot names return `''`.
  */
 export function fileExtension(filename: string): string {
-  const trimmed = filename.trim();
+  // Judged on what the name reads as: invisible characters, joiners left
+  // between letters included, can't hide an extension ("e\u200Cxe").
+  const trimmed = stripInvisibleControls(filename)
+    .replace(/[\u200C\u200D]/g, '')
+    .trim();
   const dot = trimmed.lastIndexOf('.');
   if (dot <= 0 || dot === trimmed.length - 1) return '';
   return trimmed.slice(dot + 1).toLowerCase();

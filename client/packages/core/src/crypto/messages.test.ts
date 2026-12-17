@@ -611,3 +611,28 @@ describe('space share content', () => {
     ).toThrow();
   });
 });
+
+describe('parseMessageContent attachment names', () => {
+  const RLO = String.fromCharCode(0x202e);
+  function withName(fn: string) {
+    const json = JSON.stringify({ t: '', a: { 'att-1': { fn, ct: 'x' } } });
+    const body = new TextEncoder().encode(json);
+    const bytes = new Uint8Array(body.length + 1);
+    bytes[0] = 0x01;
+    bytes.set(body, 1);
+    return parseMessageContent(bytes).attachmentMeta?.get('att-1')?.filename;
+  }
+
+  it('strips an override that disguises the extension', () => {
+    // Shows as "invoiceexe.pdf"; it is an .exe.
+    expect(withName(`invoice${RLO}fdp.exe`)).toBe('invoicefdp.exe');
+  });
+
+  it('leaves ordinary names alone', () => {
+    expect(withName('café 写真 🎉.png')).toBe('café 写真 🎉.png');
+  });
+
+  it('bounds the length', () => {
+    expect(withName(`${'a'.repeat(1000)}.png`)?.length).toBe(255);
+  });
+});

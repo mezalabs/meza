@@ -13,6 +13,7 @@
  * Stateless and idempotent — no ratchet state, no process_message.
  */
 
+import { sanitizeFilename } from '../utils/safeText.ts';
 import { buildContextAAD, PURPOSE_MESSAGE } from './aad.ts';
 import { getChannelKey, getLatestKeyVersion } from './channel-keys.ts';
 import {
@@ -176,7 +177,9 @@ function parseAttachmentMeta(
     if (!meta || typeof meta !== 'object') continue;
     const { fn, ct, mt } = meta as Record<string, unknown>;
     out.set(id, {
-      filename: typeof fn === 'string' && fn ? fn : undefined,
+      // The sender picked the name: strip what could disguise it (a
+      // right-to-left override hiding ".exe") before anything shows it.
+      filename: typeof fn === 'string' && fn ? sanitizeFilename(fn) : undefined,
       contentType: typeof ct === 'string' && ct ? ct : undefined,
       microThumbnail: decodeMicroThumb(mt),
     });

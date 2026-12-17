@@ -9,6 +9,8 @@ import {
   resolveInvite,
   resolveRemoteInvite,
   resolveSpokeInvitePreview,
+  stripInvisibleControls,
+  truncateCodePoints,
   useAuthStore,
   useFederationStore,
   useInviteStore,
@@ -23,11 +25,9 @@ import { useTilingStore } from '../../stores/tiling.ts';
 // Helpers
 // ---------------------------------------------------------------------------
 
-/** Strip Unicode control characters (bidi overrides, zero-width joiners) from display names. */
+/** Strip invisible controls (bidi overrides, zero-width characters) from display names. */
 function sanitizeDisplayName(name: string): string {
-  return name
-    .replace(/[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g, '')
-    .slice(0, 64);
+  return truncateCodePoints(stripInvisibleControls(name), 64);
 }
 
 /** Extract the 8-char invite code from any input: full URL, URL with fragment, or bare code. */

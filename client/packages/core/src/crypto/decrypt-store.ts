@@ -13,6 +13,7 @@
 import type { Attachment, Message } from '@meza/gen/meza/v1/models_pb.ts';
 import { getPublicKeys } from '../api/keys.ts';
 import { useMessageStore } from '../store/messages.ts';
+import { sanitizeFilename } from '../utils/safeText.ts';
 import { fetchAndCacheChannelKeys, hasChannelKey } from './channel-keys.ts';
 import { decryptMessage, parseMessageContent } from './messages.ts';
 import { isSessionReady } from './session.ts';
@@ -173,15 +174,17 @@ async function decryptMessageInPlace(
   // Enrich attachments with metadata from the encrypted JSON payload. E2EE
   // attachments carry their micro-thumbnail only there, inside the
   // ciphertext; the server's copy is always empty for them.
+  // The server's copy of a name is the sender's too, so it is sanitised
+  // like the encrypted one.
   let enrichedAttachments: Attachment[] = stored.attachments;
   const meta = parsed.attachmentMeta;
-  if (meta && stored.attachments.length > 0) {
+  if (stored.attachments.length > 0) {
     enrichedAttachments = stored.attachments.map((att) => {
-      const info = meta.get(att.id);
-      if (!info) return att;
+      const info = meta?.get(att.id);
+      if (!info) return { ...att, filename: sanitizeFilename(att.filename) };
       return {
         ...att,
-        filename: info.filename ?? att.filename,
+        filename: info.filename ?? sanitizeFilename(att.filename),
         contentType: info.contentType ?? att.contentType,
         microThumbnail: info.microThumbnail ?? att.microThumbnail,
       };

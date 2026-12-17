@@ -709,4 +709,10 @@ export {
   isCapacitor,
   isElectron,
 } from './utils/platform.ts';
+export {
+  MAX_FILENAME_LENGTH,
+  sanitizeFilename,
+  stripInvisibleControls,
+  truncateCodePoints,
+} from './utils/safeText.ts';
 export { formatRelativeTime, toISO } from './utils/time.ts';

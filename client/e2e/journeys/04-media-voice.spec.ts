@@ -168,6 +168,9 @@ test('Journey 4: Media & Voice', async ({ browser }, testInfo) => {
     const note = `drop-note-${id}.txt`;
     const image = `drop-image-${id}.png`;
     const noteText = `dropped from the desktop ${id}`;
+    // Reads as "invoice-…exe.pdf": a right-to-left override hides .exe.
+    const disguised = `invoice-${id}\u202Efdp.exe`;
+    const trueName = `invoice-${id}fdp.exe`;
     await alice.goto(SERVER, 'general');
     await expect(alicePage.getByTitle('Attach files')).toBeEnabled();
     const overlay = alicePage.getByTestId('chat-file-drop-overlay');
@@ -189,6 +192,7 @@ test('Journey 4: Media & Voice', async ({ browser }, testInfo) => {
     await dropOn(alice.messageList, [
       { file: note, text: noteText },
       { file: image, type: 'image/png', base64: RED_PNG },
+      { file: disguised, type: 'application/octet-stream', text: 'MZ' },
       { file: `too-big-${id}.bin`, bytes: 50 * 1024 * 1024 + 1 },
       { folder: `folder-${id}` },
     ]);
@@ -203,14 +207,28 @@ test('Journey 4: Media & Voice', async ({ browser }, testInfo) => {
     // Nothing goes out until alice sends.
     await expect(alice.messageList.getByText(note)).toHaveCount(0);
 
+    // Staged files belong to #general: switching this pane to another
+    // channel neither shows nor sends them there, and coming back
+    // restores them.
+    await alice.selectChannel('private');
+    await expect(alicePage.getByText(note)).toHaveCount(0);
+    await expect(alicePage.getByRole('img', { name: image })).toHaveCount(0);
+    await alice.selectChannel('general');
+    await expect(alicePage.getByRole('img', { name: image })).toBeVisible();
+    await expect(alicePage.getByText(note)).toBeVisible();
+
     await alice.composer.fill(`dropped files ${id}`);
     await alice.composer.press('Enter');
     await expect(
       alice.messageList.getByText(`dropped files ${id}`),
     ).toBeVisible();
 
-    // Bob decrypts both: the image decodes, the note downloads intact.
+    // Bob decrypts them: the image decodes, the note downloads intact,
+    // and the disguised name shows what it is.
     await bob.goto(SERVER, 'general');
+    await expect(
+      bob.messageList.getByText(trueName, { exact: true }),
+    ).toBeVisible();
     const bobImage = bob.messageList.getByRole('img', { name: image });
     await expect(bobImage).toBeVisible();
     await expect
