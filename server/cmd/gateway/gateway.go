@@ -25,14 +25,14 @@ import (
 )
 
 const (
-	sendBufSize           = 256
-	maxMessageSize        = 64 * 1024 // 64KB
-	pingInterval          = 30 * time.Second
-	heartbeatFlush        = 5 * time.Second
-	writeTimeout          = 10 * time.Second
-	authTimeout           = 5 * time.Second
-	tokenCacheTTL         = 1 * time.Minute
-	refreshDebounceDelay  = 150 * time.Millisecond
+	sendBufSize            = 256
+	maxMessageSize         = 64 * 1024 // 64KB
+	pingInterval           = 30 * time.Second
+	heartbeatFlush         = 5 * time.Second
+	writeTimeout           = 10 * time.Second
+	authTimeout            = 5 * time.Second
+	tokenCacheTTL          = 1 * time.Minute
+	refreshDebounceDelay   = 150 * time.Millisecond
 	unreadCountConcurrency = 10 // max parallel ScyllaDB queries for unread counts
 )
 
@@ -45,8 +45,13 @@ type Client struct {
 	Send     chan []byte
 
 	cancel      context.CancelFunc
-	closeOnce   sync.Once      // guards close(Send)
-	rateLimiter *rate.Limiter  // per-connection message rate limiter
+	closeOnce   sync.Once     // guards close(Send)
+	rateLimiter *rate.Limiter // per-connection message rate limiter
+
+	// removed is set by removeClient, in the same critical section that
+	// closes Send. Guarded by Gateway.mu: whoever holds gw.mu and sees it
+	// false may send on Send, and refresh may index the client.
+	removed bool
 
 	// Per-user NATS subscription for dynamic channel updates.
 	userSub *nats.Subscription
@@ -61,10 +66,6 @@ type Client struct {
 	tokenExpiry time.Time
 }
 
-func (c *Client) key() string {
-	return c.UserID + ":" + c.DeviceID
-}
-
 // closeSend safely closes the Send channel exactly once.
 func (c *Client) closeSend() {
 	c.closeOnce.Do(func() {
@@ -76,17 +77,23 @@ type Gateway struct {
 	ed25519Keys       *auth.Ed25519Keys       // Ed25519 keys for JWT signing/verification
 	instanceURL       string                  // This instance's URL for iss claim
 	verificationCache *auth.VerificationCache // Caches validated JWT claims to avoid repeated Ed25519 verification
-	tokenBlocklist    *auth.TokenBlocklist     // Redis-backed blocklist for revoked devices
+	tokenBlocklist    *auth.TokenBlocklist    // Redis-backed blocklist for revoked devices
 	originPatterns    []string
-	chatStore      store.ChatStorer
-	readStateStore store.ReadStateStorer
-	messageStore   store.MessageStorer
-	chatClient     mezav1connect.ChatServiceClient
-	nc             *nats.Conn
+	chatStore         store.ChatStorer
+	readStateStore    store.ReadStateStorer
+	messageStore      store.MessageStorer
+	chatClient        mezav1connect.ChatServiceClient
+	nc                *nats.Conn
 
+	// mu guards the indexes below, each client's Channels, Servers and
+	// removed, and the closing of each client's Send channel. No send may
+	// hit a closed Send: other goroutines send only with mu held and only to
+	// a client that is indexed or not removed. The connection's own handler
+	// goroutine (READY, and readPump's heartbeat ack) sends without mu; that
+	// is safe only because removeClient runs on that goroutine, after the
+	// pumps exit. Calling removeClient from anywhere else breaks it.
 	mu             sync.RWMutex
-	clients        map[string]*Client              // userID:deviceID -> *Client
-	userClients    map[string][]*Client             // userID -> slice of clients
+	userClients    map[string][]*Client            // userID -> every socket of the user; a device may have several (tabs share tokens)
 	channelClients map[string]map[*Client]struct{} // channelID -> set of clients
 	serverClients  map[string]map[*Client]struct{} // serverID -> set of clients
 
@@ -112,7 +119,6 @@ func NewGatewayWithOrigins(chatStore store.ChatStorer, readStateStore store.Read
 		messageStore:   messageStore,
 		chatClient:     chatClient,
 		nc:             nc,
-		clients:        make(map[string]*Client),
 		userClients:    make(map[string][]*Client),
 		channelClients: make(map[string]map[*Client]struct{}),
 		serverClients:  make(map[string]map[*Client]struct{}),
@@ -427,9 +433,9 @@ func (gw *Gateway) closeSlowConsumer(client *Client) {
 // so they can cleanly reconnect to another pod during rolling deployments.
 func (gw *Gateway) CloseAllConnections() {
 	gw.mu.RLock()
-	clients := make([]*Client, 0, len(gw.clients))
-	for _, c := range gw.clients {
-		clients = append(clients, c)
+	var clients []*Client
+	for _, uc := range gw.userClients {
+		clients = append(clients, uc...)
 	}
 	gw.mu.RUnlock()
 
@@ -529,11 +535,9 @@ func (gw *Gateway) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				slog.Error("marshaling user subscription event envelope", "err", err)
 			} else {
-				select {
-				case client.Send <- envelope:
-				default:
-					go gw.closeSlowConsumer(client)
-				}
+				// Unsubscribe in removeClient does not wait for a callback
+				// already running, so this can run after Send is closed.
+				gw.sendIfConnected(client, envelope)
 			}
 			return
 		}
@@ -610,11 +614,19 @@ func (gw *Gateway) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 	readyEnvelope, err := makeEnvelope(v1.GatewayOpCode_GATEWAY_OP_READY, readyPayload)
 	if err != nil {
 		slog.Error("marshaling ready envelope", "err", err, "user", claims.UserID)
-		conn.Close(websocket.StatusInternalError, "internal error")
-		cancel()
+		gw.removeClient(client) // registered by now: unindex and unsubscribe it too
 		return
 	}
-	client.Send <- readyEnvelope
+	// Fanout has been queueing events since addClient. If they filled the
+	// buffer, a blocking send would hang here forever: the pumps that drain
+	// Send and the removeClient that unindexes the client never start.
+	select {
+	case client.Send <- readyEnvelope:
+	default:
+		slog.Warn("send buffer full before ready, closing", "user", client.UserID, "device", client.DeviceID)
+		gw.removeClient(client)
+		return
+	}
 
 	// Fix 1: Start both pumps. When either exits it cancels the shared
 	// context, causing the other to exit. A WaitGroup ensures both have
@@ -711,7 +723,6 @@ func (gw *Gateway) addClient(client *Client) {
 	gw.mu.Lock()
 	defer gw.mu.Unlock()
 
-	gw.clients[client.key()] = client
 	// Maintain userClients index.
 	gw.userClients[client.UserID] = append(gw.userClients[client.UserID], client)
 	for _, chID := range client.Channels {
@@ -745,6 +756,11 @@ func (gw *Gateway) removeClient(client *Client) {
 	}
 	client.refreshMu.Unlock()
 
+	// Close the socket and stop the pumps after releasing gw.mu: on a live
+	// socket, Close waits for the peer's close frame, up to five seconds.
+	defer client.cancel()
+	defer client.Conn.Close(websocket.StatusNormalClosure, "")
+
 	gw.mu.Lock()
 	defer gw.mu.Unlock()
 
@@ -775,13 +791,49 @@ func (gw *Gateway) removeClient(client *Client) {
 		}
 	}
 	// Fix 1: use sync.Once to prevent double-close panic on Send channel.
+	client.removed = true
 	client.closeSend()
-	delete(gw.clients, client.key())
-	client.Conn.Close(websocket.StatusNormalClosure, "")
-	client.cancel()
 
+	// Another socket may still be open for this device: tabs share tokens,
+	// and a reconnect can register before the old socket is torn down. The
+	// device only goes offline with its last socket.
+	for _, c := range gw.userClients[client.UserID] {
+		if c.DeviceID == client.DeviceID {
+			return
+		}
+	}
 	// Publish device-disconnected event for the notification service.
 	gw.nc.Publish(subjects.DeviceDisconnected(client.UserID), []byte(client.DeviceID))
+}
+
+// sendIfConnected queues payload for a client that may already be removed.
+// Goroutines other than the connection's handler, which don't already hold
+// gw.mu, must use it: checking removed under the read lock orders the send
+// before or after removeClient closes Send.
+func (gw *Gateway) sendIfConnected(client *Client, payload []byte) {
+	gw.mu.RLock()
+	defer gw.mu.RUnlock()
+	if client.removed {
+		return
+	}
+	select {
+	case client.Send <- payload:
+	default:
+		go gw.closeSlowConsumer(client)
+	}
+}
+
+// inChannel reports whether the client is subscribed to channelID.
+// client.Channels is replaced by refreshClientChannels under gw.mu.
+func (gw *Gateway) inChannel(client *Client, channelID string) bool {
+	gw.mu.RLock()
+	defer gw.mu.RUnlock()
+	for _, ch := range client.Channels {
+		if ch == channelID {
+			return true
+		}
+	}
+	return false
 }
 
 // debouncedRefreshClientChannels coalesces rapid refresh signals using a
@@ -834,6 +886,12 @@ func (gw *Gateway) refreshClientChannels(ctx context.Context, client *Client) {
 
 	gw.mu.Lock()
 	defer gw.mu.Unlock()
+
+	// The store reads above can finish after the client disconnected.
+	// Indexing it again would route events to its closed Send channel.
+	if client.removed {
+		return
+	}
 
 	// Build old sets inside the lock to prevent races.
 	oldChSet := make(map[string]bool, len(client.Channels))
@@ -933,14 +991,7 @@ func (gw *Gateway) readPump(ctx context.Context, client *Client) {
 			typingEvent.UserId = client.UserID
 
 			// Verify channel membership before broadcasting.
-			found := false
-			for _, ch := range client.Channels {
-				if ch == typingEvent.ChannelId {
-					found = true
-					break
-				}
-			}
-			if !found {
+			if !gw.inChannel(client, typingEvent.ChannelId) {
 				slog.Warn("typing_start for non-member channel", "user", client.UserID, "channel", typingEvent.ChannelId)
 				continue
 			}

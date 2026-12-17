@@ -237,7 +237,7 @@ func (m *mockMessageStoreGW) GetMessages(_ context.Context, _ string, _ store.Ge
 func (m *mockMessageStoreGW) EditMessage(_ context.Context, _, _ string, _ []byte, _, _ []string, _ bool, _ time.Time, _ uint32) error {
 	return nil
 }
-func (m *mockMessageStoreGW) DeleteMessage(_ context.Context, _, _ string) error      { return nil }
+func (m *mockMessageStoreGW) DeleteMessage(_ context.Context, _, _ string) error { return nil }
 func (m *mockMessageStoreGW) BulkDeleteMessages(_ context.Context, _ string, _ []string) error {
 	return nil
 }
@@ -468,7 +468,7 @@ func TestClientCleanupOnDisconnect(t *testing.T) {
 
 	// Verify client is registered
 	gw.mu.RLock()
-	clientCount := len(gw.clients)
+	clientCount := len(gw.userClients[userID])
 	channelCount := len(gw.channelClients[channelID])
 	gw.mu.RUnlock()
 
@@ -486,7 +486,7 @@ func TestClientCleanupOnDisconnect(t *testing.T) {
 	time.Sleep(100 * time.Millisecond)
 
 	gw.mu.RLock()
-	clientCount = len(gw.clients)
+	clientCount = len(gw.userClients[userID])
 	channelCount = len(gw.channelClients[channelID])
 	gw.mu.RUnlock()
 
@@ -549,11 +549,8 @@ func TestRefreshClientChannelsOnMembershipChange(t *testing.T) {
 	// Verify the client's own channel list was updated.
 	gw.mu.RLock()
 	var client *Client
-	for _, c := range gw.clients {
-		if c.UserID == userID {
-			client = c
-			break
-		}
+	if uc := gw.userClients[userID]; len(uc) == 1 {
+		client = uc[0]
 	}
 	gw.mu.RUnlock()
 
