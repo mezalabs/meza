@@ -266,6 +266,36 @@ test('Journey 2: Communication', async ({ browser }, testInfo) => {
     await expect(
       alice.messageList.locator('code').filter({ hasText: codeText }),
     ).toBeVisible();
+
+    // A highlighted code block's Copy button copies its source exactly,
+    // tabs, spaces and the blank line included. It used to copy an empty
+    // string over whatever was on the clipboard.
+    const blockTs = ts();
+    const source = [
+      `// block ${blockTs}`,
+      'function f(x) {',
+      '\tif (x) {',
+      '\t\treturn 1;',
+      '\t}',
+      '',
+      '    return 2; // four spaces',
+      '}',
+    ].join('\n');
+    await alice.pasteText(`\`\`\`js\n${source}\n\`\`\``);
+    await alice.composer.press('Enter');
+    const message = alice.messageList
+      .locator('[data-message-id]')
+      .filter({ hasText: `block ${blockTs}` });
+    // Highlighted: the case that copied nothing.
+    await expect(message.locator('pre .hljs-keyword').first()).toBeVisible();
+    await alicePage.evaluate(() => navigator.clipboard.writeText('before'));
+    await message.locator('pre').hover();
+    const copy = message.getByRole('button', { name: 'Copy code' });
+    await copy.click();
+    await expect(copy).toHaveText('Copied!');
+    expect(await alicePage.evaluate(() => navigator.clipboard.readText())).toBe(
+      source,
+    );
   });
 
   // ---- Chapter: Typing Indicators ----

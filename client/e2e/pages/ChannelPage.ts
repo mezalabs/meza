@@ -107,6 +107,17 @@ export class ChannelPage {
     await expect(this.composer).not.toContainText(text);
   }
 
+  /**
+   * Paste `text` into the composer the way a user does: through the
+   * clipboard and Ctrl+V. Unlike fill(), it keeps line breaks and tabs.
+   */
+  async pasteText(text: string) {
+    await this.waitForEncryption();
+    await this.page.evaluate((t) => navigator.clipboard.writeText(t), text);
+    await this.composer.click();
+    await this.composer.press('ControlOrMeta+v');
+  }
+
   // ---------------------------------------------------------------------------
   // Message assertions (scoped to message list, NOT composer)
   // ---------------------------------------------------------------------------
