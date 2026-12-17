@@ -103,6 +103,7 @@ import { MobileEmojiPanel } from './MobileEmojiPanel.tsx';
 import { messageActions } from './messageActions.ts';
 import { type Focusable, neighborMessageRow } from './messageFocus.ts';
 import { UserMenu } from './UserMenu.tsx';
+import { useChatFileDrop } from './useChatFileDrop.tsx';
 import { useHistoryScroll } from './useHistoryScroll.ts';
 
 const ComposerEditor = lazy(() =>
@@ -860,6 +861,13 @@ export function ChannelView({
   );
   const channelCW = channel?.contentWarning;
   const spaceDrop = useChatSpaceDrop(channelId);
+  const fileDrop = useChatFileDrop({
+    channelId,
+    serverId,
+    keysAvailable,
+    encryptionReady: channelEncryption.ready,
+    historical: viewMode === 'historical',
+  });
 
   if (channelCW && !cwDismissed) {
     return (
@@ -872,7 +880,8 @@ export function ChannelView({
   }
 
   return (
-    <div className="flex flex-1 min-h-0 min-w-0">
+    <div className="relative flex flex-1 min-h-0 min-w-0" {...fileDrop.props}>
+      {fileDrop.overlay}
       <div
         className="relative flex flex-1 flex-col min-h-0 min-w-0"
         {...spaceDrop.props}

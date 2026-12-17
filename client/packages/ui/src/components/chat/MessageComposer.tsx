@@ -11,6 +11,7 @@ import {
   useAuthStore,
   useChannelStore,
   useMessageStore,
+  useToastStore,
 } from '@meza/core';
 import {
   EyeIcon,
@@ -37,6 +38,12 @@ import { useChannelPermission } from '../../hooks/useChannelPermission.ts';
 import { useDisplayName } from '../../hooks/useDisplayName.ts';
 import { useMobile } from '../../hooks/useMobile.ts';
 import { useComposerDropStore } from '../../stores/composerDrops.ts';
+import {
+  MAX_ATTACHMENT_BYTES,
+  MAX_ATTACHMENTS,
+  planAttachments,
+  skippedNotices,
+} from '../../utils/fileDrop.ts';
 import { stripMarkdown } from '../shared/stripMarkdown.ts';
 import { ChannelAutocomplete } from './ChannelAutocomplete.tsx';
 import type { AutocompleteState } from './composer/ComposerEditor.tsx';
@@ -69,8 +76,8 @@ function extractMentions(text: string) {
   };
 }
 
-const MAX_FILES = 10;
-const MAX_FILE_SIZE = 50 * 1024 * 1024; // 50 MB
+const MAX_FILES = MAX_ATTACHMENTS;
+const MAX_FILE_SIZE = MAX_ATTACHMENT_BYTES; // 50 MB, as the server allows
 
 interface PendingFile {
   id: string;
@@ -194,31 +201,44 @@ export function MessageComposer({
     };
   }, []);
 
+  /**
+   * Stage files from the paperclip, a paste or a drop on the chat. Files
+   * over the limits are left out with a toast saying which and why.
+   */
   function addFiles(files: FileList | File[]) {
-    const currentCount = pendingFiles.length;
-    const toAdd: PendingFile[] = [];
-    for (
-      let i = 0;
-      i < files.length && currentCount + toAdd.length < MAX_FILES;
-      i++
-    ) {
-      const file = files[i];
-      if (file.size > MAX_FILE_SIZE) continue;
-      const preview = file.type.startsWith('image/')
-        ? URL.createObjectURL(file)
-        : null;
-      toAdd.push({
-        id: crypto.randomUUID(),
-        file,
-        preview,
-        progress: 0,
-        error: null,
-        isSpoiler: false,
-      });
+    const list = Array.from(files);
+    if (list.length === 0) return;
+    const toast = useToastStore.getState().addToast;
+    const refused = !mayAttach
+      ? 'You can’t attach files here.'
+      : sendingRef.current
+        ? 'Wait for your message to finish sending.'
+        : disabled
+          ? 'Return to the present to attach files.'
+          : encryptionPending
+            ? 'Waiting for encryption keys. Try again in a moment.'
+            : null;
+    if (refused) {
+      toast(refused, 'error');
+      return;
     }
+    // The ref, not the render's state, so two adds in a row both count.
+    const plan = planAttachments(list, pendingFilesRef.current.length);
+    const toAdd: PendingFile[] = plan.accepted.map((file) => ({
+      id: crypto.randomUUID(),
+      file,
+      preview: file.type.startsWith('image/')
+        ? URL.createObjectURL(file)
+        : null,
+      progress: 0,
+      error: null,
+      isSpoiler: false,
+    }));
     if (toAdd.length > 0) {
+      pendingFilesRef.current = [...pendingFilesRef.current, ...toAdd];
       setPendingFiles((prev) => [...prev, ...toAdd]);
     }
+    for (const notice of skippedNotices(plan)) toast(notice, 'warning');
   }
 
   // Drafts handed over from elsewhere (a Space file dropped on this chat).
@@ -227,6 +247,9 @@ export function MessageComposer({
   // biome-ignore lint/correctness/useExhaustiveDependencies: addFiles is recreated each render; run only when drafts arrive
   useEffect(() => {
     if (!droppedFiles?.length && !droppedRefs?.length) return;
+    // Files dropped mid-send wait for it, so they join the next message
+    // rather than being cleared with this one.
+    if (sending) return;
     const { files, refs } = useComposerDropStore.getState().take(channelId);
     if (files.length > 0) addFiles(files);
     if (refs.length > 0) {
@@ -238,7 +261,7 @@ export function MessageComposer({
       );
     }
     editorRef.current?.focus();
-  }, [droppedFiles, droppedRefs, channelId]);
+  }, [droppedFiles, droppedRefs, channelId, sending]);
 
   function removeFile(id: string) {
     setPendingFiles((prev) => {
