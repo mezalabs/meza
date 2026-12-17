@@ -76,9 +76,6 @@ function extractMentions(text: string) {
   };
 }
 
-const MAX_FILES = MAX_ATTACHMENTS;
-const MAX_FILE_SIZE = MAX_ATTACHMENT_BYTES; // 50 MB, as the server allows
-
 interface PendingFile {
   id: string;
   file: File;
@@ -533,7 +530,7 @@ export function MessageComposer({
     !sending &&
     !disabled &&
     !encryptionPending &&
-    pendingFiles.length < MAX_FILES;
+    pendingFiles.length < MAX_ATTACHMENTS;
 
   const placeholderText = encryptionPending
     ? 'Setting up encryption\u2026'
@@ -809,7 +806,7 @@ export function MessageComposer({
                   onCancel={handleCancel}
                   onTyping={handleTyping}
                   onFilesPasted={addFiles}
-                  attachLimit={canAttachMore ? MAX_FILE_SIZE : undefined}
+                  attachLimit={canAttachMore ? MAX_ATTACHMENT_BYTES : undefined}
                   placeholder={placeholderText}
                   autoFocus={!isMobile}
                   hasFiles={pendingFiles.length > 0 || pendingRefs.length > 0}
