@@ -20,6 +20,7 @@ import {
 } from '@meza/core';
 import { IconContext } from '@phosphor-icons/react';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useStrayFileDropGuard } from '../../hooks/useFileDrop.ts';
 import { useKeybinds } from '../../hooks/useKeybinds.ts';
 import { useMobile } from '../../hooks/useMobile.ts';
 import {
@@ -79,6 +80,8 @@ function readStoredWidth(): number {
 
 export function Shell() {
   const isMobile = useMobile();
+  // A file dropped outside a chat or Space must not open in the window.
+  useStrayFileDropGuard();
   if (isMobile) return <MobileShell />;
 
   return <DesktopShell />;

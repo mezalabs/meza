@@ -54,6 +54,7 @@ import {
   useState,
 } from 'react';
 import { useCoarsePointer } from '../../hooks/useCoarsePointer.ts';
+import { isExternalFileDragEvent } from '../../hooks/useFileDrop.ts';
 import { useLongPress } from '../../hooks/useLongPress.ts';
 import { useComposerDropStore } from '../../stores/composerDrops.ts';
 import { useContentWarningStore } from '../../stores/contentWarnings.ts';
@@ -63,6 +64,7 @@ import {
   useMobileSpaceStore,
 } from '../../stores/mobileSpace.ts';
 import { showChannelPane } from '../../stores/tiling.ts';
+import { extractDroppedFiles, skippedNotices } from '../../utils/fileDrop.ts';
 import { fileVisual, formatSize } from './fileVisuals.tsx';
 import {
   ConfirmDialog,
@@ -395,14 +397,20 @@ export function SpacePane({
   const onDrop = useCallback(
     (e: React.DragEvent) => {
       setDragDepth(0);
-      // Native file drops only; pane drags carry no files and pass through.
-      if (!e.dataTransfer.types.includes('Files')) return;
+      // Files from the OS only, the same test as a chat's drop: pane
+      // drags and images dragged within the app pass through.
+      if (!isExternalFileDragEvent(e)) return;
       e.preventDefault();
       e.stopPropagation();
-      if (e.dataTransfer.files.length > 0)
-        void startUpload(e.dataTransfer.files);
+      const dropped = extractDroppedFiles(e.dataTransfer);
+      if (dropped.files.length > 0) void startUpload(dropped.files);
+      for (const notice of skippedNotices(
+        { tooLarge: [], overLimit: 0 },
+        dropped,
+      ))
+        addToast(notice, 'warning');
     },
-    [startUpload],
+    [startUpload, addToast],
   );
 
   if (!view.loaded) {
@@ -503,8 +511,7 @@ export function SpacePane({
 
   /** What the pane as a whole accepts: native files, or a copy in. */
   const paneAccepts = (e: React.DragEvent): 'files' | 'copy' | null => {
-    if (e.dataTransfer.types.includes('Files'))
-      return canUpload ? 'files' : null;
+    if (isExternalFileDragEvent(e)) return canUpload ? 'files' : null;
     return canUpload && dropAction(e, currentFolderId) === 'copy'
       ? 'copy'
       : null;

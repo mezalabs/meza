@@ -11,6 +11,7 @@ import {
   useAuthStore,
   useChannelStore,
   useMessageStore,
+  useToastStore,
 } from '@meza/core';
 import {
   EyeIcon,
@@ -27,6 +28,7 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from 'react';
@@ -37,6 +39,12 @@ import { useChannelPermission } from '../../hooks/useChannelPermission.ts';
 import { useDisplayName } from '../../hooks/useDisplayName.ts';
 import { useMobile } from '../../hooks/useMobile.ts';
 import { useComposerDropStore } from '../../stores/composerDrops.ts';
+import {
+  MAX_ATTACHMENT_BYTES,
+  MAX_ATTACHMENTS,
+  planAttachments,
+  skippedNotices,
+} from '../../utils/fileDrop.ts';
 import { stripMarkdown } from '../shared/stripMarkdown.ts';
 import { ChannelAutocomplete } from './ChannelAutocomplete.tsx';
 import type { AutocompleteState } from './composer/ComposerEditor.tsx';
@@ -47,6 +55,7 @@ import { GifPicker } from './GifPicker.tsx';
 import { MentionAutocomplete } from './MentionAutocomplete.tsx';
 import type { Focusable } from './messageFocus.ts';
 import { SlashCommandAutocomplete } from './SlashCommandAutocomplete.tsx';
+import { StagedStash, stagedIn } from './stagedAttachments.ts';
 
 // Lazy-load ProseMirror chunk (~50KB gzipped)
 const ComposerEditor = lazy(() =>
@@ -69,9 +78,6 @@ function extractMentions(text: string) {
   };
 }
 
-const MAX_FILES = 10;
-const MAX_FILE_SIZE = 50 * 1024 * 1024; // 50 MB
-
 interface PendingFile {
   id: string;
   file: File;
@@ -79,6 +85,28 @@ interface PendingFile {
   progress: number; // 0-100
   error: string | null;
   isSpoiler: boolean;
+  /** The channel it was staged in: it shows and sends only there. */
+  channelId: string;
+}
+
+/** A Space file staged as a share card, tagged like a PendingFile. */
+interface PendingRef {
+  channelId: string;
+  entry: SpaceEntry;
+}
+
+/** A staged file set aside while its channel isn't shown: no preview URL. */
+type StashedFile = Pick<PendingFile, 'id' | 'file' | 'isSpoiler' | 'channelId'>;
+
+/**
+ * Per channel, what a composer had staged when it moved to another channel
+ * or unmounted, restored when that channel's composer shows again (as the
+ * editor does with draft text).
+ */
+const stash = new StagedStash<StashedFile, SpaceEntry>();
+
+function previewOf(file: File): string | null {
+  return file.type.startsWith('image/') ? URL.createObjectURL(file) : null;
 }
 
 interface MessageComposerProps {
@@ -97,6 +125,8 @@ interface MessageComposerProps {
   insertEmojiRef?: React.MutableRefObject<((text: string) => void) | null>;
   /** Set while the composer is mounted: focuses its editor. */
   focusRef?: React.MutableRefObject<Focusable | null>;
+  /** Set while the composer is mounted: stages files dropped on its chat. */
+  addFilesRef?: React.MutableRefObject<((files: File[]) => void) | null>;
 }
 
 export function MessageComposer({
@@ -109,11 +139,21 @@ export function MessageComposer({
   onMobileEmojiClose,
   insertEmojiRef,
   focusRef,
+  addFilesRef,
 }: MessageComposerProps) {
   const [sending, setSending] = useState(false);
-  const [pendingFiles, setPendingFiles] = useState<PendingFile[]>([]);
+  // Everything staged, tagged by channel; only this channel's show or send.
+  const [stagedFiles, setPendingFiles] = useState<PendingFile[]>([]);
   /** Space files of this channel, sent as a share card with the message */
-  const [pendingRefs, setPendingRefs] = useState<SpaceEntry[]>([]);
+  const [stagedRefs, setPendingRefs] = useState<PendingRef[]>([]);
+  const pendingFiles = useMemo(
+    () => stagedIn(stagedFiles, channelId),
+    [stagedFiles, channelId],
+  );
+  const pendingRefs = useMemo(
+    () => stagedIn(stagedRefs, channelId).map((r) => r.entry),
+    [stagedRefs, channelId],
+  );
   const [gifPickerQuery, setGifPickerQuery] = useState<string | null>(null);
   const [autocomplete, setAutocomplete] = useState<AutocompleteState>({
     trigger: null,
@@ -183,43 +223,111 @@ export function MessageComposer({
     };
   }, [focusRef]);
 
-  // Revoke outstanding object URLs on unmount
-  const pendingFilesRef = useRef(pendingFiles);
-  pendingFilesRef.current = pendingFiles;
-  useEffect(() => {
-    return () => {
-      for (const pf of pendingFilesRef.current) {
-        if (pf.preview) URL.revokeObjectURL(pf.preview);
-      }
-    };
-  }, []);
+  const pendingFilesRef = useRef(stagedFiles);
+  pendingFilesRef.current = stagedFiles;
+  const pendingRefsRef = useRef(stagedRefs);
+  pendingRefsRef.current = stagedRefs;
 
-  function addFiles(files: FileList | File[]) {
-    const currentCount = pendingFiles.length;
-    const toAdd: PendingFile[] = [];
-    for (
-      let i = 0;
-      i < files.length && currentCount + toAdd.length < MAX_FILES;
-      i++
-    ) {
-      const file = files[i];
-      if (file.size > MAX_FILE_SIZE) continue;
-      const preview = file.type.startsWith('image/')
-        ? URL.createObjectURL(file)
-        : null;
-      toAdd.push({
-        id: crypto.randomUUID(),
-        file,
-        preview,
+  // Staged attachments stay with their channel. Showing a channel restores
+  // what was set aside for it; leaving it (another channel in this pane,
+  // or unmounting) sets its files and refs aside and frees their previews.
+  // The refs are written directly too, so StrictMode's immediate cleanup
+  // sees a restore that hasn't rendered yet.
+  useEffect(() => {
+    const back = stash.take(channelId);
+    if (back.files.length > 0) {
+      const files: PendingFile[] = back.files.map((f) => ({
+        ...f,
+        preview: previewOf(f.file),
         progress: 0,
         error: null,
-        isSpoiler: false,
-      });
+      }));
+      pendingFilesRef.current = [...pendingFilesRef.current, ...files];
+      setPendingFiles((prev) => [...prev, ...files]);
     }
+    if (back.refs.length > 0) {
+      const refs = back.refs.map((entry) => ({ channelId, entry }));
+      pendingRefsRef.current = [...pendingRefsRef.current, ...refs];
+      setPendingRefs((prev) => [...prev, ...refs]);
+    }
+    return () => {
+      const files = stagedIn(pendingFilesRef.current, channelId);
+      const refs = stagedIn(pendingRefsRef.current, channelId);
+      for (const f of files) if (f.preview) URL.revokeObjectURL(f.preview);
+      stash.put(channelId, {
+        files: files.map(({ id, file, isSpoiler }) => ({
+          id,
+          file,
+          isSpoiler,
+          channelId,
+        })),
+        refs: refs.map((r) => r.entry),
+      });
+      pendingFilesRef.current = pendingFilesRef.current.filter(
+        (f) => f.channelId !== channelId,
+      );
+      pendingRefsRef.current = pendingRefsRef.current.filter(
+        (r) => r.channelId !== channelId,
+      );
+      setPendingFiles((prev) => prev.filter((f) => f.channelId !== channelId));
+      setPendingRefs((prev) => prev.filter((r) => r.channelId !== channelId));
+    };
+  }, [channelId]);
+
+  /**
+   * Stage files from the paperclip, a paste or a drop on the chat. Files
+   * over the limits are left out with a toast saying which and why.
+   */
+  function addFiles(files: FileList | File[]) {
+    const list = Array.from(files);
+    if (list.length === 0) return;
+    const toast = useToastStore.getState().addToast;
+    const refused = !mayAttach
+      ? 'You can’t attach files here.'
+      : sendingRef.current
+        ? 'Wait for your message to finish sending.'
+        : disabled
+          ? 'Return to the present to attach files.'
+          : encryptionPending
+            ? 'Waiting for encryption keys. Try again in a moment.'
+            : null;
+    if (refused) {
+      toast(refused, 'error');
+      return;
+    }
+    // The ref, not the render's state, so two adds in a row both count.
+    const plan = planAttachments(
+      list,
+      stagedIn(pendingFilesRef.current, channelId).length,
+    );
+    const toAdd: PendingFile[] = plan.accepted.map((file) => ({
+      id: crypto.randomUUID(),
+      file,
+      preview: previewOf(file),
+      progress: 0,
+      error: null,
+      isSpoiler: false,
+      channelId,
+    }));
     if (toAdd.length > 0) {
+      pendingFilesRef.current = [...pendingFilesRef.current, ...toAdd];
       setPendingFiles((prev) => [...prev, ...toAdd]);
     }
+    for (const notice of skippedNotices(plan)) toast(notice, 'warning');
   }
+
+  // Files dropped on this pane's chat come straight here, not through the
+  // per-channel drop store, so a channel open in two panes still gets them
+  // in the pane they were dropped on.
+  const addFilesLatest = useRef(addFiles);
+  addFilesLatest.current = addFiles;
+  useEffect(() => {
+    if (!addFilesRef) return;
+    addFilesRef.current = (files) => addFilesLatest.current(files);
+    return () => {
+      addFilesRef.current = null;
+    };
+  }, [addFilesRef]);
 
   // Drafts handed over from elsewhere (a Space file dropped on this chat).
   const droppedFiles = useComposerDropStore((s) => s.files[channelId]);
@@ -227,18 +335,23 @@ export function MessageComposer({
   // biome-ignore lint/correctness/useExhaustiveDependencies: addFiles is recreated each render; run only when drafts arrive
   useEffect(() => {
     if (!droppedFiles?.length && !droppedRefs?.length) return;
+    // Files dropped mid-send wait for it, so they join the next message
+    // rather than being cleared with this one.
+    if (sending) return;
     const { files, refs } = useComposerDropStore.getState().take(channelId);
     if (files.length > 0) addFiles(files);
     if (refs.length > 0) {
-      setPendingRefs((prev) =>
-        [
-          ...prev,
-          ...refs.filter((r) => !prev.some((p) => p.id === r.id)),
-        ].slice(0, MAX_SPACE_REFS),
-      );
+      setPendingRefs((prev) => {
+        const here = stagedIn(prev, channelId);
+        const added = refs
+          .filter((r) => !here.some((p) => p.entry.id === r.id))
+          .slice(0, Math.max(0, MAX_SPACE_REFS - here.length))
+          .map((entry) => ({ channelId, entry }));
+        return [...prev, ...added];
+      });
     }
     editorRef.current?.focus();
-  }, [droppedFiles, droppedRefs, channelId]);
+  }, [droppedFiles, droppedRefs, channelId, sending]);
 
   function removeFile(id: string) {
     setPendingFiles((prev) => {
@@ -414,12 +527,24 @@ export function MessageComposer({
           mentionEveryone: mentionEveryone || undefined,
         });
 
-        for (const pf of pendingFiles) {
-          if (pf.preview) URL.revokeObjectURL(pf.preview);
-        }
-
-        setPendingFiles([]);
-        setPendingRefs([]);
+        // Clear only what this message carried, wherever it now is: still
+        // shown, or set aside because the pane moved on mid-send. Anything
+        // staged since stays.
+        const sentFiles = new Set(pendingFiles.map((f) => f.id));
+        const sentRefs = new Set(pendingRefs.map((r) => r.id));
+        stash.dropSent(channelId, sentFiles, sentRefs);
+        setPendingFiles((prev) =>
+          prev.filter((f) => {
+            if (!sentFiles.has(f.id)) return true;
+            if (f.preview) URL.revokeObjectURL(f.preview);
+            return false;
+          }),
+        );
+        setPendingRefs((prev) =>
+          prev.filter(
+            (r) => !(r.channelId === channelId && sentRefs.has(r.entry.id)),
+          ),
+        );
         if (replyingTo) {
           useMessageStore.getState().setReplyingTo(channelId, null);
         }
@@ -494,7 +619,7 @@ export function MessageComposer({
     !sending &&
     !disabled &&
     !encryptionPending &&
-    pendingFiles.length < MAX_FILES;
+    pendingFiles.length < MAX_ATTACHMENTS;
 
   const placeholderText = encryptionPending
     ? 'Setting up encryption\u2026'
@@ -572,7 +697,9 @@ export function MessageComposer({
               <button
                 type="button"
                 onClick={() =>
-                  setPendingRefs((prev) => prev.filter((r) => r.id !== ref.id))
+                  setPendingRefs((prev) =>
+                    prev.filter((r) => r.entry.id !== ref.id),
+                  )
                 }
                 className="absolute inset-0 flex items-center justify-center rounded-md bg-black/50 text-white opacity-0 transition-opacity hover:text-error group-hover:opacity-100 focus-visible:opacity-100"
                 aria-label={`Remove ${ref.name}`}
@@ -770,7 +897,7 @@ export function MessageComposer({
                   onCancel={handleCancel}
                   onTyping={handleTyping}
                   onFilesPasted={addFiles}
-                  attachLimit={canAttachMore ? MAX_FILE_SIZE : undefined}
+                  attachLimit={canAttachMore ? MAX_ATTACHMENT_BYTES : undefined}
                   placeholder={placeholderText}
                   autoFocus={!isMobile}
                   hasFiles={pendingFiles.length > 0 || pendingRefs.length > 0}

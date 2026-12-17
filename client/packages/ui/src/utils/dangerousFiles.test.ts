@@ -1,5 +1,6 @@
+import { sanitizeFilename } from '@meza/core';
 import { describe, expect, it } from 'vitest';
-import { isDangerousFile } from './dangerousFiles.ts';
+import { fileExtension, isDangerousFile } from './dangerousFiles.ts';
 
 describe('isDangerousFile', () => {
   it('flags native executables and installers', () => {
@@ -78,5 +79,31 @@ describe('isDangerousFile', () => {
     expect(isDangerousFile('.bashrc')).toBe(false);
     expect(isDangerousFile('archive.')).toBe(false);
     expect(isDangerousFile('')).toBe(false);
+  });
+});
+
+describe('disguised names', () => {
+  const RLO = String.fromCharCode(0x202e);
+  const disguised = `invoice${RLO}fdp.exe`; // reads as "invoiceexe.pdf"
+
+  it('an RLO-disguised .exe is dangerous, raw and once sanitised', () => {
+    expect(isDangerousFile(disguised)).toBe(true);
+    const shown = sanitizeFilename(disguised);
+    expect(shown).toBe('invoicefdp.exe');
+    expect(fileExtension(shown)).toBe('exe');
+    expect(isDangerousFile(shown)).toBe(true);
+  });
+
+  it('zero-width characters can’t hide an extension', () => {
+    for (const zw of [0x200b, 0x200c, 0x200d, 0x2060, 0xfeff]) {
+      const name = `setup.e${String.fromCharCode(zw)}xe`;
+      expect(fileExtension(name)).toBe('exe');
+      expect(isDangerousFile(name)).toBe(true);
+    }
+  });
+
+  it('a harmless name with Unicode stays harmless', () => {
+    expect(isDangerousFile('写真 🎉.png')).toBe(false);
+    expect(fileExtension('Café résumé.pdf')).toBe('pdf');
   });
 });

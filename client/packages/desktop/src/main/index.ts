@@ -114,6 +114,10 @@ function createWindow(): BrowserWindow {
       // stall the gateway heartbeat and drop the WebSocket — so the app would
       // stop receiving (and notifying about) messages while in the tray.
       backgroundThrottling: false,
+      // A file or link dropped on the window must not load in it (Electron's
+      // default; the link guard also refuses file: URLs). Chats and Spaces
+      // take dropped files themselves.
+      navigateOnDragDrop: false,
     },
   });
 

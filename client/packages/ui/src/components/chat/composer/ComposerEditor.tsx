@@ -14,6 +14,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { pastedFiles } from '../../../utils/fileDrop.ts';
 import { clipboardText, decidePaste } from './clipboard.ts';
 import { ChannelLinkNodeView } from './nodeviews/ChannelLinkNodeView.tsx';
 import { CustomEmojiNodeView } from './nodeviews/CustomEmojiNodeView.tsx';
@@ -104,7 +105,10 @@ interface ComposerEditorProps {
   onSend: (wireText: string) => void | Promise<void>;
   onCancel?: () => void;
   onTyping?: () => void;
-  /** Files the paste produced: a paste too long for a message, as a text file. */
+  /**
+   * Files the paste produced: pasted files or an image (a screenshot), or a
+   * paste too long for a message, as a text file.
+   */
   onFilesPasted?: (files: File[]) => void;
   /**
    * Set where a paste may become an attachment (the main composer, with
@@ -407,6 +411,13 @@ export const ComposerEditor = forwardRef<
         // Always extract plain text — never allow HTML parseDOM path
         // SECURITY: prevents HTML paste injection of fake mention nodes
         const data = event.clipboardData;
+        // Files and images (a screenshot) attach, as the paperclip would;
+        // the composer says why when it can't take them.
+        const files = pastedFiles(data);
+        if (files.length > 0 && onFilesPastedRef.current) {
+          onFilesPastedRef.current(files);
+          return true;
+        }
         // Some apps offer only HTML; take its text, never its markup.
         const text =
           data?.getData('text/plain') || htmlText(data?.getData('text/html'));
