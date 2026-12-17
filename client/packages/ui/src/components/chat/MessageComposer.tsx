@@ -104,6 +104,8 @@ interface MessageComposerProps {
   insertEmojiRef?: React.MutableRefObject<((text: string) => void) | null>;
   /** Set while the composer is mounted: focuses its editor. */
   focusRef?: React.MutableRefObject<Focusable | null>;
+  /** Set while the composer is mounted: stages files dropped on its chat. */
+  addFilesRef?: React.MutableRefObject<((files: File[]) => void) | null>;
 }
 
 export function MessageComposer({
@@ -116,6 +118,7 @@ export function MessageComposer({
   onMobileEmojiClose,
   insertEmojiRef,
   focusRef,
+  addFilesRef,
 }: MessageComposerProps) {
   const [sending, setSending] = useState(false);
   const [pendingFiles, setPendingFiles] = useState<PendingFile[]>([]);
@@ -240,6 +243,19 @@ export function MessageComposer({
     }
     for (const notice of skippedNotices(plan)) toast(notice, 'warning');
   }
+
+  // Files dropped on this pane's chat come straight here, not through the
+  // per-channel drop store, so a channel open in two panes still gets them
+  // in the pane they were dropped on.
+  const addFilesLatest = useRef(addFiles);
+  addFilesLatest.current = addFiles;
+  useEffect(() => {
+    if (!addFilesRef) return;
+    addFilesRef.current = (files) => addFilesLatest.current(files);
+    return () => {
+      addFilesRef.current = null;
+    };
+  }, [addFilesRef]);
 
   // Drafts handed over from elsewhere (a Space file dropped on this chat).
   const droppedFiles = useComposerDropStore((s) => s.files[channelId]);

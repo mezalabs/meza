@@ -1,7 +1,8 @@
 /**
  * Journey 4: Media & Voice
  *
- * Tests file attachments in chat, and that two peers in a voice channel
+ * Tests file attachments in chat, picked or dropped from the desktop, and
+ * that two peers in a voice channel
  * exchange end-to-end encrypted audio that each side decrypts and decodes.
  *
  * Depends on the actors setup project (setup/actors.setup.ts: alice and bob registered, server + channels exist).
@@ -13,6 +14,7 @@ import * as path from 'node:path';
 import type { Page, Route } from '@playwright/test';
 import { expect, test } from '../fixtures';
 import { ChannelPage } from '../pages/ChannelPage';
+import { dragAway, dragOver, dropOn, RED_PNG } from '../pages/FileDrop';
 import { channelNav } from '../pages/Shell';
 import {
   inboundDelta,
@@ -156,6 +158,73 @@ test('Journey 4: Media & Voice', async ({ browser }, testInfo) => {
         .getByText('test-upload.txt')
         .or(alice.messageList.locator('a[download]')),
     ).toBeVisible();
+  });
+
+  // ---- Chapter: Drop Files to Attach ----
+  // Files dragged in from the desktop become drafts in the composer, as the
+  // paperclip's do; bob then decrypts what alice sent.
+  await chapter(alicePage, testInfo, 'Drop Files to Attach', async () => {
+    const id = ts();
+    const note = `drop-note-${id}.txt`;
+    const image = `drop-image-${id}.png`;
+    const noteText = `dropped from the desktop ${id}`;
+    await alice.goto(SERVER, 'general');
+    await expect(alicePage.getByTitle('Attach files')).toBeEnabled();
+    const overlay = alicePage.getByTestId('chat-file-drop-overlay');
+
+    // Anywhere on the chat, not only the composer, names where files go.
+    await dragOver(alice.messageList, [{ file: note }]);
+    await expect(overlay).toHaveText('Drop to attach to #general');
+    await dragAway(alice.messageList, [{ file: note }]);
+    await expect(overlay).toBeHidden();
+
+    // Text and links aren't files: no overlay, nothing attached.
+    const link = [{ string: 'https://example.com', type: 'text/uri-list' }];
+    await dragOver(alice.messageList, link);
+    await expect(overlay).toBeHidden();
+    await dropOn(alice.messageList, link);
+
+    // Several files at once; the oversized one and the folder are skipped
+    // with a word, the rest wait in the composer.
+    await dropOn(alice.messageList, [
+      { file: note, text: noteText },
+      { file: image, type: 'image/png', base64: RED_PNG },
+      { file: `too-big-${id}.bin`, bytes: 50 * 1024 * 1024 + 1 },
+      { folder: `folder-${id}` },
+    ]);
+    await expect(
+      alicePage.getByText(`too-big-${id}.bin is over the 50 MB limit.`),
+    ).toBeVisible();
+    await expect(
+      alicePage.getByText("Folders can't be attached; 1 folder skipped."),
+    ).toBeVisible();
+    await expect(alicePage.getByRole('img', { name: image })).toBeVisible();
+    await expect(alicePage.getByText(note)).toBeVisible();
+    // Nothing goes out until alice sends.
+    await expect(alice.messageList.getByText(note)).toHaveCount(0);
+
+    await alice.composer.fill(`dropped files ${id}`);
+    await alice.composer.press('Enter');
+    await expect(
+      alice.messageList.getByText(`dropped files ${id}`),
+    ).toBeVisible();
+
+    // Bob decrypts both: the image decodes, the note downloads intact.
+    await bob.goto(SERVER, 'general');
+    const bobImage = bob.messageList.getByRole('img', { name: image });
+    await expect(bobImage).toBeVisible();
+    await expect
+      .poll(() =>
+        bobImage.evaluate((img: HTMLImageElement) => img.naturalWidth),
+      )
+      .toBe(8);
+    // A text file previews in the viewer; its Download button saves it.
+    const download = bobPage.waitForEvent('download');
+    await bob.messageList
+      .getByRole('button', { name: `Download ${note}`, exact: true })
+      .click();
+    const saved = await (await download).path();
+    expect(fs.readFileSync(saved, 'utf-8')).toBe(noteText);
   });
 
   // ---- Chapter: Voice Channel ----

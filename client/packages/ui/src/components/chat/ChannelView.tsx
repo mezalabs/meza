@@ -394,6 +394,8 @@ export function ChannelView({
   const insertEmojiRef = useRef<((text: string) => void) | null>(null);
   // The composer's focus, while it is mounted (set by MessageComposer)
   const composerFocusRef = useRef<Focusable | null>(null);
+  // The composer's addFiles, for files dropped on this pane
+  const composerAddFilesRef = useRef<((files: File[]) => void) | null>(null);
 
   const handleMobileEmojiToggle = useCallback(() => {
     setMobileEmojiOpen((prev) => {
@@ -867,6 +869,7 @@ export function ChannelView({
     keysAvailable,
     encryptionReady: channelEncryption.ready,
     historical: viewMode === 'historical',
+    addFilesRef: composerAddFilesRef,
   });
 
   if (channelCW && !cwDismissed) {
@@ -1072,6 +1075,7 @@ export function ChannelView({
             onMobileEmojiClose={handleMobileEmojiClose}
             insertEmojiRef={insertEmojiRef}
             focusRef={composerFocusRef}
+            addFilesRef={composerAddFilesRef}
           />
         )}
 

@@ -9,7 +9,6 @@ import {
 import { PaperclipIcon, ProhibitIcon } from '@phosphor-icons/react';
 import { useChannelPermission } from '../../hooks/useChannelPermission.ts';
 import { useFileDrop } from '../../hooks/useFileDrop.ts';
-import { useComposerDropStore } from '../../stores/composerDrops.ts';
 import {
   chatDropBlockReason,
   chatDropLabel,
@@ -23,6 +22,8 @@ interface ChatFileDropOptions {
   keysAvailable: boolean;
   encryptionReady: boolean;
   historical: boolean;
+  /** This pane's composer's addFiles, while it is mounted. */
+  addFilesRef: React.MutableRefObject<((files: File[]) => void) | null>;
 }
 
 /**
@@ -37,6 +38,7 @@ export function useChatFileDrop({
   keysAvailable,
   encryptionReady,
   historical,
+  addFilesRef,
 }: ChatFileDropOptions) {
   const resolvedServerId = useChannelStore(
     (s) => serverId || s.channelToServer[channelId],
@@ -80,9 +82,12 @@ export function useChatFileDrop({
     onDrop: (dropped) => {
       // The composer applies the size and count limits, and says what it
       // left out; what never reached it is reported here.
-      if (dropped.files.length > 0)
-        useComposerDropStore.getState().addFiles(channelId, dropped.files);
       const toast = useToastStore.getState().addToast;
+      if (dropped.files.length > 0) {
+        const addFiles = addFilesRef.current;
+        if (addFiles) addFiles(dropped.files);
+        else toast('The message box isn’t ready yet. Try again.', 'error');
+      }
       for (const notice of skippedNotices(
         { tooLarge: [], overLimit: 0 },
         dropped,
