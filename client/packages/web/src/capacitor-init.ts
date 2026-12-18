@@ -65,7 +65,7 @@ async function setupStatusBar(): Promise<void> {
   try {
     const { StatusBar, Style } = await import('@capacitor/status-bar');
     await StatusBar.setStyle({ style: Style.Dark });
-    await StatusBar.setBackgroundColor({ color: '#121212' });
+    await StatusBar.setBackgroundColor({ color: '#101012' });
   } catch {
     // Status bar plugin not available (e.g. web)
   }

@@ -386,8 +386,8 @@ export function SpacePane({
       el.scrollIntoView({ block: 'center' });
       el.animate(
         [
-          { boxShadow: '0 0 0 2px rgb(106 255 176 / 0.8)' },
-          { boxShadow: '0 0 0 2px rgb(106 255 176 / 0)' },
+          { boxShadow: '0 0 0 2px rgb(138 216 177 / 0.8)' },
+          { boxShadow: '0 0 0 2px rgb(138 216 177 / 0)' },
         ],
         { duration: 1800, easing: 'ease-out' },
       );
