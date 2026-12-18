@@ -78,7 +78,7 @@ export function Pane({
 
   return (
     <section
-      className={`relative flex flex-1 min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border border-border/40 shadow-md ${
+      className={`relative flex flex-1 min-h-0 min-w-0 flex-col overflow-hidden rounded-pane border border-border/40 shadow-md ${
         isDragSource ? 'opacity-40' : ''
       }`}
       aria-label={label}
@@ -89,15 +89,13 @@ export function Pane({
         ref={setDragRef}
         {...dragAttributes}
         {...dragListeners}
-        className={`flex flex-shrink-0 items-center gap-2.5 bg-bg-base px-4 text-sm border-b transition-colors ${
-          serverName ? 'h-12' : 'h-10'
-        } ${dragDisabled ? 'border-transparent' : isDragging ? 'cursor-grabbing border-transparent' : 'cursor-grab border-transparent hover:border-border/40'}`}
+        className={`flex h-9 flex-shrink-0 items-center gap-2 bg-bg-base px-3 text-xs border-b transition-colors ${dragDisabled ? 'border-transparent' : isDragging ? 'cursor-grabbing border-transparent' : 'cursor-grab border-transparent hover:border-border/40'}`}
       >
         {serverName && (
           <>
             <button
               type="button"
-              className="flex items-center gap-2.5 truncate text-text-subtle hover:text-accent transition-colors"
+              className="flex items-center gap-2 truncate text-text-subtle hover:text-accent transition-colors"
               onMouseEnter={() => setIconHovered(true)}
               onMouseLeave={() => setIconHovered(false)}
               onPointerDown={(e) => e.stopPropagation()}
@@ -110,10 +108,10 @@ export function Pane({
                 <img
                   src={iconSrc}
                   alt={serverName}
-                  className="h-5 w-5 rounded-sm object-cover flex-shrink-0"
+                  className="h-4 w-4 rounded-xs object-cover flex-shrink-0"
                 />
               ) : (
-                <span className="flex h-5 w-5 items-center justify-center rounded-sm bg-accent text-[10px] font-bold text-black flex-shrink-0">
+                <span className="flex h-4 w-4 items-center justify-center rounded-xs bg-accent text-[9px] font-bold text-black flex-shrink-0">
                   {serverName.charAt(0).toUpperCase()}
                 </span>
               )}
@@ -127,15 +125,16 @@ export function Pane({
           {label}
         </span>
         {/* aria-disabled={false} prevents dnd-kit's drag handle aria-disabled from disabling nested buttons */}
+        {/* Sizes every toolbar button, extraToolbar's included: 16px icons in 28px targets. */}
         <div
-          className="flex items-center gap-0.5"
+          className="flex items-center [&_button]:p-1.5 [&_svg]:size-4"
           role="toolbar"
           aria-disabled={false}
         >
           {onOpenChannelSettings && (
             <button
               type="button"
-              className="rounded-md p-1 text-text-subtle hover:bg-bg-elevated hover:text-text transition-colors"
+              className="rounded-md text-text-subtle hover:bg-bg-elevated hover:text-text transition-colors"
               onPointerDown={(e) => e.stopPropagation()}
               onClick={(e) => {
                 e.stopPropagation();
@@ -144,13 +143,13 @@ export function Pane({
               aria-label="Channel settings"
               title="Channel settings"
             >
-              <GearIcon size={20} aria-hidden="true" />
+              <GearIcon size={16} aria-hidden="true" />
             </button>
           )}
           {onTogglePins && (
             <button
               type="button"
-              className={`rounded-md p-1 transition-colors ${
+              className={`rounded-md transition-colors ${
                 showPins
                   ? 'text-accent hover:text-accent-hover'
                   : 'text-text-subtle hover:bg-bg-elevated hover:text-text'
@@ -164,13 +163,13 @@ export function Pane({
                 showPins ? 'Hide pinned messages' : 'Show pinned messages'
               }
             >
-              <PushPinIcon size={20} aria-hidden="true" />
+              <PushPinIcon size={16} aria-hidden="true" />
             </button>
           )}
           {onToggleMembers && (
             <button
               type="button"
-              className={`rounded-md p-1 transition-colors ${
+              className={`rounded-md transition-colors ${
                 showMembers
                   ? 'text-accent hover:text-accent-hover'
                   : 'text-text-subtle hover:bg-bg-elevated hover:text-text'
@@ -182,14 +181,14 @@ export function Pane({
               }}
               aria-label={showMembers ? 'Hide members' : 'Show members'}
             >
-              <UsersThreeIcon size={20} aria-hidden="true" />
+              <UsersThreeIcon size={16} aria-hidden="true" />
             </button>
           )}
           {extraToolbar}
           {showClose && (
             <button
               type="button"
-              className="rounded-md p-1 text-text-subtle hover:bg-bg-elevated hover:text-text"
+              className="rounded-md text-text-subtle hover:bg-bg-elevated hover:text-text"
               onPointerDown={(e) => e.stopPropagation()}
               onClick={(e) => {
                 e.stopPropagation();
@@ -197,7 +196,7 @@ export function Pane({
               }}
               aria-label={`Close ${label}`}
             >
-              <XIcon weight="regular" size={18} aria-hidden="true" />
+              <XIcon weight="regular" size={16} aria-hidden="true" />
             </button>
           )}
         </div>

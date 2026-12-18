@@ -76,6 +76,8 @@
   --radius-lg: 14px;
   --radius-xl: 20px;
   --radius-full: 9999px;
+  /* Tiled content panes: as round as buttons and server icons, not modals. */
+  --radius-pane: var(--radius-md);
 
   /* ── Shadows (subtle) ── */
   --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.3);
