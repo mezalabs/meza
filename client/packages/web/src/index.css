@@ -34,7 +34,8 @@
   --color-accent: #8ad8b1; /* oklch(0.82 0.095 162) */
   --color-accent-hover: #a1e6c3; /* oklch(0.87 0.085 162) */
   --color-accent-muted: #619b7e; /* oklch(0.64 0.075 162) */
-  --color-accent-subtle: rgb(138 216 177 / 0.12); /* selected rows, active chips */
+  /* selected rows, active chips */
+  --color-accent-subtle: rgb(138 216 177 / 0.12);
 
   /* ── Text ── */
   --color-text: #e5e6e8; /* oklch(0.925 0.003 270) — 15:1 on base */
@@ -121,7 +122,7 @@
   --ease-snappy: cubic-bezier(0.2, 0, 0, 1);
   --ease-smooth: cubic-bezier(0.25, 0.1, 0.25, 1);
   --default-transition-duration: 120ms;
-  --default-transition-timing-function: cubic-bezier(0.2, 0, 0, 1);
+  --default-transition-timing-function: var(--ease-snappy);
 
   /* ── Animations (for Radix transitions) ── */
   --animate-fade-in: fade-in 140ms var(--ease-smooth);
@@ -309,18 +310,9 @@ select:focus {
     padding: 0.5rem 0.75rem; /* py-2 px-3 */
     font-size: var(--text-base);
     border-radius: var(--radius-md);
-  }
 
-  /* 16px on touch, so iOS doesn't zoom into a focused field. */
-  @media (pointer: coarse) {
-    input[type="text"],
-    input[type="email"],
-    input[type="password"],
-    input[type="search"],
-    input[type="url"],
-    input[type="number"],
-    textarea,
-    select {
+    /* 16px on touch, so iOS doesn't zoom into a focused field. */
+    @media (pointer: coarse) {
       font-size: var(--text-lg);
     }
   }
