@@ -12,7 +12,7 @@
   "dependencies": {
     "@fontsource-variable/geist": "^5.3.1",
     "@fontsource-variable/geist-mono": "^5.3.1",
-    "@livekit/components-react": "2.9.20",
+    "@livekit/components-react": "2.9.26",
     "@meza/core": "workspace:*",
     "@phosphor-icons/react": "^2.1.10",
     "@prosemirror-adapter/react": "^0.5.5",
