@@ -24,6 +24,7 @@ import {
   CaretUpIcon,
   EyeSlashIcon,
   HeadphonesIcon,
+  IconContext,
   LockKey,
   MicrophoneIcon,
   MicrophoneSlashIcon,
@@ -36,7 +37,13 @@ import {
 } from '@phosphor-icons/react';
 import type { Participant } from 'livekit-client';
 import { RoomEvent, Track } from 'livekit-client';
-import { type CSSProperties, useEffect, useRef, useState } from 'react';
+import {
+  type CSSProperties,
+  type ReactNode,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import {
   resolveDisplayName,
   useDisplayName,
@@ -125,7 +132,7 @@ export function VoicePanel({ channelId, paneId }: VoicePanelProps) {
   );
   // Layout actions: a second pill beside the call controls, in their style
   const lobbyActions = chatId && (
-    <div className={CONTROL_GROUP}>
+    <ControlGroup>
       {canSplit && (
         <button
           type="button"
@@ -135,11 +142,7 @@ export function VoicePanel({ channelId, paneId }: VoicePanelProps) {
           title="Open chat in split view"
           aria-label="Open chat in split view"
         >
-          <SquareSplitHorizontalIcon
-            size={22}
-            weight="regular"
-            aria-hidden="true"
-          />
+          <SquareSplitHorizontalIcon size={22} aria-hidden="true" />
         </button>
       )}
       <button
@@ -155,12 +158,12 @@ export function VoicePanel({ channelId, paneId }: VoicePanelProps) {
         aria-expanded={!collapsed}
       >
         {collapsed ? (
-          <CaretDownIcon size={22} weight="regular" aria-hidden="true" />
+          <CaretDownIcon size={22} aria-hidden="true" />
         ) : (
-          <CaretUpIcon size={22} weight="regular" aria-hidden="true" />
+          <CaretUpIcon size={22} aria-hidden="true" />
         )}
       </button>
-    </div>
+    </ControlGroup>
   );
 
   return (
@@ -247,9 +250,18 @@ export function VoicePanel({ channelId, paneId }: VoicePanelProps) {
   );
 }
 
-/** The call controls' pill: segments split by hairlines. */
-const CONTROL_GROUP =
-  'inline-flex items-center overflow-hidden rounded-lg bg-bg-surface divide-x divide-border/50';
+const REGULAR_ICONS = { weight: 'regular' } as const;
+
+/** The call controls' pill: segments split by hairlines, regular icons. */
+function ControlGroup({ children }: { children: ReactNode }) {
+  return (
+    <IconContext.Provider value={REGULAR_ICONS}>
+      <div className="inline-flex items-center divide-x divide-border/50 overflow-hidden rounded-lg bg-bg-surface">
+        {children}
+      </div>
+    </IconContext.Provider>
+  );
+}
 const CONTROL_BUTTON = 'px-4 py-3 transition-colors hover:bg-bg-elevated';
 
 /** Most avatars the compact strip shows before summarising the rest. */
@@ -680,12 +692,12 @@ function ParticipantRow({
 function VoiceControls() {
   const canScreenShare = useVoiceStore((s) => s.canScreenShare);
   return (
-    <div className={CONTROL_GROUP}>
+    <ControlGroup>
       <MuteButton />
       <DeafenButton />
       <ScreenShareButton canScreenShare={canScreenShare} />
       <DisconnectButton />
-    </div>
+    </ControlGroup>
   );
 }
 
