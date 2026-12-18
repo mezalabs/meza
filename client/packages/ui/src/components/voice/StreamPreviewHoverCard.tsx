@@ -112,6 +112,19 @@ function useHoverState(channelId: string, channelName: string) {
 
 // ── Same-channel provider ────────────────────────────────────────────
 
+/** Resolves once the voice store has left the 'connecting' state. */
+function voiceSettled() {
+  return new Promise<void>((resolve) => {
+    const done = (status: string) => status !== 'connecting';
+    if (done(useVoiceStore.getState().status)) return resolve();
+    const unsubscribe = useVoiceStore.subscribe((voice) => {
+      if (!done(voice.status)) return;
+      unsubscribe();
+      resolve();
+    });
+  });
+}
+
 export function useWatchStream(channelId: string, channelName: string) {
   const { connect: voiceConnect } = useVoiceConnection();
 
@@ -123,6 +136,9 @@ export function useWatchStream(channelId: string, channelName: string) {
       };
       if (!inCall()) {
         await voiceConnect(channelId, channelName);
+        // A join already under way makes voiceConnect return at once
+        if (useVoiceStore.getState().channelId === channelId)
+          await voiceSettled();
         // voiceConnect reports its own errors; don't open a pane for a
         // call we never joined.
         if (!inCall()) return;
@@ -346,9 +362,15 @@ export function StreamPreviewTrigger({
           className="cursor-pointer"
           onMouseEnter={() => onEnter(participantId)}
           onMouseLeave={onLeave}
-          onClick={watch}
+          // Events from the row's portalled context menu bubble here too
+          onClick={(e) => {
+            if (e.currentTarget.contains(e.target as Node)) watch();
+          }}
           onKeyDown={(e) => {
-            if (e.key === 'Enter' || e.key === ' ') {
+            if (
+              e.target === e.currentTarget &&
+              (e.key === 'Enter' || e.key === ' ')
+            ) {
               e.preventDefault();
               watch();
             }
