@@ -16,7 +16,7 @@ Infrastructure services managed via `deploy/docker/docker-compose.yml`:
 |---------|-------|------|
 | PostgreSQL | `postgres:19-alpine` (see [below](#postgres-major-upgrades)) | 5432 |
 | ScyllaDB | `scylladb/scylla:6.2` | 9042 |
-| Redis | `redis:7-alpine` | 6379 |
+| Redis | `redis:8.12.2-alpine` | 6379 |
 | NATS | `nats:2.15.3-alpine` | 4222, 8222 |
 | SeaweedFS (S3) | `chrislusf/seaweedfs:4.56` (see [below](#object-storage-seaweedfs)) | 9000 |
 | LiveKit | `livekit/livekit-server:v1.13.11` | 7880, 7881, 7882/udp |
