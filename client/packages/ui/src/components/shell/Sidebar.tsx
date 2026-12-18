@@ -1030,7 +1030,7 @@ function SidebarFooter() {
             {user?.id && (
               <PresenceDot
                 userId={user.id}
-                size="md"
+                size="sm"
                 className="absolute bottom-0 right-0 ring-2 ring-bg-overlay"
               />
             )}
