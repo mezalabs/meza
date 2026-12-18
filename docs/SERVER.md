@@ -259,7 +259,7 @@ require the expected Connect code *and* the matching HTTP status.
 
 ## Build and Run
 
-The Go version (1.27.4) must stay the same in `server/go.mod`, both server
+The Go version (1.27.5) must stay the same in `server/go.mod`, both server
 Dockerfiles and the docs; CI reads it from `go.mod`. The media service links
 libvips through CGO, so building it needs a C compiler and libvips development
 headers. The other services build with `CGO_ENABLED=0`.

@@ -9,7 +9,7 @@ The versions below are pinned in `mise.toml`. With [mise](https://mise.jdx.dev),
 `task doctor` (or `bash scripts/doctor.sh` before Task is installed) checks
 everything on this list and prints how to fix what's missing.
 
-- [Go](https://go.dev/) 1.27.4
+- [Go](https://go.dev/) 1.27.5
 - [Node.js](https://nodejs.org/) 22.23.4 or newer (required by the Astro landing build)
 - [pnpm](https://pnpm.io/) 10.29.3 (pinned in `client/package.json`)
 - [Docker](https://www.docker.com/) and Docker Compose
