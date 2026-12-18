@@ -7,7 +7,7 @@ const config: CapacitorConfig = {
   appId: 'chat.meza.app',
   appName: 'Meza',
   webDir: '../web/dist',
-  backgroundColor: '#101012',
+  backgroundColor: '#121212',
   includePlugins: [
     '@capawesome/capacitor-badge',
     '@capacitor/app',
@@ -27,7 +27,7 @@ const config: CapacitorConfig = {
     SplashScreen: {
       launchShowDuration: 1500,
       launchAutoHide: true,
-      backgroundColor: '#101012',
+      backgroundColor: '#121212',
     },
   },
   server: devServer

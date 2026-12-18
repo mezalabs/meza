@@ -475,7 +475,7 @@ export function Sidebar({ style }: { style?: React.CSSProperties }) {
           {/* DM icon */}
           <div className="relative flex items-center">
             {showDMs && (
-              <span className="absolute left-[-0.625rem] h-5 w-1 rounded-r-full bg-text" />
+              <span className="absolute left-[-0.625rem] h-5 w-1 rounded-r-full bg-accent" />
             )}
             <button
               type="button"
@@ -1335,7 +1335,7 @@ function ServerIcon({
     <ObjectMenu body={ServerMenu} props={{ serverId }} disabled={federated}>
       <div className="relative flex items-center">
         {isSelected && (
-          <span className="absolute left-[-0.625rem] h-5 w-1 rounded-r-full bg-text" />
+          <span className="absolute left-[-0.625rem] h-5 w-1 rounded-r-full bg-accent" />
         )}
         <button
           type="button"
@@ -1343,7 +1343,7 @@ function ServerIcon({
             isSelected
               ? iconSrc
                 ? ''
-                : 'bg-bg-tertiary text-text-primary ring-1 ring-inset ring-border-hover'
+                : 'bg-accent-subtle text-accent ring-1 ring-inset ring-accent/50'
               : 'bg-bg-surface text-text-muted hover:bg-bg-elevated'
           }`}
           title={serverName}
