@@ -16,6 +16,20 @@ import {
   useOverlayChrome,
 } from './paneChrome.ts';
 
+// Overlay tones are white for any content; the plain header uses the theme.
+const OVERLAY_TONE = {
+  server: 'text-white/85 hover:text-white',
+  subtle: 'text-white/70',
+  label: 'text-white',
+  button: 'text-white/85 hover:bg-white/15 hover:text-white',
+};
+const PLAIN_TONE = {
+  server: 'text-text-subtle hover:text-accent',
+  subtle: 'text-text-subtle',
+  label: 'text-text-muted',
+  button: 'text-text-subtle hover:bg-bg-elevated hover:text-text',
+};
+
 interface PaneProps {
   label?: string;
   icon?: ReactNode;
@@ -94,20 +108,7 @@ export function Pane({
     [overlayHeader, shown, setPinned],
   );
   const hidden = overlayHeader && !shown;
-  // Overlay tones are white for any content; the plain header uses the theme.
-  const tone = overlayHeader
-    ? {
-        server: 'text-white/85 hover:text-white',
-        subtle: 'text-white/70',
-        label: 'text-white',
-        button: 'text-white/85 hover:bg-white/15 hover:text-white',
-      }
-    : {
-        server: 'text-text-subtle hover:text-accent',
-        subtle: 'text-text-subtle',
-        label: 'text-text-muted',
-        button: 'text-text-subtle hover:bg-bg-elevated hover:text-text',
-      };
+  const tone = overlayHeader ? OVERLAY_TONE : PLAIN_TONE;
   const fade = `transition-opacity duration-200 motion-reduce:transition-none ${
     hidden ? 'pointer-events-none opacity-0' : 'opacity-100'
   }`;

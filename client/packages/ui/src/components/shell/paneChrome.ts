@@ -10,7 +10,7 @@ import {
 } from 'react';
 
 /** How long an overlay header stays up after the pointer last moved. */
-export const CHROME_HIDE_MS = 2000;
+const CHROME_HIDE_MS = 2000;
 
 /** Marks chrome the pointer can rest on without it fading out. */
 export const CHROME_ATTR = 'data-pane-chrome';
@@ -54,6 +54,9 @@ export function useOverlayChrome(enabled: boolean, focused: boolean) {
   const [pinned, setPinned] = useState(false);
   const [focusVisible, setFocusVisible] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  // Set for the press that focuses the pane, so the focus reveal below
+  // doesn't override what that press decided.
+  const pressing = useRef(false);
 
   const reveal = useCallback((autoHide: boolean) => {
     clearTimeout(timer.current);
@@ -68,12 +71,12 @@ export function useOverlayChrome(enabled: boolean, focused: boolean) {
     setActive(false);
   }, []);
 
-  // Up for a moment on mount and whenever the pane takes focus.
+  // Up for a moment on mount and whenever the pane takes focus by keyboard.
   useEffect(() => {
     if (enabled) reveal(true);
   }, [enabled, reveal]);
   useEffect(() => {
-    if (enabled && focused) reveal(true);
+    if (enabled && focused && !pressing.current) reveal(true);
   }, [enabled, focused, reveal]);
   useEffect(() => () => clearTimeout(timer.current), []);
 
@@ -85,6 +88,10 @@ export function useOverlayChrome(enabled: boolean, focused: boolean) {
       if (e.pointerType !== 'touch') hide();
     },
     onPointerDown: (e: PointerEvent) => {
+      pressing.current = true;
+      setTimeout(() => {
+        pressing.current = false;
+      });
       if (e.pointerType !== 'touch') reveal(!onChrome(e.target));
       else if (!active) reveal(false);
       else if (!onChrome(e.target)) hide();
