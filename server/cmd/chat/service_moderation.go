@@ -677,6 +677,15 @@ func (s *chatService) ListBans(ctx context.Context, req *connect.Request[v1.List
 
 // --- Role handlers ---
 
+// exceedsCallerPermissions reports whether perms holds any bit the caller
+// doesn't effectively have. Administrator counts as every permission.
+func exceedsCallerPermissions(callerPerms, perms int64) bool {
+	if permissions.Has(callerPerms, permissions.Administrator) {
+		callerPerms = permissions.AllPermissions
+	}
+	return perms&^callerPerms != 0
+}
+
 func (s *chatService) CreateRole(ctx context.Context, req *connect.Request[v1.CreateRoleRequest]) (*connect.Response[v1.CreateRoleResponse], error) {
 	userID, ok := auth.UserIDFromContext(ctx)
 	if !ok {
@@ -701,15 +710,10 @@ func (s *chatService) CreateRole(ctx context.Context, req *connect.Request[v1.Cr
 	}
 
 	// Non-owner escalation check: cannot create a role with permissions the caller does not have.
-	if req.Msg.Permissions != 0 && userID != srv.OwnerID {
-		effectiveCallerPerms := callerPerms
-		if permissions.Has(callerPerms, permissions.Administrator) {
-			effectiveCallerPerms = permissions.AllPermissions
-		}
-		escalated := req.Msg.Permissions & ^effectiveCallerPerms
-		if escalated != 0 {
-			return nil, connect.NewError(connect.CodePermissionDenied, errors.New("cannot set permissions you do not have"))
-		}
+	// This also covers is_self_assignable: a new role's permissions are exactly
+	// req.Msg.Permissions, so a self-assignable role can't exceed the caller's.
+	if userID != srv.OwnerID && exceedsCallerPermissions(callerPerms, req.Msg.Permissions) {
+		return nil, connect.NewError(connect.CodePermissionDenied, errors.New("cannot set permissions you do not have"))
 	}
 
 	role := &models.Role{
@@ -773,10 +777,14 @@ func (s *chatService) UpdateRole(ctx context.Context, req *connect.Request[v1.Up
 		return nil, err
 	}
 
-	// @everyone role protection: cannot change name.
+	// @everyone role protection: cannot change name or become self-assignable
+	// (onboarding would then store an @everyone row in member_roles).
 	if role.ID == role.ServerID {
 		if req.Msg.Name != nil {
 			return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("cannot rename the @everyone role"))
+		}
+		if req.Msg.IsSelfAssignable != nil && *req.Msg.IsSelfAssignable {
+			return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("the @everyone role cannot be self-assignable"))
 		}
 	}
 
@@ -794,15 +802,22 @@ func (s *chatService) UpdateRole(ctx context.Context, req *connect.Request[v1.Up
 	// Non-owner escalation checks.
 	if userID != srv.OwnerID {
 		// Cannot set permissions the caller does not have.
+		if req.Msg.Permissions != nil && exceedsCallerPermissions(callerPerms, *req.Msg.Permissions) {
+			return nil, connect.NewError(connect.CodePermissionDenied, errors.New("cannot set permissions you do not have"))
+		}
+		// Any member can grant themselves a self-assignable role through
+		// onboarding. So when this request makes a role self-assignable, or
+		// changes the permissions of one that stays self-assignable, the role's
+		// resulting permissions must not exceed the caller's.
+		makesSelfAssignable := req.Msg.IsSelfAssignable != nil && *req.Msg.IsSelfAssignable
+		staysSelfAssignable := role.IsSelfAssignable && req.Msg.IsSelfAssignable == nil
+		resultingPerms := role.Permissions
 		if req.Msg.Permissions != nil {
-			effectiveCallerPerms := callerPerms
-			if permissions.Has(callerPerms, permissions.Administrator) {
-				effectiveCallerPerms = permissions.AllPermissions
-			}
-			escalated := *req.Msg.Permissions & ^effectiveCallerPerms
-			if escalated != 0 {
-				return nil, connect.NewError(connect.CodePermissionDenied, errors.New("cannot set permissions you do not have"))
-			}
+			resultingPerms = *req.Msg.Permissions
+		}
+		if (makesSelfAssignable || (staysSelfAssignable && req.Msg.Permissions != nil)) &&
+			exceedsCallerPermissions(callerPerms, resultingPerms) {
+			return nil, connect.NewError(connect.CodePermissionDenied, errors.New("cannot make a role self-assignable that has permissions you do not have"))
 		}
 	}
 
