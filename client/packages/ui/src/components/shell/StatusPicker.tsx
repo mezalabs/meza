@@ -102,7 +102,9 @@ export function StatusPicker() {
       <Popover.Trigger asChild>
         <button
           type="button"
-          className="h-hit max-md:h-hit-touch rounded-md px-1 text-sm text-text-muted truncate hover:text-text transition-colors text-left"
+          className="h-hit max-md:h-hit-touch shrink-0 rounded-md px-1.5 text-sm text-text-muted hover:bg-bg-elevated hover:text-text transition-colors"
+          aria-label={`Status: ${currentLabel}`}
+          title="Set status"
         >
           {currentLabel}
         </button>
