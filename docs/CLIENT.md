@@ -112,11 +112,11 @@ These splits are intentional:
 | Root, `core`, `ui`, `web`, `desktop`, Vitest | 7.0.2 | 6.4.6 | Main toolchain |
 | `packages/mobile` | 5.9.3 | n/a | Capacitor's config loader (`cap sync`) needs the TS 5 compiler API (`ModuleKind`, `transpileModule`), which the native TS 7 package doesn't export |
 | `packages/landing` | 5.x | 8.4.1 | `@astrojs/check` rejects TS 7; Astro 7 needs Vite 8 and Node ≥ 22.23.4 |
-| `scripts/seed` (separate lockfile) | 5.x | n/a | Standalone package |
+| `scripts/seed` (separate lockfile) | 7.x | n/a | Standalone package |
 
 - A full re-resolve of `client/pnpm-lock.yaml` can quietly bind desktop's
-  `electron-vite` or Vitest to landing's Vite 8, which is outside their
-  declared ranges. The `vite-binding` policy check (`task check:policy`)
+  `electron-vite` or Vitest to landing's Vite 8. Their peer ranges now allow
+  it, so pnpm won't object, but both are meant to stay on Vite 6. The `vite-binding` policy check (`task check:policy`)
   fails when that happens.
 - `@bufbuild/protobuf`, `@bufbuild/protoc-gen-es` and the `@connectrpc/*`
   packages move together across `client/` and `scripts/seed`. The

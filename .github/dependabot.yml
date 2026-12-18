@@ -90,11 +90,19 @@ updates:
         versions: [">=7.5.0"]
       - dependency-name: "@astrojs/check"
         versions: [">0.9.8"]
-      # Root, web and desktop stay on Vite 6: electron-vite 5 supports Vite
-      # ^5-7 only, and web's Safari 14 / iOS 14 build target isn't verified on
-      # Vite 8. Dependabot can't scope an ignore to one package.json, so this
-      # also stops landing's Vite 8 patches; bump those by hand. Kept here, not
-      # as "@dependabot ignore" comments, which a config rewrite discards.
+      # packages/mobile and packages/landing stay below TypeScript 7:
+      # Capacitor's CLI loads capacitor.config.ts through the JavaScript
+      # compiler API, which TS 7 doesn't export, and astro check rejects TS 7
+      # (#435). An ignore can't name one package.json, so this skips majors
+      # everywhere; move root and scripts/seed to a new major by hand. See the
+      # Toolchain map in docs/CLIENT.md.
+      - dependency-name: "typescript"
+        update-types: ["version-update:semver-major"]
+      # Root, web and desktop stay on Vite 6: web's Safari 14 / iOS 14 build
+      # target isn't verified on Vite 8. Dependabot can't scope an ignore to one
+      # package.json, so this also stops landing's Vite 8 patches; bump those by
+      # hand. Kept here, not as "@dependabot ignore" comments, which a config
+      # rewrite discards.
       - dependency-name: "vite"
         versions: [">=7.0.0"]
       # 6.x needs Vite 8. 5.x still supports Vite 6.
