@@ -63,6 +63,8 @@ import {
 } from '@phosphor-icons/react';
 import { ParticipantEvent } from 'livekit-client';
 import {
+  type ComponentPropsWithoutRef,
+  forwardRef,
   type ReactNode,
   useCallback,
   useEffect,
@@ -611,7 +613,7 @@ export function Sidebar({ style }: { style?: React.CSSProperties }) {
               <>
                 <SectionHeader
                   label="Direct Messages"
-                  onClick={() => {
+                  onToggle={() => {
                     if (sidebarFocusedPaneId) {
                       sidebarSetPaneContent(sidebarFocusedPaneId, {
                         type: 'dmsHome',
@@ -986,8 +988,12 @@ function SidebarFooter() {
     };
   }, [room]);
 
-  const micOff = isVoiceConnected && !micEnabled;
-  const micLabel = !isVoiceConnected
+  // In a call (reconnecting included) the mic state is real, even while the
+  // button is disabled; out of one there is no mic to be muted.
+  const inCall =
+    (voiceStatus === 'connected' || voiceStatus === 'reconnecting') && !!room;
+  const micOff = inCall && !micEnabled;
+  const micLabel = !inCall
     ? 'Mute (not in voice)'
     : micEnabled
       ? 'Mute'
@@ -1321,19 +1327,26 @@ const RAIL_GLYPH = 20;
 
 /**
  * One server rail slot, with the indicator pill flush to the rail's left
- * edge: 8px for unread, 20px on hover, 32px when selected.
+ * edge: 8px for unread, 20px on hover, 32px and mint when selected.
  */
-function RailItem({
-  selected = false,
-  unread = false,
-  children,
-}: {
-  selected?: boolean;
-  unread?: boolean;
-  children: ReactNode;
-}) {
+// Forwards ref and props: as ObjectMenu's child it receives the context-menu
+// trigger's handlers through Radix Slot.
+const RailItem = forwardRef<
+  HTMLDivElement,
+  ComponentPropsWithoutRef<'div'> & {
+    selected?: boolean;
+    unread?: boolean;
+  }
+>(function RailItem(
+  { selected = false, unread = false, children, className = '', ...rest },
+  ref,
+) {
   return (
-    <div className="group/rail relative flex w-full justify-center">
+    <div
+      ref={ref}
+      {...rest}
+      className={`group/rail relative flex w-full justify-center ${className}`}
+    >
       <span
         aria-hidden="true"
         className={`pointer-events-none absolute left-0 top-1/2 w-1 -translate-y-1/2 rounded-r-full transition-[height,opacity] duration-150 ${
@@ -1347,7 +1360,7 @@ function RailItem({
       <div className="relative">{children}</div>
     </div>
   );
-}
+});
 
 function ServerIcon({
   serverId,
@@ -1442,7 +1455,7 @@ function UngroupedSection({
         ref={setNodeRef}
         label={label}
         collapsed={collapsed}
-        onClick={() => setCollapsed((c) => !c)}
+        onToggle={() => setCollapsed((c) => !c)}
         isTarget={isTarget}
         actions={
           onCreate && (
@@ -1509,7 +1522,7 @@ function SidebarChannelGroup({
           ref={setHeaderDropRef}
           label={groupName}
           collapsed={collapsed}
-          onClick={() => setCollapsed(!collapsed)}
+          onToggle={() => setCollapsed(!collapsed)}
           isTarget={isTarget}
           muted={groupMuted}
           hoverActions={

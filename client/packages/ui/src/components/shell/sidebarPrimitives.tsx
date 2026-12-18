@@ -238,41 +238,44 @@ const SECTION_LABEL = 'truncate text-xs font-semibold uppercase';
  */
 export const SectionHeader = forwardRef<
   HTMLDivElement,
-  {
+  ComponentPropsWithoutRef<'div'> & {
     label: string;
     /** Omit for a header that doesn't collapse (no caret). */
     collapsed?: boolean;
-    onClick: () => void;
+    onToggle: () => void;
     /** Drop-target highlight while a channel is dragged over. */
     isTarget?: boolean;
     muted?: boolean;
     hoverActions?: ReactNode;
     actions?: ReactNode;
-    className?: string;
   }
 >(function SectionHeader(
   {
     label,
     collapsed,
-    onClick,
+    onToggle,
     isTarget,
     muted,
     hoverActions,
     actions,
     className = '',
+    ...rest
   },
   ref,
 ) {
+  // ...rest carries the context-menu trigger's handlers when this is
+  // ObjectMenu's child (Radix Slot merges them into these props).
   return (
     <div
       ref={ref}
+      {...rest}
       className={`group/header flex h-7 max-md:h-9 items-center gap-1 rounded-md px-2 ${
         isTarget ? 'bg-accent/15 ring-1 ring-accent' : ''
       } ${className}`}
     >
       <button
         type="button"
-        onClick={onClick}
+        onClick={onToggle}
         aria-expanded={collapsed === undefined ? undefined : !collapsed}
         className={`flex h-full min-w-0 flex-1 items-center gap-1 rounded-sm text-left text-text-subtle transition-colors hover:text-text-muted ${FOCUS_INSET}`}
       >
