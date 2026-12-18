@@ -11,7 +11,7 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import type { Page, Route } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import { expect, test } from '../fixtures';
 import { ChannelPage } from '../pages/ChannelPage';
 import { dragAway, dragOver, dropOn, RED_PNG } from '../pages/FileDrop';
@@ -84,11 +84,15 @@ function voiceSidebarList(page: Page) {
 async function holdVoiceStatePolls(page: Page) {
   const url = '**/meza.v1.VoiceService/GetVoiceChannelState';
   const stale: Array<() => Promise<void>> = [];
-  const later: Route[] = [];
   let delivered = false;
+  let release = () => {};
+  const released = new Promise<void>((resolve) => {
+    release = resolve;
+  });
   await page.route(url, async (route) => {
     if (delivered) {
-      later.push(route);
+      await released;
+      await route.continue();
       return;
     }
     const response = await route.fetch();
@@ -103,8 +107,10 @@ async function holdVoiceStatePolls(page: Page) {
       for (const answer of stale.splice(0)) await answer();
     },
     async stop() {
-      await page.unroute(url);
-      for (const route of later.splice(0)) await route.continue();
+      release();
+      // Waits for the held polls to be sent. A plain unroute sends them itself,
+      // and the handler's own continue then fails as already handled.
+      await page.unrouteAll({ behavior: 'wait' });
     },
   };
 }
@@ -417,7 +423,9 @@ test('Journey 4: Media & Voice', async ({ browser }, testInfo) => {
     await alice.selectServer(SERVER);
     await alicePage.getByLabel('Server settings').click();
     await alicePage.getByRole('button', { name: 'Soundboard' }).click();
-    await expect(alicePage.getByText(/soundboard/i)).toBeVisible();
+    await expect(
+      alicePage.getByRole('heading', { name: 'Soundboard', exact: true }),
+    ).toBeVisible();
   });
 
   await aliceCtx.close();

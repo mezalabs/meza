@@ -91,7 +91,6 @@ export function Pane({
   const iconSrc = iconId ? getMediaURL(iconId, !iconHovered) : undefined;
 
   const {
-    attributes: dragAttributes,
     listeners: dragListeners,
     setNodeRef: setDragRef,
     isDragging,
@@ -133,10 +132,11 @@ export function Pane({
           className={`pointer-events-none absolute inset-x-0 top-0 z-[5] h-20 bg-linear-to-b from-black/60 via-black/25 to-transparent backdrop-blur-md [mask-image:linear-gradient(to_bottom,black_40%,transparent)] ${fade}`}
         />
       )}
-      {/* Header bar */}
+      {/* Header bar. A pointer-only drag handle, so dnd-kit's attributes stay
+          off: they would make it a button, named after the pane and holding the
+          toolbar's buttons, that takes focus but does nothing from the keyboard. */}
       <div
         ref={setDragRef}
-        {...dragAttributes}
         {...dragListeners}
         {...(overlayHeader && { [CHROME_ATTR]: '' })}
         className={`flex h-9 flex-shrink-0 items-center gap-2 px-3 text-xs ${
@@ -178,12 +178,10 @@ export function Pane({
         <span className={`flex-1 truncate font-medium ${tone.label}`}>
           {label}
         </span>
-        {/* aria-disabled={false} prevents dnd-kit's drag handle aria-disabled from disabling nested buttons */}
         {/* Sizes every toolbar button, extraToolbar's included: 16px icons in 28px targets. */}
         <div
           className="flex items-center [&_button]:p-1.5 [&_svg]:size-4"
           role="toolbar"
-          aria-disabled={false}
         >
           {onOpenChannelSettings && (
             <button
