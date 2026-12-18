@@ -494,10 +494,9 @@ export function Sidebar({ style }: { style?: React.CSSProperties }) {
           throughout: regular (the app's fill turns # and + into solid boxes). */}
       <IconContext.Provider value={SIDEBAR_ICONS}>
         <div className="flex flex-1 min-h-0 overflow-hidden">
-          {/* Server list. The divider is an inset shadow, not a border, so
-              the tiles centre on whole pixels in the full 64px (80px) width. */}
+          {/* Server list */}
           <nav
-            className="flex w-20 md:w-16 flex-shrink-0 flex-col items-center gap-2.5 md:gap-2 overflow-y-auto py-3 shadow-[inset_-1px_0_0_color-mix(in_oklab,var(--color-border)_40%,transparent)]"
+            className="flex w-20 md:w-16 flex-shrink-0 flex-col items-center gap-2.5 md:gap-2 overflow-y-auto py-3"
             aria-label="Servers"
           >
             <RailItem selected={showDMs}>
@@ -1002,7 +1001,7 @@ function SidebarFooter() {
   return (
     // md:mb-[15px] puts the bottom edge level with the composer's beside it:
     // ContentArea p-1.5 (6px) + pane border (1px) + composer pb-2 (8px).
-    <div className="flex-shrink-0 mx-1.5 mt-1 mb-4 md:mb-[15px] h-bar max-md:h-bar-touch rounded-lg border border-border/50 bg-bg-surface px-1.5">
+    <div className="flex-shrink-0 mx-1.5 md:mx-3 mt-1 mb-4 md:mb-[15px] h-bar max-md:h-bar-touch rounded-lg border border-border/50 bg-bg-surface px-1.5">
       <div className="flex h-full items-center gap-1">
         <button
           type="button"
