@@ -9,6 +9,8 @@ interface CreateChannelDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   channelGroupId?: string;
+  /** Type selected when the dialog opens, e.g. Voice from the Voice header. */
+  defaultType?: ChannelType;
 }
 
 function normalizeName(value: string): string {
@@ -23,12 +25,13 @@ export function CreateChannelDialog({
   open,
   onOpenChange,
   channelGroupId,
+  defaultType = ChannelType.TEXT,
 }: CreateChannelDialogProps) {
   const serverDefault = useServerStore(
     (s) => s.servers[serverId]?.defaultChannelPrivacy ?? false,
   );
   const [name, setName] = useState('');
-  const [channelType, setChannelType] = useState<ChannelType>(ChannelType.TEXT);
+  const [channelType, setChannelType] = useState<ChannelType>(defaultType);
   const [isPrivate, setIsPrivate] = useState(serverDefault);
   const [validationError, setValidationError] = useState('');
   const [submitError, setSubmitError] = useState('');

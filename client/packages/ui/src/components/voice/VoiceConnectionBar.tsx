@@ -1,22 +1,61 @@
 import { useChannelStore, useServerStore, useVoiceStore } from '@meza/core';
 import {
-  LockKey,
+  LockKeyIcon,
   MonitorArrowUpIcon,
   MonitorIcon,
   PhoneSlashIcon,
   UserSoundIcon,
 } from '@phosphor-icons/react';
+import type { ReactNode } from 'react';
 import { useScreenShareToggle } from '../../hooks/useScreenShareToggle.ts';
 import { useVoiceConnection } from '../../hooks/useVoiceConnection.ts';
 import { useShareButtonTitle } from '../../stores/screenShareMode.ts';
 import { useTilingStore } from '../../stores/tiling.ts';
+import { BAR_BUTTON, BAR_ICON_SIZE } from '../shared/barButton.ts';
+import { CornerBadge } from '../shell/sidebarPrimitives.tsx';
 import { ScreenPickerDialog } from './ScreenPickerDialog.tsx';
 
 /**
- * Compact bar shown in the sidebar when connected to a voice channel.
- * Provides disconnect and click-to-navigate to the voice pane.
+ * The voice bar's frame, shared by desktop and mobile. Its insets put the
+ * status tile over the footer's avatar and the buttons over the footer's
+ * mic and settings buttons: 6px margin, then the footer's 1px border, 6px
+ * padding and (left only) the profile button's 6px.
  */
-export function VoiceConnectionBar() {
+const VOICE_BAR =
+  'flex flex-shrink-0 items-center gap-1 mx-1.5 pl-[13px] pr-[7px] h-bar max-md:h-bar-touch';
+
+/** Icon button in the voice bar: a footer BAR_BUTTON on the sidebar's ground. */
+export const VOICE_BAR_BUTTON = `${BAR_BUTTON} text-text-muted hover:bg-bg-surface hover:text-text`;
+
+/** Hang up, red wherever it appears. */
+const DISCONNECT_BUTTON = `${BAR_BUTTON} text-error hover:bg-error/10`;
+
+/**
+ * The bar itself, desktop and mobile: shown only while in a call, the status
+ * block first, then the platform's controls.
+ */
+export function VoiceBar({
+  onOpen,
+  children,
+}: {
+  onOpen: () => void;
+  children: ReactNode;
+}) {
+  const status = useVoiceStore((s) => s.status);
+  if (status !== 'connected' && status !== 'reconnecting') return null;
+  return (
+    <div className={VOICE_BAR}>
+      <VoiceBarStatus onOpen={onOpen} />
+      {children}
+    </div>
+  );
+}
+
+/**
+ * Status tile, "Voice Connected" (or "Reconnecting…") and the channel.
+ * Clicking it opens the call.
+ */
+function VoiceBarStatus({ onOpen }: { onOpen: () => void }) {
   const status = useVoiceStore((s) => s.status);
   const channelName = useVoiceStore((s) => s.channelName);
   const channelId = useVoiceStore((s) => s.channelId);
@@ -26,53 +65,69 @@ export function VoiceConnectionBar() {
   const serverName = useServerStore((s) =>
     serverId ? s.servers[serverId]?.name : undefined,
   );
-
-  if (status !== 'connected' && status !== 'reconnecting') return null;
+  const connected = status === 'connected';
+  const name = channelName ?? 'Voice Channel';
 
   return (
-    <div className="flex-shrink-0 bg-bg-overlay mx-1.5 px-3 pt-2 pb-1">
-      <div className="flex items-center gap-2.5">
-        {/* Status icon in squircle */}
-        <div
-          className={`flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-md ${
-            status === 'connected'
-              ? 'bg-success/8 text-success'
-              : 'bg-warning/8 text-warning animate-pulse'
+    <button
+      type="button"
+      className="group/status flex h-full min-w-0 flex-1 items-center gap-2 text-left"
+      title={serverName ? `${name} / ${serverName}` : name}
+      onClick={onOpen}
+    >
+      <span
+        className={`relative flex size-7 shrink-0 items-center justify-center rounded-sm ${
+          connected
+            ? 'bg-success/10 text-success'
+            : 'bg-warning/10 text-warning animate-pulse'
+        }`}
+      >
+        <UserSoundIcon size={16} aria-hidden="true" />
+        {connected && (
+          // The same corner badge a private channel wears, on the bar's ground.
+          <CornerBadge
+            icon={LockKeyIcon}
+            label="End-to-end encrypted"
+            className="bg-bg-overlay"
+          />
+        )}
+      </span>
+      <span className="flex min-w-0 flex-col">
+        <span
+          className={`truncate text-xs font-medium ${
+            connected ? 'text-success' : 'text-warning'
           }`}
         >
-          <UserSoundIcon size={16} aria-hidden="true" />
-        </div>
+          {connected ? 'Voice Connected' : 'Reconnecting…'}
+        </span>
+        <span className="truncate text-xs text-text transition-colors group-hover/status:text-accent">
+          {name}
+          {serverName ? (
+            <span className="text-text-muted"> / {serverName}</span>
+          ) : null}
+        </span>
+      </span>
+    </button>
+  );
+}
 
-        {/* Stacked label + channel name */}
-        <button
-          type="button"
-          className="flex flex-1 min-w-0 flex-col text-left hover:text-accent transition-colors"
-          title={channelName ?? 'Voice Channel'}
-          onClick={() => {
-            if (!channelId) return;
-            const { focusedPaneId, setPaneContent } = useTilingStore.getState();
-            setPaneContent(focusedPaneId, { type: 'voice', channelId });
-          }}
-        >
-          <span className="inline-flex items-center gap-1 truncate text-[11px] font-mono tracking-wide text-success">
-            <LockKey size={10} weight="fill" aria-hidden="true" />
-            Voice Connected
-          </span>
-          <span className="truncate text-xs text-text">
-            {channelName ?? 'Voice Channel'}
-            {serverName ? (
-              <span className="text-text-muted font-normal">
-                {' '}
-                / {serverName}
-              </span>
-            ) : null}
-          </span>
-        </button>
-
-        {/* Controls rendered inside LiveKit context */}
-        <VoiceBarControls />
-      </div>
-    </div>
+/**
+ * Compact bar shown in the sidebar when connected to a voice channel.
+ * Provides disconnect and click-to-navigate to the voice pane.
+ */
+export function VoiceConnectionBar() {
+  return (
+    <VoiceBar
+      onOpen={() => {
+        const { channelId } = useVoiceStore.getState();
+        if (!channelId) return;
+        const { focusedPaneId, setPaneContent } = useTilingStore.getState();
+        setPaneContent(focusedPaneId, { type: 'voice', channelId });
+      }}
+    >
+      {/* Controls rendered inside LiveKit context */}
+      <VoiceBarControls />
+    </VoiceBar>
   );
 }
 
@@ -82,17 +137,7 @@ function VoiceBarControls() {
   const status = useVoiceStore((s) => s.status);
 
   if (status !== 'connected') {
-    return (
-      <button
-        type="button"
-        onClick={disconnect}
-        className="p-1 text-text-muted hover:text-text transition-colors"
-        aria-label="Disconnect"
-        title="Disconnect"
-      >
-        <PhoneSlashIcon size={22} aria-hidden="true" />
-      </button>
-    );
+    return <DisconnectButton onClick={disconnect} />;
   }
 
   return <VoiceBarConnectedControls onDisconnect={disconnect} />;
@@ -125,25 +170,26 @@ function VoiceBarConnectedControls({
     typeof navigator.mediaDevices?.getDisplayMedia === 'function';
 
   return (
-    <div className="flex items-center gap-2">
+    <div className="flex items-center gap-1">
       {/* Screen share toggle */}
       {showScreenShare && (
         <>
           <button
             type="button"
             onClick={toggle}
-            className={`p-1 transition-colors ${
+            className={
               isSharing
-                ? 'text-success hover:text-success/80'
-                : 'text-text-muted hover:text-text'
-            }`}
+                ? `${BAR_BUTTON} bg-success/10 text-success hover:bg-success/15`
+                : VOICE_BAR_BUTTON
+            }
             aria-label={isSharing ? 'Stop sharing screen' : 'Share screen'}
+            aria-pressed={isSharing}
             title={shareTitle}
           >
             {isSharing ? (
-              <MonitorIcon size={22} aria-hidden="true" />
+              <MonitorIcon size={BAR_ICON_SIZE} aria-hidden="true" />
             ) : (
-              <MonitorArrowUpIcon size={22} aria-hidden="true" />
+              <MonitorArrowUpIcon size={BAR_ICON_SIZE} aria-hidden="true" />
             )}
           </button>
           <ScreenPickerDialog
@@ -162,16 +208,21 @@ function VoiceBarConnectedControls({
         </>
       )}
 
-      {/* Disconnect */}
-      <button
-        type="button"
-        onClick={onDisconnect}
-        className="p-1 text-text-muted hover:text-text transition-colors"
-        aria-label="Disconnect"
-        title="Disconnect"
-      >
-        <PhoneSlashIcon size={22} aria-hidden="true" />
-      </button>
+      <DisconnectButton onClick={onDisconnect} />
     </div>
+  );
+}
+
+export function DisconnectButton({ onClick }: { onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={DISCONNECT_BUTTON}
+      aria-label="Disconnect"
+      title="Disconnect"
+    >
+      <PhoneSlashIcon size={BAR_ICON_SIZE} aria-hidden="true" />
+    </button>
   );
 }

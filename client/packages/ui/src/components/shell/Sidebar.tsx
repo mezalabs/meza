@@ -42,22 +42,24 @@ import {
   ArrowRightIcon,
   BellSimpleIcon,
   BellSimpleSlashIcon,
-  CaretDownIcon,
-  CaretRightIcon,
   EarSlashIcon,
+  EnvelopeSimpleIcon,
   GearIcon,
   HashIcon,
+  type Icon,
+  IconContext,
   LinkBreakIcon,
   LockSimpleIcon,
   MicrophoneIcon,
   MicrophoneSlashIcon,
+  MonitorIcon,
   PlusIcon,
   ScrollIcon,
   SpeakerHighIcon,
   SpeakerSlashIcon,
   UserPlusIcon,
+  UsersIcon,
   UsersThreeIcon,
-  VideoCameraIcon,
 } from '@phosphor-icons/react';
 import { ParticipantEvent } from 'livekit-client';
 import {
@@ -124,6 +126,24 @@ import {
   ServerMenu,
 } from './SidebarMenus.tsx';
 import { StatusPicker } from './StatusPicker.tsx';
+import {
+  CornerBadge,
+  CountBadge,
+  FOCUS_INSET,
+  HoverReveal,
+  MUTED,
+  PARTICIPANT_ROW,
+  ROW,
+  ROW_ICON_SIZE,
+  RowIcon,
+  RowIndicator,
+  rowState,
+  SectionHeader,
+  SidebarIconButton,
+  SPEAKING_RING,
+  TRAILING_ICON_SIZE,
+  Trailing,
+} from './sidebarPrimitives.tsx';
 
 const EMPTY_CHANNELS: {
   id: string;
@@ -133,6 +153,8 @@ const EMPTY_CHANNELS: {
   channelGroupId?: string;
   voiceTextChannelId?: string;
 }[] = [];
+
+const SIDEBAR_ICONS = { weight: 'regular' } as const;
 
 const EMPTY_GROUPS: { id: string; name: string; position: number }[] = [];
 const EMPTY_ARR: readonly never[] = [];
@@ -381,10 +403,11 @@ export function Sidebar({ style }: { style?: React.CSSProperties }) {
     };
   }, [channels]);
 
-  const [createChannelOpen, setCreateChannelOpen] = useState(false);
-  const [createChannelGroupId, setCreateChannelGroupId] = useState<
-    string | undefined
-  >();
+  // The create-channel dialog, open with its starting category and type.
+  const [createChannel, setCreateChannel] = useState<{
+    groupId?: string;
+    type?: ChannelType;
+  } | null>(null);
   const [creatingGroup, setCreatingGroup] = useState(false);
   const [createGroupDMOpen, setCreateGroupDMOpen] = useState(false);
 
@@ -465,128 +488,129 @@ export function Sidebar({ style }: { style?: React.CSSProperties }) {
       <ServerNotificationsDialog />
       <NotificationSheet />
       <MenuDialogHost />
-      {/* Two-column layout: server icons | channel list */}
-      <div className="flex flex-1 min-h-0 overflow-hidden">
-        {/* Server list */}
-        <nav
-          className="flex w-20 md:w-16 flex-shrink-0 flex-col items-center gap-2.5 md:gap-2 overflow-y-auto border-r border-border/40 px-1.5 md:px-1 py-3"
-          aria-label="Servers"
-        >
-          {/* DM icon */}
-          <div className="relative flex items-center">
-            {showDMs && (
-              <span className="absolute left-[-0.625rem] h-5 w-1 rounded-r-full bg-accent" />
-            )}
-            <button
-              type="button"
-              className={`relative flex h-12 w-12 md:h-10 md:w-10 items-center justify-center rounded-[10px] text-xl font-semibold transition-colors ${
-                showDMs
-                  ? 'bg-bg-surface text-accent'
-                  : 'bg-bg-surface text-text-muted hover:bg-bg-elevated'
-              }`}
-              title="Direct Messages"
-              onClick={() => {
-                selectDMs();
-                if (!isMobile) {
-                  const {
-                    focusedPaneId: fpId,
-                    panes,
-                    setPaneContent: setPC,
-                  } = useTilingStore.getState();
-                  const current = panes[fpId];
-                  const isDMRelated =
-                    current?.type === 'dm' ||
-                    current?.type === 'dmsHome' ||
-                    current?.type === 'friends' ||
-                    current?.type === 'messageRequests';
-                  if (!isDMRelated) {
-                    setPC(fpId, { type: 'dmsHome' });
+      {/* Two-column layout: server icons | channel list. One icon weight
+          throughout: regular (the app's fill turns # and + into solid boxes). */}
+      <IconContext.Provider value={SIDEBAR_ICONS}>
+        <div className="flex flex-1 min-h-0 overflow-hidden">
+          {/* Server list. The divider is an inset shadow, not a border, so
+              the tiles centre on whole pixels in the full 64px (80px) width. */}
+          <nav
+            className="flex w-20 md:w-16 flex-shrink-0 flex-col items-center gap-2.5 md:gap-2 overflow-y-auto py-3 shadow-[inset_-1px_0_0_color-mix(in_oklab,var(--color-border)_40%,transparent)]"
+            aria-label="Servers"
+          >
+            <RailItem selected={showDMs}>
+              <button
+                type="button"
+                className={`${RAIL_TILE} ${showDMs ? RAIL_SELECTED : RAIL_IDLE}`}
+                aria-label="Direct Messages"
+                aria-current={showDMs ? 'page' : undefined}
+                title="Direct Messages"
+                onClick={() => {
+                  selectDMs();
+                  if (!isMobile) {
+                    const {
+                      focusedPaneId: fpId,
+                      panes,
+                      setPaneContent: setPC,
+                    } = useTilingStore.getState();
+                    const current = panes[fpId];
+                    const isDMRelated =
+                      current?.type === 'dm' ||
+                      current?.type === 'dmsHome' ||
+                      current?.type === 'friends' ||
+                      current?.type === 'messageRequests';
+                    if (!isDMRelated) {
+                      setPC(fpId, { type: 'dmsHome' });
+                    }
                   }
-                }
-              }}
-            >
-              <MezaIcon className="h-7 w-7 md:h-6 md:w-6" />
+                }}
+              >
+                <MezaIcon className="size-7 md:size-6" />
+              </button>
               {totalDMNotifications > 0 && !showDMs && (
-                <span className="absolute -bottom-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full bg-accent text-[10px] font-bold leading-none text-black ring-2 ring-bg-overlay">
+                <span
+                  role="img"
+                  aria-label={`${totalDMNotifications} unread`}
+                  className="pointer-events-none absolute -bottom-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-accent px-1 text-[10px] font-bold leading-none text-black ring-2 ring-bg-overlay"
+                >
                   {totalDMNotifications > 9 ? '9+' : totalDMNotifications}
                 </span>
               )}
-            </button>
-          </div>
+            </RailItem>
 
-          <div className="h-2" />
+            <div className="h-2" />
 
-          {!serversLoaded && !serverError ? (
-            <div className="text-sm text-text-subtle">Loading…</div>
-          ) : null}
-          {serverError && (
-            <div className="text-sm text-error">
-              {serverError}{' '}
-              <button
-                type="button"
-                className="underline"
-                onClick={() => {
-                  useServerStore.getState().setError(null);
-                  listServers().catch(() => {});
-                }}
-              >
-                Retry
-              </button>
-            </div>
-          )}
-          {serverList.map((server) => (
-            <ServerIcon
-              key={server.id}
-              serverId={server.id}
-              serverName={server.name}
-              iconUrl={server.iconUrl}
-              isSelected={server.id === selectedServerId}
-              onSelect={() => {
-                selectServer(server.id);
-                if (!isMobile) navigateToDefaultChannel(server.id);
-              }}
-            />
-          ))}
-
-          {/* Create & Join server buttons */}
-          <div className="flex flex-col gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                const { focusedPaneId, setPaneContent } =
-                  useTilingStore.getState();
-                setPaneContent(focusedPaneId, { type: 'createServer' });
-              }}
-              className="flex h-12 w-12 md:h-10 md:w-10 items-center justify-center rounded-[10px] border-2 border-dashed border-border text-text-muted hover:border-accent hover:text-accent transition-colors"
-              aria-label="Create server"
-              title="Create a server"
-            >
-              <PlusIcon size={16} weight="regular" aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setJoinOpen(true)}
-              className="flex h-12 w-12 md:h-10 md:w-10 items-center justify-center rounded-[10px] border-2 border-dashed border-border text-text-muted hover:border-accent hover:text-accent transition-colors"
-              aria-label="Join server"
-              title="Join a server"
-            >
-              <ArrowRightIcon size={16} weight="regular" aria-hidden="true" />
-            </button>
-          </div>
-        </nav>
-
-        {/* Channel / DM list */}
-        <nav
-          className="flex flex-1 min-w-0 flex-col gap-1 md:gap-0.5 overflow-y-auto pl-2 pr-2 md:pl-1.5 md:pr-1.5 py-3"
-          data-sidebar-scroll
-          aria-label={showDMs ? 'Direct Messages' : 'Channels'}
-        >
-          {showDMs ? (
-            <>
-              <div className="mb-2 flex items-center justify-between">
+            {!serversLoaded && !serverError ? (
+              <div className="text-sm text-text-subtle">Loading…</div>
+            ) : null}
+            {serverError && (
+              <div className="text-sm text-error">
+                {serverError}{' '}
                 <button
                   type="button"
-                  className="truncate text-sm font-semibold uppercase tracking-wider text-text-subtle hover:text-text transition-colors"
+                  className="underline"
+                  onClick={() => {
+                    useServerStore.getState().setError(null);
+                    listServers().catch(() => {});
+                  }}
+                >
+                  Retry
+                </button>
+              </div>
+            )}
+            {serverList.map((server) => (
+              <ServerIcon
+                key={server.id}
+                serverId={server.id}
+                serverName={server.name}
+                iconUrl={server.iconUrl}
+                isSelected={server.id === selectedServerId}
+                onSelect={() => {
+                  selectServer(server.id);
+                  if (!isMobile) navigateToDefaultChannel(server.id);
+                }}
+              />
+            ))}
+
+            {/* Create & Join server buttons */}
+            <RailItem>
+              <button
+                type="button"
+                onClick={() => {
+                  const { focusedPaneId, setPaneContent } =
+                    useTilingStore.getState();
+                  setPaneContent(focusedPaneId, { type: 'createServer' });
+                }}
+                className={`${RAIL_TILE} ${RAIL_DASHED}`}
+                aria-label="Create server"
+                title="Create a server"
+              >
+                <PlusIcon size={RAIL_GLYPH} aria-hidden="true" />
+              </button>
+            </RailItem>
+            <RailItem>
+              <button
+                type="button"
+                onClick={() => setJoinOpen(true)}
+                className={`${RAIL_TILE} ${RAIL_DASHED}`}
+                aria-label="Join server"
+                title="Join a server"
+              >
+                <ArrowRightIcon size={RAIL_GLYPH} aria-hidden="true" />
+              </button>
+            </RailItem>
+          </nav>
+
+          {/* Channel / DM list */}
+          <nav
+            className="flex flex-1 min-w-0 flex-col gap-1 md:gap-0.5 overflow-y-auto pl-2 pr-2 md:pl-1.5 md:pr-1.5 py-3"
+            data-sidebar-scroll
+            aria-label={showDMs ? 'Direct Messages' : 'Channels'}
+          >
+            {showDMs ? (
+              <>
+                <SectionHeader
+                  label="Direct Messages"
                   onClick={() => {
                     if (sidebarFocusedPaneId) {
                       sidebarSetPaneContent(sidebarFocusedPaneId, {
@@ -594,278 +618,212 @@ export function Sidebar({ style }: { style?: React.CSSProperties }) {
                       });
                     }
                   }}
-                >
-                  Direct Messages
-                </button>
-                <button
-                  type="button"
-                  className="flex h-5 w-5 items-center justify-center rounded text-text-subtle hover:text-text hover:bg-bg-tertiary transition-colors"
-                  title="Create Group DM"
-                  onClick={() => setCreateGroupDMOpen(true)}
-                >
-                  <PlusIcon size={16} weight="regular" aria-hidden="true" />
-                </button>
-              </div>
-
-              <button
-                type="button"
-                className="flex items-center justify-between w-full px-2 py-2.5 md:py-1.5 mb-1 text-base font-medium text-text-primary rounded hover:bg-bg-tertiary transition-colors"
-                onClick={() => {
-                  if (sidebarFocusedPaneId) {
-                    sidebarSetPaneContent(sidebarFocusedPaneId, {
-                      type: 'friends',
-                    });
+                  actions={
+                    <SidebarIconButton
+                      icon={PlusIcon}
+                      label="Create Group DM"
+                      onClick={() => setCreateGroupDMOpen(true)}
+                    />
                   }
-                }}
-              >
-                <span>Friends</span>
-                {friendRequestCount > 0 && (
-                  <span className="flex items-center justify-center min-w-5 h-5 px-1 text-sm font-bold text-black bg-accent rounded-full">
-                    {friendRequestCount}
-                  </span>
-                )}
-              </button>
+                />
 
-              {pendingRequestCount > 0 && (
-                <button
-                  type="button"
-                  className="flex items-center justify-between w-full px-2 py-2.5 md:py-1.5 mb-1 text-base font-medium text-text-primary rounded hover:bg-bg-tertiary transition-colors"
-                  onClick={() => {
-                    if (sidebarFocusedPaneId) {
-                      sidebarSetPaneContent(sidebarFocusedPaneId, {
-                        type: 'messageRequests',
-                      });
-                    }
-                  }}
-                >
-                  <span>Requests</span>
-                  <span className="flex items-center justify-center min-w-5 h-5 px-1 text-sm font-bold text-white bg-red-500 rounded-full">
-                    {pendingRequestCount}
-                  </span>
-                </button>
-              )}
+                <DMListLink icon={UsersIcon} label="Friends" page="friends">
+                  {friendRequestCount > 0 && (
+                    <CountBadge
+                      count={friendRequestCount}
+                      label={`${friendRequestCount} friend requests`}
+                    />
+                  )}
+                </DMListLink>
 
-              {!dmLoaded && !dmError ? (
-                <div className="px-2 py-1 text-sm text-text-subtle">
-                  Loading…
-                </div>
-              ) : dmChannels.length === 0 ? (
-                <div className="px-2 py-1 text-sm text-text-subtle">
-                  No conversations yet
-                </div>
-              ) : null}
-              {dmError && (
-                <div className="px-2 py-1 text-sm text-error">
-                  {dmError}{' '}
-                  <button
-                    type="button"
-                    className="underline"
-                    onClick={() => {
-                      useDMStore.getState().setError(null);
-                      listDMChannels().catch(() => {});
-                    }}
+                {pendingRequestCount > 0 && (
+                  <DMListLink
+                    icon={EnvelopeSimpleIcon}
+                    label="Requests"
+                    page="messageRequests"
                   >
-                    Retry
-                  </button>
-                </div>
-              )}
+                    <CountBadge
+                      count={pendingRequestCount}
+                      tone="danger"
+                      label={`${pendingRequestCount} message requests`}
+                    />
+                  </DMListLink>
+                )}
 
-              {dmChannels.map((dm) => (
-                <SidebarDMItem key={dm.channel?.id} dm={dm} />
-              ))}
-            </>
-          ) : (
-            <>
-              {/* Server banner + header with hover tray */}
-              {selectedServerId &&
-                servers[selectedServerId] &&
-                (() => {
-                  const srv = servers[selectedServerId];
-                  const bannerSrc = srv.bannerUrl
-                    ? resolveIconUrl(srv.bannerUrl)
-                    : undefined;
-                  const onBanner = !!bannerSrc;
-                  const colorClass = onBanner
-                    ? 'text-white/60 hover:text-white hover:bg-white/10'
-                    : 'text-text-muted hover:text-text hover:bg-bg-surface-hover';
-                  const btnClass = `rounded-md ${colorClass} transition-all duration-150 ${isMobile ? 'p-1.5' : 'p-0.5 scale-90 group-hover/header:scale-100 group-hover/header:p-1'}`;
-                  const iconSize = isMobile ? 20 : 16;
-
-                  const actionButtons = (
-                    <div
-                      className={`flex items-center ${isMobile ? 'gap-2' : 'gap-0.5'}`}
+                {!dmLoaded && !dmError ? (
+                  <div className="px-2 py-1 text-sm text-text-subtle">
+                    Loading…
+                  </div>
+                ) : dmChannels.length === 0 ? (
+                  <div className="px-2 py-1 text-sm text-text-subtle">
+                    No conversations yet
+                  </div>
+                ) : null}
+                {dmError && (
+                  <div className="px-2 py-1 text-sm text-error">
+                    {dmError}{' '}
+                    <button
+                      type="button"
+                      className="underline"
+                      onClick={() => {
+                        useDMStore.getState().setError(null);
+                        listDMChannels().catch(() => {});
+                      }}
                     >
-                      <button
-                        type="button"
-                        onClick={() => setInviteOpen(true)}
-                        className={btnClass}
-                        aria-label="Invite people"
-                        title="Invite people"
-                      >
-                        <UserPlusIcon size={iconSize} aria-hidden="true" />
-                      </button>
-                      {!isFederatedServer && (
-                        <ServerBellButton
-                          serverId={selectedServerId}
-                          className={btnClass}
-                          iconSize={iconSize}
-                        />
-                      )}
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setPaneContent(focusedPaneId, {
-                            type: 'serverSettings',
-                            serverId: selectedServerId,
-                          })
-                        }
-                        className={btnClass}
-                        aria-label="Server settings"
-                        title="Server settings"
-                      >
-                        <GearIcon size={iconSize} aria-hidden="true" />
-                      </button>
-                    </div>
-                  );
+                      Retry
+                    </button>
+                  </div>
+                )}
 
-                  return (
-                    <div className="group/header">
-                      {bannerSrc ? (
-                        <div className="relative w-full h-[120px] overflow-hidden rounded-t-md -mt-1">
-                          <img
-                            src={bannerSrc}
-                            alt=""
-                            className="h-full w-full object-cover"
+                {dmChannels.map((dm) => (
+                  <SidebarDMItem key={dm.channel?.id} dm={dm} />
+                ))}
+              </>
+            ) : (
+              <>
+                {/* Server banner + header with hover tray */}
+                {selectedServerId &&
+                  servers[selectedServerId] &&
+                  (() => {
+                    const srv = servers[selectedServerId];
+                    const bannerSrc = srv.bannerUrl
+                      ? resolveIconUrl(srv.bannerUrl)
+                      : undefined;
+                    const onBanner = !!bannerSrc;
+
+                    const actionButtons = (
+                      <div className="flex items-center gap-1">
+                        <SidebarIconButton
+                          icon={UserPlusIcon}
+                          label="Invite people"
+                          size="header"
+                          onImage={onBanner}
+                          onClick={() => setInviteOpen(true)}
+                        />
+                        {!isFederatedServer && (
+                          <ServerBellButton
+                            serverId={selectedServerId}
+                            onImage={onBanner}
                           />
-                          <div className="absolute inset-x-0 top-0 bg-gradient-to-b from-black/90 via-black/60 to-transparent">
-                            <div className="flex items-center gap-1 px-2 py-2">
-                              <h2 className="min-w-0 flex-1 text-sm font-semibold text-white truncate drop-shadow-sm">
-                                {srv.name}
-                              </h2>
-                              {actionButtons}
+                        )}
+                        <SidebarIconButton
+                          icon={GearIcon}
+                          label="Server settings"
+                          size="header"
+                          onImage={onBanner}
+                          onClick={() =>
+                            setPaneContent(focusedPaneId, {
+                              type: 'serverSettings',
+                              serverId: selectedServerId,
+                            })
+                          }
+                        />
+                      </div>
+                    );
+
+                    return (
+                      <div>
+                        {bannerSrc ? (
+                          <div className="relative w-full h-[120px] overflow-hidden rounded-t-md -mt-1">
+                            <img
+                              src={bannerSrc}
+                              alt=""
+                              className="h-full w-full object-cover"
+                            />
+                            <div className="absolute inset-x-0 top-0 bg-gradient-to-b from-black/90 via-black/60 to-transparent">
+                              <div className="flex h-11 items-center gap-1 px-2">
+                                <h2 className="min-w-0 flex-1 text-base font-semibold text-white truncate drop-shadow-sm">
+                                  {srv.name}
+                                </h2>
+                                {actionButtons}
+                              </div>
                             </div>
                           </div>
-                        </div>
-                      ) : (
-                        <div className="flex items-center gap-1 px-2 py-2">
-                          <h2 className="min-w-0 flex-1 text-base font-semibold text-text truncate">
-                            {srv.name}
-                          </h2>
-                          {actionButtons}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })()}
+                        ) : (
+                          <div className="flex h-11 items-center gap-1 px-2">
+                            <h2 className="min-w-0 flex-1 text-base font-semibold text-text truncate">
+                              {srv.name}
+                            </h2>
+                            {actionButtons}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
 
-              {rulesBlocked ? (
-                <div className="flex flex-1 flex-col items-center justify-center px-4 py-8 text-center">
-                  <div className="mb-3">
-                    <ScrollIcon
-                      size={24}
-                      className="text-text-subtle"
-                      aria-hidden="true"
-                    />
+                {rulesBlocked ? (
+                  <div className="flex flex-1 flex-col items-center justify-center px-4 py-8 text-center">
+                    <div className="mb-3">
+                      <ScrollIcon
+                        size={24}
+                        className="text-text-subtle"
+                        aria-hidden="true"
+                      />
+                    </div>
+                    <p className="mb-1 text-sm font-medium text-text">
+                      Rules acknowledgement required
+                    </p>
+                    <p className="mb-4 text-xs text-text-muted">
+                      You need to read and accept the server rules before you
+                      can access channels.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!selectedServerId) return;
+                        setPaneContent(focusedPaneId, {
+                          type: 'serverOnboarding',
+                          serverId: selectedServerId,
+                        });
+                      }}
+                      className="rounded-md bg-accent px-4 py-1.5 text-sm font-medium text-black hover:bg-accent-hover"
+                    >
+                      Read the rules
+                    </button>
                   </div>
-                  <p className="mb-1 text-sm font-medium text-text">
-                    Rules acknowledgement required
-                  </p>
-                  <p className="mb-4 text-xs text-text-muted">
-                    You need to read and accept the server rules before you can
-                    access channels.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (!selectedServerId) return;
-                      setPaneContent(focusedPaneId, {
-                        type: 'serverOnboarding',
-                        serverId: selectedServerId,
-                      });
-                    }}
-                    className="rounded-md bg-accent px-4 py-1.5 text-sm font-medium text-black hover:bg-accent-hover"
-                  >
-                    Read the rules
-                  </button>
-                </div>
-              ) : (
-                <>
-                  {!channelsLoaded && !channelError ? (
-                    <div className="px-2 py-1 text-sm text-text-subtle">
-                      Loading…
-                    </div>
-                  ) : channels.length === 0 && selectedServerId ? (
-                    <div className="px-2 py-1 text-sm text-text-subtle">
-                      No channels
-                    </div>
-                  ) : null}
-                  {channelError && (
-                    <div className="px-2 py-1 text-sm text-error">
-                      {channelError}{' '}
-                      <button
-                        type="button"
-                        className="underline"
-                        onClick={() => {
-                          useChannelStore.getState().setError(null);
-                          if (selectedServerId)
-                            listChannels(selectedServerId).catch(() => {});
-                        }}
-                      >
-                        Retry
-                      </button>
-                    </div>
-                  )}
-
-                  <ChannelReorderProvider
-                    serverId={selectedServerId}
-                    enabled={canMoveChannels}
-                  >
-                    {/* Text channels */}
-                    <UngroupedHeader slotId="text">
-                      <h2 className="text-sm font-semibold text-text-subtle">
-                        Text
-                      </h2>
-                      {selectedServerId && (
+                ) : (
+                  <>
+                    {!channelsLoaded && !channelError ? (
+                      <div className="px-2 py-1 text-sm text-text-subtle">
+                        Loading…
+                      </div>
+                    ) : channels.length === 0 && selectedServerId ? (
+                      <div className="px-2 py-1 text-sm text-text-subtle">
+                        No channels
+                      </div>
+                    ) : null}
+                    {channelError && (
+                      <div className="px-2 py-1 text-sm text-error">
+                        {channelError}{' '}
                         <button
                           type="button"
-                          className="flex h-7 w-7 items-center justify-center rounded text-xl text-text-subtle transition-colors hover:bg-bg-surface hover:text-text"
-                          aria-label="Create text channel"
-                          onClick={() => setCreateChannelOpen(true)}
+                          className="underline"
+                          onClick={() => {
+                            useChannelStore.getState().setError(null);
+                            if (selectedServerId)
+                              listChannels(selectedServerId).catch(() => {});
+                          }}
                         >
-                          +
+                          Retry
                         </button>
-                      )}
-                    </UngroupedHeader>
-                    {ungroupedText.map((channel) => (
-                      <SidebarChannelItem
-                        key={channel.id}
-                        channelId={channel.id}
-                        channelName={channel.name}
-                        channelType={channel.type}
-                        isPrivate={channel.isPrivate}
-                        serverId={selectedServerId ?? undefined}
-                      />
-                    ))}
+                      </div>
+                    )}
 
-                    {/* Voice channels */}
-                    {ungroupedVoice.length > 0 && (
-                      <>
-                        <UngroupedHeader slotId="voice" className="mt-4">
-                          <h2 className="text-sm font-semibold text-text-subtle">
-                            Voice
-                          </h2>
-                          {selectedServerId && (
-                            <button
-                              type="button"
-                              className="flex h-7 w-7 items-center justify-center rounded text-xl text-text-subtle transition-colors hover:bg-bg-surface hover:text-text"
-                              aria-label="Create voice channel"
-                              onClick={() => setCreateChannelOpen(true)}
-                            >
-                              +
-                            </button>
-                          )}
-                        </UngroupedHeader>
-                        {ungroupedVoice.map((channel) => (
+                    <ChannelReorderProvider
+                      serverId={selectedServerId}
+                      enabled={canMoveChannels}
+                    >
+                      <UngroupedSection
+                        slotId="text"
+                        label="Text"
+                        createLabel="Create text channel"
+                        onCreate={
+                          selectedServerId
+                            ? () => setCreateChannel({ type: ChannelType.TEXT })
+                            : undefined
+                        }
+                      >
+                        {ungroupedText.map((channel) => (
                           <SidebarChannelItem
                             key={channel.id}
                             channelId={channel.id}
@@ -873,65 +831,93 @@ export function Sidebar({ style }: { style?: React.CSSProperties }) {
                             channelType={channel.type}
                             isPrivate={channel.isPrivate}
                             serverId={selectedServerId ?? undefined}
-                            voiceTextChannelId={channel.voiceTextChannelId}
                           />
                         ))}
-                      </>
-                    )}
+                      </UngroupedSection>
 
-                    {/* Grouped channels */}
-                    {channelGroups.map((group) => (
-                      <SidebarChannelGroup
-                        key={group.id}
-                        groupId={group.id}
-                        groupName={group.name}
-                        channels={groupedChannels.get(group.id) ?? []}
-                        serverId={selectedServerId ?? undefined}
-                        onCreateChannel={() => {
-                          setCreateChannelGroupId(group.id);
-                          setCreateChannelOpen(true);
-                        }}
-                        onEditSettings={
-                          showSyncIndicators && selectedServerId
-                            ? () =>
-                                openCategorySettingsPane(
-                                  selectedServerId,
-                                  group.id,
-                                )
-                            : undefined
-                        }
-                        showSyncIndicators={showSyncIndicators}
-                      />
-                    ))}
-                  </ChannelReorderProvider>
-
-                  {/* Create category — pinned to bottom */}
-                  {selectedServerId && (
-                    <div className="mt-auto pt-4 px-2">
-                      {creatingGroup ? (
-                        <CreateGroupInlineForm
-                          serverId={selectedServerId}
-                          onDone={() => setCreatingGroup(false)}
-                        />
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => setCreatingGroup(true)}
-                          className="flex w-full items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-sm text-text-subtle transition-colors hover:bg-bg-surface hover:text-text"
-                          aria-label="Create category"
+                      {ungroupedVoice.length > 0 && (
+                        <UngroupedSection
+                          slotId="voice"
+                          label="Voice"
+                          className="mt-4"
+                          createLabel="Create voice channel"
+                          onCreate={
+                            selectedServerId
+                              ? () =>
+                                  setCreateChannel({ type: ChannelType.VOICE })
+                              : undefined
+                          }
                         >
-                          <span className="text-base">+</span>
-                          <span>New Category</span>
-                        </button>
+                          {ungroupedVoice.map((channel) => (
+                            <SidebarChannelItem
+                              key={channel.id}
+                              channelId={channel.id}
+                              channelName={channel.name}
+                              channelType={channel.type}
+                              isPrivate={channel.isPrivate}
+                              serverId={selectedServerId ?? undefined}
+                              voiceTextChannelId={channel.voiceTextChannelId}
+                            />
+                          ))}
+                        </UngroupedSection>
                       )}
-                    </div>
-                  )}
-                </>
-              )}
-            </>
-          )}
-        </nav>
-      </div>
+
+                      {/* Grouped channels */}
+                      {channelGroups.map((group) => (
+                        <SidebarChannelGroup
+                          key={group.id}
+                          groupId={group.id}
+                          groupName={group.name}
+                          channels={groupedChannels.get(group.id) ?? []}
+                          serverId={selectedServerId ?? undefined}
+                          onCreateChannel={() =>
+                            setCreateChannel({ groupId: group.id })
+                          }
+                          onEditSettings={
+                            showSyncIndicators && selectedServerId
+                              ? () =>
+                                  openCategorySettingsPane(
+                                    selectedServerId,
+                                    group.id,
+                                  )
+                              : undefined
+                          }
+                          showSyncIndicators={showSyncIndicators}
+                        />
+                      ))}
+                    </ChannelReorderProvider>
+
+                    {/* Create category — pinned to bottom */}
+                    {selectedServerId && (
+                      <div className="mt-auto pt-4">
+                        {creatingGroup ? (
+                          <CreateGroupInlineForm
+                            serverId={selectedServerId}
+                            onDone={() => setCreatingGroup(false)}
+                          />
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setCreatingGroup(true)}
+                            className={`flex h-hit max-md:h-hit-touch w-full items-center justify-center gap-1.5 rounded-md text-sm text-text-subtle transition-colors hover:bg-bg-surface hover:text-text ${FOCUS_INSET}`}
+                            aria-label="Create category"
+                          >
+                            <PlusIcon
+                              size={TRAILING_ICON_SIZE}
+                              aria-hidden="true"
+                            />
+                            <span>New Category</span>
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </>
+                )}
+              </>
+            )}
+          </nav>
+        </div>
+      </IconContext.Provider>
 
       {/* Voice connection bar (visible when connected) */}
       {isMobile ? <MobileVoiceBar /> : <VoiceConnectionBar />}
@@ -953,15 +939,15 @@ export function Sidebar({ style }: { style?: React.CSSProperties }) {
           serverId={selectedServerId}
         />
       )}
-      {selectedServerId && createChannelOpen && (
+      {selectedServerId && createChannel && (
         <CreateChannelDialog
           serverId={selectedServerId}
-          open={createChannelOpen}
+          open
           onOpenChange={(open) => {
-            setCreateChannelOpen(open);
-            if (!open) setCreateChannelGroupId(undefined);
+            if (!open) setCreateChannel(null);
           }}
-          channelGroupId={createChannelGroupId}
+          channelGroupId={createChannel.groupId}
+          defaultType={createChannel.type}
         />
       )}
       <CreateGroupDMDialog
@@ -1000,6 +986,13 @@ function SidebarFooter() {
     };
   }, [room]);
 
+  const micOff = isVoiceConnected && !micEnabled;
+  const micLabel = !isVoiceConnected
+    ? 'Mute (not in voice)'
+    : micEnabled
+      ? 'Mute'
+      : 'Unmute';
+
   return (
     // md:mb-[15px] puts the bottom edge level with the composer's beside it:
     // ContentArea p-1.5 (6px) + pane border (1px) + composer pb-2 (8px).
@@ -1007,17 +1000,13 @@ function SidebarFooter() {
       <div className="flex h-full items-center gap-1">
         <button
           type="button"
-          className="flex h-hit max-md:h-hit-touch flex-1 min-w-0 items-center gap-2 rounded-md px-1.5 hover:bg-bg-elevated transition-colors"
+          className="flex h-hit max-md:h-hit-touch flex-1 min-w-0 items-center gap-2 rounded-md px-1.5 bg-(--row-bg) [--row-bg:var(--color-bg-surface)] hover:[--row-bg:var(--color-bg-elevated)] transition-colors"
           onClick={() => user?.id && openProfilePane(user.id)}
           aria-label="View profile"
         >
-          <div className="relative">
-            <div
-              className={`rounded-full transition-shadow ${
-                isSpeaking
-                  ? 'ring-[2.5px] ring-success shadow-[0_0_6px_rgba(0,196,118,0.4)]'
-                  : ''
-              }`}
+          <span className="relative shrink-0">
+            <span
+              className={`block rounded-full transition-shadow ${isSpeaking ? SPEAKING_RING : ''}`}
             >
               <Avatar
                 avatarUrl={user?.avatarUrl}
@@ -1025,32 +1014,26 @@ function SidebarFooter() {
                 size="md"
                 className="!bg-bg-elevated"
               />
-            </div>
+            </span>
             {user?.id && (
               <PresenceDot
                 userId={user.id}
                 size="sm"
-                className="absolute bottom-0 right-0 ring-2 ring-bg-overlay"
+                className="absolute bottom-0 right-0 ring-2 ring-(--row-bg)"
               />
             )}
-          </div>
-          <div className="flex-1 min-w-0 text-left">
-            <div className="text-base font-medium text-text truncate">
-              {user?.displayName || 'Unknown'}
-            </div>
-          </div>
+          </span>
+          <span className="min-w-0 flex-1 truncate text-left text-base font-medium text-text">
+            {user?.displayName || 'Unknown'}
+          </span>
         </button>
-        <div className="flex-shrink-0">
-          <StatusPicker />
-        </div>
+        <StatusPicker />
         <button
           type="button"
-          className={`${BAR_BUTTON} ${
-            !isVoiceConnected
-              ? 'text-text-subtle cursor-not-allowed'
-              : micEnabled
-                ? 'text-text-muted hover:text-text'
-                : 'text-error hover:text-error/80'
+          className={`${BAR_BUTTON} ${FOOTER_BUTTON} ${
+            micOff
+              ? 'text-error hover:text-error'
+              : 'text-text-muted hover:text-text'
           }`}
           disabled={!isVoiceConnected}
           onClick={() => {
@@ -1061,22 +1044,22 @@ function SidebarFooter() {
             const type = micEnabled ? 'mute' : 'unmute';
             if (soundEnabled && enabledSounds[type]) soundManager.play(type);
           }}
-          aria-label={micEnabled ? 'Mute' : 'Unmute'}
-          title={
-            isVoiceConnected ? (micEnabled ? 'Mute' : 'Unmute') : 'Not in voice'
-          }
+          aria-label={micLabel}
+          title={micLabel}
         >
-          {micEnabled ? (
-            <MicrophoneIcon size={BAR_ICON_SIZE} aria-hidden="true" />
-          ) : (
+          {/* Out of voice there is no mic to be muted: show it plain, disabled. */}
+          {micOff ? (
             <MicrophoneSlashIcon size={BAR_ICON_SIZE} aria-hidden="true" />
+          ) : (
+            <MicrophoneIcon size={BAR_ICON_SIZE} aria-hidden="true" />
           )}
         </button>
         <button
           type="button"
-          className={`${BAR_BUTTON} text-text-muted hover:text-text`}
+          className={`${BAR_BUTTON} ${FOOTER_BUTTON} text-text-muted hover:text-text`}
           onClick={() => setOverlay({ type: 'settings' })}
           aria-label="Settings"
+          title="Settings"
         >
           <GearIcon size={BAR_ICON_SIZE} aria-hidden="true" />
         </button>
@@ -1085,29 +1068,62 @@ function SidebarFooter() {
   );
 }
 
+/** Footer icon buttons: BAR_BUTTON plus a hover fill and a disabled look. */
+const FOOTER_BUTTON =
+  'enabled:hover:bg-bg-elevated disabled:cursor-not-allowed disabled:opacity-40';
+
 function ServerBellButton({
   serverId,
-  className,
-  iconSize,
+  onImage,
 }: {
   serverId: string;
-  className: string;
-  iconSize: number;
+  onImage: boolean;
 }) {
   const off = useServerBellOff(serverId);
   return (
+    <SidebarIconButton
+      icon={off ? BellSimpleSlashIcon : BellSimpleIcon}
+      label="Notification settings"
+      size="header"
+      onImage={onImage}
+      onClick={() => useNotifyUi.getState().openServerDialog(serverId)}
+    />
+  );
+}
+
+/** Friends / Requests: a row in the DM list that opens a page, not a chat. */
+function DMListLink({
+  icon: Glyph,
+  label,
+  page,
+  children,
+}: {
+  icon: Icon;
+  label: string;
+  page: 'friends' | 'messageRequests';
+  children?: ReactNode;
+}) {
+  // Subscribed here, not in Sidebar, so a pane switch re-renders only this row.
+  const active = useTilingStore((s) => s.panes[s.focusedPaneId]?.type === page);
+  return (
     <button
       type="button"
-      onClick={() => useNotifyUi.getState().openServerDialog(serverId)}
-      className={className}
-      aria-label="Notification settings"
-      title="Notification settings"
+      className={`${ROW} ${rowState({ active })} font-medium`}
+      aria-current={active ? 'page' : undefined}
+      onClick={() => {
+        const { focusedPaneId, setPaneContent } = useTilingStore.getState();
+        if (focusedPaneId) setPaneContent(focusedPaneId, { type: page });
+      }}
     >
-      {off ? (
-        <BellSimpleSlashIcon size={iconSize} aria-hidden="true" />
-      ) : (
-        <BellSimpleIcon size={iconSize} aria-hidden="true" />
-      )}
+      <span className="flex size-6 shrink-0 items-center justify-center">
+        <Glyph
+          size={ROW_ICON_SIZE}
+          className={active ? 'text-accent' : 'text-text-subtle'}
+          aria-hidden="true"
+        />
+      </span>
+      <span className="min-w-0 flex-1 truncate text-left">{label}</span>
+      {children}
     </button>
   );
 }
@@ -1183,15 +1199,10 @@ function SidebarDMItem({ dm }: { dm: DMChannel }) {
         {...dragAttributes}
         {...dragListeners}
         type="button"
-        className={`flex items-center gap-2 rounded-md px-2 py-2.5 md:py-1.5 text-base transition-colors ${
-          isDragging ? 'opacity-40' : dmMuted && !active ? 'opacity-45' : ''
-        } ${
-          active
-            ? 'bg-bg-surface text-text'
-            : hasUnread
-              ? 'text-text hover:bg-bg-surface'
-              : 'text-text-muted hover:bg-bg-surface hover:text-text'
+        className={`${ROW} ${rowState({ active, unread: hasUnread })} ${
+          isDragging ? 'opacity-40' : dmMuted && !active ? MUTED : ''
         }`}
+        aria-current={active ? 'page' : undefined}
         onClick={() =>
           setPaneContent(focusedPaneId, {
             type: 'dm',
@@ -1199,7 +1210,7 @@ function SidebarDMItem({ dm }: { dm: DMChannel }) {
           })
         }
       >
-        <div className="relative">
+        <span className="relative flex size-6 shrink-0 items-center justify-center">
           {selfDM && self ? (
             <Avatar
               avatarUrl={self.avatarUrl}
@@ -1207,9 +1218,9 @@ function SidebarDMItem({ dm }: { dm: DMChannel }) {
               size="sm"
             />
           ) : isGroup ? (
-            <div className="flex h-8 w-8 items-center justify-center rounded-full bg-bg-tertiary text-text-subtle">
-              <UsersThreeIcon size={16} aria-hidden="true" />
-            </div>
+            <span className="flex size-6 items-center justify-center rounded-full bg-bg-tertiary text-text-subtle">
+              <UsersThreeIcon size={TRAILING_ICON_SIZE} aria-hidden="true" />
+            </span>
           ) : (
             <>
               <Avatar
@@ -1221,34 +1232,31 @@ function SidebarDMItem({ dm }: { dm: DMChannel }) {
                 <PresenceDot
                   userId={other.id}
                   size="sm"
-                  className="absolute -bottom-0.5 -right-0.5 ring-2 ring-bg-overlay"
+                  className="absolute -bottom-0.5 -right-0.5 ring-2 ring-(--row-bg)"
                 />
               )}
             </>
           )}
-        </div>
+        </span>
         <span
-          className={`flex-1 truncate text-left ${hasUnread ? 'font-semibold' : ''}`}
+          className={`min-w-0 flex-1 truncate text-left ${hasUnread ? 'font-semibold' : ''}`}
         >
           {displayName}
         </span>
-        {isGroup && (
-          <span className="text-xs text-text-subtle">
-            {dm.participants.length}
-          </span>
-        )}
-        {dmMuted && (
-          <BellSimpleSlashIcon
-            size={13}
-            className="shrink-0 text-text-subtle"
-            aria-label="Muted"
-          />
-        )}
-        {hasUnread && (
-          <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-accent px-1 text-xs font-bold text-black">
-            {unreadCount >= 1000 ? '999+' : unreadCount}
-          </span>
-        )}
+        <Trailing>
+          {isGroup && (
+            <span
+              className="text-xs text-text-subtle"
+              title={`${dm.participants.length} members`}
+            >
+              {dm.participants.length}
+            </span>
+          )}
+          {dmMuted && <RowIndicator icon={BellSimpleSlashIcon} label="Muted" />}
+          {hasUnread && (
+            <CountBadge count={unreadCount} label={`${unreadCount} unread`} />
+          )}
+        </Trailing>
       </button>
     </ObjectMenu>
   );
@@ -1300,6 +1308,47 @@ function CreateGroupInlineForm({
   );
 }
 
+/** Server rail tile: 40px (48px touch), radius-md. */
+const RAIL_TILE =
+  'relative flex size-12 md:size-10 items-center justify-center overflow-hidden rounded-md text-sm font-semibold transition-colors';
+const RAIL_SELECTED =
+  'bg-accent-subtle text-accent ring-1 ring-inset ring-accent/50';
+const RAIL_IDLE =
+  'bg-bg-surface text-text-muted hover:bg-bg-elevated hover:text-text';
+const RAIL_DASHED =
+  'border-2 border-dashed border-border text-text-muted hover:border-accent hover:text-accent';
+const RAIL_GLYPH = 20;
+
+/**
+ * One server rail slot, with the indicator pill flush to the rail's left
+ * edge: 8px for unread, 20px on hover, 32px when selected.
+ */
+function RailItem({
+  selected = false,
+  unread = false,
+  children,
+}: {
+  selected?: boolean;
+  unread?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <div className="group/rail relative flex w-full justify-center">
+      <span
+        aria-hidden="true"
+        className={`pointer-events-none absolute left-0 top-1/2 w-1 -translate-y-1/2 rounded-r-full transition-[height,opacity] duration-150 ${
+          selected
+            ? 'h-8 bg-accent'
+            : unread
+              ? 'h-2 bg-text group-hover/rail:h-5'
+              : 'h-2 bg-text opacity-0 group-hover/rail:h-5 group-hover/rail:opacity-100'
+        }`}
+      />
+      <div className="relative">{children}</div>
+    </div>
+  );
+}
+
 function ServerIcon({
   serverId,
   serverName,
@@ -1333,67 +1382,79 @@ function ServerIcon({
   return (
     // Leaving or managing a federated server happens on its origin.
     <ObjectMenu body={ServerMenu} props={{ serverId }} disabled={federated}>
-      <div className="relative flex items-center">
-        {isSelected && (
-          <span className="absolute left-[-0.625rem] h-5 w-1 rounded-r-full bg-accent" />
-        )}
+      <RailItem selected={isSelected} unread={hasUnread}>
         <button
           type="button"
-          className={`relative flex h-12 w-12 md:h-10 md:w-10 items-center justify-center overflow-hidden rounded-[10px] text-sm font-semibold transition-colors ${muted && !isSelected ? 'opacity-45' : ''} ${
-            isSelected
-              ? iconSrc
-                ? ''
-                : 'bg-accent-subtle text-accent ring-1 ring-inset ring-accent/50'
-              : 'bg-bg-surface text-text-muted hover:bg-bg-elevated'
+          className={`${RAIL_TILE} ${muted && !isSelected ? MUTED : ''} ${
+            isSelected ? (iconSrc ? '' : RAIL_SELECTED) : RAIL_IDLE
           }`}
+          aria-current={isSelected ? 'page' : undefined}
           title={serverName}
           onMouseEnter={() => setHovered(true)}
           onMouseLeave={() => setHovered(false)}
           onClick={onSelect}
         >
           {iconSrc ? (
-            <img
-              src={iconSrc}
-              alt={serverName}
-              className="h-full w-full object-cover"
-            />
+            <img src={iconSrc} alt="" className="h-full w-full object-cover" />
           ) : (
             serverName.charAt(0).toUpperCase()
           )}
         </button>
-        {/* Outside the button: its overflow-hidden would clip the dot and ring. */}
-        {hasUnread && !isSelected && (
-          <span className="pointer-events-none absolute -bottom-0.5 -right-0.5 z-10 h-2.5 w-2.5 rounded-full bg-accent ring-2 ring-bg-overlay" />
-        )}
+        {/* Outside the button: its overflow-hidden would clip the badge. */}
         {muted && (
-          <span className="pointer-events-none absolute -bottom-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full bg-bg-overlay text-text-subtle">
+          <span className="pointer-events-none absolute -bottom-1 -right-1 flex size-4 items-center justify-center rounded-full bg-bg-overlay text-text-subtle">
             <BellSimpleSlashIcon size={11} weight="fill" aria-hidden="true" />
           </span>
         )}
-      </div>
+      </RailItem>
     </ObjectMenu>
   );
 }
 
-/** The Text / Voice header over the ungrouped channels; a drop target. */
-function UngroupedHeader({
+/** The ungrouped Text / Voice channels under a header that is a drop target. */
+function UngroupedSection({
   slotId,
+  label,
+  createLabel,
+  onCreate,
   className = '',
   children,
 }: {
   slotId: 'text' | 'voice';
+  label: string;
+  createLabel: string;
+  onCreate?: () => void;
   className?: string;
   children: ReactNode;
 }) {
+  const [collapsed, setCollapsed] = useState(false);
+  const { reveal } = useChannelReorder();
   const { setNodeRef, isTarget } = useCategoryDropSlot('', slotId);
+
+  // A channel moved out of a category lands here; show it.
+  useEffect(() => {
+    if (reveal?.groupId === '') setCollapsed(false);
+  }, [reveal]);
+
   return (
-    <div
-      ref={setNodeRef}
-      className={`mb-2 flex items-center justify-between rounded-md pl-2 ${
-        isTarget ? 'bg-accent/15 ring-1 ring-accent' : ''
-      } ${className}`}
-    >
-      {children}
+    <div className={`flex flex-col gap-0.5 max-md:gap-1 ${className}`}>
+      <SectionHeader
+        ref={setNodeRef}
+        label={label}
+        collapsed={collapsed}
+        onClick={() => setCollapsed((c) => !c)}
+        isTarget={isTarget}
+        actions={
+          onCreate && (
+            <SidebarIconButton
+              icon={PlusIcon}
+              label={createLabel}
+              onClick={onCreate}
+            />
+          )
+        }
+      />
+      {!collapsed && children}
     </div>
   );
 }
@@ -1436,7 +1497,7 @@ function SidebarChannelGroup({
 
   return (
     <div
-      className={`mt-4 ${groupMuted ? '[&_[data-channel-row]]:opacity-45' : ''}`}
+      className={`mt-4 flex flex-col gap-0.5 max-md:gap-1 ${groupMuted ? '[&_[data-channel-row]]:opacity-45' : ''}`}
       data-group-id={groupId}
     >
       <ObjectMenu
@@ -1444,76 +1505,47 @@ function SidebarChannelGroup({
         props={{ groupId, serverId: serverId ?? '' }}
         disabled={!serverId}
       >
-        <div
+        <SectionHeader
           ref={setHeaderDropRef}
-          className={`group flex items-center rounded-md ${
-            isTarget ? 'bg-accent/15 ring-1 ring-accent' : ''
-          }`}
-        >
-          <button
-            type="button"
-            onClick={() => setCollapsed(!collapsed)}
-            className="flex flex-1 min-w-0 items-center gap-1 px-2 py-0.5 text-left"
-          >
-            <span className="text-xs text-text-subtle">
-              {collapsed ? (
-                <CaretRightIcon size={12} aria-hidden="true" />
-              ) : (
-                <CaretDownIcon size={12} aria-hidden="true" />
-              )}
-            </span>
-            <span className="truncate text-xs font-semibold uppercase tracking-wide text-text-subtle">
-              {groupName}
-            </span>
-            {groupMuted && (
-              <BellSimpleSlashIcon
-                size={11}
-                className="shrink-0 text-text-subtle"
-                aria-label="Muted"
+          label={groupName}
+          collapsed={collapsed}
+          onClick={() => setCollapsed(!collapsed)}
+          isTarget={isTarget}
+          muted={groupMuted}
+          hoverActions={
+            onEditSettings && (
+              <SidebarIconButton
+                icon={GearIcon}
+                label={`Edit settings for ${groupName}`}
+                onClick={onEditSettings}
               />
-            )}
-          </button>
-          {onEditSettings && (
-            <button
-              type="button"
-              onClick={onEditSettings}
-              className="flex h-7 w-7 items-center justify-center rounded text-text-subtle opacity-0 transition-all hover:bg-bg-surface hover:text-text group-hover:opacity-100"
-              aria-label={`Edit settings for ${groupName}`}
-              title="Category settings"
-            >
-              <GearIcon size={14} aria-hidden="true" />
-            </button>
-          )}
-          {onCreateChannel && (
-            <button
-              type="button"
-              onClick={onCreateChannel}
-              className="flex h-7 w-7 items-center justify-center rounded text-xl text-text-subtle transition-colors hover:bg-bg-surface hover:text-text"
-              aria-label={`Create channel in ${groupName}`}
-              title="Create channel"
-            >
-              <PlusIcon size={16} weight="regular" aria-hidden="true" />
-            </button>
-          )}
-        </div>
+            )
+          }
+          actions={
+            onCreateChannel && (
+              <SidebarIconButton
+                icon={PlusIcon}
+                label={`Create channel in ${groupName}`}
+                onClick={onCreateChannel}
+              />
+            )
+          }
+        />
       </ObjectMenu>
-      {!collapsed && (
-        <div className="flex flex-col gap-0.5">
-          {channels.map((channel) => (
-            <SidebarChannelItem
-              key={channel.id}
-              channelId={channel.id}
-              channelName={channel.name}
-              channelType={channel.type}
-              isPrivate={channel.isPrivate}
-              serverId={serverId}
-              channelGroupId={groupId}
-              voiceTextChannelId={channel.voiceTextChannelId}
-              showSyncIndicator={showSyncIndicators}
-            />
-          ))}
-        </div>
-      )}
+      {!collapsed &&
+        channels.map((channel) => (
+          <SidebarChannelItem
+            key={channel.id}
+            channelId={channel.id}
+            channelName={channel.name}
+            channelType={channel.type}
+            isPrivate={channel.isPrivate}
+            serverId={serverId}
+            channelGroupId={groupId}
+            voiceTextChannelId={channel.voiceTextChannelId}
+            showSyncIndicator={showSyncIndicators}
+          />
+        ))}
     </div>
   );
 }
@@ -1627,33 +1659,18 @@ function SidebarChannelItem({
     moveByKeyboard,
   } = useChannelReorder();
 
-  const baseIcon = isVoice ? (
-    <SpeakerHighIcon
-      size={18}
-      className={voiceParticipants.length > 0 ? 'text-success' : undefined}
-      aria-hidden="true"
-    />
-  ) : (
-    <HashIcon weight="regular" size={18} aria-hidden="true" />
-  );
-
-  const icon = isPrivate ? (
-    <span className="relative" role="img" aria-label="Private channel">
-      {baseIcon}
-      <span
-        className={`absolute -bottom-1 -right-1.5 flex h-3.5 w-3.5 items-center justify-center rounded-full transition-colors group-hover:bg-bg-surface ${active ? 'bg-bg-surface' : 'bg-bg-overlay'}`}
-      >
-        <LockSimpleIcon
-          size={10}
-          weight="fill"
-          className={active ? 'text-accent' : 'text-text-subtle'}
-          aria-hidden="true"
-        />
-      </span>
-    </span>
-  ) : (
-    baseIcon
-  );
+  const occupied = voiceParticipants.length > 0;
+  const iconColor = active
+    ? 'text-accent'
+    : isVoice && occupied
+      ? 'text-success'
+      : 'text-text-subtle';
+  const TypeGlyph = isVoice ? SpeakerHighIcon : HashIcon;
+  const open = () => {
+    setPaneContent(focusedPaneId, content);
+    if (isVoice && useVoiceStore.getState().channelId !== channelId)
+      voiceConnect(channelId, channelName);
+  };
 
   return (
     <div className="relative">
@@ -1671,25 +1688,16 @@ function SidebarChannelItem({
           {...dragListeners}
           role="button"
           tabIndex={0}
+          aria-current={active ? 'page' : undefined}
           data-channel-row={channelId}
           {...(canMove && {
             'aria-describedby': moveHintId,
             'aria-keyshortcuts': 'Alt+ArrowUp Alt+ArrowDown',
           })}
-          className={`group flex w-full cursor-pointer touch-manipulation select-none items-center gap-2 rounded-md px-2 py-2.5 md:py-1.5 text-base transition-colors [-webkit-touch-callout:none] ${
-            isDragging ? 'opacity-40' : ownMuted && !active ? 'opacity-45' : ''
-          } ${
-            active
-              ? 'bg-bg-surface text-text'
-              : hasUnread
-                ? 'text-text hover:bg-bg-surface'
-                : 'text-text-muted hover:bg-bg-surface hover:text-text'
+          className={`${ROW} ${rowState({ active, unread: hasUnread })} cursor-pointer touch-manipulation select-none [-webkit-touch-callout:none] ${
+            isDragging ? 'opacity-40' : ownMuted && !active ? MUTED : ''
           }`}
-          onClick={() => {
-            setPaneContent(focusedPaneId, content);
-            if (isVoice && useVoiceStore.getState().channelId !== channelId)
-              voiceConnect(channelId, channelName);
-          }}
+          onClick={open}
           onKeyDown={(e) => {
             if (
               canMove &&
@@ -1705,60 +1713,60 @@ function SidebarChannelItem({
             }
             if (e.key === 'Enter' || e.key === ' ') {
               e.preventDefault();
-              setPaneContent(focusedPaneId, content);
-              if (isVoice && useVoiceStore.getState().channelId !== channelId)
-                voiceConnect(channelId, channelName);
+              open();
             }
           }}
           data-channel-type={channelDataType}
         >
-          <span className={active ? 'text-accent' : 'text-text-subtle'}>
-            {icon}
-          </span>
+          <RowIcon className={iconColor}>
+            <TypeGlyph size={ROW_ICON_SIZE} aria-hidden="true" />
+            {isPrivate && (
+              // Knocked out of the glyph with the row's own background.
+              <CornerBadge
+                icon={LockSimpleIcon}
+                label="Private channel"
+                className="bg-(--row-bg) transition-colors"
+              />
+            )}
+          </RowIcon>
           <span
-            className={`flex-1 text-left ${hasUnread ? 'font-semibold' : ''} ${isVoice && voiceParticipants.length > 0 ? 'text-text' : ''}`}
+            className={`min-w-0 flex-1 truncate text-left ${hasUnread ? 'font-semibold' : ''} ${isVoice && occupied ? 'text-text' : ''}`}
           >
             {channelName}
           </span>
-          {showDiverged && (
-            <span
-              className="shrink-0 text-text-subtle"
-              title="Permissions diverged from category"
-            >
-              <LinkBreakIcon size={12} weight="bold" aria-hidden="true" />
-            </span>
-          )}
-          {ownMuted && (
-            <BellSimpleSlashIcon
-              size={13}
-              className="shrink-0 text-text-subtle"
-              aria-label="Muted"
-            />
-          )}
-          {hasUnread && (
-            <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-accent px-1 text-xs font-bold text-black">
-              {unreadCount >= 1000 ? '999+' : unreadCount}
-            </span>
-          )}
-          <button
-            type="button"
-            tabIndex={-1}
-            className={`rounded p-0.5 text-text transition-opacity ${active ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'} hover:bg-bg-elevated`}
-            onClick={(e) => {
-              e.stopPropagation();
-              if (serverId) openChannelSettingsPane(serverId, channelId);
-            }}
-            aria-label="Channel settings"
-            title="Channel settings"
-          >
-            <GearIcon size={16} aria-hidden="true" />
-          </button>
+          <Trailing>
+            {showDiverged && (
+              <RowIndicator
+                icon={LinkBreakIcon}
+                label="Permissions diverged from category"
+              />
+            )}
+            {ownMuted && (
+              <RowIndicator icon={BellSimpleSlashIcon} label="Muted" />
+            )}
+            {hasUnread && (
+              <CountBadge count={unreadCount} label={`${unreadCount} unread`} />
+            )}
+            {serverId && (
+              <HoverReveal pinned={active}>
+                <SidebarIconButton
+                  icon={GearIcon}
+                  label="Channel settings"
+                  tabIndex={-1}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    openChannelSettingsPane(serverId, channelId);
+                  }}
+                />
+              </HoverReveal>
+            )}
+          </Trailing>
         </div>
       </ObjectMenu>
 
       {isVoice && voiceParticipants.length > 0 && (
         <div
-          className="flex flex-col gap-0.5 py-0.5 pl-6"
+          className="flex flex-col gap-0.5 pt-0.5"
           data-voice-participants={channelName}
         >
           <MaybeStreamPreview
@@ -1870,50 +1878,42 @@ function SidebarVoiceParticipant({
         voice: { channelId, channelName, streaming: !!isStreamingVideo },
       }}
     >
-      <div className="flex items-center gap-1.5 rounded-md px-2 py-1 text-text-muted hover:bg-bg-surface transition-colors">
-        <div
-          className={`rounded-full transition-shadow ${
-            isSpeaking
-              ? 'ring-[2px] ring-success shadow-[0_0_4px_rgba(0,196,118,0.4)]'
-              : ''
-          }`}
+      {/* Indented so the avatar sits under the channel name (36px in). */}
+      <div
+        className={`${PARTICIPANT_ROW} ${rowState({ active: false })}`}
+        data-participant-row
+      >
+        <span
+          className={`shrink-0 rounded-full transition-shadow ${isSpeaking ? SPEAKING_RING : ''}`}
         >
           <Avatar avatarUrl={avatarUrl} displayName={displayName} size="xs" />
-        </div>
+        </span>
         <span
-          className={`flex-1 truncate text-xs transition-colors ${isSpeaking ? 'text-text' : ''}`}
+          className={`min-w-0 flex-1 truncate ${isSpeaking ? 'text-text' : ''}`}
         >
           {displayName}
         </span>
-        {isStreamingVideo && (
-          <span className="text-error" title="Sharing screen">
-            <VideoCameraIcon weight="fill" size={14} aria-hidden="true" />
-          </span>
-        )}
-        {isDeafened ? (
-          <span title="Deafened">
-            <EarSlashIcon size={14} className="text-error" aria-hidden="true" />
-          </span>
-        ) : (
-          isMuted && (
-            <span title="Muted">
-              <MicrophoneSlashIcon
-                size={14}
-                className="text-text-subtle"
-                aria-hidden="true"
-              />
-            </span>
-          )
-        )}
-        {mutedForMe && (
-          <span title="Muted for you">
-            <SpeakerSlashIcon
-              size={14}
-              className="text-text-subtle"
-              aria-hidden="true"
+        <Trailing>
+          {isStreamingVideo && (
+            <RowIndicator
+              icon={MonitorIcon}
+              label="Sharing screen"
+              className="text-success"
             />
-          </span>
-        )}
+          )}
+          {isDeafened ? (
+            <RowIndicator
+              icon={EarSlashIcon}
+              label="Deafened"
+              className="text-error"
+            />
+          ) : (
+            isMuted && <RowIndicator icon={MicrophoneSlashIcon} label="Muted" />
+          )}
+          {mutedForMe && (
+            <RowIndicator icon={SpeakerSlashIcon} label="Muted for you" />
+          )}
+        </Trailing>
       </div>
     </ObjectMenu>
   );
