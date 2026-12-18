@@ -538,6 +538,8 @@ export type {
   KeybindOverridesState,
 } from './store/keybindOverrides.ts';
 export { useKeybindOverridesStore } from './store/keybindOverrides.ts';
+export type { LayoutPreferencesState } from './store/layoutPreferences.ts';
+export { useLayoutPreferencesStore } from './store/layoutPreferences.ts';
 export type { RoleLike, Standing } from './store/memberPermissions.ts';
 export {
   assignableRoles,

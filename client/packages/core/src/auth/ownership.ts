@@ -456,7 +456,8 @@ export class OriginOwnership {
       | 'meza:emoji-cache'
       | 'meza:audio_settings'
       | 'meza:notification_settings'
-      | 'meza:keybind_overrides',
+      | 'meza:keybind_overrides'
+      | 'meza:layout_preferences',
     json: string | null,
   ) {
     return transact(this.api, (row) => {
