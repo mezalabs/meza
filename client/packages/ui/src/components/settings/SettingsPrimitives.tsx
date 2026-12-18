@@ -27,9 +27,9 @@ import {
   useRef,
   useState,
 } from 'react';
+import { Switch } from '../shared/Switch.tsx';
 import { settingsErrorMessage } from './settingsErrors.ts';
 import { shouldShowCounter } from './settingsForms.ts';
-import { Switch } from '../shared/Switch.tsx';
 
 // ── Save status ──
 

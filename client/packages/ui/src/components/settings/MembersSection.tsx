@@ -7,10 +7,11 @@ import {
   useServerStore,
   useUsersStore,
 } from '@meza/core';
-import { CrownSimpleIcon, DotsThreeIcon } from '@phosphor-icons/react';
-import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { CrownSimpleIcon } from '@phosphor-icons/react';
+import { memo, useEffect, useMemo, useState } from 'react';
+import { MoreMenu, ObjectMenu } from '../../menus/ObjectMenu.tsx';
 import { roleColorHex } from '../../utils/color.ts';
-import { MemberContextMenu } from '../chat/MemberContextMenu.tsx';
+import { UserMenu } from '../chat/UserMenu.tsx';
 import { Avatar } from '../shared/Avatar.tsx';
 import { SettingsPage } from './SettingsPrimitives.tsx';
 import { settingsErrorMessage } from './settingsErrors.ts';
@@ -123,32 +124,14 @@ const MemberRow = memo(function MemberRow({
   isOwner: boolean;
   isSelf: boolean;
 }) {
-  const rowRef = useRef<HTMLDivElement>(null);
-
-  // The ⋯ button opens the same menu as a right-click on the row.
-  function openMenu(e: React.MouseEvent<HTMLButtonElement>) {
-    const rect = e.currentTarget.getBoundingClientRect();
-    rowRef.current?.dispatchEvent(
-      new MouseEvent('contextmenu', {
-        bubbles: true,
-        cancelable: true,
-        clientX: rect.left,
-        clientY: rect.bottom + 4,
-      }),
-    );
-  }
-
+  const menuProps = useMemo(
+    () => ({ userId: row.userId, serverId }),
+    [row.userId, serverId],
+  );
   return (
     <li>
-      <MemberContextMenu
-        serverId={serverId}
-        userId={row.userId}
-        displayName={row.displayName}
-      >
-        <div
-          ref={rowRef}
-          className="flex items-center gap-3 px-3 py-2.5 hover:bg-bg-surface/60"
-        >
+      <ObjectMenu body={UserMenu} props={menuProps}>
+        <div className="flex items-center gap-3 px-3 py-2.5 hover:bg-bg-surface/60">
           <Avatar
             avatarUrl={row.avatarUrl}
             displayName={row.displayName}
@@ -200,16 +183,14 @@ const MemberRow = memo(function MemberRow({
               </span>
             )}
           </div>
-          <button
-            type="button"
-            onClick={openMenu}
+          <MoreMenu
+            body={UserMenu}
+            props={menuProps}
+            label={`Manage ${row.displayName}`}
             className="shrink-0 rounded p-1.5 text-text-muted hover:bg-bg-elevated hover:text-text"
-            aria-label={`Manage ${row.displayName}`}
-          >
-            <DotsThreeIcon size={18} weight="bold" aria-hidden="true" />
-          </button>
+          />
         </div>
-      </MemberContextMenu>
+      </ObjectMenu>
     </li>
   );
 });

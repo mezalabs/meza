@@ -89,8 +89,8 @@ export function NotificationsSection() {
         <DefaultLevel />
         <p className="text-xs text-text-muted">
           Direct and group messages always count as mentions, so they notify
-          unless this is Nothing. Mute a conversation from its right-click
-          menu, or press and hold it on a phone.
+          unless this is Nothing. Mute a conversation from its right-click menu,
+          or press and hold it on a phone.
         </p>
       </SettingsGroup>
 

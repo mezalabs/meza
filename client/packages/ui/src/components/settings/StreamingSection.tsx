@@ -320,8 +320,7 @@ function SharingNotice({ room }: { room: Room }) {
   if (!localParticipant.isScreenShareEnabled) return null;
   return (
     <Callout tone="warning" title="You’re sharing your screen">
-      Quality and multi-quality changes apply the next time you start
-      sharing.
+      Quality and multi-quality changes apply the next time you start sharing.
     </Callout>
   );
 }

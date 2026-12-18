@@ -184,6 +184,12 @@ export const USER_SECTIONS = [
     desktopOnly: true,
   },
   {
+    id: 'advanced',
+    label: 'Advanced',
+    group: 'App',
+    keywords: ['developer mode', 'copy id', 'debug'],
+  },
+  {
     id: 'emojis',
     label: 'My Emojis',
     group: 'Your content',
@@ -194,12 +200,6 @@ export const USER_SECTIONS = [
     label: 'My Sounds',
     group: 'Your content',
     keywords: ['soundboard', 'upload', 'audio clips'],
-  },
-  {
-    id: 'advanced',
-    label: 'Advanced',
-    group: 'App',
-    keywords: ['developer mode', 'copy id', 'debug'],
   },
 ] as const satisfies readonly SettingsSectionDef[];
 

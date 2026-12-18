@@ -1,7 +1,5 @@
-import { leaveServer, useChannelStore, useServerStore } from '@meza/core';
+import { leaveServer, useServerStore } from '@meza/core';
 import { useState } from 'react';
-import { useNavigationStore } from '../../stores/navigation.ts';
-import { closeServerPanes } from '../../stores/tiling.ts';
 import {
   buttonStyles,
   ConfirmDialog,
@@ -40,16 +38,9 @@ export function LeaveServerSection({ serverId }: { serverId: string }) {
         }
         errorFallback="Couldn’t leave the server."
         confirmLabel="Leave server"
-        onConfirm={async () => {
-          const channelIds = (
-            useChannelStore.getState().byServer[serverId] ?? []
-          ).map((c) => c.id);
-          await leaveServer(serverId);
-          if (useNavigationStore.getState().selectedServerId === serverId) {
-            useNavigationStore.getState().selectDMs();
-          }
-          closeServerPanes(serverId, channelIds);
-        }}
+        // Forgetting the server closes its screens and leaves it selected
+        // for nobody (closeServerScreens in stores/tiling.ts).
+        onConfirm={() => leaveServer(serverId)}
       />
     </SettingsPage>
   );
