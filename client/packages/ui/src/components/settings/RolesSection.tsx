@@ -58,6 +58,7 @@ import {
 import { settingsErrorMessage } from './settingsErrors.ts';
 import {
   hasElevatedPermissions,
+  selfAssignableToSend,
   selfAssignBlockReason,
 } from './settingsRoles.ts';
 
@@ -646,15 +647,29 @@ function RoleForm({
   const blockReason = isEveryone
     ? null
     : selfAssignBlockReason(permissions, callerPermissions, isOwner);
-  // What will be saved: a blocked role is never sent as self-assignable.
+  // What a new role is created with: never self-assignable when blocked.
   const effectiveSelfAssignable = isSelfAssignable && blockReason === null;
+  // What saving an existing role sends; undefined leaves it as stored.
+  const selfAssignableUpdate =
+    role === undefined || isEveryone
+      ? undefined
+      : selfAssignableToSend({
+          stored: initialIsSelfAssignable,
+          chosen: isSelfAssignable,
+          blocked: blockReason !== null,
+          permissionsChanged: permissions !== initialPermissions,
+        });
+  const shownSelfAssignable =
+    role === undefined
+      ? effectiveSelfAssignable
+      : (selfAssignableUpdate ?? initialIsSelfAssignable);
 
   const dirty =
     role !== undefined &&
     (name !== initialName ||
       colorHex !== initialColorHex ||
       permissions !== initialPermissions ||
-      (!isEveryone && effectiveSelfAssignable !== initialIsSelfAssignable));
+      selfAssignableUpdate !== undefined);
   const canSave = isEveryone || name.trim().length > 0;
 
   function reset() {
@@ -714,7 +729,7 @@ function RoleForm({
           name: isEveryone ? undefined : trimmed,
           permissions,
           color,
-          isSelfAssignable: isEveryone ? undefined : effectiveSelfAssignable,
+          isSelfAssignable: selfAssignableUpdate,
         });
       } else {
         await createRole(
@@ -798,11 +813,11 @@ function RoleForm({
                   ? 'This role has permissions you don’t have, so you can’t let members give it to themselves.'
                   : 'Members can pick it during onboarding.'
             }
-            checked={effectiveSelfAssignable}
+            checked={shownSelfAssignable}
             onChange={setIsSelfAssignable}
             disabled={isSubmitting || blockReason !== null}
           />
-          {effectiveSelfAssignable && hasElevatedPermissions(permissions) && (
+          {shownSelfAssignable && hasElevatedPermissions(permissions) && (
             <Callout tone="warning" title="Anyone can take these permissions">
               This role can moderate or manage the server, and any member can
               give it to themselves.

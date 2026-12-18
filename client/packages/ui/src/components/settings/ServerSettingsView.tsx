@@ -9,7 +9,7 @@ import { OnboardingSection } from './OnboardingSection.tsx';
 import { OverviewSection } from './OverviewSection.tsx';
 import { ReportsSection } from './ReportsSection.tsx';
 import { RolesSection } from './RolesSection.tsx';
-import { SettingsNotice } from './SettingsPrimitives.tsx';
+import { AccessFailedNotice, SettingsNotice } from './SettingsPrimitives.tsx';
 import { SettingsShell } from './SettingsShell.tsx';
 import { SoundsSection } from './SoundsSection.tsx';
 import { SystemMessagesSection } from './SystemMessagesSection.tsx';
@@ -44,6 +44,7 @@ export function ServerSettingsView({
       </SettingsNotice>
     );
   }
+  if (access.failed) return <AccessFailedNotice onRetry={access.retry} />;
   if (!access.loaded) {
     return <SettingsNotice>Loading…</SettingsNotice>;
   }

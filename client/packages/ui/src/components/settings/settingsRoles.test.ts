@@ -2,6 +2,7 @@ import { Permissions } from '@meza/core';
 import { describe, expect, it } from 'vitest';
 import {
   hasElevatedPermissions,
+  selfAssignableToSend,
   selfAssignBlockReason,
 } from './settingsRoles.ts';
 
@@ -60,5 +61,52 @@ describe('hasElevatedPermissions', () => {
       false,
     );
     expect(hasElevatedPermissions(0n)).toBe(false);
+  });
+});
+
+describe('selfAssignableToSend', () => {
+  const base = { blocked: false, permissionsChanged: false };
+
+  it('leaves a stored value alone that the caller cannot change', () => {
+    // A moderator opening a role with permissions they lack.
+    expect(
+      selfAssignableToSend({
+        ...base,
+        stored: true,
+        chosen: true,
+        blocked: true,
+      }),
+    ).toBeUndefined();
+  });
+
+  it('sends a value the caller toggled', () => {
+    expect(selfAssignableToSend({ ...base, stored: false, chosen: true })).toBe(
+      true,
+    );
+    expect(selfAssignableToSend({ ...base, stored: true, chosen: false })).toBe(
+      false,
+    );
+  });
+
+  it('turns it off when new permissions block it', () => {
+    expect(
+      selfAssignableToSend({
+        stored: true,
+        chosen: true,
+        blocked: true,
+        permissionsChanged: true,
+      }),
+    ).toBe(false);
+  });
+
+  it('never sends true for a blocked role', () => {
+    expect(
+      selfAssignableToSend({
+        stored: false,
+        chosen: true,
+        blocked: true,
+        permissionsChanged: true,
+      }),
+    ).toBe(false);
   });
 });

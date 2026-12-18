@@ -20,6 +20,9 @@ import {
   sortInvites,
 } from './settingsLists.ts';
 
+/** How many invites the server returns, newest first. */
+const INVITE_LIST_LIMIT = 100;
+
 export function InvitesSection({ serverId }: { serverId: string }) {
   const myId = useAuthStore((s) => s.user?.id);
   const ownerId = useServerStore((s) => s.servers[serverId]?.ownerId);
@@ -41,6 +44,9 @@ export function InvitesSection({ serverId }: { serverId: string }) {
 
   useEffect(load, [load]);
 
+  // The server lists only its newest invites, expired and revoked included,
+  // so a full list may leave out older links that still work.
+  const truncated = (invites?.length ?? 0) >= INVITE_LIST_LIMIT;
   const now = Date.now();
   const sorted = sortInvites(invites ?? [], now);
   const active = sorted.filter((i) => inviteState(i, now) === 'active');
@@ -85,8 +91,18 @@ export function InvitesSection({ serverId }: { serverId: string }) {
       description="Links that let people join this server. Revoke a link to stop new people joining with it; people who already joined stay. A link’s full address is only shown when it’s created, because it can carry the keys new members need to read encrypted channels."
     >
       {error && <p className="text-sm text-error">{error}</p>}
+      {truncated && (
+        <p className="text-sm text-warning">
+          Only the {INVITE_LIST_LIMIT} newest links are listed. Older links that
+          still work may not appear here.
+        </p>
+      )}
       {invites === null && !error ? (
         <p className="text-sm text-text-muted">Loading invites…</p>
+      ) : active.length === 0 && truncated ? (
+        <p className="text-sm text-text-muted">
+          None of the newest links are active.
+        </p>
       ) : active.length === 0 ? (
         <p className="text-sm text-text-muted">
           No active invite links. Create one with the “Invite people” button at

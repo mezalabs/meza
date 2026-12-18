@@ -18,6 +18,8 @@ import { settingsErrorMessage } from './settingsErrors.ts';
 import { matchesMember } from './settingsLists.ts';
 
 const EMPTY: never[] = [];
+/** listMembers' first page. */
+const MEMBER_PAGE_SIZE = 200;
 
 export function MembersSection({ serverId }: { serverId: string }) {
   const members = useMemberStore((s) => s.byServer[serverId] ?? EMPTY);
@@ -59,6 +61,8 @@ export function MembersSection({ serverId }: { serverId: string }) {
       })
       .sort((a, b) => a.displayName.localeCompare(b.displayName));
   }, [members, profiles, roleById, serverId]);
+  // Only the first page of members is loaded.
+  const truncated = members.length >= MEMBER_PAGE_SIZE;
   const rows = useMemo(
     () => allRows.filter((r) => matchesMember(r, query)),
     [allRows, query],
@@ -80,7 +84,9 @@ export function MembersSection({ serverId }: { serverId: string }) {
           className="w-full max-w-xs rounded-md border border-border bg-bg-surface px-3 py-1.5 text-sm text-text placeholder:text-text-subtle focus:border-accent focus:outline-none"
         />
         <span className="text-xs text-text-subtle">
-          {members.length} {members.length === 1 ? 'member' : 'members'}
+          {truncated
+            ? `First ${members.length} members`
+            : `${members.length} ${members.length === 1 ? 'member' : 'members'}`}
         </span>
       </div>
 
@@ -88,7 +94,11 @@ export function MembersSection({ serverId }: { serverId: string }) {
 
       {rows.length === 0 && !error ? (
         <p className="text-sm text-text-muted">
-          {query ? 'No members match your search.' : 'Loading members…'}
+          {!query
+            ? 'Loading members…'
+            : truncated
+              ? `No match among the first ${members.length} members.`
+              : 'No members match your search.'}
         </p>
       ) : (
         <ul className="divide-y divide-border/60 rounded-lg border border-border">

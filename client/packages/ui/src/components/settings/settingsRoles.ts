@@ -20,6 +20,28 @@ export function selfAssignBlockReason(
   return (rolePermissions & ~callerPermissions) === 0n ? null : 'exceeds';
 }
 
+/**
+ * The self-assignable value to send when saving an existing role, or
+ * undefined to leave it as stored. A role the caller can't make
+ * self-assignable keeps its stored value until they change it, unless new
+ * permissions block it, which the server would refuse.
+ */
+export function selfAssignableToSend({
+  stored,
+  chosen,
+  blocked,
+  permissionsChanged,
+}: {
+  stored: boolean;
+  chosen: boolean;
+  blocked: boolean;
+  permissionsChanged: boolean;
+}): boolean | undefined {
+  if (chosen !== stored) return chosen && !blocked;
+  if (stored && blocked && permissionsChanged) return false;
+  return undefined;
+}
+
 /** Permissions that let a member act on other members or the server. */
 const ELEVATED =
   Permissions.KICK_MEMBERS |

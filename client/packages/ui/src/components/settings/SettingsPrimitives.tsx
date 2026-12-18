@@ -669,3 +669,19 @@ export class SettingsErrorBoundary extends Component<
     );
   }
 }
+
+/** Shown in place of a settings view when the caller's permissions didn't load. */
+export function AccessFailedNotice({ onRetry }: { onRetry: () => void }) {
+  return (
+    <SettingsNotice>
+      Couldn’t load your permissions for this server.{' '}
+      <button
+        type="button"
+        onClick={onRetry}
+        className="text-accent underline-offset-2 hover:underline"
+      >
+        Try again
+      </button>
+    </SettingsNotice>
+  );
+}

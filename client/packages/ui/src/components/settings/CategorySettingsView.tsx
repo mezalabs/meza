@@ -5,7 +5,7 @@ import { closeCategoryPanes } from '../../stores/tiling.ts';
 import { CategoryOverviewSection } from './CategoryOverviewSection.tsx';
 import { ChannelOverrideEditor } from './ChannelOverrideEditor.tsx';
 import { DeleteByNameSection } from './DeleteByNameSection.tsx';
-import { SettingsNotice } from './SettingsPrimitives.tsx';
+import { AccessFailedNotice, SettingsNotice } from './SettingsPrimitives.tsx';
 import { SettingsShell } from './SettingsShell.tsx';
 import {
   CATEGORY_SECTIONS,
@@ -34,6 +34,7 @@ export function CategorySettingsView({
   if (!group) {
     return <SettingsNotice>This category no longer exists.</SettingsNotice>;
   }
+  if (access.failed) return <AccessFailedNotice onRetry={access.retry} />;
   if (!access.loaded) return <SettingsNotice>Loading…</SettingsNotice>;
 
   const sections = visibleSections(CATEGORY_SECTIONS, { ...access, isMobile });

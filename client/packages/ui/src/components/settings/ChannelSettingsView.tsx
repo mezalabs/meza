@@ -8,7 +8,11 @@ import { ChannelOverrideEditor } from './ChannelOverrideEditor.tsx';
 import { ChannelOverviewSection } from './ChannelOverviewSection.tsx';
 import { DeleteByNameSection } from './DeleteByNameSection.tsx';
 import { EffectivePermissionsViewer } from './EffectivePermissionsViewer.tsx';
-import { SettingsNotice, SettingsPage } from './SettingsPrimitives.tsx';
+import {
+  AccessFailedNotice,
+  SettingsNotice,
+  SettingsPage,
+} from './SettingsPrimitives.tsx';
 import { SettingsShell } from './SettingsShell.tsx';
 import {
   CHANNEL_SECTIONS,
@@ -38,6 +42,7 @@ export function ChannelSettingsView({
   if (!channel) {
     return <SettingsNotice>This channel no longer exists.</SettingsNotice>;
   }
+  if (access.failed) return <AccessFailedNotice onRetry={access.retry} />;
   if (!access.loaded) return <SettingsNotice>Loading…</SettingsNotice>;
 
   const sections = visibleSections(CHANNEL_SECTIONS, {
