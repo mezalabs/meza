@@ -50,6 +50,7 @@ import { ObjectMenu } from '../../menus/ObjectMenu.tsx';
 import { useShareButtonTitle } from '../../stores/screenShareMode.ts';
 import {
   MAX_PANES,
+  openScreenSharePane,
   showChannelPane,
   useSimpleMode,
   useTilingStore,
@@ -867,38 +868,12 @@ function ScreenShareGrid({ channelId }: { channelId: string }) {
   const hidden = tracks.filter(isHidden);
 
   const handlePopOut = (trackRef: TrackReference) => {
-    const state = useTilingStore.getState();
-    const { panes, focusedPaneId, splitFocused, setPaneContent, focusPane } =
-      state;
     const identity = trackRef.participant.identity;
-    const name = resolveDisplayName(identity);
-
-    // Dedup: if a pane already shows this participant's screen share, focus it
-    const existingPaneId = Object.entries(panes).find(
-      ([, content]) =>
-        content.type === 'screenShare' &&
-        content.participantIdentity === identity,
-    )?.[0];
-
-    if (existingPaneId) {
-      focusPane(existingPaneId);
-      return;
-    }
-
-    const newContent = {
-      type: 'screenShare' as const,
+    openScreenSharePane({
       channelId,
       participantIdentity: identity,
-      participantName: name,
-    };
-
-    // If at max panes, replace the focused pane instead of splitting
-    if (paneCount(state.root) >= MAX_PANES) {
-      setPaneContent(focusedPaneId, newContent);
-      return;
-    }
-
-    splitFocused('horizontal', newContent);
+      participantName: resolveDisplayName(identity),
+    });
   };
 
   return (

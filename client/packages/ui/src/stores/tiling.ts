@@ -480,3 +480,31 @@ export function closeServerScreens(
 // Leaving, being kicked or banned, and losing a federated server all end in
 // core's forgetServer.
 onServerForgotten(closeServerScreens);
+
+/**
+ * Show a participant's screen share in a pane: focus the pane already
+ * showing it, else split the focused pane, or replace it when the layout is
+ * full. Closes the overlay so the stream isn't opened behind it.
+ */
+export function openScreenSharePane(
+  content: Omit<Extract<PaneContent, { type: 'screenShare' }>, 'type'>,
+) {
+  const tiling = useTilingStore.getState();
+  if (tiling.overlayContent) tiling.closeOverlay();
+
+  const existing = Object.entries(tiling.panes).find(
+    ([, pane]) =>
+      pane.type === 'screenShare' &&
+      pane.channelId === content.channelId &&
+      pane.participantIdentity === content.participantIdentity,
+  )?.[0];
+  if (existing) {
+    tiling.focusPane(existing);
+    return;
+  }
+
+  const pane = { type: 'screenShare' as const, ...content };
+  if (paneCount(tiling.root) >= MAX_PANES)
+    tiling.setPaneContent(tiling.focusedPaneId, pane);
+  else tiling.splitFocused('horizontal', pane);
+}

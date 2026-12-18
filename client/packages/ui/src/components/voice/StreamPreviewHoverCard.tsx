@@ -1,6 +1,6 @@
 import type { TrackReference } from '@livekit/components-react';
 import { useTracks, VideoTrack } from '@livekit/components-react';
-import { useVoiceParticipantsStore, useVoiceStore } from '@meza/core';
+import { useVoiceStore } from '@meza/core';
 import * as HoverCard from '@radix-ui/react-hover-card';
 import { Track } from 'livekit-client';
 import {
@@ -13,12 +13,13 @@ import {
   useRef,
   useState,
 } from 'react';
+import { resolveDisplayName } from '../../hooks/useDisplayName.ts';
 import {
   type PreviewStatus,
   useStreamPreview,
 } from '../../hooks/useStreamPreview.ts';
 import { useVoiceConnection } from '../../hooks/useVoiceConnection.ts';
-import { useTilingStore } from '../../stores/tiling.ts';
+import { openScreenSharePane } from '../../stores/tiling.ts';
 
 const HOVER_OPEN_DELAY_MS = 400;
 const HOVER_SWAP_DELAY_MS = 100;
@@ -48,7 +49,8 @@ const StreamPreviewContext = createContext<StreamPreviewContextValue | null>(
 
 // ── Shared hover timer logic ─────────────────────────────────────────
 
-function useHoverState() {
+function useHoverState(channelId: string, channelName: string) {
+  const watchStream = useWatchStream(channelId, channelName);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const openTimeoutRef = useRef<ReturnType<typeof setTimeout> | undefined>(
     undefined,
@@ -87,7 +89,25 @@ function useHoverState() {
     clearTimeout(closeTimeoutRef.current);
   }, []);
 
-  return { hoveredId, setHoveredId, onEnter, onLeave, cancelClose };
+  // Close the card as the stream opens, rather than leaving it over the pane
+  const onWatchStream = useCallback(
+    (participantId: string) => {
+      clearTimeout(openTimeoutRef.current);
+      clearTimeout(closeTimeoutRef.current);
+      setHoveredId(null);
+      watchStream(participantId).catch(() => {});
+    },
+    [watchStream],
+  );
+
+  return {
+    hoveredId,
+    setHoveredId,
+    onEnter,
+    onLeave,
+    cancelClose,
+    onWatchStream,
+  };
 }
 
 // ── Same-channel provider ────────────────────────────────────────────
@@ -97,47 +117,21 @@ export function useWatchStream(channelId: string, channelName: string) {
 
   return useCallback(
     async (participantId: string) => {
-      // Only join if not already connected to this channel
-      const voiceState = useVoiceStore.getState();
-      if (
-        voiceState.channelId !== channelId ||
-        voiceState.status !== 'connected'
-      ) {
+      const inCall = () => {
+        const voice = useVoiceStore.getState();
+        return voice.channelId === channelId && voice.status === 'connected';
+      };
+      if (!inCall()) {
         await voiceConnect(channelId, channelName);
+        // voiceConnect reports its own errors; don't open a pane for a
+        // call we never joined.
+        if (!inCall()) return;
       }
-
-      // If a pane already shows this participant's stream, just focus it
-      const store = useTilingStore.getState();
-      for (const [paneId, pane] of Object.entries(store.panes)) {
-        if (
-          pane.type === 'screenShare' &&
-          pane.channelId === channelId &&
-          pane.participantIdentity === participantId
-        ) {
-          store.focusPane(paneId);
-          return;
-        }
-      }
-
-      // Look up display name from participants store
-      const participants =
-        useVoiceParticipantsStore.getState().byChannel[channelId];
-      const participant = participants?.find((p) => p.userId === participantId);
-
-      // Open a new screen share pane
-      const content = {
-        type: 'screenShare' as const,
+      openScreenSharePane({
         channelId,
         participantIdentity: participantId,
-        participantName: participant?.userId,
-      };
-
-      try {
-        store.splitFocused('horizontal', content);
-      } catch {
-        // At max panes — replace focused pane instead
-        store.setPaneContent(store.focusedPaneId, content);
-      }
+        participantName: resolveDisplayName(participantId),
+      });
     },
     [channelId, channelName, voiceConnect],
   );
@@ -152,9 +146,14 @@ function SameChannelProvider({
   channelName: string;
   children: ReactNode;
 }) {
-  const { hoveredId, setHoveredId, onEnter, onLeave, cancelClose } =
-    useHoverState();
-  const onWatchStream = useWatchStream(channelId, channelName);
+  const {
+    hoveredId,
+    setHoveredId,
+    onEnter,
+    onLeave,
+    cancelClose,
+    onWatchStream,
+  } = useHoverState(channelId, channelName);
 
   const allTracks = useTracks([Track.Source.ScreenShare]);
   const screenShareTracks = useMemo(
@@ -217,8 +216,8 @@ function CrossChannelProvider({
   channelName: string;
   children: ReactNode;
 }) {
-  const { hoveredId, onEnter, onLeave, cancelClose } = useHoverState();
-  const onWatchStream = useWatchStream(channelId, channelName);
+  const { hoveredId, onEnter, onLeave, cancelClose, onWatchStream } =
+    useHoverState(channelId, channelName);
 
   // Single preview connection shared across all triggers in this channel
   const preview = useStreamPreview();
@@ -323,6 +322,7 @@ export function StreamPreviewTrigger({
     previewVideoElement,
   } = ctx;
   const isOpen = hoveredId === participantId;
+  const watch = () => onWatchStream(participantId);
 
   // Same-channel: get track from primary room
   const trackRef =
@@ -339,8 +339,21 @@ export function StreamPreviewTrigger({
   return (
     <HoverCard.Root open={isOpen && hasContent}>
       <HoverCard.Trigger asChild>
-        {/* biome-ignore lint/a11y/noStaticElementInteractions: hover trigger for stream preview, no keyboard interaction needed */}
-        <div onMouseEnter={() => onEnter(participantId)} onMouseLeave={onLeave}>
+        {/* biome-ignore lint/a11y/useSemanticElements: wraps the participant row, which has its own menu; a <button> can't hold it */}
+        <div
+          role="button"
+          tabIndex={0}
+          className="cursor-pointer"
+          onMouseEnter={() => onEnter(participantId)}
+          onMouseLeave={onLeave}
+          onClick={watch}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              watch();
+            }
+          }}
+        >
           {children}
         </div>
       </HoverCard.Trigger>
@@ -353,7 +366,7 @@ export function StreamPreviewTrigger({
           onPointerEnter={cancelClose}
           onPointerLeave={onLeave}
         >
-          <WatchStreamWrapper onWatch={() => onWatchStream(participantId)}>
+          <WatchStreamWrapper onWatch={watch}>
             {sameChannel && displayTrackRef ? (
               <SameChannelPreview trackRef={displayTrackRef} />
             ) : !sameChannel && isOpen ? (
