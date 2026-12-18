@@ -74,6 +74,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
       const handler = (_event: unknown, status: UpdateStatus) =>
         callback(status);
       ipcRenderer.on('update-status', handler);
+      // Statuses sent before this page loaded (or reloaded) were missed. The
+      // handler is absent in unpackaged builds, which have no updater.
+      ipcRenderer
+        .invoke('update:status')
+        .then(callback)
+        .catch(() => {});
       return () => {
         ipcRenderer.removeListener('update-status', handler);
       };
