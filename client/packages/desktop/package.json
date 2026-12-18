@@ -26,7 +26,7 @@
     "electron-updater": "^6.8.11"
   },
   "devDependencies": {
-    "@types/node": "24.12.0",
+    "@types/node": "26.6.12",
     "electron": "45.7.0",
     "electron-builder": "^26.18.0",
     "electron-vite": "^5.0.0",
