@@ -120,7 +120,7 @@ Options:
   --strict          a check that could not run fails the run (CI)
   --help            this text
 
-Tests: node --test scripts/policy/   (task test:policy)
+Tests: node --test scripts/policy/policy.test.mjs   (task test:policy)
 Checks live in scripts/policy/checks.mjs; change a rule there, with a test.`;
 
 function parseArgs(argv) {

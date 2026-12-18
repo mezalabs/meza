@@ -1,4 +1,4 @@
-// node --test scripts/policy/
+// node --test scripts/policy/policy.test.mjs   (task test:policy)
 //
 // Every check runs against a small fixture repository (a real git repo in a
 // temp dir) that passes, and against variants that each break one rule.
@@ -315,7 +315,7 @@ describe('the suite leaves the repository it runs in alone', { skip: IN_DECOY_RU
         GIT_INDEX_FILE: join(gitDir, 'index'),
         ...(withWorkTree ? { GIT_WORK_TREE: decoy } : {}),
       };
-      const r = spawnSync(process.execPath, ['--test', '--test-reporter=tap', dirname(fileURLToPath(import.meta.url))], {
+      const r = spawnSync(process.execPath, ['--test', '--test-reporter=tap', fileURLToPath(import.meta.url)], {
         cwd: REPO,
         env,
         encoding: 'utf8',

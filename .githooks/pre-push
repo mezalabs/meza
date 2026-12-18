@@ -147,7 +147,7 @@ echo ""
 
 # ─── Launch the selected checks in parallel ─────────────────────────────────
 if [ "$RUN_POLICY_TESTS" = "1" ]; then
-  run_check "policy-test" "$ROOT" node --test scripts/policy/ &
+  run_check "policy-test" "$ROOT" node --test scripts/policy/policy.test.mjs &
 fi
 
 if [ "$RUN_SERVER" = "1" ]; then
@@ -182,7 +182,7 @@ report() {
 }
 
 if [ "$RUN_POLICY_TESTS" = "1" ]; then
-  report "policy-test" "node --test scripts/policy/"
+  report "policy-test" "node --test scripts/policy/policy.test.mjs"
   echo ""
 fi
 

@@ -61,9 +61,8 @@ remote's default branch):
   than passing; CI runs them with `--strict`, where that fails.
 
 A change to the hook itself, or `MEZA_PREPUSH_ALL=1 git push`, runs every
-check. CI always
-runs everything. Expect a full run to take a few minutes. Don't bypass the hook
-with `--no-verify`.
+check. CI always runs everything. Expect a full run to take a few minutes.
+Don't bypass the hook with `--no-verify`.
 
 The hook doesn't run `govulncheck`: in CI it is advisory (a warning and a PR
 comment, never a failing check). When you change server dependencies, run it

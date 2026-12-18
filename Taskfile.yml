@@ -229,7 +229,7 @@ tasks:
   test:policy:
     desc: Test the policy checks against fixtures
     cmds:
-      - node --test scripts/policy/
+      - node --test scripts/policy/policy.test.mjs
 
   test:
     desc: Run all tests (server + client + policy checks)

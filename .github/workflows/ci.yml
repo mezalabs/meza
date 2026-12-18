@@ -30,7 +30,7 @@ jobs:
           node-version: 22
 
       - name: Test the checks
-        run: node --test scripts/policy/
+        run: node --test scripts/policy/policy.test.mjs
 
       # The same runner as `task check:policy` and the pre-push hook. --strict
       # fails a check that couldn't run (e.g. the Go module proxy is down).
