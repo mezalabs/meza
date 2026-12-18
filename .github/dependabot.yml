@@ -27,8 +27,14 @@ updates:
       day: monday
     open-pull-requests-limit: 2
 
+  # client/ and scripts/seed share one entry so a group can span both
+  # directories: @bufbuild/protobuf, protoc-gen-es and Connect have to land in
+  # both lockfiles in the same PR, or the proto-connect-versions policy check
+  # fails. (Dependabot allows a directory in only one npm entry.)
   - package-ecosystem: npm
-    directory: /client
+    directories:
+      - /client
+      - /scripts/seed
     cooldown:
       default-days: 7
     schedule:
@@ -36,9 +42,14 @@ updates:
       day: monday
     open-pull-requests-limit: 5
     groups:
+      # Listed first: an update joins the first group it matches.
+      protobuf-connect:
+        patterns:
+          - "@bufbuild/protobuf"
+          - "@bufbuild/protoc-gen-es"
+          - "@connectrpc/*"
       # The context and dropdown menus share one @radix-ui/react-menu core.
       # Bump them together, majors included, so the lockfile keeps one copy.
-      # Listed first: an update joins the first group it matches.
       radix-menus:
         patterns:
           - "@radix-ui/react-context-menu"
@@ -52,9 +63,10 @@ updates:
         exclude-patterns:
           - "livekit-client"
           - "@livekit/*"
-    # Platform floors (AGENTS.md): Capacitor 7 keeps iOS 14 and Android API 23,
-    # and Electron's major sets the oldest macOS. Raise them on purpose, not
-    # through a Dependabot bump. Capacitor plugins move majors with Capacitor.
+    # Platform floors: Capacitor 7 keeps iOS 14 and Android API 23 (the
+    # platform-floors policy check holds those), and Electron's major sets the
+    # oldest macOS. Raise them on purpose, not through a Dependabot bump.
+    # Capacitor plugins move majors with Capacitor.
     ignore:
       - dependency-name: "@capacitor/*"
         update-types: ["version-update:semver-major"]
@@ -70,14 +82,6 @@ updates:
         versions: [">=7.5.0"]
       - dependency-name: "@astrojs/check"
         versions: [">0.9.8"]
-
-  - package-ecosystem: npm
-    directory: /scripts/seed
-    cooldown:
-      default-days: 7
-    schedule:
-      interval: monthly
-    open-pull-requests-limit: 3
 
   # Images in the dev stack (deploy/docker/docker-compose.yml). Dependabot
   # updates the tag and the pinned digest together.

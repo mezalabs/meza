@@ -54,11 +54,16 @@ remote's default branch):
 - `client/`, `scripts/seed/` or `proto/`: `pnpm test`, `pnpm check:all` and
   `pnpm lint` in `client/`. `check:all` type-checks `scripts/seed` too, so
   install its dependencies once (`pnpm install --frozen-lockfile` there).
+- Every push: the policy checks (`task check:policy`), on each pushed commit
+  rather than the working tree. Each one runs only when that commit touches
+  its files; `codegen` regenerates `server/gen` and `client/gen` in a scratch
+  copy to compare them. A failure says how to fix it. NOT RUN is only for a
+  cause you can't fix from the repo, such as no Go toolchain; CI runs the
+  checks with `--strict`, where that fails too.
 
-A push that touches neither, such as a docs change, runs no checks. A change to
-the hook itself, or `MEZA_PREPUSH_ALL=1 git push`, runs all of them. CI always
-runs everything. Expect a full run to take a few minutes. Don't bypass the hook
-with `--no-verify`.
+A change to the hook itself, or `MEZA_PREPUSH_ALL=1 git push`, runs every
+check. CI always runs everything. Expect a full run to take a few minutes.
+Don't bypass the hook with `--no-verify`.
 
 The hook doesn't run `govulncheck`: in CI it is advisory (a warning and a PR
 comment, never a failing check). When you change server dependencies, run it

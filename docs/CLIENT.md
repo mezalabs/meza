@@ -116,12 +116,12 @@ These splits are intentional:
 
 - A full re-resolve of `client/pnpm-lock.yaml` can quietly bind desktop's
   `electron-vite` or Vitest to landing's Vite 8, which is outside their
-  declared ranges. After any lock change, check which Vite each importer got.
-- `@bufbuild/protoc-gen-es` (root devDependency) must be the same version as
-  `@bufbuild/protobuf`; bump them together and run `task gen`.
-- `@bufbuild/protobuf` must be the same version in `client/` (used by
-  `client/gen`) and `scripts/seed`. Upgrading one side alone adds TypeScript
-  errors in `scripts/seed/src/lib/rpc.ts`. Change both lockfiles in one PR.
+  declared ranges. The `vite-binding` policy check (`task check:policy`)
+  fails when that happens.
+- `@bufbuild/protobuf`, `@bufbuild/protoc-gen-es` and the `@connectrpc/*`
+  packages move together across `client/` and `scripts/seed`. The
+  `proto-connect-versions` policy check (`task check:policy`) fails when they
+  drift.
 - Under TS 7, side-effect imports of CSS and fonts need matching module
   declarations (TS2882).
 

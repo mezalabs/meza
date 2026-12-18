@@ -221,11 +221,22 @@ tasks:
     cmds:
       - bash scripts/gen.sh
 
+  check:policy:
+    desc: "Check the repo's rules: dependency versions and ages, platform floors, generated code, tracked files (task check:policy -- --help)"
+    cmds:
+      - node scripts/policy/check.mjs {{.CLI_ARGS}}
+
+  test:policy:
+    desc: Test the policy checks against fixtures
+    cmds:
+      - node --test scripts/policy/policy.test.mjs
+
   test:
-    desc: Run all tests (server + client)
+    desc: Run all tests (server + client + policy checks)
     cmds:
       - task: test:server
       - task: test:client
+      - task: test:policy
 
   test:server:
     desc: Run all Go tests (unit + service)

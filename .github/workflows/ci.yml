@@ -5,6 +5,10 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  # Runs CI on the merge queue's temporary branches too, so these jobs can be
+  # made required checks. Without required checks it only adds a run per
+  # queued PR; the queue doesn't wait for it.
+  merge_group:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -14,6 +18,27 @@ permissions:
   contents: read
 
 jobs:
+  policy:
+    name: Policy Checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Test the checks
+        run: node --test scripts/policy/policy.test.mjs
+
+      # The same runner as `task check:policy` and the pre-push hook. --strict
+      # fails a check that couldn't run. codegen runs in its own job below,
+      # where buf is installed.
+      - name: Policy checks
+        run: node scripts/policy/check.mjs --strict --skip codegen
+
   server-test:
     name: Server Tests
     runs-on: ubuntu-latest
@@ -121,10 +146,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Dockerfile Go matches go.mod
-        working-directory: .
-        run: bash scripts/check-go-version.sh
-
       - name: Install libvips
         run: sudo apt-get update && sudo apt-get install -y libvips-dev
 
@@ -163,20 +184,12 @@ jobs:
         working-directory: client
         run: pnpm install --frozen-lockfile
 
-      - name: Regenerate (task gen)
+      # Runs scripts/gen.sh (task gen) and fails if the output differs from
+      # what is committed. Same check as `task check:policy` and pre-push.
+      - name: Generated code matches task gen
         env:
           GOTOOLCHAIN: local
-        run: bash scripts/gen.sh
-
-      - name: Fail if generated code differs from what is committed
-        run: |
-          generated="server/gen client/gen client/packages/core/src/store/permissions.gen.ts"
-          if ! git diff --exit-code -- $generated \
-            || [ -n "$(git ls-files --others --exclude-standard -- $generated)" ]; then
-            git status --short -- $generated
-            echo "::error::Generated code is out of date. Run 'task gen' and commit the result."
-            exit 1
-          fi
+        run: node scripts/policy/check.mjs --strict --only codegen
 
   client-test:
     name: Client Tests
