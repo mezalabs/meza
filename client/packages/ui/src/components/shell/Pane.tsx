@@ -89,7 +89,7 @@ export function Pane({
         ref={setDragRef}
         {...dragAttributes}
         {...dragListeners}
-        className={`flex h-9 flex-shrink-0 items-center gap-2 bg-bg-base px-3 text-xs border-b transition-colors ${dragDisabled ? 'border-transparent' : isDragging ? 'cursor-grabbing border-transparent' : 'cursor-grab border-transparent hover:border-border/40'}`}
+        className={`flex h-9 flex-shrink-0 items-center gap-2 bg-bg-base px-3 text-xs border-b border-transparent transition-colors ${dragDisabled ? '' : isDragging ? 'cursor-grabbing' : 'cursor-grab hover:border-border/40'}`}
       >
         {serverName && (
           <>
@@ -143,7 +143,7 @@ export function Pane({
               aria-label="Channel settings"
               title="Channel settings"
             >
-              <GearIcon size={16} aria-hidden="true" />
+              <GearIcon aria-hidden="true" />
             </button>
           )}
           {onTogglePins && (
@@ -163,7 +163,7 @@ export function Pane({
                 showPins ? 'Hide pinned messages' : 'Show pinned messages'
               }
             >
-              <PushPinIcon size={16} aria-hidden="true" />
+              <PushPinIcon aria-hidden="true" />
             </button>
           )}
           {onToggleMembers && (
@@ -181,7 +181,7 @@ export function Pane({
               }}
               aria-label={showMembers ? 'Hide members' : 'Show members'}
             >
-              <UsersThreeIcon size={16} aria-hidden="true" />
+              <UsersThreeIcon aria-hidden="true" />
             </button>
           )}
           {extraToolbar}
@@ -196,7 +196,7 @@ export function Pane({
               }}
               aria-label={`Close ${label}`}
             >
-              <XIcon weight="regular" size={16} aria-hidden="true" />
+              <XIcon aria-hidden="true" />
             </button>
           )}
         </div>

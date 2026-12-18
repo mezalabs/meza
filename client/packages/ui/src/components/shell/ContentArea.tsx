@@ -607,6 +607,8 @@ export function ContentArea({
   );
 }
 
+const OVERLAY_PANE_ID = '__overlay__';
+
 function OverlayPane({
   content,
   onClose,
@@ -627,12 +629,12 @@ function OverlayPane({
     currentUserId,
     channelGroupsByServer,
   );
-  const children = renderPaneContent(content, { paneId: '__overlay__' });
+  const children = renderPaneContent(content, { paneId: OVERLAY_PANE_ID });
 
   return (
     <div className="absolute inset-0 z-10 flex flex-col m-1.5">
       <Pane
-        paneId="__overlay__"
+        paneId={OVERLAY_PANE_ID}
         label={meta.label}
         icon={paneIcon(content)}
         showClose
