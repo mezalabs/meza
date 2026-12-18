@@ -25,6 +25,7 @@ import {
   CaretUpIcon,
   EarIcon,
   EarSlashIcon,
+  EyeSlashIcon,
   LockKey,
   MicrophoneIcon,
   MicrophoneSlashIcon,
@@ -292,7 +293,10 @@ function CompactParticipant({
   const displayName = useDisplayName(userId, serverId);
   const avatarUrl = useUsersStore((s) => s.profiles[userId]?.avatarUrl);
   const isSharing = participant.isScreenShareEnabled;
-  const label = `${displayName}${isLocal ? ' (you)' : ''}${isSharing ? ', sharing screen' : ''}`;
+  const ownHidden = useLayoutPreferencesStore(
+    (s) => isLocal && s.hideOwnScreenShare,
+  );
+  const label = `${displayName}${isLocal ? ' (you)' : ''}${isSharing ? ', sharing screen' : ''}${isSharing && ownHidden ? ' (hidden from your view)' : ''}`;
 
   return (
     <ProfilePopoverCard userId={userId} serverId={serverId}>
@@ -826,13 +830,32 @@ function ScreenShareButton({ canScreenShare }: { canScreenShare: boolean }) {
 
 function ScreenShareGrid({ channelId }: { channelId: string }) {
   const allTracks = useTracks([Track.Source.ScreenShare]);
+  const hideOwn = useLayoutPreferencesStore((s) => s.hideOwnScreenShare);
+  const setHideOwn = useLayoutPreferencesStore((s) => s.setHideOwnScreenShare);
+  const hiddenRemote = useVoiceStore((s) => s.hiddenScreenShares);
+  const setRemoteHidden = useVoiceStore((s) => s.setScreenShareHidden);
+  const [focusSid, setFocusSid] = useState<string | null>(null);
+
   const tracks = allTracks.filter(
     (t): t is TrackReference => t.publication !== undefined,
   );
-
   if (tracks.length === 0) return null;
 
-  const handlePopOut = (trackRef: (typeof tracks)[number]) => {
+  // Your own share is a standing preference; anyone else's lasts for that
+  // share (by track SID), so a restarted share starts visible.
+  const isHidden = ({ participant: p, publication }: TrackReference) =>
+    p.isLocal ? hideOwn : hiddenRemote.includes(publication.trackSid);
+  const setHidden = (t: TrackReference, hide: boolean) => {
+    // Hiding swaps the thumbnail for a chip (and Show swaps back), so move
+    // focus to the control that replaces the one just pressed.
+    setFocusSid(t.publication.trackSid);
+    if (t.participant.isLocal) setHideOwn(hide);
+    else setRemoteHidden(t.publication.trackSid, hide);
+  };
+  const visible = tracks.filter((t) => !isHidden(t));
+  const hidden = tracks.filter(isHidden);
+
+  const handlePopOut = (trackRef: TrackReference) => {
     const state = useTilingStore.getState();
     const { panes, focusedPaneId, splitFocused, setPaneContent, focusPane } =
       state;
@@ -868,50 +891,127 @@ function ScreenShareGrid({ channelId }: { channelId: string }) {
   };
 
   return (
-    <div
-      className={`grid gap-2 p-2 ${tracks.length === 1 ? 'grid-cols-1' : 'grid-cols-2'}`}
-    >
-      {tracks.map((trackRef) => (
-        <ScreenShareThumbnail
-          key={trackRef.participant.identity}
-          trackRef={trackRef}
-          onPopOut={() => handlePopOut(trackRef)}
-        />
-      ))}
+    <div className="flex flex-col gap-2 p-2">
+      {visible.length > 0 && (
+        <div
+          className={`grid gap-2 ${tracks.length === 1 ? 'grid-cols-1' : 'grid-cols-2'}`}
+        >
+          {visible.map((trackRef) => (
+            <ScreenShareThumbnail
+              key={trackRef.participant.identity}
+              trackRef={trackRef}
+              focusHide={focusSid === trackRef.publication.trackSid}
+              onPopOut={() => handlePopOut(trackRef)}
+              onHide={() => setHidden(trackRef, true)}
+            />
+          ))}
+        </div>
+      )}
+      {hidden.length > 0 && (
+        <div className="flex flex-wrap gap-1.5">
+          {hidden.map((trackRef) => (
+            <HiddenScreenShareChip
+              key={trackRef.participant.identity}
+              trackRef={trackRef}
+              focusShow={focusSid === trackRef.publication.trackSid}
+              onShow={() => setHidden(trackRef, false)}
+            />
+          ))}
+        </div>
+      )}
     </div>
   );
 }
 
 function ScreenShareThumbnail({
   trackRef,
+  focusHide,
   onPopOut,
+  onHide,
 }: {
   trackRef: TrackReference;
+  focusHide: boolean;
   onPopOut: () => void;
+  onHide: () => void;
 }) {
-  const userId = trackRef.participant.identity;
-  const displayName = useDisplayName(userId);
+  const { identity, isLocal } = trackRef.participant;
+  const hideRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (focusHide) hideRef.current?.focus();
+  }, [focusHide]);
+  const displayName = useDisplayName(identity);
+  const hideLabel = isLocal
+    ? 'Hide your stream from your view'
+    : `Hide ${displayName}'s stream`;
 
   return (
-    // biome-ignore lint/a11y/useSemanticElements: div with role=button needed for click-to-pop-out
-    <div
-      className="relative aspect-video overflow-hidden rounded-md bg-black ring-1 ring-border hover:ring-accent transition-all cursor-pointer"
-      title={`${displayName}'s screen — click to pop out`}
-      onClick={onPopOut}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') onPopOut();
-      }}
-      role="button"
-      tabIndex={0}
-    >
-      <VideoTrack
-        trackRef={trackRef}
-        muted
-        className="h-full w-full object-contain"
-      />
-      <span className="absolute bottom-1 left-1 rounded bg-black/70 px-1.5 py-0.5 text-xs text-white">
-        {displayName}
-      </span>
+    <div className="group relative">
+      {/* biome-ignore lint/a11y/useSemanticElements: div with role=button needed for click-to-pop-out */}
+      <div
+        className="relative aspect-video overflow-hidden rounded-md bg-black ring-1 ring-border hover:ring-accent transition-all cursor-pointer"
+        title={`${isLocal ? 'Your' : `${displayName}'s`} screen — click to pop out`}
+        onClick={onPopOut}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') onPopOut();
+        }}
+        role="button"
+        tabIndex={0}
+      >
+        <VideoTrack
+          trackRef={trackRef}
+          muted
+          className="h-full w-full object-contain"
+        />
+        <span className="absolute bottom-1 left-1 rounded bg-black/70 px-1.5 py-0.5 text-xs text-white">
+          {displayName}
+          {isLocal && ' (you)'}
+        </span>
+      </div>
+      <button
+        ref={hideRef}
+        type="button"
+        onClick={onHide}
+        className="absolute top-1 right-1 rounded bg-black/70 p-1 text-white transition-opacity hover:bg-black/90 pointer-fine:opacity-0 pointer-fine:group-hover:opacity-100 pointer-fine:focus-visible:opacity-100"
+        title={hideLabel}
+        aria-label={hideLabel}
+      >
+        <EyeSlashIcon size={14} aria-hidden="true" />
+      </button>
+    </div>
+  );
+}
+
+function HiddenScreenShareChip({
+  trackRef,
+  focusShow,
+  onShow,
+}: {
+  trackRef: TrackReference;
+  focusShow: boolean;
+  onShow: () => void;
+}) {
+  const { identity, isLocal } = trackRef.participant;
+  const showRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (focusShow) showRef.current?.focus();
+  }, [focusShow]);
+  const displayName = useDisplayName(identity);
+  const label = isLocal ? 'Your stream' : `${displayName}'s stream`;
+
+  return (
+    <div className="inline-flex min-w-0 items-center gap-1.5 rounded-full bg-bg-surface px-2.5 py-1 text-xs text-text-muted">
+      <EyeSlashIcon size={12} className="shrink-0" aria-hidden="true" />
+      <span className="truncate">{label} is hidden</span>
+      <span aria-hidden="true">·</span>
+      <button
+        ref={showRef}
+        type="button"
+        onClick={onShow}
+        className="shrink-0 font-medium text-accent hover:underline"
+        aria-label={`Show ${isLocal ? 'your stream' : label}`}
+      >
+        Show
+      </button>
     </div>
   );
 }

@@ -11,36 +11,57 @@ export interface LayoutPreferencesState {
    */
   voiceLobbyCollapsed: boolean;
   setVoiceLobbyCollapsed: (collapsed: boolean) => void;
+  /**
+   * Leave the user's own screen share out of the voice panel's thumbnails.
+   * Only changes what this user sees; the stream keeps publishing.
+   */
+  hideOwnScreenShare: boolean;
+  setHideOwnScreenShare: (hidden: boolean) => void;
   /** Back to defaults in memory; the account boundary clears storage. */
   reset: () => void;
 }
 
-function loadVoiceLobbyCollapsed(): boolean {
+type Preferences = Pick<
+  LayoutPreferencesState,
+  'voiceLobbyCollapsed' | 'hideOwnScreenShare'
+>;
+
+function load(): Preferences {
   try {
     const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '{}');
-    return stored?.voiceLobbyCollapsed === true;
+    return {
+      voiceLobbyCollapsed: stored?.voiceLobbyCollapsed === true,
+      hideOwnScreenShare: stored?.hideOwnScreenShare === true,
+    };
   } catch {
-    return false;
+    return { voiceLobbyCollapsed: false, hideOwnScreenShare: false };
   }
 }
 
 export const useLayoutPreferencesStore = create<LayoutPreferencesState>()(
-  (set) => ({
-    voiceLobbyCollapsed: loadVoiceLobbyCollapsed(),
-
-    setVoiceLobbyCollapsed: (voiceLobbyCollapsed) => {
-      set({ voiceLobbyCollapsed });
+  (set, get) => {
+    const save = (change: Partial<Preferences>) => {
+      set(change);
       const { owner, isAuthenticated } = useAuthStore.getState();
+      const { voiceLobbyCollapsed, hideOwnScreenShare } = get();
       if (isAuthenticated && owner)
         void repository()
           .storePreference(
             owner,
             STORAGE_KEY,
-            JSON.stringify({ voiceLobbyCollapsed }),
+            JSON.stringify({ voiceLobbyCollapsed, hideOwnScreenShare }),
           )
           .catch(() => {});
-    },
+    };
 
-    reset: () => set({ voiceLobbyCollapsed: false }),
-  }),
+    return {
+      ...load(),
+      setVoiceLobbyCollapsed: (voiceLobbyCollapsed) =>
+        save({ voiceLobbyCollapsed }),
+      setHideOwnScreenShare: (hideOwnScreenShare) =>
+        save({ hideOwnScreenShare }),
+      reset: () =>
+        set({ voiceLobbyCollapsed: false, hideOwnScreenShare: false }),
+    };
+  },
 );
