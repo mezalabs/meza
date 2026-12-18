@@ -50,6 +50,13 @@ export async function voiceConnect(channelId: string, channelName: string) {
 
   const state = useVoiceStore.getState();
 
+  // Prevent double-join
+  if (state.status === 'connecting') return;
+
+  // Mark the switch before leaving, so the old room's disconnect reads as a
+  // switch rather than a dropped call (no call-end sound, no state reset).
+  useVoiceStore.getState().setConnecting(channelId, channelName);
+
   // Auto-leave previous channel (Discord pattern: no confirmation)
   if (
     state.channelId &&
@@ -58,11 +65,6 @@ export async function voiceConnect(channelId: string, channelName: string) {
   ) {
     await leaveVoiceChannel(state.channelId).catch(() => {});
   }
-
-  // Prevent double-join
-  if (state.status === 'connecting') return;
-
-  useVoiceStore.getState().setConnecting(channelId, channelName);
   // Have every sound ready, so push-to-talk starts without a delay.
   void soundManager.warm();
 
