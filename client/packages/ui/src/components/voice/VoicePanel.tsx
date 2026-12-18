@@ -20,7 +20,6 @@ import {
   useVoiceStore,
 } from '@meza/core';
 import {
-  ArrowSquareOutIcon,
   CaretDownIcon,
   CaretUpIcon,
   EarIcon,
@@ -34,6 +33,7 @@ import {
   PhoneSlashIcon,
   SpeakerHighIcon,
   SpeakerSlashIcon,
+  SquareSplitHorizontalIcon,
   VideoCameraIcon,
 } from '@phosphor-icons/react';
 import type { Participant } from 'livekit-client';
@@ -130,10 +130,14 @@ export function VoicePanel({ channelId, paneId }: VoicePanelProps) {
           // Split beside this pane, even when focus came by keyboard
           onClick={() => showChannelPane(chatId, paneId)}
           className={ICON_BUTTON}
-          title="Open chat in its own pane"
-          aria-label="Open chat in its own pane"
+          title="Open chat in split view"
+          aria-label="Open chat in split view"
         >
-          <ArrowSquareOutIcon size={16} aria-hidden="true" />
+          <SquareSplitHorizontalIcon
+            size={16}
+            weight="regular"
+            aria-hidden="true"
+          />
         </button>
       )}
       <button
