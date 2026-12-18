@@ -506,6 +506,7 @@ export function ContentArea({
             isDragSource={isSource}
             dropZone={dropZone}
             dragDisabled={dragDisabled}
+            overlayHeader={content.type === 'screenShare'}
             extraToolbar={
               dmOtherUserId ? (
                 <VerificationBadge userId={dmOtherUserId} />

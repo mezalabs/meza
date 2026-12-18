@@ -21,6 +21,11 @@ import { useEffect, useState } from 'react';
 import { useDisplayName } from '../../hooks/useDisplayName.ts';
 import { useTilingStore } from '../../stores/tiling.ts';
 import { viewerQualityToVideoQuality } from '../../utils/streamPresets.ts';
+import {
+  CHROME_ATTR,
+  usePaneChromeShown,
+  usePinPaneChrome,
+} from '../shell/paneChrome.ts';
 import { setScreenShareAudioVolume } from './PersistentVoiceConnection.tsx';
 
 const encoder = new TextEncoder();
@@ -64,6 +69,12 @@ export function ScreenSharePane({
   const displayName = useDisplayName(participantIdentity, serverId);
 
   const room = useRoomContext();
+
+  // The pane's overlay header stays up until there is a picture to clear it for.
+  const trackSid = track?.publication.trackSid;
+  const [firstFrameSid, setFirstFrameSid] = useState<string>();
+  usePinPaneChrome(!trackSid || firstFrameSid !== trackSid);
+  const chromeShown = usePaneChromeShown();
 
   useEffect(() => {
     // Cancel any pending leave for this participant (happens during panel moves)
@@ -125,8 +136,23 @@ export function ScreenSharePane({
 
   return (
     <div className="group relative flex flex-1 min-h-0 min-w-0 flex-col overflow-hidden bg-black">
-      <VideoTrack trackRef={track} className="h-full w-full object-contain" />
-      <div className="absolute bottom-0 inset-x-0 flex items-center gap-2 bg-gradient-to-t from-black/80 to-transparent px-3 py-2 opacity-0 group-hover:opacity-100 transition-opacity">
+      <VideoTrack
+        trackRef={track}
+        className="h-full w-full object-contain"
+        onLoadedData={() => setFirstFrameSid(trackSid)}
+      />
+      {/* In an overlay-header pane these controls fade with the header;
+          elsewhere they show on hover. */}
+      <div
+        {...{ [CHROME_ATTR]: '' }}
+        className={`absolute bottom-0 inset-x-0 flex items-center gap-2 bg-gradient-to-t from-black/80 to-transparent px-3 py-2 transition-opacity duration-200 motion-reduce:transition-none ${
+          chromeShown === null
+            ? 'opacity-0 group-hover:opacity-100'
+            : chromeShown
+              ? 'opacity-100'
+              : 'pointer-events-none opacity-0'
+        }`}
+      >
         <StreamAudioToggle participant={participant} />
         <StreamQualitySelector participant={participant} />
         <span className="ml-auto text-xs text-white/60">{displayName}</span>

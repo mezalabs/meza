@@ -8,8 +8,27 @@ import {
   UsersThreeIcon,
   XIcon,
 } from '@phosphor-icons/react';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useMemo, useState } from 'react';
 import { DropZoneOverlay } from './PaneSlot.tsx';
+import {
+  CHROME_ATTR,
+  PaneChromeContext,
+  useOverlayChrome,
+} from './paneChrome.ts';
+
+// Overlay tones are white for any content; the plain header uses the theme.
+const OVERLAY_TONE = {
+  server: 'text-white/85 hover:text-white',
+  subtle: 'text-white/70',
+  label: 'text-white',
+  button: 'text-white/85 hover:bg-white/15 hover:text-white',
+};
+const PLAIN_TONE = {
+  server: 'text-text-subtle hover:text-accent',
+  subtle: 'text-text-subtle',
+  label: 'text-text-muted',
+  button: 'text-text-subtle hover:bg-bg-elevated hover:text-text',
+};
 
 interface PaneProps {
   label?: string;
@@ -33,12 +52,17 @@ interface PaneProps {
   dragDisabled?: boolean;
   /** Extra toolbar items rendered before the close button. */
   extraToolbar?: ReactNode;
+  /**
+   * Float the header over the content behind a scrim, auto-hiding like a
+   * video player's controls, so media fills the whole pane.
+   */
+  overlayHeader?: boolean;
 }
 
 export function Pane({
   label = 'Empty',
   icon = '#',
-  focused: _focused = false,
+  focused = false,
   showClose = false,
   onClose,
   onFocus,
@@ -56,6 +80,7 @@ export function Pane({
   dropZone,
   dragDisabled = false,
   extraToolbar,
+  overlayHeader = false,
 }: PaneProps) {
   const [iconHovered, setIconHovered] = useState(false);
   // Re-render when the session's tokens change.
@@ -76,26 +101,55 @@ export function Pane({
     disabled: dragDisabled,
   });
 
+  const chrome = useOverlayChrome(overlayHeader, focused);
+  const { shown, setPinned } = chrome;
+  const chromeContext = useMemo(
+    () => ({ shown: overlayHeader ? shown : null, setPinned }),
+    [overlayHeader, shown, setPinned],
+  );
+  const hidden = overlayHeader && !shown;
+  const tone = overlayHeader ? OVERLAY_TONE : PLAIN_TONE;
+  const fade = `transition-opacity duration-200 motion-reduce:transition-none ${
+    hidden ? 'pointer-events-none opacity-0' : 'opacity-100'
+  }`;
+
   return (
     <section
       className={`relative flex flex-1 min-h-0 min-w-0 flex-col overflow-hidden rounded-pane border border-border/40 shadow-md ${
         isDragSource ? 'opacity-40' : ''
-      }`}
+      } ${hidden ? 'cursor-none' : ''}`}
       aria-label={label}
-      onPointerDown={onFocus}
+      {...chrome.handlers}
+      onPointerDown={(e) => {
+        chrome.handlers?.onPointerDown(e);
+        onFocus?.();
+      }}
     >
+      {overlayHeader && (
+        // Scrim: a dark fade plus a blur masked to fade out with it. Its own
+        // opacity, not a shared parent's, so the backdrop blur keeps working.
+        <div
+          aria-hidden="true"
+          className={`pointer-events-none absolute inset-x-0 top-0 z-[5] h-20 bg-linear-to-b from-black/60 via-black/25 to-transparent backdrop-blur-md [mask-image:linear-gradient(to_bottom,black_40%,transparent)] ${fade}`}
+        />
+      )}
       {/* Header bar */}
       <div
         ref={setDragRef}
         {...dragAttributes}
         {...dragListeners}
-        className={`flex h-9 flex-shrink-0 items-center gap-2 bg-bg-base px-3 text-xs border-b border-transparent transition-colors ${dragDisabled ? '' : isDragging ? 'cursor-grabbing' : 'cursor-grab hover:border-border/40'}`}
+        {...(overlayHeader && { [CHROME_ATTR]: '' })}
+        className={`flex h-9 flex-shrink-0 items-center gap-2 px-3 text-xs ${
+          overlayHeader
+            ? `absolute inset-x-0 top-0 z-[5] [text-shadow:0_1px_2px_rgb(0_0_0/0.6)] [&_svg]:drop-shadow-[0_1px_1px_rgb(0_0_0/0.5)] ${fade}`
+            : 'bg-bg-base border-b border-transparent transition-colors'
+        } ${dragDisabled ? '' : isDragging ? 'cursor-grabbing' : `cursor-grab ${overlayHeader ? '' : 'hover:border-border/40'}`}`}
       >
         {serverName && (
           <>
             <button
               type="button"
-              className="flex items-center gap-2 truncate text-text-subtle hover:text-accent transition-colors"
+              className={`flex items-center gap-2 truncate transition-colors ${tone.server}`}
               onMouseEnter={() => setIconHovered(true)}
               onMouseLeave={() => setIconHovered(false)}
               onPointerDown={(e) => e.stopPropagation()}
@@ -117,11 +171,11 @@ export function Pane({
               )}
               {serverName}
             </button>
-            <span className="text-text-subtle">/</span>
+            <span className={tone.subtle}>/</span>
           </>
         )}
-        <span className="text-text-subtle">{icon}</span>
-        <span className="flex-1 truncate font-medium text-text-muted">
+        <span className={tone.subtle}>{icon}</span>
+        <span className={`flex-1 truncate font-medium ${tone.label}`}>
           {label}
         </span>
         {/* aria-disabled={false} prevents dnd-kit's drag handle aria-disabled from disabling nested buttons */}
@@ -134,7 +188,7 @@ export function Pane({
           {onOpenChannelSettings && (
             <button
               type="button"
-              className="rounded-md text-text-subtle hover:bg-bg-elevated hover:text-text transition-colors"
+              className={`rounded-md transition-colors ${tone.button}`}
               onPointerDown={(e) => e.stopPropagation()}
               onClick={(e) => {
                 e.stopPropagation();
@@ -150,9 +204,7 @@ export function Pane({
             <button
               type="button"
               className={`rounded-md transition-colors ${
-                showPins
-                  ? 'text-accent hover:text-accent-hover'
-                  : 'text-text-subtle hover:bg-bg-elevated hover:text-text'
+                showPins ? 'text-accent hover:text-accent-hover' : tone.button
               }`}
               onPointerDown={(e) => e.stopPropagation()}
               onClick={(e) => {
@@ -172,7 +224,7 @@ export function Pane({
               className={`rounded-md transition-colors ${
                 showMembers
                   ? 'text-accent hover:text-accent-hover'
-                  : 'text-text-subtle hover:bg-bg-elevated hover:text-text'
+                  : tone.button
               }`}
               onPointerDown={(e) => e.stopPropagation()}
               onClick={(e) => {
@@ -188,7 +240,7 @@ export function Pane({
           {showClose && (
             <button
               type="button"
-              className="rounded-md text-text-subtle hover:bg-bg-elevated hover:text-text"
+              className={`rounded-md ${tone.button}`}
               onPointerDown={(e) => e.stopPropagation()}
               onClick={(e) => {
                 e.stopPropagation();
@@ -204,11 +256,13 @@ export function Pane({
 
       {/* Content */}
       <div className="flex flex-1 flex-col min-h-0 overflow-hidden bg-bg-base">
-        {children ?? (
-          <div className="flex flex-1 items-center justify-center">
-            <EmptyState />
-          </div>
-        )}
+        <PaneChromeContext.Provider value={chromeContext}>
+          {children ?? (
+            <div className="flex flex-1 items-center justify-center">
+              <EmptyState />
+            </div>
+          )}
+        </PaneChromeContext.Provider>
       </div>
 
       {/* Drop zone overlay */}
