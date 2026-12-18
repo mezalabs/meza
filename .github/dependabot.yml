@@ -82,6 +82,16 @@ updates:
         versions: [">=7.5.0"]
       - dependency-name: "@astrojs/check"
         versions: [">0.9.8"]
+      # Root, web and desktop stay on Vite 6: electron-vite 5 supports Vite
+      # ^5-7 only, and web's Safari 14 / iOS 14 build target isn't verified on
+      # Vite 8. Dependabot can't scope an ignore to one package.json, so this
+      # also stops landing's Vite 8 patches; bump those by hand. Kept here, not
+      # as "@dependabot ignore" comments, which a config rewrite discards.
+      - dependency-name: "vite"
+        versions: [">=7.0.0"]
+      # 6.x needs Vite 8. 5.x still supports Vite 6.
+      - dependency-name: "@vitejs/plugin-react"
+        versions: [">=6.0.0"]
 
   # Images in the dev stack (deploy/docker/docker-compose.yml). Dependabot
   # updates the tag and the pinned digest together.
