@@ -792,6 +792,209 @@ func TestUpdateRoleHierarchyViolation(t *testing.T) {
 	}
 }
 
+// --- Self-assignable role escalation tests ---
+//
+// Any member can take a self-assignable role through onboarding, so making a
+// role self-assignable is as good as granting its permissions to everyone.
+
+// createSelfAssignTestRole stores a role at position 1, below the admin (10).
+func createSelfAssignTestRole(t *testing.T, roleStore *mockRoleStore, serverID string, perms int64, selfAssignable bool) string {
+	t.Helper()
+	roleID := models.NewID()
+	if _, err := roleStore.CreateRole(context.Background(), &models.Role{
+		ID:               roleID,
+		ServerID:         serverID,
+		Name:             "Pickable",
+		Position:         1,
+		Permissions:      perms,
+		IsSelfAssignable: selfAssignable,
+	}); err != nil {
+		t.Fatalf("CreateRole: %v", err)
+	}
+	return roleID
+}
+
+func TestUpdateRoleSelfAssignableEscalationDenied(t *testing.T) {
+	client, serverID, _, adminID, _, _, roleStore, _ := setupModerationScenario(t)
+
+	// Admin has ManageRoles+KickMembers+BanMembers; the role holds Administrator.
+	roleID := createSelfAssignTestRole(t, roleStore, serverID, permissions.Administrator, false)
+
+	selfAssignable := true
+	_, err := client.UpdateRole(context.Background(), testutil.AuthedRequest(t, adminID, &v1.UpdateRoleRequest{
+		RoleId:           roleID,
+		IsSelfAssignable: &selfAssignable,
+	}))
+	if connect.CodeOf(err) != connect.CodePermissionDenied {
+		t.Fatalf("code = %v (err %v), want PermissionDenied", connect.CodeOf(err), err)
+	}
+	role, _ := roleStore.GetRole(context.Background(), roleID)
+	if role.IsSelfAssignable {
+		t.Error("role became self-assignable despite the denied request")
+	}
+}
+
+func TestUpdateRoleSelfAssignableWithinCallerPermissions(t *testing.T) {
+	client, serverID, _, adminID, _, _, roleStore, _ := setupModerationScenario(t)
+
+	roleID := createSelfAssignTestRole(t, roleStore, serverID, permissions.KickMembers, false)
+
+	selfAssignable := true
+	resp, err := client.UpdateRole(context.Background(), testutil.AuthedRequest(t, adminID, &v1.UpdateRoleRequest{
+		RoleId:           roleID,
+		IsSelfAssignable: &selfAssignable,
+	}))
+	if err != nil {
+		t.Fatalf("UpdateRole: %v", err)
+	}
+	if !resp.Msg.Role.IsSelfAssignable {
+		t.Error("expected role to be self-assignable")
+	}
+}
+
+func TestUpdateRoleSelfAssignableWithPermissionsInSameRequest(t *testing.T) {
+	client, serverID, _, adminID, _, _, roleStore, _ := setupModerationScenario(t)
+
+	// The role currently holds Administrator, but the request lowers it to a
+	// permission the admin has, so the resulting role is within bounds.
+	roleID := createSelfAssignTestRole(t, roleStore, serverID, permissions.Administrator, false)
+
+	selfAssignable := true
+	perms := permissions.KickMembers
+	resp, err := client.UpdateRole(context.Background(), testutil.AuthedRequest(t, adminID, &v1.UpdateRoleRequest{
+		RoleId:           roleID,
+		Permissions:      &perms,
+		IsSelfAssignable: &selfAssignable,
+	}))
+	if err != nil {
+		t.Fatalf("UpdateRole: %v", err)
+	}
+	if !resp.Msg.Role.IsSelfAssignable || resp.Msg.Role.Permissions != permissions.KickMembers {
+		t.Errorf("role = %+v, want self-assignable with KickMembers", resp.Msg.Role)
+	}
+}
+
+func TestUpdateRoleSelfAssignableOwnerAllowed(t *testing.T) {
+	client, serverID, ownerID, _, _, _, roleStore, _ := setupModerationScenario(t)
+
+	roleID := createSelfAssignTestRole(t, roleStore, serverID, permissions.Administrator, false)
+
+	selfAssignable := true
+	resp, err := client.UpdateRole(context.Background(), testutil.AuthedRequest(t, ownerID, &v1.UpdateRoleRequest{
+		RoleId:           roleID,
+		IsSelfAssignable: &selfAssignable,
+	}))
+	if err != nil {
+		t.Fatalf("UpdateRole (owner): %v", err)
+	}
+	if !resp.Msg.Role.IsSelfAssignable {
+		t.Error("expected role to be self-assignable")
+	}
+}
+
+func TestUpdateRoleEveryoneCannotBeSelfAssignable(t *testing.T) {
+	client, serverID, ownerID, _, _, _, roleStore, _ := setupModerationScenario(t)
+
+	// @everyone shares the server's ID. Even the owner is refused.
+	selfAssignable := true
+	_, err := client.UpdateRole(context.Background(), testutil.AuthedRequest(t, ownerID, &v1.UpdateRoleRequest{
+		RoleId:           serverID,
+		IsSelfAssignable: &selfAssignable,
+	}))
+	if connect.CodeOf(err) != connect.CodeInvalidArgument {
+		t.Fatalf("code = %v (err %v), want InvalidArgument", connect.CodeOf(err), err)
+	}
+	role, _ := roleStore.GetRole(context.Background(), serverID)
+	if role.IsSelfAssignable {
+		t.Error("@everyone became self-assignable")
+	}
+
+	// Explicitly keeping it non-self-assignable is still fine.
+	notSelfAssignable := false
+	if _, err := client.UpdateRole(context.Background(), testutil.AuthedRequest(t, ownerID, &v1.UpdateRoleRequest{
+		RoleId:           serverID,
+		IsSelfAssignable: &notSelfAssignable,
+	})); err != nil {
+		t.Fatalf("UpdateRole(@everyone, false): %v", err)
+	}
+}
+
+func TestUpdateRoleAlreadySelfAssignablePermissionsChecked(t *testing.T) {
+	client, serverID, _, adminID, _, _, roleStore, _ := setupModerationScenario(t)
+
+	roleID := createSelfAssignTestRole(t, roleStore, serverID, permissions.KickMembers, true)
+
+	// Adding a permission the admin lacks to a self-assignable role is denied.
+	escalated := permissions.KickMembers | permissions.Administrator
+	_, err := client.UpdateRole(context.Background(), testutil.AuthedRequest(t, adminID, &v1.UpdateRoleRequest{
+		RoleId:      roleID,
+		Permissions: &escalated,
+	}))
+	if connect.CodeOf(err) != connect.CodePermissionDenied {
+		t.Fatalf("code = %v (err %v), want PermissionDenied", connect.CodeOf(err), err)
+	}
+	role, _ := roleStore.GetRole(context.Background(), roleID)
+	if role.Permissions != permissions.KickMembers {
+		t.Errorf("permissions = %d, want unchanged %d", role.Permissions, permissions.KickMembers)
+	}
+
+	// Changing it to permissions the admin has is allowed.
+	within := permissions.KickMembers | permissions.BanMembers
+	resp, err := client.UpdateRole(context.Background(), testutil.AuthedRequest(t, adminID, &v1.UpdateRoleRequest{
+		RoleId:      roleID,
+		Permissions: &within,
+	}))
+	if err != nil {
+		t.Fatalf("UpdateRole: %v", err)
+	}
+	if resp.Msg.Role.Permissions != within || !resp.Msg.Role.IsSelfAssignable {
+		t.Errorf("role = %+v, want self-assignable with KickMembers|BanMembers", resp.Msg.Role)
+	}
+}
+
+func TestUpdateRoleOwnerMadeSelfAssignableRoleRenamable(t *testing.T) {
+	client, serverID, _, adminID, _, _, roleStore, _ := setupModerationScenario(t)
+
+	// The owner made a high-permission role self-assignable. Renaming it
+	// grants nothing, so a lower manager may still do that.
+	roleID := createSelfAssignTestRole(t, roleStore, serverID, permissions.Administrator, true)
+
+	name := "Renamed"
+	if _, err := client.UpdateRole(context.Background(), testutil.AuthedRequest(t, adminID, &v1.UpdateRoleRequest{
+		RoleId: roleID,
+		Name:   &name,
+	})); err != nil {
+		t.Fatalf("UpdateRole: %v", err)
+	}
+}
+
+func TestCreateRoleSelfAssignableEscalationDenied(t *testing.T) {
+	client, serverID, _, adminID, _, _, _, _ := setupModerationScenario(t)
+
+	_, err := client.CreateRole(context.Background(), testutil.AuthedRequest(t, adminID, &v1.CreateRoleRequest{
+		ServerId:         serverID,
+		Name:             "Pickable",
+		Permissions:      permissions.Administrator,
+		IsSelfAssignable: true,
+	}))
+	if connect.CodeOf(err) != connect.CodePermissionDenied {
+		t.Fatalf("code = %v (err %v), want PermissionDenied", connect.CodeOf(err), err)
+	}
+
+	resp, err := client.CreateRole(context.Background(), testutil.AuthedRequest(t, adminID, &v1.CreateRoleRequest{
+		ServerId:         serverID,
+		Name:             "Pickable",
+		Permissions:      permissions.KickMembers,
+		IsSelfAssignable: true,
+	}))
+	if err != nil {
+		t.Fatalf("CreateRole within caller permissions: %v", err)
+	}
+	if !resp.Msg.Role.IsSelfAssignable {
+		t.Error("expected role to be self-assignable")
+	}
+}
+
 // --- DeleteRole tests ---
 
 func TestDeleteRoleSuccess(t *testing.T) {

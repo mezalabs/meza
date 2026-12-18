@@ -1652,11 +1652,12 @@ func (s *ChatStore) CompleteOnboarding(ctx context.Context, userID, serverID str
 		}
 	}
 
-	// Validate and assign roles (skip invalid/non-self-assignable).
+	// Validate and assign roles (skip invalid/non-self-assignable). @everyone is
+	// never stored in member_roles, even if it were somehow self-assignable.
 	var skippedRoleIDs []string
 	if len(roleIDs) > 0 {
 		rows, err := tx.Query(ctx,
-			`SELECT id FROM roles WHERE id = ANY($1) AND server_id = $2 AND is_self_assignable = true`,
+			`SELECT id FROM roles WHERE id = ANY($1) AND server_id = $2 AND id <> server_id AND is_self_assignable = true`,
 			roleIDs, serverID,
 		)
 		if err != nil {
