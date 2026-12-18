@@ -9,7 +9,7 @@ import {
   useMemo,
   useState,
 } from 'react';
-import Markdown from 'react-markdown';
+import Markdown, { type ExtraProps } from 'react-markdown';
 import rehypeHighlight from 'rehype-highlight';
 import rehypeSanitize from 'rehype-sanitize';
 import remarkBreaks from 'remark-breaks';
@@ -17,6 +17,7 @@ import remarkGfm from 'remark-gfm';
 import { copyText } from '../../utils/clipboard.ts';
 import { EmojiMenu, InnerMenu, LinkMenu } from '../chat/ContentMenus.tsx';
 import { MentionBadge } from '../chat/MentionBadge.tsx';
+import { codeBlockText } from './codeBlockText.ts';
 import { EMOJI_BASE_SIZE_PX } from './emojiConstants.ts';
 import { markdownListComponents } from './markdownListComponents.tsx';
 import { MEZA_SANITIZE_SCHEMA } from './markdownSanitizeSchema.ts';
@@ -185,8 +186,11 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
       ),
 
       // Code blocks with max-height and copy button
-      pre: ({ children }: ComponentPropsWithoutRef<'pre'>) => (
-        <CodeBlock>{children}</CodeBlock>
+      pre: ({
+        children,
+        node,
+      }: ComponentPropsWithoutRef<'pre'> & ExtraProps) => (
+        <CodeBlock text={codeBlockText(node)}>{children}</CodeBlock>
       ),
 
       // Inline code
@@ -347,15 +351,20 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
   );
 });
 
-/** Fenced code block with max-height scroll and copy button. */
-function CodeBlock({ children }: { children: React.ReactNode }) {
+/**
+ * Fenced code block with max-height scroll and a Copy button that copies
+ * `text`, the block's source as written (see codeBlockText).
+ */
+function CodeBlock({
+  children,
+  text,
+}: {
+  children: React.ReactNode;
+  text: string;
+}) {
   const [copied, setCopied] = useState(false);
 
   function handleCopy() {
-    // Extract text content from children
-    const codeEl = children as React.ReactElement<{ children: string }>;
-    const text =
-      typeof codeEl?.props?.children === 'string' ? codeEl.props.children : '';
     void copyText(text).then((ok) => {
       if (!ok) return;
       setCopied(true);
@@ -368,13 +377,19 @@ function CodeBlock({ children }: { children: React.ReactNode }) {
       <pre className="max-h-[400px] overflow-auto rounded-md bg-bg-elevated p-3 font-mono text-[0.8125rem] leading-relaxed">
         {children}
       </pre>
+      {/* select-none, here and on the status: selecting the whole message
+          and copying it picks up neither label. */}
       <button
         type="button"
         onClick={handleCopy}
-        className="absolute right-2 top-2 rounded bg-bg-surface/80 px-1.5 py-0.5 text-xs text-text-muted opacity-0 transition-opacity hover:text-text group-hover/code:opacity-100"
+        aria-label="Copy code"
+        className="absolute right-2 top-2 select-none rounded bg-bg-surface/80 px-1.5 py-0.5 text-xs text-text-muted opacity-0 transition-opacity hover:text-text focus-visible:opacity-100 group-hover/code:opacity-100"
       >
         {copied ? 'Copied!' : 'Copy'}
       </button>
+      <output aria-live="polite" className="sr-only select-none">
+        {copied ? 'Copied' : ''}
+      </output>
     </div>
   );
 }
