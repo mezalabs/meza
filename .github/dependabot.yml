@@ -15,6 +15,14 @@ updates:
         update-types:
           - minor
           - patch
+    ignore:
+      # opengraph/ is its own module inside github.com/dyatlov/go-opengraph and
+      # has never been tagged, so it only has pseudo-versions. Dependabot falls
+      # back to the root module's v1.0.1 tag, and `go get opengraph@v1.0.1`
+      # fails ("does not contain package"), failing the whole /server job.
+      # We pin upstream's last commit (606d7b1e, 2022-05-24); nothing newer
+      # exists. Bump it by hand if upstream moves.
+      - dependency-name: "github.com/dyatlov/go-opengraph/opengraph"
 
   # Pinned developer tools (govulncheck), run via `go tool` from CI and the
   # pre-push hook. Kept apart from /server so they don't enter its graph.
