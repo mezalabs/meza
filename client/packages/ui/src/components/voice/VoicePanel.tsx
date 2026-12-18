@@ -34,11 +34,10 @@ import {
   SpeakerHighIcon,
   SpeakerSlashIcon,
   SquareSplitHorizontalIcon,
-  VideoCameraIcon,
 } from '@phosphor-icons/react';
 import type { Participant } from 'livekit-client';
 import { RoomEvent, Track } from 'livekit-client';
-import { useEffect, useRef, useState } from 'react';
+import { type CSSProperties, useEffect, useRef, useState } from 'react';
 import {
   resolveDisplayName,
   useDisplayName,
@@ -117,6 +116,7 @@ export function VoicePanel({ channelId, paneId }: VoicePanelProps) {
     lobbyCollapsed,
   });
 
+  const showBadge = isConnectedHere || isConnecting;
   const errorBox = error && (
     <div className="rounded-md bg-error/10 px-3 py-2 text-sm text-error">
       {error}
@@ -153,16 +153,19 @@ export function VoicePanel({ channelId, paneId }: VoicePanelProps) {
         aria-expanded={!collapsed}
       >
         {collapsed ? (
-          <CaretDownIcon size={16} aria-hidden="true" />
+          <CaretDownIcon size={16} weight="regular" aria-hidden="true" />
         ) : (
-          <CaretUpIcon size={16} aria-hidden="true" />
+          <CaretUpIcon size={16} weight="regular" aria-hidden="true" />
         )}
       </button>
     </div>
   );
 
   return (
-    <div className="flex h-full flex-col bg-bg-base">
+    <div
+      // Size container, so the share thumbnails can cap their height in cqh
+      className="flex h-full flex-col bg-bg-base [container-type:size]"
+    >
       {collapsed ? (
         /* Compact strip: who's here and the call controls */
         <div className="flex shrink-0 flex-col gap-2 px-3 py-2">
@@ -182,32 +185,36 @@ export function VoicePanel({ channelId, paneId }: VoicePanelProps) {
           {errorBox}
         </div>
       ) : (
-        /* Voice lobby: up to half the panel above the chat, scrolling past
-           that; the whole panel when there is no chat below it. */
+        /* Voice lobby: above the chat it takes what it needs, up to 60% of
+           the panel, scrolling past that; with no chat below, the whole
+           panel. The call controls stay pinned below the scrolling part. */
         <div
-          className={`flex min-h-0 flex-col ${chatId ? 'max-h-1/2' : 'flex-1'}`}
+          className={`flex min-h-0 flex-col ${chatId ? 'max-h-[60%] [--share-max-h:28cqh]' : 'flex-1 [--share-max-h:45cqh]'}`}
         >
-          {lobbyActions && (
-            <div className="flex shrink-0 justify-end px-2 pt-2">
-              {lobbyActions}
+          {/* Badge centred, lobby actions on the right, in one row */}
+          {(showBadge || lobbyActions) && (
+            <div className="grid shrink-0 grid-cols-[1fr_auto_1fr] items-center px-2 pt-2">
+              <span className="col-start-2">
+                {showBadge && (
+                  <span
+                    className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium ${
+                      isConnectedHere
+                        ? 'bg-success/20 text-success'
+                        : 'bg-warning/20 text-warning'
+                    }`}
+                  >
+                    {isConnectedHere && (
+                      <LockKey size={12} weight="fill" aria-hidden="true" />
+                    )}
+                    {isConnectedHere ? 'Encrypted' : 'Connecting...'}
+                  </span>
+                )}
+              </span>
+              <span className="justify-self-end">{lobbyActions}</span>
             </div>
           )}
           {/* safe center: top-aligned where unsupported (Safari < 17.6) */}
           <div className="flex min-h-0 flex-1 flex-col items-center justify-center-safe gap-4 overflow-y-auto p-4">
-            {(isConnectedHere || isConnecting) && (
-              <span
-                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium ${
-                  isConnectedHere
-                    ? 'bg-success/20 text-success'
-                    : 'bg-warning/20 text-warning'
-                }`}
-              >
-                {isConnectedHere && (
-                  <LockKey size={12} weight="fill" aria-hidden="true" />
-                )}
-                {isConnectedHere ? 'Encrypted' : 'Connecting...'}
-              </span>
-            )}
             {errorBox}
 
             {isConnectedHere ? (
@@ -221,6 +228,11 @@ export function VoicePanel({ channelId, paneId }: VoicePanelProps) {
               />
             )}
           </div>
+          {isConnectedHere && (
+            <div className="flex shrink-0 justify-center px-4 pt-1 pb-4">
+              <VoiceControls />
+            </div>
+          )}
         </div>
       )}
 
@@ -320,8 +332,8 @@ function CompactParticipant({
           <Avatar avatarUrl={avatarUrl} displayName={displayName} size="md" />
         </div>
         {isSharing && (
-          <span className="absolute -right-0.5 -bottom-0.5 rounded-full bg-bg-base p-px text-error">
-            <VideoCameraIcon weight="fill" size={10} aria-hidden="true" />
+          <span className="absolute -right-0.5 -bottom-0.5 rounded-full bg-bg-base p-px text-success">
+            <MonitorIcon size={10} aria-hidden="true" />
           </span>
         )}
       </button>
@@ -484,11 +496,6 @@ function ConnectedView({
         ))}
       </div>
 
-      {/* Controls */}
-      <div className="mt-4 flex items-center justify-center">
-        <VoiceControls />
-      </div>
-
       {/* Soundboard */}
       <SoundboardPanel serverId={serverId} />
     </div>
@@ -586,8 +593,8 @@ function ParticipantRow({
 
           {/* Screen share indicator */}
           {isScreenSharing && (
-            <span className="text-error" title="Sharing screen">
-              <VideoCameraIcon weight="fill" size={14} aria-hidden="true" />
+            <span className="text-success" title="Sharing screen">
+              <MonitorIcon size={14} aria-hidden="true" />
             </span>
           )}
 
@@ -898,7 +905,14 @@ function ScreenShareGrid({ channelId }: { channelId: string }) {
     <div className="flex flex-col gap-2 p-2">
       {visible.length > 0 && (
         <div
-          className={`grid gap-2 ${tracks.length === 1 ? 'grid-cols-1' : 'grid-cols-2'}`}
+          className={`grid gap-2 ${visible.length === 1 ? 'grid-cols-1' : 'grid-cols-2'}`}
+          // Each 16:9 thumbnail is as wide as its rows fit in the lobby's
+          // --share-max-h, so the shares together never pass that height.
+          style={
+            {
+              '--share-max-w': `calc(var(--share-max-h) / ${Math.ceil(visible.length / 2)} * 16 / 9)`,
+            } as CSSProperties
+          }
         >
           {visible.map((trackRef) => (
             <ScreenShareThumbnail
@@ -949,7 +963,7 @@ function ScreenShareThumbnail({
     : `Hide ${displayName}'s stream`;
 
   return (
-    <div className="group relative">
+    <div className="group relative mx-auto w-full max-w-(--share-max-w)">
       {/* biome-ignore lint/a11y/useSemanticElements: div with role=button needed for click-to-pop-out */}
       <div
         className="relative aspect-video overflow-hidden rounded-md bg-black ring-1 ring-border hover:ring-accent transition-all cursor-pointer"
