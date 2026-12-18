@@ -1,6 +1,12 @@
 import { getServer, updateServer, useServerStore } from '@meza/core';
 import { useEffect, useState } from 'react';
-import { Switch } from '../shared/Switch.tsx';
+import {
+  Callout,
+  SettingsPage,
+  SwitchRow,
+  useInstantSave,
+} from './SettingsPrimitives.tsx';
+import { settingsErrorMessage } from './settingsErrors.ts';
 
 interface DefaultPrivacySectionProps {
   serverId: string;
@@ -12,79 +18,47 @@ export function DefaultPrivacySection({
   const server = useServerStore((s) => s.servers[serverId]);
   const [enabled, setEnabled] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [feedback, setFeedback] = useState<{
-    type: 'success' | 'error';
-    message: string;
-  } | null>(null);
+  const save = useInstantSave();
 
   useEffect(() => {
     getServer(serverId);
   }, [serverId]);
 
   useEffect(() => {
-    if (server) {
-      setEnabled(server.defaultChannelPrivacy);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    if (server) setEnabled(server.defaultChannelPrivacy);
   }, [server]);
 
-  async function handleToggle() {
-    const next = !enabled;
+  async function handleChange(next: boolean) {
     setEnabled(next);
     setSaving(true);
-    setFeedback(null);
-    try {
-      await updateServer(serverId, { defaultChannelPrivacy: next });
-      setFeedback({ type: 'success', message: 'Setting updated.' });
-      setTimeout(() => setFeedback(null), 3000);
-    } catch (err) {
-      setEnabled(!next);
-      setFeedback({
-        type: 'error',
-        message: err instanceof Error ? err.message : 'Failed to save.',
-      });
-    } finally {
-      setSaving(false);
-    }
+    const ok = await save(
+      () => updateServer(serverId, { defaultChannelPrivacy: next }),
+      (err) => settingsErrorMessage(err, 'Couldn’t save. Try again.'),
+    );
+    if (!ok) setEnabled(!next);
+    setSaving(false);
   }
 
   if (!server) {
-    return <div className="text-sm text-text-muted">Loading...</div>;
+    return <p className="text-sm text-text-muted">Loading…</p>;
   }
 
   return (
-    <div className="max-w-md space-y-6">
-      <h2 className="text-xs font-semibold uppercase tracking-wider text-text-subtle">
-        Channel Privacy
-      </h2>
-
-      <div className="flex items-center justify-between">
-        <div>
-          <div className="text-sm font-medium text-text">
-            Default to Private Channels
-          </div>
-          <div className="text-xs text-text-muted">
-            New channels will be end-to-end encrypted by default. This setting
-            does not affect existing channels.
-          </div>
-        </div>
-        <Switch
-          checked={enabled}
-          onChange={handleToggle}
-          disabled={saving}
-          aria-label="Default to Private Channels"
-        />
-      </div>
-
-      {feedback && (
-        <output
-          className={`block text-sm ${
-            feedback.type === 'success' ? 'text-success' : 'text-error'
-          }`}
-        >
-          {feedback.message}
-        </output>
-      )}
-    </div>
+    <SettingsPage
+      title="Channel Defaults"
+      description="Settings that apply when someone creates a new channel."
+    >
+      <SwitchRow
+        label="Make New Channels Private"
+        description="Private channels are invite-only: only members and roles you add can see them. Existing channels don’t change."
+        checked={enabled}
+        onChange={handleChange}
+        disabled={saving}
+      />
+      <Callout tone="info">
+        Every channel is end-to-end encrypted, public or private. Private only
+        changes who can see and join the channel.
+      </Callout>
+    </SettingsPage>
   );
 }

@@ -11,151 +11,183 @@ import {
   SignOut as SignOutIcon,
 } from '@phosphor-icons/react';
 import { useEffect, useState } from 'react';
+import {
+  buttonStyles,
+  ConfirmDialog,
+  SettingsGroup,
+  SettingsNotice,
+  SettingsPage,
+} from './SettingsPrimitives.tsx';
+import { settingsErrorMessage } from './settingsErrors.ts';
+import { deviceLastSeen, sortOtherDevices } from './settingsLists.ts';
+
+/** Other devices shown before "Show all". */
+const COLLAPSED_COUNT = 10;
+
+const SIGN_OUT_EFFECT =
+  "It will need to sign in again, and it stops getting notifications. Your messages and encryption keys aren't deleted.";
 
 export function DevicesSection() {
   const [devices, setDevices] = useState<Device[]>([]);
   const [loading, setLoading] = useState(true);
-  const [revoking, setRevoking] = useState<string | null>(null);
-  const [revokingAll, setRevokingAll] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [confirmDevice, setConfirmDevice] = useState<Device | null>(null);
+  const [confirmAll, setConfirmAll] = useState(false);
+  const [showAll, setShowAll] = useState(false);
 
   useEffect(() => {
     listDevices()
       .then(setDevices)
       .catch((err) =>
-        setError(err instanceof Error ? err.message : 'Failed to load devices'),
+        setLoadError(
+          settingsErrorMessage(err, "Couldn't load your devices. Try again."),
+        ),
       )
       .finally(() => setLoading(false));
   }, []);
 
   async function handleRevoke(deviceId: string) {
-    setRevoking(deviceId);
-    setError(null);
-    try {
-      await revokeDevice(deviceId);
-      setDevices((prev) => prev.filter((d) => d.id !== deviceId));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to revoke device');
-    } finally {
-      setRevoking(null);
-    }
+    await revokeDevice(deviceId);
+    setDevices((prev) => prev.filter((d) => d.id !== deviceId));
   }
 
   async function handleRevokeAllOther() {
-    setRevokingAll(true);
-    setError(null);
     try {
       await revokeAllOtherDevices();
-      setDevices((prev) => prev.filter((d) => d.isCurrent));
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : 'Failed to sign out devices',
-      );
-      // Refresh the list to show actual state
+      // Some may have signed out: show the real state behind the dialog.
       listDevices()
         .then(setDevices)
         .catch(() => {});
-    } finally {
-      setRevokingAll(false);
+      throw new Error(
+        settingsErrorMessage(
+          err,
+          "Couldn't sign out your other devices. Try again.",
+        ),
+      );
     }
+    setDevices((prev) => prev.filter((d) => d.isCurrent));
   }
 
-  if (loading) {
-    return <div className="text-sm text-text-muted">Loading devices...</div>;
-  }
+  if (loading) return <SettingsNotice>Loading devices…</SettingsNotice>;
 
+  const now = Date.now();
   const currentDevice = devices.find((d) => d.isCurrent);
-  const otherDevices = devices.filter((d) => !d.isCurrent);
+  const otherDevices = sortOtherDevices(devices);
+  const shownDevices = showAll
+    ? otherDevices
+    : otherDevices.slice(0, COLLAPSED_COUNT);
 
   return (
-    <div className="max-w-md space-y-6">
-      <h2 className="text-xs font-semibold uppercase tracking-wider text-text-subtle">
-        Devices
-      </h2>
+    <SettingsPage
+      title="Devices"
+      description="Everywhere you're signed in to Meza. Sign out of any device you don't recognize or no longer use."
+      actions={
+        otherDevices.length > 1 && (
+          <button
+            type="button"
+            onClick={() => setConfirmAll(true)}
+            className={buttonStyles.dangerGhost}
+          >
+            <SignOutIcon size={14} weight="bold" aria-hidden="true" />
+            Sign Out All Other Devices
+          </button>
+        )
+      }
+    >
+      {loadError && (
+        <p role="alert" className="text-sm text-error">
+          {loadError}
+        </p>
+      )}
 
-      <p className="text-xs text-text-muted">
-        Manage devices signed into your account. Revoking a device signs it out
-        and removes its encryption keys.
-      </p>
-
-      {error && <p className="text-xs text-red-400">{error}</p>}
-
-      {devices.length === 0 ? (
-        <p className="text-xs text-text-subtle">No devices registered.</p>
-      ) : (
-        <div className="space-y-4">
-          {/* Current device — always shown first */}
-          {currentDevice && (
-            <div className="rounded-lg border border-accent/30 bg-accent/5 px-3.5 py-3">
-              <div className="flex items-center gap-3">
-                <DeviceIcon device={currentDevice} />
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2">
-                    <span className="text-sm font-medium text-text truncate">
-                      {deviceDisplayName(currentDevice)}
-                    </span>
-                    <span className="shrink-0 rounded-full bg-accent/20 px-2 py-0.5 text-[10px] font-semibold text-accent">
-                      This device
-                    </span>
-                  </div>
-                  <div className="text-xs text-text-subtle mt-0.5">
-                    Active now
-                  </div>
-                </div>
-              </div>
+      {currentDevice && (
+        <SettingsGroup title="This device">
+          <div className="flex items-center gap-3 rounded-lg border border-accent/30 bg-accent/5 px-3.5 py-3">
+            <DeviceIcon device={currentDevice} />
+            <div className="min-w-0 flex-1">
+              <span className="block truncate text-sm font-medium text-text">
+                {deviceDisplayName(currentDevice)}
+              </span>
+              <span className="text-xs text-text-subtle">Active now</span>
             </div>
-          )}
+          </div>
+        </SettingsGroup>
+      )}
 
-          {/* Other devices */}
+      {!loadError && (
+        <SettingsGroup
+          title={`Other devices (${otherDevices.length})`}
+          description={
+            otherDevices.length === 0
+              ? "You aren't signed in anywhere else."
+              : undefined
+          }
+        >
           {otherDevices.length > 0 && (
-            <>
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-medium text-text-subtle">
-                  Other sessions ({otherDevices.length})
-                </span>
-                {otherDevices.length > 1 && (
+            <ul className="divide-y divide-border rounded-lg border border-border">
+              {shownDevices.map((device) => (
+                <li
+                  key={device.id}
+                  className="flex items-center gap-3 px-3.5 py-2.5"
+                >
+                  <DeviceIcon device={device} />
+                  <div className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-medium text-text">
+                      {deviceDisplayName(device)}
+                    </span>
+                    <span className="text-xs text-text-subtle">
+                      {deviceLastSeen(device, now)}
+                    </span>
+                  </div>
                   <button
                     type="button"
-                    onClick={handleRevokeAllOther}
-                    disabled={revokingAll}
-                    className="flex items-center gap-1 rounded px-2 py-1 text-xs font-medium text-red-400 hover:bg-red-400/10 transition-colors disabled:opacity-50"
+                    onClick={() => setConfirmDevice(device)}
+                    aria-label={`Sign out ${deviceDisplayName(device)}`}
+                    className={`${buttonStyles.dangerGhost} ${buttonStyles.small}`}
                   >
-                    <SignOutIcon size={12} weight="bold" />
-                    {revokingAll ? 'Signing out...' : 'Sign out all'}
+                    Sign Out
                   </button>
-                )}
-              </div>
-              <div className="space-y-1.5">
-                {otherDevices.map((device) => (
-                  <div
-                    key={device.id}
-                    className="group flex items-center gap-3 rounded-lg border border-border px-3.5 py-2.5 hover:border-border-hover transition-colors"
-                  >
-                    <DeviceIcon device={device} />
-                    <div className="min-w-0 flex-1">
-                      <span className="text-sm font-medium text-text truncate block">
-                        {deviceDisplayName(device)}
-                      </span>
-                      <span className="text-xs text-text-subtle">
-                        {formatTimestamp(device.lastSeenAt)}
-                      </span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => handleRevoke(device.id)}
-                      disabled={revoking === device.id || revokingAll}
-                      className="shrink-0 rounded px-2 py-1 text-xs font-medium text-red-400 opacity-0 group-hover:opacity-100 focus:opacity-100 hover:bg-red-400/10 transition-all disabled:opacity-50"
-                    >
-                      {revoking === device.id ? 'Revoking...' : 'Sign out'}
-                    </button>
-                  </div>
-                ))}
-              </div>
-            </>
+                </li>
+              ))}
+            </ul>
           )}
-        </div>
+          {otherDevices.length > COLLAPSED_COUNT && (
+            <button
+              type="button"
+              onClick={() => setShowAll((v) => !v)}
+              className={`${buttonStyles.ghost} ${buttonStyles.small}`}
+            >
+              {showAll
+                ? 'Show Fewer'
+                : `Show All ${otherDevices.length} Devices`}
+            </button>
+          )}
+        </SettingsGroup>
       )}
-    </div>
+
+      <ConfirmDialog
+        open={confirmDevice !== null}
+        onOpenChange={(open) => {
+          if (!open) setConfirmDevice(null);
+        }}
+        title={`Sign out ${confirmDevice ? deviceDisplayName(confirmDevice) : 'device'}?`}
+        description={SIGN_OUT_EFFECT}
+        errorFallback="Couldn't sign out this device. Try again."
+        confirmLabel="Sign Out"
+        onConfirm={() =>
+          confirmDevice ? handleRevoke(confirmDevice.id) : undefined
+        }
+      />
+      <ConfirmDialog
+        open={confirmAll}
+        onOpenChange={setConfirmAll}
+        title={`Sign out ${otherDevices.length} other devices?`}
+        description="Only this device stays signed in. The others will need to sign in again and stop getting notifications. Your messages and encryption keys aren't deleted."
+        confirmLabel="Sign Out All"
+        onConfirm={handleRevokeAllOther}
+      />
+    </SettingsPage>
   );
 }
 
@@ -185,19 +217,4 @@ function deviceDisplayName(device: Device): string {
     default:
       return 'Web';
   }
-}
-
-function formatTimestamp(ts: { seconds: bigint } | undefined): string {
-  if (!ts) return 'Unknown';
-  const date = new Date(Number(ts.seconds) * 1000);
-  const now = new Date();
-  const diffMs = now.getTime() - date.getTime();
-  const diffMins = Math.floor(diffMs / 60000);
-  if (diffMins < 1) return 'Active now';
-  if (diffMins < 60) return `Last seen ${diffMins}m ago`;
-  const diffHours = Math.floor(diffMins / 60);
-  if (diffHours < 24) return `Last seen ${diffHours}h ago`;
-  const diffDays = Math.floor(diffHours / 24);
-  if (diffDays < 7) return `Last seen ${diffDays}d ago`;
-  return `Last seen ${date.toLocaleDateString()}`;
 }

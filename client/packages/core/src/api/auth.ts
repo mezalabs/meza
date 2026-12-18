@@ -284,7 +284,7 @@ export async function updateProfile(params: {
     }
     return res;
   } catch (err) {
-    throw new Error(mapAuthError(err));
+    throw new Error(mapAuthError(err), { cause: err });
   }
 }
 
@@ -331,7 +331,7 @@ async function fetchProfile(userId: string): Promise<StoredUser> {
     if (err instanceof ConnectError && err.code === Code.NotFound) {
       throw new ProfileNotFoundError({ cause: err });
     }
-    throw new Error(mapAuthError(err));
+    throw new Error(mapAuthError(err), { cause: err });
   }
 }
 

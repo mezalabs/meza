@@ -1,8 +1,6 @@
-import {
-  ArrowsClockwiseIcon,
-  LinkBreakIcon,
-  LinkIcon,
-} from '@phosphor-icons/react';
+import { LinkBreakIcon, LinkIcon } from '@phosphor-icons/react';
+import { syncBannerCopy } from './permissionCopy.ts';
+import { buttonStyles } from './SettingsPrimitives.tsx';
 
 interface SyncStatusBannerProps {
   channelGroupId?: string;
@@ -21,68 +19,47 @@ export function SyncStatusBanner({
   isSyncing,
   channelOverrideCount,
 }: SyncStatusBannerProps) {
-  // No category assigned — nothing to show
+  // No category assigned: nothing to show.
   if (!channelGroupId) return null;
 
-  const displayName = categoryName || 'category';
-
-  if (permissionsSynced) {
-    return (
-      <div className="mb-4 flex items-start gap-3 rounded-md border border-accent/20 bg-accent/5 px-3.5 py-2.5">
-        <LinkIcon
-          size={16}
-          weight="bold"
-          className="mt-0.5 shrink-0 text-accent-muted"
-          aria-hidden="true"
-        />
-        <div className="flex-1">
-          <p className="text-sm font-medium text-text">
-            Synced with {displayName}
-          </p>
-          <p className="mt-0.5 text-xs text-text-muted">
-            Permission changes to the category automatically apply to this
-            channel. Add an override below to diverge.
-          </p>
-        </div>
-      </div>
-    );
-  }
+  const copy = syncBannerCopy({
+    synced: !!permissionsSynced,
+    channelOverrideCount: channelOverrideCount ?? 0,
+    categoryName: categoryName || 'its category',
+  });
+  const hasOwn = !permissionsSynced && (channelOverrideCount ?? 0) > 0;
+  const Icon = hasOwn ? LinkBreakIcon : LinkIcon;
 
   return (
-    <div className="mb-4 flex items-start justify-between gap-3 rounded-md border border-warning/20 bg-warning/5 px-3.5 py-2.5">
-      <div className="flex items-start gap-3">
-        <LinkBreakIcon
-          size={16}
+    <div
+      className={`flex flex-wrap items-start justify-between gap-3 rounded-md border px-3.5 py-3 ${
+        hasOwn
+          ? 'border-warning/30 bg-warning/5'
+          : 'border-border bg-bg-surface'
+      }`}
+    >
+      <div className="flex min-w-0 flex-1 items-start gap-3">
+        <Icon
+          size={18}
           weight="bold"
-          className="mt-0.5 shrink-0 text-warning"
+          className={`mt-0.5 shrink-0 ${hasOwn ? 'text-warning' : 'text-text-muted'}`}
           aria-hidden="true"
         />
-        <div>
-          <p className="text-sm font-medium text-text">
-            Diverged from {displayName}
-          </p>
-          <p className="mt-0.5 text-xs text-text-muted">
-            This channel has{' '}
-            {channelOverrideCount !== undefined && channelOverrideCount > 0
-              ? `${channelOverrideCount} custom ${channelOverrideCount === 1 ? 'override' : 'overrides'}`
-              : 'custom overrides'}{' '}
-            that differ from the category.
-          </p>
+        <div className="min-w-0">
+          <p className="text-sm font-medium text-text">{copy.title}</p>
+          <p className="mt-0.5 text-xs text-text-muted">{copy.body}</p>
         </div>
       </div>
-      <button
-        type="button"
-        disabled={isSyncing}
-        onClick={onSync}
-        className="mt-0.5 flex shrink-0 items-center gap-1.5 rounded-md border border-warning/30 px-2.5 py-1 text-xs font-medium text-warning transition-colors hover:bg-warning/10 disabled:opacity-50"
-      >
-        <ArrowsClockwiseIcon
-          size={12}
-          className={isSyncing ? 'animate-spin' : ''}
-          aria-hidden="true"
-        />
-        {isSyncing ? 'Syncing...' : 'Sync'}
-      </button>
+      {copy.canMatch && (
+        <button
+          type="button"
+          disabled={isSyncing}
+          onClick={onSync}
+          className={`${buttonStyles.secondary} ${buttonStyles.small}`}
+        >
+          {isSyncing ? 'Matching…' : 'Match category…'}
+        </button>
+      )}
     </div>
   );
 }

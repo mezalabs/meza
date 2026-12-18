@@ -6,6 +6,21 @@ import {
   useBlockStore,
 } from '@meza/core';
 import { useEffect, useState } from 'react';
+import { Avatar } from '../shared/Avatar.tsx';
+import {
+  buttonStyles,
+  RadioCard,
+  SettingsGroup,
+  SettingsPage,
+  useInstantSave,
+} from './SettingsPrimitives.tsx';
+import { settingsErrorMessage } from './settingsErrors.ts';
+
+const DEFAULTS = {
+  dmPrivacy: 'message_requests',
+  friendRequestPrivacy: 'everyone',
+  profilePrivacy: 'everyone',
+} as const;
 
 const DM_PRIVACY_OPTIONS = [
   {
@@ -83,64 +98,50 @@ const PROFILE_PRIVACY_OPTIONS = [
 
 function PrivacyRadioGroup({
   label,
+  description,
   name,
   options,
   currentValue,
+  defaultValue,
   saving,
   onChange,
 }: {
   label: string;
+  description: string;
   name: string;
   options: ReadonlyArray<{ value: string; label: string; description: string }>;
   currentValue: string;
+  defaultValue: string;
   saving: boolean;
   onChange: (value: string) => void;
 }) {
   return (
-    <div className="space-y-3">
-      <span className="block text-sm font-medium text-text">{label}</span>
-      <div className="space-y-2">
+    <SettingsGroup title={label} description={description}>
+      <div role="radiogroup" aria-label={label} className="space-y-2">
         {options.map((option) => (
-          <label
+          <RadioCard
             key={option.value}
-            className={`flex items-start gap-3 rounded-md border px-3 py-2.5 cursor-pointer transition-colors ${
-              currentValue === option.value
-                ? 'border-accent bg-accent-subtle'
-                : 'border-border hover:border-border-hover'
-            }`}
-          >
-            <input
-              type="radio"
-              name={name}
-              value={option.value}
-              checked={currentValue === option.value}
-              disabled={saving}
-              onChange={() => onChange(option.value)}
-              className="mt-0.5 accent-accent"
-            />
-            <div>
-              <div className="text-sm font-medium text-text">
-                {option.label}
-              </div>
-              <div className="text-xs text-text-muted">
-                {option.description}
-              </div>
-            </div>
-          </label>
+            name={name}
+            value={option.value}
+            checked={currentValue === option.value}
+            onChange={onChange}
+            label={option.label}
+            description={option.description}
+            badge={option.value === defaultValue ? 'Default' : undefined}
+            disabled={saving}
+          />
         ))}
       </div>
-    </div>
+    </SettingsGroup>
   );
 }
 
 export function PrivacySection() {
   const user = useAuthStore((s) => s.user);
   const blockedUsers = useBlockStore((s) => s.blockedUsers);
+  const instantSave = useInstantSave();
   const [saving, setSaving] = useState(false);
-  const [feedback, setFeedback] = useState<{
-    type: 'success' | 'error';
-    message: string;
-  } | null>(null);
+  const [unblockError, setUnblockError] = useState<string | null>(null);
   const [unblocking, setUnblocking] = useState<string | null>(null);
 
   useEffect(() => {
@@ -149,125 +150,127 @@ export function PrivacySection() {
 
   if (!user) return null;
 
-  const currentPrivacy = user.dmPrivacy || 'message_requests';
-  const currentFriendRequestPrivacy = user.friendRequestPrivacy || 'everyone';
-  const currentProfilePrivacy = user.profilePrivacy || 'everyone';
+  const currentPrivacy = user.dmPrivacy || DEFAULTS.dmPrivacy;
+  const currentFriendRequestPrivacy =
+    user.friendRequestPrivacy || DEFAULTS.friendRequestPrivacy;
+  const currentProfilePrivacy = user.profilePrivacy || DEFAULTS.profilePrivacy;
 
   async function handlePrivacyUpdate(field: string, value: string) {
     if (saving) return;
     setSaving(true);
-    setFeedback(null);
-    try {
-      await updateProfile({ [field]: value });
-      setFeedback({ type: 'success', message: 'Privacy setting updated.' });
-    } catch (err) {
-      setFeedback({
-        type: 'error',
-        message: err instanceof Error ? err.message : 'Failed to save.',
-      });
-    } finally {
-      setSaving(false);
-    }
+    await instantSave(
+      () => updateProfile({ [field]: value }),
+      (err) =>
+        settingsErrorMessage(err, "Couldn't save this setting. Try again."),
+    );
+    setSaving(false);
   }
 
   async function handleUnblock(userId: string) {
     setUnblocking(userId);
+    setUnblockError(null);
     try {
       await unblockUser(userId);
-    } catch {
-      setFeedback({ type: 'error', message: 'Failed to unblock user.' });
+    } catch (err) {
+      setUnblockError(
+        settingsErrorMessage(err, "Couldn't unblock this person. Try again."),
+      );
     } finally {
       setUnblocking(null);
     }
   }
 
   return (
-    <div className="max-w-md space-y-6">
-      <h2 className="text-xs font-semibold uppercase tracking-wider text-text-subtle">
-        Privacy
-      </h2>
-
+    <SettingsPage
+      title="Privacy & Safety"
+      description="Choose who can reach you and what they can see. Changes save as soon as you pick an option."
+    >
       <PrivacyRadioGroup
-        label="Who can send you direct messages?"
+        label="Direct messages"
+        description="Who can start a direct message with you. Message requests wait in your inbox until you accept them."
         name="dm-privacy"
         options={DM_PRIVACY_OPTIONS}
         currentValue={currentPrivacy}
+        defaultValue={DEFAULTS.dmPrivacy}
         saving={saving}
         onChange={(value) => handlePrivacyUpdate('dmPrivacy', value)}
       />
 
       <PrivacyRadioGroup
-        label="Who can send you friend requests?"
+        label="Friend requests"
+        description="Who can send you a friend request."
         name="friend-request-privacy"
         options={FRIEND_REQUEST_PRIVACY_OPTIONS}
         currentValue={currentFriendRequestPrivacy}
+        defaultValue={DEFAULTS.friendRequestPrivacy}
         saving={saving}
         onChange={(value) => handlePrivacyUpdate('friendRequestPrivacy', value)}
       />
 
       <PrivacyRadioGroup
-        label="Who can see your full profile?"
+        label="Profile"
+        description="Who can see your full profile, such as your bio and banner. Anyone can always see your name, username and avatar."
         name="profile-privacy"
         options={PROFILE_PRIVACY_OPTIONS}
         currentValue={currentProfilePrivacy}
+        defaultValue={DEFAULTS.profilePrivacy}
         saving={saving}
         onChange={(value) => handlePrivacyUpdate('profilePrivacy', value)}
       />
 
-      {feedback && (
-        <output
-          className={`block text-sm ${
-            feedback.type === 'success' ? 'text-success' : 'text-error'
-          }`}
-        >
-          {feedback.message}
-        </output>
-      )}
-
-      {/* Blocked Users */}
-      <div className="space-y-3">
-        <span className="block text-sm font-medium text-text">
-          Blocked Users
-        </span>
+      <SettingsGroup
+        title="Blocked users"
+        description="People you block can't send you direct messages, and blocking someone removes them from your friends."
+      >
+        {unblockError && (
+          <p role="alert" className="text-xs text-error">
+            {unblockError}
+          </p>
+        )}
         {blockedUsers.length === 0 ? (
           <p className="text-xs text-text-subtle">
-            You haven't blocked anyone.
+            You haven't blocked anyone. To block someone, right-click their name
+            and choose Block.
           </p>
         ) : (
-          <div className="space-y-1">
-            {blockedUsers.map((blocked) => (
-              <div
-                key={blocked.id}
-                className="flex items-center justify-between rounded-md border border-border px-3 py-2"
-              >
-                <div className="flex items-center gap-2 min-w-0">
-                  <div className="size-7 rounded-full bg-bg-tertiary flex items-center justify-center text-xs font-semibold text-text-primary shrink-0">
-                    {(blocked.displayName ||
-                      blocked.username ||
-                      '?')[0]?.toUpperCase()}
-                  </div>
-                  <div className="min-w-0">
-                    <div className="text-sm font-medium text-text truncate">
-                      {blocked.displayName || blocked.username}
-                    </div>
-                    <div className="text-xs text-text-subtle truncate">
-                      @{blocked.username}
-                    </div>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  className="shrink-0 rounded px-2 py-1 text-xs font-medium text-red-400 hover:bg-red-400/10 transition-colors disabled:opacity-50"
-                  disabled={unblocking === blocked.id}
-                  onClick={() => handleUnblock(blocked.id)}
+          <ul className="divide-y divide-border rounded-md border border-border">
+            {blockedUsers.map((blocked) => {
+              const name = blocked.displayName || blocked.username;
+              return (
+                <li
+                  key={blocked.id}
+                  className="flex items-center justify-between gap-3 px-3 py-2"
                 >
-                  {unblocking === blocked.id ? 'Unblocking...' : 'Unblock'}
-                </button>
-              </div>
-            ))}
-          </div>
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <Avatar
+                      avatarUrl={blocked.avatarUrl}
+                      displayName={name}
+                      size="md"
+                    />
+                    <div className="min-w-0">
+                      <div className="truncate text-sm font-medium text-text">
+                        {name}
+                      </div>
+                      <div className="truncate text-xs text-text-subtle">
+                        @{blocked.username}
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className={`${buttonStyles.ghost} ${buttonStyles.small}`}
+                    disabled={unblocking === blocked.id}
+                    aria-label={`Unblock ${name}`}
+                    onClick={() => handleUnblock(blocked.id)}
+                  >
+                    {unblocking === blocked.id ? 'Unblocking…' : 'Unblock'}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
         )}
-      </div>
-    </div>
+      </SettingsGroup>
+    </SettingsPage>
   );
 }

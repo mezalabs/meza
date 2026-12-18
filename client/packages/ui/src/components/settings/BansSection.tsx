@@ -1,6 +1,14 @@
 import { listBans, unbanMember, useAuthStore } from '@meza/core';
 import { useEffect, useState } from 'react';
 import { resolveDisplayName } from '../../hooks/useDisplayName.ts';
+import { Avatar } from '../shared/Avatar.tsx';
+import {
+  buttonStyles,
+  Callout,
+  ConfirmDialog,
+  SettingsPage,
+} from './SettingsPrimitives.tsx';
+import { settingsErrorMessage } from './settingsErrors.ts';
 
 type Ban = Awaited<ReturnType<typeof listBans>>[number];
 
@@ -11,112 +19,126 @@ interface BansSectionProps {
 export function BansSection({ serverId }: BansSectionProps) {
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const [bans, setBans] = useState<Ban[]>([]);
-  const [isLoading, setIsLoading] = useState(false);
-  const [error, setError] = useState('');
-  const [unbanConfirmId, setUnbanConfirmId] = useState<string | null>(null);
-  const [isUnbanning, setIsUnbanning] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [unbanTarget, setUnbanTarget] = useState<Ban | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reloadKey retries the load.
   useEffect(() => {
     if (!isAuthenticated || !serverId) return;
+    let cancelled = false;
     setIsLoading(true);
-    setError('');
+    setLoadError(null);
     listBans(serverId)
       .then((result) => {
-        setBans(result);
+        if (!cancelled) setBans(result);
       })
-      .catch(() => {
-        setError('Failed to load bans');
+      .catch((err) => {
+        if (!cancelled) {
+          setLoadError(settingsErrorMessage(err, 'Couldn’t load bans.'));
+        }
       })
       .finally(() => {
-        setIsLoading(false);
+        if (!cancelled) setIsLoading(false);
       });
-  }, [serverId, isAuthenticated]);
+    return () => {
+      cancelled = true;
+    };
+  }, [serverId, isAuthenticated, reloadKey]);
 
-  async function handleUnban(userId: string) {
-    setIsUnbanning(true);
-    try {
-      await unbanMember(serverId, userId);
-      setBans((prev) => prev.filter((b) => b.userId !== userId));
-      setUnbanConfirmId(null);
-    } catch {
-      setError('Failed to unban member');
-    } finally {
-      setIsUnbanning(false);
-    }
-  }
+  const targetName = unbanTarget
+    ? resolveDisplayName(unbanTarget.userId, serverId)
+    : '';
 
   return (
-    <div>
-      <h2 className="mb-4 text-lg font-semibold text-text">Bans</h2>
-
-      {isLoading && <p className="text-sm text-text-muted">Loading bans...</p>}
-
-      {error && <p className="mb-3 text-xs text-error">{error}</p>}
-
-      {!isLoading && bans.length === 0 && (
-        <p className="text-sm text-text-muted">No bans.</p>
+    <SettingsPage
+      title="Bans"
+      description="People who can’t rejoin this server. Unbanning lets them join again with an invite; it doesn’t add them back."
+      wide
+    >
+      {isLoading ? (
+        <p className="text-sm text-text-muted">Loading bans…</p>
+      ) : loadError ? (
+        <Callout
+          tone="danger"
+          title="Bans couldn’t be loaded"
+          action={
+            <button
+              type="button"
+              className={`${buttonStyles.secondary} ${buttonStyles.small}`}
+              onClick={() => setReloadKey((k) => k + 1)}
+            >
+              Try again
+            </button>
+          }
+        >
+          {loadError}
+        </Callout>
+      ) : bans.length === 0 ? (
+        <p className="rounded-lg border border-dashed border-border px-4 py-8 text-center text-sm text-text-muted">
+          Nobody is banned. People you ban from the member list show up here.
+        </p>
+      ) : (
+        <ul className="flex flex-col gap-2">
+          {bans.map((ban) => {
+            const name = resolveDisplayName(ban.userId, serverId);
+            const date = ban.createdAt
+              ? new Date(Number(ban.createdAt.seconds) * 1000)
+              : null;
+            return (
+              <li
+                key={ban.userId}
+                className="flex items-center justify-between gap-3 rounded-lg border border-border bg-bg-surface p-3"
+              >
+                <div className="flex min-w-0 items-center gap-3">
+                  <Avatar displayName={name} size="lg" />
+                  <div className="flex min-w-0 flex-col gap-0.5">
+                    <span className="truncate text-sm font-medium text-text">
+                      {name}
+                    </span>
+                    {ban.reason && (
+                      <span className="text-xs text-text-muted">
+                        Reason: {ban.reason}
+                      </span>
+                    )}
+                    {date && (
+                      <span className="text-xs text-text-subtle">
+                        Banned {date.toLocaleDateString()}
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setUnbanTarget(ban)}
+                  className={`${buttonStyles.secondary} ${buttonStyles.small}`}
+                >
+                  Unban
+                </button>
+              </li>
+            );
+          })}
+        </ul>
       )}
 
-      <div className="flex flex-col gap-2">
-        {bans.map((ban) => {
-          const date = ban.createdAt
-            ? new Date(Number(ban.createdAt.seconds) * 1000)
-            : null;
-
-          return (
-            <div
-              key={ban.userId}
-              className="flex items-center justify-between rounded-lg border border-border bg-bg-surface p-3"
-            >
-              <div className="flex flex-col gap-0.5">
-                <span className="text-sm font-medium text-text">
-                  {resolveDisplayName(ban.userId)}
-                </span>
-                {ban.reason && (
-                  <span className="text-xs text-text-muted">
-                    Reason: {ban.reason}
-                  </span>
-                )}
-                {date && (
-                  <span className="text-xs text-text-subtle">
-                    Banned {date.toLocaleDateString()}
-                  </span>
-                )}
-              </div>
-              <div>
-                {unbanConfirmId === ban.userId ? (
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      disabled={isUnbanning}
-                      onClick={() => handleUnban(ban.userId)}
-                      className="rounded-md bg-error px-2 py-1 text-sm font-medium text-white hover:bg-error/80 disabled:opacity-50"
-                    >
-                      {isUnbanning ? 'Unbanning...' : 'Confirm'}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={isUnbanning}
-                      onClick={() => setUnbanConfirmId(null)}
-                      className="rounded-md px-2 py-1 text-sm text-text-muted hover:text-text"
-                    >
-                      Cancel
-                    </button>
-                  </div>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => setUnbanConfirmId(ban.userId)}
-                    className="rounded-md bg-bg-elevated px-3 py-1 text-sm text-text-muted hover:bg-bg-surface hover:text-text"
-                  >
-                    Unban
-                  </button>
-                )}
-              </div>
-            </div>
-          );
-        })}
-      </div>
-    </div>
+      <ConfirmDialog
+        open={unbanTarget !== null}
+        onOpenChange={(open) => {
+          if (!open) setUnbanTarget(null);
+        }}
+        title={`Unban ${targetName}?`}
+        description={`${targetName} will be able to join again with an invite.`}
+        errorFallback="Couldn’t unban. Try again."
+        confirmLabel="Unban"
+        tone="primary"
+        onConfirm={async () => {
+          if (!unbanTarget) return;
+          const { userId } = unbanTarget;
+          await unbanMember(serverId, userId);
+          setBans((prev) => prev.filter((b) => b.userId !== userId));
+        }}
+      />
+    </SettingsPage>
   );
 }

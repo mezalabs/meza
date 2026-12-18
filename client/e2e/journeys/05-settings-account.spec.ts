@@ -48,7 +48,7 @@ test('Journey 5: Settings & Account', async ({ browser }, testInfo) => {
 
     // Verify main sections exist
     await expect(
-      alicePage.getByRole('button', { name: 'Account & Profile' }),
+      alicePage.getByRole('button', { name: 'My Account' }),
     ).toBeVisible();
     await expect(
       alicePage.getByRole('button', { name: 'Appearance' }),
@@ -116,14 +116,19 @@ test('Journey 5: Settings & Account', async ({ browser }, testInfo) => {
     await expect(alicePage.getByRole('dialog')).not.toBeVisible();
     await expect(channelNav.getByText('delete-me').first()).toBeVisible();
 
-    // Open channel settings for delete-me, navigate to Danger Zone
+    // Open channel settings for delete-me, then its Delete Channel page
     await channelNav.getByText('delete-me').first().click({ button: 'right' });
     await alicePage.getByRole('menuitem', { name: 'Channel Settings' }).click();
-    await alicePage.getByRole('button', { name: 'Danger Zone' }).click();
-    await alicePage.getByRole('button', { name: 'Delete Channel' }).click();
+    await alicePage
+      .locator('nav[aria-label="Channel settings sections"]')
+      .getByRole('button', { name: 'Delete Channel' })
+      .click();
     // Confirm deletion by typing channel name
     await alicePage.locator('#confirm-delete').fill('delete-me');
-    await alicePage.getByRole('button', { name: 'Delete Channel' }).click();
+    await alicePage
+      .locator('form', { has: alicePage.locator('#confirm-delete') })
+      .getByRole('button', { name: 'Delete Channel' })
+      .click();
     await expect(channelNav.getByText('delete-me')).not.toBeVisible();
   });
 

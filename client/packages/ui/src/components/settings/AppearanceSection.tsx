@@ -2,113 +2,90 @@ import { updateProfile, useAuthStore } from '@meza/core';
 import { useState } from 'react';
 import { useTilingStore } from '../../stores/tiling.ts';
 import { EMOJI_BASE_SIZE_PX } from '../shared/emojiConstants.ts';
-import { Switch } from '../shared/Switch.tsx';
 import { TwemojiImg } from '../shared/TwemojiImg.tsx';
+import {
+  SettingsGroup,
+  SettingsPage,
+  SwitchRow,
+  useInstantSave,
+} from './SettingsPrimitives.tsx';
+import { settingsErrorMessage } from './settingsErrors.ts';
+
+const saveError = (err: unknown) =>
+  settingsErrorMessage(err, "Couldn't save this setting. Try again.");
 
 export function AppearanceSection() {
   const user = useAuthStore((s) => s.user);
-  const [emojiScale, setEmojiScale] = useState(user?.emojiScale ?? 1);
-  const [saving, setSaving] = useState(false);
-  const [feedback, setFeedback] = useState<{
-    type: 'success' | 'error';
-    message: string;
-  } | null>(null);
+  const instantSave = useInstantSave();
+  const savedScale = user?.emojiScale ?? 1;
+  // While dragging, the slider shows a draft; it saves once on release.
+  const [draftScale, setDraftScale] = useState<number | null>(null);
   const simpleMode = user?.simpleMode ?? false;
   const [simpleModeSaving, setSimpleModeSaving] = useState(false);
 
-  const isDirty = emojiScale !== (user?.emojiScale ?? 1);
-
-  async function handleSave() {
-    if (!isDirty || saving) return;
-    setSaving(true);
-    setFeedback(null);
-    try {
-      await updateProfile({ emojiScale });
-      setFeedback({ type: 'success', message: 'Appearance updated.' });
-    } catch (err) {
-      setFeedback({
-        type: 'error',
-        message: err instanceof Error ? err.message : 'Failed to save.',
-      });
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  async function handleSimpleModeToggle() {
-    if (simpleModeSaving) return;
-    const newValue = !simpleMode;
-    setSimpleModeSaving(true);
-    try {
-      await updateProfile({ simpleMode: newValue });
-      if (newValue) {
-        useTilingStore.getState().resetLayout();
-      }
-      setFeedback({
-        type: 'success',
-        message: newValue ? 'Simple mode enabled.' : 'Simple mode disabled.',
-      });
-    } catch (err) {
-      setFeedback({
-        type: 'error',
-        message: err instanceof Error ? err.message : 'Failed to save.',
-      });
-    } finally {
-      setSimpleModeSaving(false);
-    }
-  }
-
   if (!user) return null;
+
+  const emojiScale = draftScale ?? savedScale;
+
+  async function commitEmojiScale() {
+    if (draftScale === null) return;
+    const value = draftScale;
+    if (value === savedScale) {
+      setDraftScale(null);
+      return;
+    }
+    await instantSave(() => updateProfile({ emojiScale: value }), saveError);
+    // Saved: the store now holds it. Failed: back to the saved size.
+    setDraftScale(null);
+  }
+
+  async function handleSimpleModeToggle(next: boolean) {
+    if (simpleModeSaving) return;
+    setSimpleModeSaving(true);
+    const ok = await instantSave(
+      () => updateProfile({ simpleMode: next }),
+      saveError,
+    );
+    if (ok && next) useTilingStore.getState().resetLayout();
+    setSimpleModeSaving(false);
+  }
 
   const previewSize = EMOJI_BASE_SIZE_PX * emojiScale;
 
   return (
-    <div className="max-w-md space-y-6">
-      <h2 className="text-xs font-semibold uppercase tracking-wider text-text-subtle">
-        Appearance
-      </h2>
+    <SettingsPage
+      title="Appearance"
+      description="Changes save as soon as you make them."
+    >
+      <SettingsGroup title="Layout">
+        <SwitchRow
+          id="settings-simple-mode"
+          label="Simple layout"
+          description="Show one conversation at a time, without split panes. Turning this on closes any panes you've split."
+          checked={simpleMode}
+          disabled={simpleModeSaving}
+          onChange={handleSimpleModeToggle}
+        />
+      </SettingsGroup>
 
-      {/* Layout mode */}
-      <div className="space-y-3">
-        <label
-          htmlFor="settings-simple-mode"
-          className="block text-sm font-medium text-text"
-        >
-          Layout Mode
-        </label>
-        <div className="flex items-center gap-3">
-          <Switch
-            id="settings-simple-mode"
-            checked={simpleMode}
-            onChange={handleSimpleModeToggle}
-            disabled={simpleModeSaving}
-          />
-          <span className="text-sm text-text-muted">
-            Simple — single pane, no splitting
-          </span>
-        </div>
-      </div>
-
-      {/* Emoji size */}
-      <div className="space-y-3">
-        <label
-          htmlFor="settings-emoji-scale"
-          className="block text-sm font-medium text-text"
-        >
-          Emoji Size
-        </label>
+      <SettingsGroup
+        title="Emoji size"
+        description="How large emojis appear in messages."
+      >
         <div className="flex items-center gap-4">
           <input
             id="settings-emoji-scale"
             type="range"
+            aria-label="Emoji size"
+            aria-valuetext={`${emojiScale.toFixed(1)} times`}
             min={0.5}
             max={5}
             step={0.5}
             value={emojiScale}
-            onChange={(e) => {
-              setEmojiScale(Number(e.target.value));
-              setFeedback(null);
-            }}
+            onChange={(e) => setDraftScale(Number(e.target.value))}
+            onPointerUp={commitEmojiScale}
+            onKeyUp={commitEmojiScale}
+            onBlur={commitEmojiScale}
             className="flex-1 accent-accent"
           />
           <span className="w-12 text-right text-sm tabular-nums text-text-muted">
@@ -123,29 +100,7 @@ export function AppearanceSection() {
             Preview ({Math.round(previewSize)}px)
           </span>
         </div>
-      </div>
-
-      {/* Actions */}
-      <div className="flex items-center gap-3">
-        <button
-          type="button"
-          className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-black transition-colors hover:bg-accent/90 disabled:opacity-50"
-          disabled={!isDirty || saving}
-          onClick={handleSave}
-        >
-          {saving ? 'Saving…' : 'Save Changes'}
-        </button>
-
-        {feedback && (
-          <output
-            className={`text-sm ${
-              feedback.type === 'success' ? 'text-success' : 'text-error'
-            }`}
-          >
-            {feedback.message}
-          </output>
-        )}
-      </div>
-    </div>
+      </SettingsGroup>
+    </SettingsPage>
   );
 }

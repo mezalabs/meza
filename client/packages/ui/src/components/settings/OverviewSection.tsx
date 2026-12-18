@@ -4,9 +4,22 @@ import {
   updateServer,
   useServerStore,
 } from '@meza/core';
-import { useCallback, useState } from 'react';
+import { useState } from 'react';
 import { useImageCropUpload } from '../../hooks/useImageCropUpload.ts';
+import { ACCEPTED_IMAGE_TYPES } from '../../utils/image-utils.ts';
 import { ImageCropper } from '../shared/ImageCropper.tsx';
+import {
+  buttonStyles,
+  CharCounter,
+  ConfirmDialog,
+  SettingsGroup,
+  SettingsPage,
+  useUnsavedChanges,
+} from './SettingsPrimitives.tsx';
+import { settingsErrorMessage } from './settingsErrors.ts';
+
+const NAME_MAX = 100;
+const IMAGE_TYPES = [...ACCEPTED_IMAGE_TYPES].join(',');
 
 interface OverviewSectionProps {
   serverId: string;
@@ -17,15 +30,25 @@ export function OverviewSection({ serverId }: OverviewSectionProps) {
   const [name, setName] = useState(server?.name ?? '');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [imageError, setImageError] = useState<string | null>(null);
+  const [removing, setRemoving] = useState<'icon' | 'banner' | null>(null);
 
-  const isDirty = name.trim() !== (server?.name ?? '');
+  const trimmed = name.trim();
+  const isDirty = trimmed !== (server?.name ?? '');
 
   const iconUpload = useImageCropUpload({
     purpose: UploadPurpose.SERVER_ICON,
     aspectRatio: 1,
     cropShape: 'rect',
     onUploadComplete: async (url) => {
-      await updateServer(serverId, { iconUrl: url });
+      setImageError(null);
+      try {
+        await updateServer(serverId, { iconUrl: url });
+      } catch (err) {
+        setImageError(
+          settingsErrorMessage(err, 'Couldn’t update the icon. Try again.'),
+        );
+      }
     },
   });
 
@@ -34,27 +57,43 @@ export function OverviewSection({ serverId }: OverviewSectionProps) {
     aspectRatio: 16 / 9,
     cropShape: 'rect',
     onUploadComplete: async (url) => {
-      await updateServer(serverId, { bannerUrl: url });
+      setImageError(null);
+      try {
+        await updateServer(serverId, { bannerUrl: url });
+      } catch (err) {
+        setImageError(
+          settingsErrorMessage(err, 'Couldn’t update the banner. Try again.'),
+        );
+      }
     },
   });
 
-  const handleSave = useCallback(async () => {
-    if (saving || !isDirty) return;
+  async function handleSave() {
+    if (saving || !isDirty || !trimmed) return;
     setSaving(true);
     setError(null);
     try {
-      await updateServer(serverId, { name: name.trim() });
+      await updateServer(serverId, { name: trimmed });
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to save');
+      setError(
+        settingsErrorMessage(err, 'Couldn’t save the server name. Try again.'),
+      );
     } finally {
       setSaving(false);
     }
-  }, [saving, isDirty, serverId, name]);
+  }
 
-  const handleDiscard = useCallback(() => {
-    setName(server?.name ?? '');
-    setError(null);
-  }, [server?.name]);
+  useUnsavedChanges({
+    dirty: isDirty,
+    saving,
+    canSave: trimmed.length > 0,
+    error,
+    onSave: handleSave,
+    onReset: () => {
+      setName(server?.name ?? '');
+      setError(null);
+    },
+  });
 
   if (!server) return null;
 
@@ -62,74 +101,41 @@ export function OverviewSection({ serverId }: OverviewSectionProps) {
   const bannerSrc = server.bannerUrl
     ? resolveIconUrl(server.bannerUrl)
     : undefined;
+  const uploadError = imageError || iconUpload.error || bannerUpload.error;
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h3 className="text-sm font-semibold uppercase tracking-wider text-text-subtle mb-4">
-          Server Overview
-        </h3>
-
-        {/* Server banner */}
-        <div className="mb-6 max-w-sm">
-          <button
-            type="button"
-            onClick={() => bannerUpload.openFileDialog()}
-            disabled={bannerUpload.state !== 'idle'}
-            className="group relative w-full overflow-hidden rounded-lg bg-bg-surface transition-colors hover:ring-2 hover:ring-accent"
-          >
-            {bannerSrc ? (
-              <img
-                src={bannerSrc}
-                alt="Server banner"
-                className="aspect-video w-full object-cover"
-              />
-            ) : (
-              <div className="flex aspect-video w-full items-center justify-center border-2 border-dashed border-border rounded-lg">
-                <span className="text-sm text-text-muted">Upload Banner</span>
-              </div>
-            )}
-            <div className="absolute inset-0 flex items-center justify-center bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity rounded-lg">
-              <span className="text-sm font-medium text-white">
-                {bannerSrc ? 'Change Banner' : 'Upload Banner'}
-              </span>
-            </div>
-            {bannerUpload.uploadProgress !== null && (
-              <div className="absolute inset-0 flex items-center justify-center bg-bg-base/80 rounded-lg">
-                <span className="text-sm text-text-muted">
-                  {bannerUpload.uploadProgress}%
-                </span>
-              </div>
-            )}
-          </button>
+    <SettingsPage
+      title="Overview"
+      description="Your server’s name and images, as members see them."
+    >
+      <SettingsGroup title="Server name">
+        <div className="space-y-1">
+          <label htmlFor="server-overview-name" className="sr-only">
+            Server Name
+          </label>
           <input
-            ref={bannerUpload.fileInputRef}
-            type="file"
-            accept="image/jpeg,image/png,image/gif,image/webp"
-            className="hidden"
-            onChange={bannerUpload.onFileChange}
+            id="server-overview-name"
+            type="text"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            maxLength={NAME_MAX}
+            aria-invalid={trimmed.length === 0}
+            className="w-full max-w-md rounded-md border border-border bg-bg-surface px-3 py-2 text-sm text-text focus:border-accent focus:outline-none"
           />
-          {bannerSrc && (
-            <button
-              type="button"
-              className="mt-2 text-xs text-text-muted hover:text-error transition-colors"
-              onClick={async () => {
-                await updateServer(serverId, { bannerUrl: '' });
-              }}
-            >
-              Remove banner
-            </button>
+          {trimmed.length === 0 ? (
+            <p className="text-xs text-error">The server needs a name.</p>
+          ) : (
+            <CharCounter length={trimmed.length} max={NAME_MAX} />
           )}
         </div>
+      </SettingsGroup>
 
-        {/* Server icon */}
-        <div className="flex items-center gap-4 mb-6">
-          <button
-            type="button"
-            onClick={() => iconUpload.openFileDialog()}
-            disabled={iconUpload.state !== 'idle'}
-            className="group relative flex h-20 w-20 flex-shrink-0 items-center justify-center overflow-hidden rounded-[10px] bg-bg-surface transition-colors hover:ring-2 hover:ring-accent"
-          >
+      <SettingsGroup
+        title="Icon"
+        description="Shown in the server list. Square images work best."
+      >
+        <div className="flex items-center gap-4">
+          <div className="relative flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-[10px] bg-bg-surface">
             {iconSrc ? (
               <img
                 src={iconSrc}
@@ -141,78 +147,124 @@ export function OverviewSection({ serverId }: OverviewSectionProps) {
                 {server.name.charAt(0).toUpperCase()}
               </span>
             )}
-            <div className="absolute inset-0 flex items-center justify-center bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity rounded-[10px]">
-              <span className="text-xs font-medium text-white">Change</span>
-            </div>
             {iconUpload.uploadProgress !== null && (
-              <div className="absolute inset-0 flex items-center justify-center bg-bg-base/80 rounded-[10px]">
+              <div className="absolute inset-0 flex items-center justify-center bg-bg-base/80">
                 <span className="text-xs text-text-muted">
                   {iconUpload.uploadProgress}%
                 </span>
               </div>
             )}
-          </button>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => iconUpload.openFileDialog()}
+              disabled={iconUpload.state !== 'idle'}
+              className={`${buttonStyles.secondary} ${buttonStyles.small}`}
+            >
+              {iconSrc ? 'Change Icon' : 'Upload Icon'}
+            </button>
+            {iconSrc && (
+              <button
+                type="button"
+                onClick={() => setRemoving('icon')}
+                className={`${buttonStyles.dangerGhost} ${buttonStyles.small}`}
+              >
+                Remove
+              </button>
+            )}
+          </div>
           <input
             ref={iconUpload.fileInputRef}
             type="file"
-            accept="image/jpeg,image/png,image/gif,image/webp"
+            accept={IMAGE_TYPES}
             className="hidden"
             onChange={iconUpload.onFileChange}
           />
-          <div className="text-sm text-text-muted">
-            Click the icon to upload a new image.
+        </div>
+      </SettingsGroup>
+
+      <SettingsGroup
+        title="Banner"
+        description="Shown at the top of the channel list. Wide (16:9) images work best."
+      >
+        <div className="max-w-sm space-y-2">
+          <div className="relative overflow-hidden rounded-lg bg-bg-surface">
+            {bannerSrc ? (
+              <img
+                src={bannerSrc}
+                alt="Server banner"
+                className="aspect-video w-full object-cover"
+              />
+            ) : (
+              <div className="flex aspect-video w-full items-center justify-center rounded-lg border-2 border-dashed border-border">
+                <span className="text-sm text-text-muted">No banner</span>
+              </div>
+            )}
+            {bannerUpload.uploadProgress !== null && (
+              <div className="absolute inset-0 flex items-center justify-center bg-bg-base/80">
+                <span className="text-sm text-text-muted">
+                  {bannerUpload.uploadProgress}%
+                </span>
+              </div>
+            )}
           </div>
-        </div>
-
-        {/* Server name */}
-        <div className="space-y-1">
-          <label
-            htmlFor="server-overview-name"
-            className="block text-sm font-medium text-text"
-          >
-            Server Name
-          </label>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => bannerUpload.openFileDialog()}
+              disabled={bannerUpload.state !== 'idle'}
+              className={`${buttonStyles.secondary} ${buttonStyles.small}`}
+            >
+              {bannerSrc ? 'Change Banner' : 'Upload Banner'}
+            </button>
+            {bannerSrc && (
+              <button
+                type="button"
+                onClick={() => setRemoving('banner')}
+                className={`${buttonStyles.dangerGhost} ${buttonStyles.small}`}
+              >
+                Remove
+              </button>
+            )}
+          </div>
           <input
-            id="server-overview-name"
-            type="text"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            maxLength={100}
-            className="w-full rounded-md border border-border bg-bg-surface px-3 py-2 text-sm text-text focus:border-accent focus:outline-none"
+            ref={bannerUpload.fileInputRef}
+            type="file"
+            accept={IMAGE_TYPES}
+            className="hidden"
+            onChange={bannerUpload.onFileChange}
           />
-          <p className="text-xs text-text-subtle">{name.trim().length}/100</p>
         </div>
-      </div>
+      </SettingsGroup>
 
-      {/* Errors */}
-      {(error || iconUpload.error || bannerUpload.error) && (
-        <p className="text-sm text-error">
-          {error || iconUpload.error || bannerUpload.error}
+      {uploadError && (
+        <p className="text-sm text-error" role="alert">
+          {uploadError}
         </p>
       )}
 
-      {/* Actions */}
-      {isDirty && (
-        <div className="flex items-center gap-3">
-          <button
-            type="button"
-            className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-black hover:bg-accent-hover disabled:opacity-50"
-            disabled={saving}
-            onClick={handleSave}
-          >
-            {saving ? 'Saving...' : 'Save Changes'}
-          </button>
-          <button
-            type="button"
-            className="rounded-md bg-bg-surface px-3 py-1.5 text-sm text-text-muted hover:text-text"
-            onClick={handleDiscard}
-          >
-            Discard
-          </button>
-        </div>
-      )}
+      <ConfirmDialog
+        open={removing !== null}
+        onOpenChange={(open) => {
+          if (!open) setRemoving(null);
+        }}
+        title={removing === 'icon' ? 'Remove server icon?' : 'Remove banner?'}
+        description={
+          removing === 'icon'
+            ? 'The server will show its first letter instead. You can upload a new icon at any time.'
+            : 'The channel list will show no banner. You can upload a new one at any time.'
+        }
+        errorFallback="Couldn’t remove it. Try again."
+        confirmLabel="Remove"
+        onConfirm={async () => {
+          await updateServer(
+            serverId,
+            removing === 'icon' ? { iconUrl: '' } : { bannerUrl: '' },
+          );
+        }}
+      />
 
-      {/* Cropper dialogs */}
       {iconUpload.cropperProps && (
         <ImageCropper
           {...iconUpload.cropperProps}
@@ -229,6 +281,6 @@ export function OverviewSection({ serverId }: OverviewSectionProps) {
           }}
         />
       )}
-    </div>
+    </SettingsPage>
   );
 }

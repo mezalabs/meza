@@ -124,7 +124,7 @@ test('Journey 2: Communication', async ({ browser }, testInfo) => {
     );
     await settingsNav.getByText('Emojis').click();
     await expect(
-      alicePage.getByRole('heading', { name: 'Custom Emojis' }),
+      alicePage.getByRole('heading', { name: 'Emojis' }),
     ).toBeVisible();
 
     const fileChooserPromise = alicePage.waitForEvent('filechooser');

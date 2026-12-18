@@ -9,7 +9,14 @@ import {
   useChannelStore,
 } from '@meza/core';
 import { useEffect, useMemo, useState } from 'react';
-import { Switch } from '../shared/Switch.tsx';
+import {
+  Callout,
+  SettingsGroup,
+  SettingsPage,
+  SwitchRow,
+  useUnsavedChanges,
+} from './SettingsPrimitives.tsx';
+import { settingsErrorMessage } from './settingsErrors.ts';
 
 interface SystemMessagesSectionProps {
   serverId: string;
@@ -88,6 +95,48 @@ const MOD_LOG_EVENTS: EventConfig[] = [
 
 const EMPTY_CHANNELS: never[] = [];
 
+/** The fields the save sends, normalized so drafts compare cleanly. */
+function normalize(c: Partial<ServerSystemMessageConfig>) {
+  return {
+    welcomeChannelId: c.welcomeChannelId ?? '',
+    modLogChannelId: c.modLogChannelId ?? '',
+    joinEnabled: c.joinEnabled !== false,
+    joinTemplate: c.joinTemplate ?? '',
+    leaveEnabled: c.leaveEnabled !== false,
+    leaveTemplate: c.leaveTemplate ?? '',
+    kickEnabled: c.kickEnabled !== false,
+    kickTemplate: c.kickTemplate ?? '',
+    banEnabled: c.banEnabled !== false,
+    banTemplate: c.banTemplate ?? '',
+    timeoutEnabled: c.timeoutEnabled !== false,
+    timeoutTemplate: c.timeoutTemplate ?? '',
+  };
+}
+
+function sameConfig(
+  a: Partial<ServerSystemMessageConfig>,
+  b: Partial<ServerSystemMessageConfig>,
+) {
+  const na = normalize(a);
+  const nb = normalize(b);
+  return (Object.keys(na) as (keyof typeof na)[]).every((k) => na[k] === nb[k]);
+}
+
+/** The server's reason a template was refused (InvalidArgument), if any. */
+function templateError(err: unknown): string | null {
+  const e = err as { name?: unknown; code?: unknown; rawMessage?: unknown };
+  if (
+    e?.name === 'ConnectError' &&
+    e.code === 3 &&
+    typeof e.rawMessage === 'string' &&
+    e.rawMessage
+  ) {
+    const m = e.rawMessage;
+    return `${m.charAt(0).toUpperCase()}${m.slice(1)}${/[.!?]$/.test(m) ? '' : '.'}`;
+  }
+  return null;
+}
+
 export function SystemMessagesSection({
   serverId,
 }: SystemMessagesSectionProps) {
@@ -96,82 +145,99 @@ export function SystemMessagesSection({
     (s) => s.byServer[serverId] ?? EMPTY_CHANNELS,
   );
 
+  const [saved, setSaved] = useState<Partial<ServerSystemMessageConfig>>({});
   const [config, setConfig] = useState<Partial<ServerSystemMessageConfig>>({});
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [success, setSuccess] = useState(false);
 
-  // Text channels for dropdowns
   const textChannels = useMemo(
     () => channels.filter((c) => !c.isPrivate && c.type === ChannelType.TEXT),
     [channels],
   );
-
-  function getTemplate(field: EventConfig['templateField']): string {
-    return config[field] ?? '';
-  }
-
-  const hasOverLimitTemplate = [...WELCOME_EVENTS, ...MOD_LOG_EVENTS].some(
-    (evt) => getTemplate(evt.templateField).length > TEMPLATE_MAX_LEN,
+  // With no channel picked, the server posts to the first default text
+  // channel (the ones Onboarding suggests), or nowhere if there is none.
+  const fallbackChannel = useMemo(
+    () => channels.find((c) => c.isDefault && c.type === ChannelType.TEXT),
+    [channels],
   );
 
-  // Fetch config + channels on mount
+  const hasOverLimitTemplate = [...WELCOME_EVENTS, ...MOD_LOG_EVENTS].some(
+    (evt) => (config[evt.templateField] ?? '').length > TEMPLATE_MAX_LEN,
+  );
+
   useEffect(() => {
     if (!isAuthenticated || !serverId) return;
     listChannels(serverId).catch(() => {});
     getSystemMessageConfig(serverId)
       .then((cfg) => {
-        if (cfg) setConfig(cfg);
+        if (cfg) {
+          setSaved(cfg);
+          setConfig(cfg);
+        }
       })
-      .catch(() => {})
+      .catch((err) =>
+        setLoadError(
+          settingsErrorMessage(err, 'Couldn’t load system messages.'),
+        ),
+      )
       .finally(() => setLoading(false));
   }, [serverId, isAuthenticated]);
 
   const handleSave = async () => {
     setSaving(true);
     setError(null);
-    setSuccess(false);
     try {
-      const result = await updateSystemMessageConfig(serverId, {
-        welcomeChannelId: config.welcomeChannelId ?? '',
-        modLogChannelId: config.modLogChannelId ?? '',
-        joinEnabled: config.joinEnabled,
-        joinTemplate: config.joinTemplate ?? '',
-        leaveEnabled: config.leaveEnabled,
-        leaveTemplate: config.leaveTemplate ?? '',
-        kickEnabled: config.kickEnabled,
-        kickTemplate: config.kickTemplate ?? '',
-        banEnabled: config.banEnabled,
-        banTemplate: config.banTemplate ?? '',
-        timeoutEnabled: config.timeoutEnabled,
-        timeoutTemplate: config.timeoutTemplate ?? '',
-      });
-      if (result) setConfig(result);
-      setSuccess(true);
-      setTimeout(() => setSuccess(false), 3000);
+      const n = normalize(config);
+      const result = await updateSystemMessageConfig(serverId, n);
+      const next = result ?? config;
+      setSaved(next);
+      setConfig(next);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to save settings');
+      setError(
+        templateError(err) ??
+          settingsErrorMessage(
+            err,
+            'Couldn’t save system messages. Try again.',
+          ),
+      );
     } finally {
       setSaving(false);
     }
   };
 
+  useUnsavedChanges({
+    dirty: !loading && !sameConfig(config, saved),
+    saving,
+    canSave: !hasOverLimitTemplate,
+    error,
+    onSave: handleSave,
+    onReset: () => {
+      setConfig(saved);
+      setError(null);
+    },
+  });
+
   if (loading) {
-    return <div className="text-sm text-text-muted">Loading...</div>;
+    return <p className="text-sm text-text-muted">Loading…</p>;
   }
 
-  return (
-    <div className="space-y-6">
-      <h2 className="text-lg font-semibold text-text">System Messages</h2>
-      <p className="text-sm text-text-muted">
-        Configure where system messages are posted and what text they display.
-      </p>
+  const defaultLabel = fallbackChannel
+    ? `Not set: uses #${fallbackChannel.name}, your first default channel`
+    : 'Not set: nothing is posted (no default channel)';
 
-      {/* Welcome Channel Card */}
+  return (
+    <SettingsPage
+      title="System Messages"
+      description="Automatic messages Meza posts when people join or leave, and when moderators act."
+    >
+      {loadError && <Callout tone="danger">{loadError}</Callout>}
+
       <ChannelCard
         title="Welcome Channel"
         description="Where join and leave messages appear."
+        defaultLabel={defaultLabel}
         channelId={config.welcomeChannelId}
         onChannelChange={(id) =>
           setConfig((prev) => ({ ...prev, welcomeChannelId: id || undefined }))
@@ -182,10 +248,10 @@ export function SystemMessagesSection({
         onConfigChange={setConfig}
       />
 
-      {/* Mod Log Channel Card */}
       <ChannelCard
         title="Mod Log Channel"
-        description="Where moderation actions are logged."
+        description="Where kicks, bans and timeouts are logged. New reports are announced here only when you pick a channel. Members who can read the channel can read the log, so a staff-only channel is usually best."
+        defaultLabel={defaultLabel}
         channelId={config.modLogChannelId}
         onChannelChange={(id) =>
           setConfig((prev) => ({ ...prev, modLogChannelId: id || undefined }))
@@ -195,29 +261,14 @@ export function SystemMessagesSection({
         config={config}
         onConfigChange={setConfig}
       />
-
-      {/* Error / Success */}
-      {error && <p className="text-xs text-error">{error}</p>}
-      {success && (
-        <p className="text-xs text-accent">Settings saved successfully</p>
-      )}
-
-      {/* Save */}
-      <button
-        type="button"
-        onClick={handleSave}
-        disabled={saving || hasOverLimitTemplate}
-        className="rounded-md bg-accent px-6 py-2 text-sm font-medium text-black hover:bg-accent-hover disabled:opacity-50"
-      >
-        {saving ? 'Saving...' : 'Save Changes'}
-      </button>
-    </div>
+    </SettingsPage>
   );
 }
 
 function ChannelCard({
   title,
   description,
+  defaultLabel,
   channelId,
   onChannelChange,
   textChannels,
@@ -227,6 +278,7 @@ function ChannelCard({
 }: {
   title: string;
   description: string;
+  defaultLabel: string;
   channelId: string | undefined;
   onChannelChange: (id: string) => void;
   textChannels: Channel[];
@@ -239,54 +291,51 @@ function ChannelCard({
   ) => void;
 }) {
   return (
-    <div className="rounded-lg border border-border p-4 space-y-4">
-      <div>
-        <h3 className="text-sm font-semibold text-text">{title}</h3>
-        <p className="text-xs text-text-muted">{description}</p>
-      </div>
+    <SettingsGroup title={title} description={description}>
+      <div className="space-y-4 rounded-lg border border-border p-4">
+        {/* Channel dropdown */}
+        <div>
+          <label
+            htmlFor={`sysmsg-channel-${title}`}
+            className="mb-1 block text-xs font-medium text-text-muted"
+          >
+            Channel
+          </label>
+          <select
+            id={`sysmsg-channel-${title}`}
+            value={channelId ?? ''}
+            onChange={(e) => onChannelChange(e.target.value)}
+            className="w-full rounded-md border border-border bg-bg-surface px-3 py-1.5 text-sm text-text focus:border-accent focus:outline-none"
+          >
+            <option value="">{defaultLabel}</option>
+            {textChannels.map((ch) => (
+              <option key={ch.id} value={ch.id}>
+                #{ch.name}
+              </option>
+            ))}
+          </select>
+        </div>
 
-      {/* Channel dropdown */}
-      <div>
-        <label
-          htmlFor={`sysmsg-channel-${title}`}
-          className="mb-1 block text-xs font-medium text-text-muted"
-        >
-          Channel
-        </label>
-        <select
-          id={`sysmsg-channel-${title}`}
-          value={channelId ?? ''}
-          onChange={(e) => onChannelChange(e.target.value)}
-          className="w-full rounded-md border border-border bg-bg-surface px-3 py-1.5 text-sm text-text focus:border-accent focus:outline-none"
-        >
-          <option value="">Default (first text channel)</option>
-          {textChannels.map((ch) => (
-            <option key={ch.id} value={ch.id}>
-              #{ch.name}
-            </option>
-          ))}
-        </select>
+        {/* Event toggles + templates */}
+        {events.map((evt) => (
+          <EventRow
+            key={evt.key}
+            event={evt}
+            enabled={config[evt.enabledField] !== false}
+            template={config[evt.templateField] ?? ''}
+            onEnabledChange={(v) =>
+              onConfigChange((prev) => ({ ...prev, [evt.enabledField]: v }))
+            }
+            onTemplateChange={(v) =>
+              onConfigChange((prev) => ({
+                ...prev,
+                [evt.templateField]: v || undefined,
+              }))
+            }
+          />
+        ))}
       </div>
-
-      {/* Event toggles + templates */}
-      {events.map((evt) => (
-        <EventRow
-          key={evt.key}
-          event={evt}
-          enabled={config[evt.enabledField] !== false}
-          template={config[evt.templateField] ?? ''}
-          onEnabledChange={(v) =>
-            onConfigChange((prev) => ({ ...prev, [evt.enabledField]: v }))
-          }
-          onTemplateChange={(v) =>
-            onConfigChange((prev) => ({
-              ...prev,
-              [evt.templateField]: v || undefined,
-            }))
-          }
-        />
-      ))}
-    </div>
+    </SettingsGroup>
   );
 }
 
@@ -307,22 +356,18 @@ function EventRow({
 
   return (
     <div className="space-y-1.5">
-      {/* Toggle */}
-      <div className="flex items-center justify-between">
-        <span className="text-sm text-text">{event.label}</span>
-        <Switch
-          checked={enabled}
-          onChange={onEnabledChange}
-          size="sm"
-          aria-label={event.label}
-        />
-      </div>
+      <SwitchRow
+        label={event.label}
+        checked={enabled}
+        onChange={onEnabledChange}
+      />
 
       {/* Template input */}
       {enabled && (
         <div>
           <input
             type="text"
+            aria-label={`${event.label} message`}
             value={template}
             onChange={(e) => onTemplateChange(e.target.value)}
             placeholder={event.placeholder}
