@@ -8,11 +8,6 @@ interface SwitchProps {
   disabled?: boolean;
   /** `md` for a settings row's own control, `sm` inside denser rows. */
   size?: 'sm' | 'md';
-  /**
-   * Set when the switch sits on a `bg-bg-surface` card, where the default
-   * off track would disappear into the card.
-   */
-  onSurface?: boolean;
   id?: string;
   'aria-label'?: string;
   'aria-labelledby'?: string;
@@ -37,14 +32,12 @@ export function Switch({
   onChange,
   disabled,
   size = 'md',
-  onSurface,
   id,
   'aria-label': ariaLabel,
   'aria-labelledby': ariaLabelledBy,
   'aria-describedby': ariaDescribedBy,
 }: SwitchProps) {
   const s = sizes[size];
-  const off = onSurface ? 'bg-bg-hover' : 'bg-bg-surface';
   return (
     <button
       id={id}
@@ -57,7 +50,7 @@ export function Switch({
       disabled={disabled}
       onClick={() => onChange(!checked)}
       className={`relative inline-flex ${s.track} shrink-0 cursor-pointer items-center rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-default disabled:opacity-50 ${
-        checked ? 'bg-accent' : off
+        checked ? 'bg-accent' : 'bg-bg-hover'
       }`}
     >
       <span
