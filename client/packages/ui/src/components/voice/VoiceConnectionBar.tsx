@@ -18,11 +18,12 @@ import { ScreenPickerDialog } from './ScreenPickerDialog.tsx';
 /**
  * The voice bar's frame, shared by desktop and mobile. Its insets put the
  * status tile over the footer's avatar and the buttons over the footer's
- * mic and settings buttons: 6px margin, then the footer's 1px border, 6px
- * padding and (left only) the profile button's 6px.
+ * mic and settings buttons: the footer's margin (6px, 12px on desktop to
+ * match the server rail's tiles), then its 1px border, 6px padding and
+ * (left only) the profile button's 6px.
  */
 const VOICE_BAR =
-  'flex flex-shrink-0 items-center gap-1 mx-1.5 pl-[13px] pr-[7px] h-bar max-md:h-bar-touch';
+  'flex flex-shrink-0 items-center gap-1 mx-1.5 md:mx-3 pl-[13px] pr-[7px] h-bar max-md:h-bar-touch';
 
 /** Icon button in the voice bar: a footer BAR_BUTTON on the sidebar's ground. */
 export const VOICE_BAR_BUTTON = `${BAR_BUTTON} text-text-muted hover:bg-bg-surface hover:text-text`;

@@ -66,7 +66,9 @@ function parseDragData(
   return null;
 }
 
-const SIDEBAR_MIN = 240;
+// Leaves the footer card 228px wide inside its 12px desktop margins (which
+// line it up with the server rail's tiles), so a short name doesn't truncate.
+const SIDEBAR_MIN = 252;
 const SIDEBAR_MAX = 420;
 const SIDEBAR_STORAGE_KEY = 'meza:sidebarWidth';
 function readStoredWidth(): number {
