@@ -42,7 +42,6 @@ import {
   ArrowRightIcon,
   BellSimpleIcon,
   BellSimpleSlashIcon,
-  EarSlashIcon,
   EnvelopeSimpleIcon,
   GearIcon,
   HashIcon,
@@ -100,6 +99,7 @@ import {
 } from '../notifications/state.ts';
 import { Avatar } from '../shared/Avatar.tsx';
 import { BAR_BUTTON, BAR_ICON_SIZE } from '../shared/barButton.ts';
+import { HeadphonesSlashIcon } from '../shared/HeadphonesSlashIcon.tsx';
 import { MezaIcon } from '../shared/MezaIcon.tsx';
 import { PresenceDot } from '../shared/PresenceDot.tsx';
 import { MobileVoiceBar } from '../voice/MobileVoiceBar.tsx';
@@ -1915,7 +1915,7 @@ function SidebarVoiceParticipant({
           )}
           {isDeafened ? (
             <RowIndicator
-              icon={EarSlashIcon}
+              icon={HeadphonesSlashIcon}
               label="Deafened"
               className="text-error"
             />

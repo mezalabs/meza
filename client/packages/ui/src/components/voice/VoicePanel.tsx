@@ -22,9 +22,9 @@ import {
 import {
   CaretDownIcon,
   CaretUpIcon,
-  EarIcon,
-  EarSlashIcon,
   EyeSlashIcon,
+  HeadphonesIcon,
+  IconContext,
   LockKey,
   MicrophoneIcon,
   MicrophoneSlashIcon,
@@ -37,7 +37,13 @@ import {
 } from '@phosphor-icons/react';
 import type { Participant } from 'livekit-client';
 import { RoomEvent, Track } from 'livekit-client';
-import { type CSSProperties, useEffect, useRef, useState } from 'react';
+import {
+  type CSSProperties,
+  type ReactNode,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import {
   resolveDisplayName,
   useDisplayName,
@@ -60,6 +66,7 @@ import { ChannelView } from '../chat/ChannelView.tsx';
 import { UserMenu } from '../chat/UserMenu.tsx';
 import { ProfilePopoverCard } from '../profile/ProfilePopoverCard.tsx';
 import { Avatar } from '../shared/Avatar.tsx';
+import { HeadphonesSlashIcon } from '../shared/HeadphonesSlashIcon.tsx';
 import { PresenceDot } from '../shared/PresenceDot.tsx';
 import { ScreenPickerDialog } from './ScreenPickerDialog.tsx';
 import { SoundboardPanel } from './SoundboardPanel.tsx';
@@ -123,22 +130,19 @@ export function VoicePanel({ channelId, paneId }: VoicePanelProps) {
       {error}
     </div>
   );
+  // Layout actions: a second pill beside the call controls, in their style
   const lobbyActions = chatId && (
-    <div className="flex shrink-0 items-center gap-0.5">
+    <ControlGroup>
       {canSplit && (
         <button
           type="button"
           // Split beside this pane, even when focus came by keyboard
           onClick={() => showChannelPane(chatId, paneId)}
-          className={ICON_BUTTON}
+          className={`${CONTROL_BUTTON} text-text-muted`}
           title="Open chat in split view"
           aria-label="Open chat in split view"
         >
-          <SquareSplitHorizontalIcon
-            size={16}
-            weight="regular"
-            aria-hidden="true"
-          />
+          <SquareSplitHorizontalIcon size={22} aria-hidden="true" />
         </button>
       )}
       <button
@@ -148,18 +152,18 @@ export function VoicePanel({ channelId, paneId }: VoicePanelProps) {
             .getState()
             .setVoiceLobbyCollapsed(!collapsed)
         }
-        className={ICON_BUTTON}
+        className={`${CONTROL_BUTTON} text-text-muted`}
         title={collapsed ? 'Show voice lobby' : 'Hide voice lobby'}
         aria-label={collapsed ? 'Show voice lobby' : 'Hide voice lobby'}
         aria-expanded={!collapsed}
       >
         {collapsed ? (
-          <CaretDownIcon size={16} weight="regular" aria-hidden="true" />
+          <CaretDownIcon size={22} aria-hidden="true" />
         ) : (
-          <CaretUpIcon size={16} weight="regular" aria-hidden="true" />
+          <CaretUpIcon size={22} aria-hidden="true" />
         )}
       </button>
-    </div>
+    </ControlGroup>
   );
 
   return (
@@ -181,7 +185,11 @@ export function VoicePanel({ channelId, paneId }: VoicePanelProps) {
                 isConnectedElsewhere={isConnectedElsewhere}
               />
             )}
-            {lobbyActions}
+            {/* The lobby's controls, shrunk here so they need no size prop */}
+            <div className="flex shrink-0 items-center gap-1.5 [&_button]:px-2.5 [&_button]:py-1.5 [&_svg]:size-4">
+              {isConnectedHere && <VoiceControls />}
+              {lobbyActions}
+            </div>
           </div>
           {errorBox}
         </div>
@@ -192,26 +200,20 @@ export function VoicePanel({ channelId, paneId }: VoicePanelProps) {
         <div
           className={`flex min-h-0 flex-col ${chatId ? 'max-h-[60%] [--share-max-h:28cqh]' : 'flex-1 [--share-max-h:45cqh]'}`}
         >
-          {/* Badge centred, lobby actions on the right, in one row */}
-          {(showBadge || lobbyActions) && (
-            <div className="grid shrink-0 grid-cols-[1fr_auto_1fr] items-center px-2 pt-2">
-              <span className="col-start-2">
-                {showBadge && (
-                  <span
-                    className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium ${
-                      isConnectedHere
-                        ? 'bg-success/20 text-success'
-                        : 'bg-warning/20 text-warning'
-                    }`}
-                  >
-                    {isConnectedHere && (
-                      <LockKey size={12} weight="fill" aria-hidden="true" />
-                    )}
-                    {isConnectedHere ? 'Encrypted' : 'Connecting...'}
-                  </span>
+          {showBadge && (
+            <div className="flex shrink-0 justify-center px-2 pt-2">
+              <span
+                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium ${
+                  isConnectedHere
+                    ? 'bg-success/20 text-success'
+                    : 'bg-warning/20 text-warning'
+                }`}
+              >
+                {isConnectedHere && (
+                  <LockKey size={12} weight="fill" aria-hidden="true" />
                 )}
+                {isConnectedHere ? 'Encrypted' : 'Connecting...'}
               </span>
-              <span className="justify-self-end">{lobbyActions}</span>
             </div>
           )}
           {/* safe center: top-aligned where unsupported (Safari < 17.6) */}
@@ -229,9 +231,10 @@ export function VoicePanel({ channelId, paneId }: VoicePanelProps) {
               />
             )}
           </div>
-          {isConnectedHere && (
-            <div className="flex shrink-0 justify-center px-4 pt-1 pb-4">
-              <VoiceControls />
+          {(isConnectedHere || lobbyActions) && (
+            <div className="flex shrink-0 flex-wrap justify-center gap-2 px-4 pt-1 pb-4">
+              {isConnectedHere && <VoiceControls />}
+              {lobbyActions}
             </div>
           )}
         </div>
@@ -247,8 +250,19 @@ export function VoicePanel({ channelId, paneId }: VoicePanelProps) {
   );
 }
 
-const ICON_BUTTON =
-  'rounded-md p-1.5 text-text-subtle transition-colors hover:bg-bg-surface hover:text-text';
+const REGULAR_ICONS = { weight: 'regular' } as const;
+
+/** The call controls' pill: segments split by hairlines, regular icons. */
+function ControlGroup({ children }: { children: ReactNode }) {
+  return (
+    <IconContext.Provider value={REGULAR_ICONS}>
+      <div className="inline-flex items-center divide-x divide-border/50 overflow-hidden rounded-lg bg-bg-surface">
+        {children}
+      </div>
+    </IconContext.Provider>
+  );
+}
+const CONTROL_BUTTON = 'px-4 py-3 transition-colors hover:bg-bg-elevated';
 
 /** Most avatars the compact strip shows before summarising the rest. */
 const COMPACT_AVATAR_LIMIT = 6;
@@ -269,27 +283,23 @@ function CompactConnectedStrip({ serverId }: { serverId?: string }) {
   const hidden = participants.length - shown.length;
 
   return (
-    <>
-      <div className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden py-1 pl-0.5">
-        <span className="sr-only">{participants.length} in voice:</span>
-        {shown.map((p) => (
-          <CompactParticipant
-            key={p.identity}
-            participant={p}
-            isLocal={p.identity === localParticipant.identity}
-            localSpeaking={localSpeaking}
-            serverId={serverId}
-          />
-        ))}
-        {hidden > 0 && (
-          <span className="shrink-0 pl-0.5 text-xs text-text-muted">
-            +{hidden}
-          </span>
-        )}
-      </div>
-      {/* The lobby's controls, shrunk from here so they need no size prop */}
-      <VoiceControls className="shrink-0 [&_button]:px-2.5 [&_button]:py-1.5 [&_svg]:size-4" />
-    </>
+    <div className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden py-1 pl-0.5">
+      <span className="sr-only">{participants.length} in voice:</span>
+      {shown.map((p) => (
+        <CompactParticipant
+          key={p.identity}
+          participant={p}
+          isLocal={p.identity === localParticipant.identity}
+          localSpeaking={localSpeaking}
+          serverId={serverId}
+        />
+      ))}
+      {hidden > 0 && (
+        <span className="shrink-0 pl-0.5 text-xs text-text-muted">
+          +{hidden}
+        </span>
+      )}
+    </div>
   );
 }
 
@@ -602,7 +612,7 @@ function ParticipantRow({
           {/* Deafened indicator (implies muted, so hide mute icon) */}
           {isDeafened ? (
             <span title="Deafened">
-              <EarSlashIcon
+              <HeadphonesSlashIcon
                 size={14}
                 className="text-error"
                 aria-hidden="true"
@@ -679,17 +689,15 @@ function ParticipantRow({
   );
 }
 
-function VoiceControls({ className = '' }: { className?: string }) {
+function VoiceControls() {
   const canScreenShare = useVoiceStore((s) => s.canScreenShare);
   return (
-    <div
-      className={`inline-flex items-center rounded-lg bg-bg-surface overflow-hidden divide-x divide-border/50 ${className}`}
-    >
+    <ControlGroup>
       <MuteButton />
       <DeafenButton />
       <ScreenShareButton canScreenShare={canScreenShare} />
       <DisconnectButton />
-    </div>
+    </ControlGroup>
   );
 }
 
@@ -709,7 +717,7 @@ function MuteButton() {
           if (soundEnabled && enabledSounds[type]) soundManager.play(type);
         }
       }}
-      className={`px-4 py-3 transition-colors hover:bg-bg-elevated ${
+      className={`${CONTROL_BUTTON} ${
         isMicEnabled ? 'text-text-muted' : 'text-text'
       }`}
       title={isMicEnabled ? 'Mute' : 'Unmute'}
@@ -738,15 +746,15 @@ function DeafenButton() {
           if (soundEnabled && enabledSounds[type]) soundManager.play(type);
         }
       }}
-      className={`px-4 py-3 transition-colors hover:bg-bg-elevated ${
+      className={`${CONTROL_BUTTON} ${
         isDeafened ? 'text-error' : 'text-text-muted'
       }`}
       title={isDeafened ? 'Undeafen' : 'Deafen'}
     >
       {isDeafened ? (
-        <EarSlashIcon size={22} aria-hidden="true" />
+        <HeadphonesSlashIcon size={22} aria-hidden="true" />
       ) : (
-        <EarIcon size={22} aria-hidden="true" />
+        <HeadphonesIcon size={22} aria-hidden="true" />
       )}
     </button>
   );
@@ -812,7 +820,7 @@ function ScreenShareButton({ canScreenShare }: { canScreenShare: boolean }) {
       <button
         type="button"
         onClick={toggle}
-        className={`px-4 py-3 transition-colors hover:bg-bg-elevated ${
+        className={`${CONTROL_BUTTON} ${
           isSharing ? 'text-success' : 'text-text-muted'
         }`}
         title={shareTitle}
