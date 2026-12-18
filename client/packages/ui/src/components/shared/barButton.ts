@@ -7,3 +7,9 @@ export const BAR_BUTTON =
 
 /** Icon size for a BAR_BUTTON. */
 export const BAR_ICON_SIZE = 20;
+
+/**
+ * Composer text padding, shared by the editor and its loading placeholder:
+ * centres a 22px line in a bar (44px, 52px below md) inside the 1px border.
+ */
+export const COMPOSER_TEXT_PAD = 'px-3 py-2.5 max-md:py-3.5';

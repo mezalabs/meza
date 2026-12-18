@@ -45,7 +45,11 @@ import {
   planAttachments,
   skippedNotices,
 } from '../../utils/fileDrop.ts';
-import { BAR_BUTTON, BAR_ICON_SIZE } from '../shared/barButton.ts';
+import {
+  BAR_BUTTON,
+  BAR_ICON_SIZE,
+  COMPOSER_TEXT_PAD,
+} from '../shared/barButton.ts';
 import { stripMarkdown } from '../shared/stripMarkdown.ts';
 import { ChannelAutocomplete } from './ChannelAutocomplete.tsx';
 import type { AutocompleteState } from './composer/ComposerEditor.tsx';
@@ -884,14 +888,15 @@ export function MessageComposer({
           {/* biome-ignore lint/a11y/useKeyWithClickEvents: editor inside handles keyboard */}
           <div
             className="flex-1 overflow-y-auto"
-            // Two lines of text on mobile, ~5 on desktop, plus the editor's
-            // vertical padding (28px mobile, 20px desktop).
+            // Same text height as before the bar shrank (mobile 2 x 22px
+            // lines, desktop 114px), plus the editor's vertical padding
+            // (28px mobile, 20px desktop).
             style={{ maxHeight: isMobile ? '72px' : '134px' }}
             onClick={mobileEmojiOpen ? onMobileEmojiClose : undefined}
           >
             <Suspense
               fallback={
-                <div className="px-3 py-2.5 max-md:py-3.5 text-text-subtle">
+                <div className={`${COMPOSER_TEXT_PAD} text-text-subtle`}>
                   {placeholderText}
                 </div>
               }
@@ -900,6 +905,7 @@ export function MessageComposer({
                 <ComposerEditor
                   ref={editorRef}
                   channelId={channelId}
+                  padClassName={COMPOSER_TEXT_PAD}
                   onSend={handleEditorSend}
                   onCancel={handleCancel}
                   onTyping={handleTyping}
