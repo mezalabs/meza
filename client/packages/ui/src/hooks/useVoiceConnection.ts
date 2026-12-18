@@ -14,7 +14,10 @@ import {
   useVoiceStore,
 } from '@meza/core';
 import { isE2EESupported } from 'livekit-client';
-import { e2eeKeyProvider } from '../components/voice/PersistentVoiceConnection.tsx';
+import {
+  resetE2EEKeyProvider,
+  voiceKey,
+} from '../components/voice/PersistentVoiceConnection.tsx';
 import { useTilingStore } from '../stores/tiling.ts';
 
 function isWebRTCAvailable(): boolean {
@@ -88,13 +91,11 @@ export async function voiceConnect(channelId: string, channelName: string) {
     if (!channelKey) {
       throw new Error('Encryption key unavailable');
     }
-    const voiceKey = await deriveVoiceKey(channelKey, channelId);
+    const derivedKey = await deriveVoiceKey(channelKey, channelId);
 
     // Set key on provider BEFORE LiveKitRoom connects.
     // Defensive copy — never share the backing ArrayBuffer with the channel key cache.
-    await e2eeKeyProvider.setKey(
-      new Uint8Array(voiceKey).buffer as ArrayBuffer,
-    );
+    await voiceKey.set(new Uint8Array(derivedKey).buffer as ArrayBuffer);
 
     useVoiceStore
       .getState()
@@ -134,9 +135,9 @@ export function voiceDisconnect() {
           content.channelId === disconnectedChannelId,
       );
   }
+  // Before the store update, which unmounts the room's handlers and its ref.
+  resetE2EEKeyProvider();
   useVoiceStore.getState().disconnect();
-  // Clear E2EE key material from provider
-  e2eeKeyProvider.setKey(new ArrayBuffer(0));
   const { soundEnabled, enabledSounds } =
     useNotificationSettingsStore.getState();
   if (soundEnabled && enabledSounds['call-end']) {
