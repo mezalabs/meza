@@ -222,7 +222,7 @@ tasks:
       - bash scripts/gen.sh
 
   check:policy:
-    desc: "Check the repo's machine-checkable rules: dependency versions and ages, platform floors, generated code, tracked files (task check:policy -- --list)"
+    desc: "Check the repo's rules: dependency versions and ages, platform floors, generated code, tracked files (task check:policy -- --help)"
     cmds:
       - node scripts/policy/check.mjs {{.CLI_ARGS}}
 

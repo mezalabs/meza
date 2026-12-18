@@ -100,8 +100,31 @@ export async function runChecks(ctx, checks, { changed = null } = {}) {
   return results;
 }
 
+const HELP = `Usage: node scripts/policy/check.mjs [options]   (or: task check:policy -- [options])
+
+The repository's rules, as checks. The pre-push hook runs this script on every
+push (each check only when the push touches its files) and CI runs it with
+--strict, so a rule here never needs restating in prose. A failing check says
+what is wrong and how to fix it.
+
+Each check prints PASS, FAIL, NOT RUN (no verdict, e.g. offline) or SKIP (not
+affected by the change). Exit 1 on any FAIL, or on NOT RUN with --strict.
+
+Options:
+  --list            name every check and the rule it enforces
+  --only a,b        run only these checks
+  --skip a,b        run all but these
+  --changed FILE    newline-separated paths; checks none of them touch are skipped
+  --base REF        compare "added" and "removed" against REF
+                    (default: merge-base of HEAD and origin/main)
+  --strict          a check that could not run fails the run (CI)
+  --help            this text
+
+Tests: node --test scripts/policy/   (task test:policy)
+Checks live in scripts/policy/checks.mjs; change a rule there, with a test.`;
+
 function parseArgs(argv) {
-  const opts = { only: null, skip: [], changed: null, base: null, strict: false, list: false };
+  const opts = { only: null, skip: [], changed: null, base: null, strict: false, list: false, help: false };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     const val = () => {
@@ -115,13 +138,18 @@ function parseArgs(argv) {
     else if (a === '--base') opts.base = val();
     else if (a === '--strict') opts.strict = true;
     else if (a === '--list') opts.list = true;
-    else throw new Error(`unknown argument: ${a}`);
+    else if (a === '--help' || a === '-h') opts.help = true;
+    else throw new Error(`unknown argument: ${a} (see --help)`);
   }
   return opts;
 }
 
 async function main() {
   const opts = parseArgs(process.argv.slice(2));
+  if (opts.help) {
+    console.log(HELP);
+    return 0;
+  }
   const ids = new Set(CHECKS.map((c) => c.id));
   for (const id of [...(opts.only ?? []), ...opts.skip]) {
     if (!ids.has(id)) throw new Error(`unknown check: ${id} (known: ${[...ids].join(', ')})`);

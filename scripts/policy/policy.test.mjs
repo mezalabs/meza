@@ -4,8 +4,19 @@
 // temp dir) that passes, and against variants that each break one rule.
 
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import {
+  chmodSync,
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, describe, test } from 'node:test';
@@ -253,6 +264,70 @@ const editJson = (rel, fn) => {
 };
 
 // ─── The good fixture passes every check ────────────────────────────────────
+
+// ─── The suite never touches the repository it runs in ──────────────────────
+
+// Git exports GIT_DIR and GIT_INDEX_FILE to hooks, and the pre-push hook runs
+// this suite. Once, the fixtures' git commands followed those variables into
+// the real repository: `git init` there set core.bare = true in the shared
+// config, and commits, refs and identity config landed in it too. This runs
+// the whole suite again with the variables pointing at a decoy repository and
+// requires every byte of the decoy's .git to be unchanged.
+
+/** path → sha256 of every file under dir, read without git. */
+function snapshot(dir) {
+  const out = {};
+  const walk = (d) => {
+    for (const e of readdirSync(d, { withFileTypes: true })) {
+      const p = join(d, e.name);
+      if (e.isDirectory()) walk(p);
+      else out[p.slice(dir.length)] = createHash('sha256').update(readFileSync(p)).digest('hex');
+    }
+  };
+  walk(dir);
+  return out;
+}
+
+const IN_DECOY_RUN = process.env.POLICY_TEST_DECOY_CHILD === '1';
+
+describe('the suite leaves the repository it runs in alone', { skip: IN_DECOY_RUN && 'already inside the decoy run' }, () => {
+  for (const withWorkTree of [false, true]) {
+    test(`GIT_DIR and GIT_INDEX_FILE${withWorkTree ? ' and GIT_WORK_TREE' : ''} point at a decoy`, () => {
+      const decoy = mkdtempSync(join(tmpdir(), 'policy-decoy-'));
+      tmpRoots.push(decoy);
+      git(decoy, 'init', '-q');
+      write(decoy, { 'README.md': 'decoy\n' });
+      git(decoy, 'add', '-A');
+      git(decoy, 'commit', '-q', '-m', 'decoy');
+      git(decoy, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+      const gitDir = join(decoy, '.git');
+      assert.equal(git(decoy, 'config', '--bool', 'core.bare').trim(), 'false');
+      const before = snapshot(gitDir);
+      assert.ok(before['/index'] && before['/config'], 'decoy has an index and a config');
+
+      // NODE_TEST_CONTEXT would make the child report to this runner over its
+      // internal protocol instead of printing TAP.
+      const { NODE_TEST_CONTEXT: _, ...outer } = gitFreeEnv();
+      const env = {
+        ...outer,
+        POLICY_TEST_DECOY_CHILD: '1',
+        GIT_DIR: gitDir,
+        GIT_INDEX_FILE: join(gitDir, 'index'),
+        ...(withWorkTree ? { GIT_WORK_TREE: decoy } : {}),
+      };
+      const r = spawnSync(process.execPath, ['--test', '--test-reporter=tap', dirname(fileURLToPath(import.meta.url))], {
+        cwd: REPO,
+        env,
+        encoding: 'utf8',
+      });
+
+      assert.equal(readFileSync(join(gitDir, 'config'), 'utf8').match(/bare = (\w+)/)?.[1], 'false', 'core.bare changed');
+      assert.deepEqual(snapshot(gitDir), before, "the decoy's .git changed (config, refs, index or objects)");
+      assert.equal(r.status, 0, `the suite failed under a decoy GIT_DIR:\n${r.stdout}\n${r.stderr}`);
+      assert.match(r.stdout, /# pass [1-9]/, 'the child run ran tests');
+    });
+  }
+});
 
 test('the good fixture passes every check', async () => {
   const root = fixture();
@@ -655,4 +730,14 @@ test('prerelease and pseudo-version detection', () => {
   assert.equal(isGoPseudoVersion('v0.0.0-20261116191925-e77a43154acb'), true);
   assert.equal(isGoPseudoVersion('v1.2.4-0.20261116191925-e77a43154acb'), true);
   assert.equal(isGoPseudoVersion('v1.3.0-rc.1'), false);
+});
+
+test('--help explains how to run the checks; an unknown flag points to it', () => {
+  const cli = join(dirname(fileURLToPath(import.meta.url)), 'check.mjs');
+  const help = spawnSync(process.execPath, [cli, '--help'], { cwd: REPO, env: gitFreeEnv(), encoding: 'utf8' });
+  assert.equal(help.status, 0);
+  for (const want of [/pre-push hook/, /--list/, /--strict/, /task check:policy/]) assert.match(help.stdout, want);
+  const bad = spawnSync(process.execPath, [cli, '--bogus'], { cwd: REPO, env: gitFreeEnv(), encoding: 'utf8' });
+  assert.equal(bad.status, 2);
+  assert.match(bad.stderr, /unknown argument: --bogus \(see --help\)/);
 });
