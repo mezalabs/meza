@@ -65,7 +65,9 @@ for (const mode of ['current', 'replacement', 'unverifiable'] as const)
       await settings(peer).waitFor();
     }
     await settings(page).click();
-    await page.getByRole('button', { name: 'Security', exact: true }).click();
+    await page
+      .getByRole('button', { name: 'Password & Recovery', exact: true })
+      .click();
     const change = page.getByRole('button', {
       name: 'Change Password',
       exact: true,
@@ -83,7 +85,7 @@ for (const mode of ['current', 'replacement', 'unverifiable'] as const)
     page.on('dialog', async (d) => {
       guidance =
         d.message() ===
-        'The password change succeeded. To get a recovery phrase, sign in to the original account with the new password, then choose Security → Regenerate Recovery Phrase. The old phrase no longer works.';
+        'The password change succeeded. To get a recovery phrase, sign in to the original account with the new password, then choose Settings → Password & Recovery → Get New Recovery Phrase. The old phrase no longer works.';
       await d.dismiss();
     });
     await change.click();

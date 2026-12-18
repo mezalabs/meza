@@ -7,6 +7,7 @@ import {
 } from '@meza/core';
 import { useEffect, useState } from 'react';
 import { openSpacePane } from '../../stores/tiling.ts';
+import { SettingsPage } from '../settings/SettingsPrimitives.tsx';
 
 /**
  * Turn a channel's Space on or off. Enabling captures files posted from
@@ -42,11 +43,10 @@ export function SpaceSettingsSection({ channelId }: { channelId: string }) {
   }
 
   return (
-    <div className="max-w-lg space-y-6">
-      <h2 className="text-xs font-semibold uppercase tracking-wider text-text-subtle">
-        Space
-      </h2>
-
+    <SettingsPage
+      title="Space"
+      description="A shared file library for this channel: files posted here can be kept and sorted into folders."
+    >
       <div className="rounded-lg border border-border p-4">
         <div className="flex items-start gap-3">
           <div className="flex-1">
@@ -138,8 +138,12 @@ export function SpaceSettingsSection({ channelId }: { channelId: string }) {
           </button>
         )}
 
-        {error && <p className="mt-3 text-xs text-error">{error}</p>}
+        {error && (
+          <p className="mt-3 text-xs text-error" role="alert">
+            {error}
+          </p>
+        )}
       </div>
-    </div>
+    </SettingsPage>
   );
 }

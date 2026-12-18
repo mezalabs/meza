@@ -83,7 +83,15 @@ async function provisionChannelKey(
   await storeKeyEnvelopes(channelId, version, envelopes);
 }
 
-function mapChatError(err: unknown): string {
+/**
+ * Readable text for a failed chat call. AlreadyExists means different things
+ * per call (a taken name, an existing membership, an existing ban), so
+ * callers whose conflict isn't a name pass their own text.
+ */
+function mapChatError(
+  err: unknown,
+  alreadyExists = 'That name is already taken. Try another one.',
+): string {
   if (err instanceof ConnectError) {
     switch (err.code) {
       case Code.PermissionDenied:
@@ -93,7 +101,7 @@ function mapChatError(err: unknown): string {
       case Code.InvalidArgument:
         return 'Invalid input. Please check your request.';
       case Code.AlreadyExists:
-        return 'You are already a member of this server';
+        return alreadyExists;
       case Code.ResourceExhausted:
         return 'Limit reached. Please try again later.';
       case Code.Unauthenticated:
@@ -266,6 +274,15 @@ export async function revokeInvite(code: string) {
   }
 }
 
+export async function listInvites(serverId: string) {
+  try {
+    const res = await chatClient.listInvites({ serverId });
+    return res.invites;
+  } catch (err) {
+    throw new Error(mapChatError(err), { cause: err });
+  }
+}
+
 export async function joinServer(inviteCode: string) {
   try {
     const res = await chatClient.joinServer({ inviteCode });
@@ -298,7 +315,10 @@ export async function joinServer(inviteCode: string) {
 
     return res.server;
   } catch (err) {
-    throw new Error(mapChatError(err), { cause: err });
+    throw new Error(
+      mapChatError(err, 'You are already a member of this server'),
+      { cause: err },
+    );
   }
 }
 
@@ -616,7 +636,9 @@ export async function banMember(
   try {
     await chatClient.banMember({ serverId, userId, reason });
   } catch (err) {
-    throw new Error(mapChatError(err), { cause: err });
+    throw new Error(mapChatError(err, 'This person is already banned.'), {
+      cause: err,
+    });
   }
 }
 
@@ -671,6 +693,7 @@ export async function createRole(
   name: string,
   permissions: bigint = 0n,
   color: number = 0,
+  isSelfAssignable = false,
 ) {
   const store = useRoleStore.getState();
   store.setError(null);
@@ -680,6 +703,7 @@ export async function createRole(
       name,
       permissions,
       color,
+      isSelfAssignable,
     });
     if (res.role) {
       store.addRole(res.role);

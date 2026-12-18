@@ -8,9 +8,17 @@ import {
   Permissions,
   useAuthStore,
   useMemberStore,
+  useServerStore,
 } from '@meza/core';
 import { CaretRightIcon, CheckIcon, XIcon } from '@phosphor-icons/react';
 import { useEffect, useMemo, useState } from 'react';
+import {
+  Callout,
+  inputClass,
+  SettingsNotice,
+  SettingsPage,
+} from './SettingsPrimitives.tsx';
+import { settingsErrorMessage } from './settingsErrors.ts';
 
 /** Order in which categories render. */
 const CATEGORY_ORDER: PermCategory[] = [
@@ -34,6 +42,7 @@ export function EffectivePermissionsViewer({
 }: EffectivePermissionsViewerProps) {
   const currentUserId = useAuthStore((s) => s.user?.id);
   const members = useMemberStore((s) => s.byServer[serverId]);
+  const ownerId = useServerStore((s) => s.servers[serverId]?.ownerId);
   const [selectedUserId, setSelectedUserId] = useState(initialUserId ?? '');
   const [memberSearch, setMemberSearch] = useState('');
   const [permissions, setPermissions] = useState<bigint | null>(null);
@@ -54,7 +63,7 @@ export function EffectivePermissionsViewer({
       .catch((err) => {
         if (!ignore) {
           setError(
-            err instanceof Error ? err.message : 'Failed to load permissions',
+            settingsErrorMessage(err, "Couldn't check permissions. Try again."),
           );
         }
       });
@@ -82,94 +91,107 @@ export function EffectivePermissionsViewer({
     return m ? m.nickname || m.userId.slice(0, 8) : selectedUserId.slice(0, 8);
   }, [selectedUserId, members]);
 
-  return (
-    <div className="max-w-lg space-y-4">
-      <h2 className="text-xs font-semibold uppercase tracking-wider text-text-subtle">
-        Effective Permissions
-      </h2>
+  const subject = selectedLabel ?? 'You';
+  const subjectId = selectedUserId || currentUserId;
+  let summary: string | null = null;
+  if (permissions !== null) {
+    if (subjectId && subjectId === ownerId) {
+      summary = `${subject === 'You' ? 'You own' : `${subject} owns`} this server, so ${subject === 'You' ? 'you have' : 'they have'} every permission here.`;
+    } else if ((permissions & Permissions.ADMINISTRATOR) !== 0n) {
+      summary = `${subject === 'You' ? 'You are' : `${subject} is`} an Administrator, so ${subject === 'You' ? 'you have' : 'they have'} every permission here, whatever this channel's settings say.`;
+    }
+  }
 
-      {/* Member picker */}
-      <div className="space-y-1.5">
-        <label
-          htmlFor="effective-member"
-          className="block text-sm font-medium text-text"
-        >
-          View as member
-        </label>
-        <div className="flex items-center gap-2">
-          <div className="relative flex-1">
-            <input
-              id="effective-member"
-              type="text"
-              value={memberSearch}
-              onChange={(e) => setMemberSearch(e.target.value)}
-              placeholder={selectedLabel ?? 'Yourself (default)'}
-              autoComplete="off"
-              className="w-full rounded-md border border-border bg-bg-surface px-3 py-2 text-sm text-text placeholder:text-text-subtle focus:border-accent focus:outline-none"
-            />
-            {memberSearch && (
-              <div className="absolute z-10 mt-1 max-h-48 w-full overflow-y-auto rounded-md border border-border bg-bg-surface shadow-lg">
-                {filteredMembers.length === 0 ? (
-                  <p className="px-3 py-2 text-xs text-text-muted">
-                    No members found
-                  </p>
-                ) : (
-                  filteredMembers.map((m) => (
-                    <button
-                      key={m.userId}
-                      type="button"
-                      className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-text hover:bg-bg-elevated"
-                      onClick={() => {
-                        setSelectedUserId(m.userId);
-                        setMemberSearch('');
-                      }}
-                    >
-                      <span className="truncate">
-                        {m.nickname || m.userId.slice(0, 8)}
-                      </span>
-                    </button>
-                  ))
-                )}
-              </div>
+  return (
+    <SettingsPage
+      title="Permission Checker"
+      description="See what someone can actually do in this channel once their roles, the category and this channel's settings are combined."
+    >
+      <div className="space-y-4">
+        {/* Member picker */}
+        <div className="space-y-1.5">
+          <label
+            htmlFor="effective-member"
+            className="block text-sm font-medium text-text"
+          >
+            View as member
+          </label>
+          <div className="flex items-center gap-2">
+            <div className="relative flex-1">
+              <input
+                id="effective-member"
+                type="text"
+                value={memberSearch}
+                onChange={(e) => setMemberSearch(e.target.value)}
+                placeholder={selectedLabel ?? 'Search members (showing you)'}
+                autoComplete="off"
+                className={inputClass}
+              />
+              {memberSearch && (
+                <div className="absolute z-10 mt-1 max-h-48 w-full overflow-y-auto rounded-md border border-border bg-bg-surface shadow-lg">
+                  {filteredMembers.length === 0 ? (
+                    <p className="px-3 py-2 text-xs text-text-muted">
+                      No members match.
+                    </p>
+                  ) : (
+                    filteredMembers.map((m) => (
+                      <button
+                        key={m.userId}
+                        type="button"
+                        className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-text hover:bg-bg-elevated"
+                        onClick={() => {
+                          setSelectedUserId(m.userId);
+                          setMemberSearch('');
+                        }}
+                      >
+                        <span className="truncate">
+                          {m.nickname || m.userId.slice(0, 8)}
+                        </span>
+                      </button>
+                    ))
+                  )}
+                </div>
+              )}
+            </div>
+            {selectedUserId && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedUserId('');
+                  setMemberSearch('');
+                }}
+                className="shrink-0 rounded-md px-2 py-2 text-xs text-text-muted hover:text-text"
+              >
+                Show mine
+              </button>
             )}
           </div>
-          {selectedUserId && (
-            <button
-              type="button"
-              onClick={() => {
-                setSelectedUserId('');
-                setMemberSearch('');
-              }}
-              className="shrink-0 rounded-md px-2 py-2 text-xs text-text-muted hover:text-text"
-            >
-              Reset
-            </button>
+          {selectedLabel && (
+            <p className="text-xs text-text-muted" aria-live="polite">
+              Showing permissions for{' '}
+              <strong className="text-text">{selectedLabel}</strong>
+            </p>
           )}
         </div>
-        {selectedLabel && (
-          <p className="text-xs text-text-muted">
-            Showing permissions for{' '}
-            <strong className="text-text">{selectedLabel}</strong>
-          </p>
+
+        {error ? (
+          <Callout tone="danger" title={error} />
+        ) : permissions === null ? (
+          <SettingsNotice>Checking permissions…</SettingsNotice>
+        ) : (
+          <div className="flex flex-col gap-1">
+            {summary && <Callout tone="info" title={summary} />}
+            {CATEGORY_ORDER.map((cat) => (
+              <PermissionCategoryView
+                key={cat}
+                category={cat}
+                resolved={permissions}
+              />
+            ))}
+          </div>
         )}
       </div>
-
-      {error ? (
-        <p className="text-sm text-error">{error}</p>
-      ) : permissions === null ? (
-        <p className="text-sm text-text-muted">Loading permissions...</p>
-      ) : (
-        <div className="flex flex-col gap-1">
-          {CATEGORY_ORDER.map((cat) => (
-            <PermissionCategoryView
-              key={cat}
-              category={cat}
-              resolved={permissions}
-            />
-          ))}
-        </div>
-      )}
-    </div>
+    </SettingsPage>
   );
 }
 
@@ -206,7 +228,7 @@ function PermissionCategoryView({
         />
         <span>{meta.label}</span>
         <span className="text-xs font-normal text-text-subtle">
-          {grantedCount}/{permKeys.length} granted
+          {grantedCount} of {permKeys.length} allowed
         </span>
       </summary>
       <div className="flex flex-col gap-0.5 px-3 pb-3">
@@ -232,7 +254,7 @@ function PermissionCategoryView({
                   size={20}
                   className="shrink-0 text-success"
                   role="img"
-                  aria-label="Granted"
+                  aria-label="Allowed"
                 />
               ) : (
                 <XIcon
@@ -240,7 +262,7 @@ function PermissionCategoryView({
                   size={20}
                   className="shrink-0 text-text-subtle"
                   role="img"
-                  aria-label="Denied"
+                  aria-label="Not allowed"
                 />
               )}
             </div>

@@ -16,6 +16,12 @@ import {
 import { EyeIcon, EyeSlashIcon } from '@phosphor-icons/react';
 import { useEffect, useRef, useState } from 'react';
 import { RecoveryPhraseDisplay } from '../shared/RecoveryPhraseDisplay.tsx';
+import {
+  buttonStyles,
+  Callout,
+  SettingsGroup,
+  SettingsPage,
+} from './SettingsPrimitives.tsx';
 
 type View = 'default' | 'change-password' | 'recovery-phrase';
 
@@ -37,11 +43,13 @@ function SessionSecurity() {
     return (
       <div className="max-w-md">
         {localWarning && (
-          <output>
-            Your new password is active, but this device could not update its
-            encryption data. Save the new phrase below, then sign in again with
-            your new password.
-          </output>
+          <div className="mb-4">
+            <Callout tone="warning" title="Sign in again after saving">
+              Your new password is active, but this device couldn’t update its
+              encryption data. Save the new phrase below, then sign in again
+              with your new password.
+            </Callout>
+          </div>
         )}
         <RecoveryPhraseDisplay
           phrase={recoveryPhrase}
@@ -78,45 +86,51 @@ function SessionSecurity() {
   }
 
   return (
-    <div className="max-w-md space-y-6">
-      <h2 className="text-xs font-semibold uppercase tracking-wider text-text-subtle">
-        Security
-      </h2>
+    <SettingsPage
+      title="Password & Recovery"
+      description={
+        <>
+          Your messages are end-to-end encrypted: only you and the people you
+          talk to can read them. Your password unlocks your encryption keys, and
+          your recovery phrase is the only other way in. Meza can’t reset either
+          of them for you.
+        </>
+      }
+    >
+      <SettingsGroup
+        title="Password"
+        description="Changing your password also gives you a new recovery phrase. Your old phrase stops working, so have a safe place ready for the new one."
+      >
+        <div>
+          <button
+            type="button"
+            className={buttonStyles.secondary}
+            onClick={() => setView('change-password')}
+          >
+            Change Password
+          </button>
+        </div>
+      </SettingsGroup>
 
-      {/* Change Password */}
-      <div className="space-y-1.5">
-        <span className="block text-sm font-medium text-text">Password</span>
-        <p className="text-xs text-text-muted">
-          Change your password and get a new recovery phrase.
-        </p>
-        <button
-          type="button"
-          className="rounded-md bg-bg-surface border border-border px-4 py-2 text-sm font-medium text-text transition-colors hover:bg-bg-tertiary"
-          onClick={() => setView('change-password')}
-        >
-          Change Password
-        </button>
-      </div>
-
-      {/* Regenerate Recovery Phrase */}
-      <div className="space-y-1.5">
-        <span className="block text-sm font-medium text-text">
-          Recovery Phrase
-        </span>
-        <p className="text-xs text-text-muted">
-          Generate a new 12-word recovery phrase. This replaces your current
-          phrase and is the only way to recover your account if you forget your
-          password.
-        </p>
-        <button
-          type="button"
-          className="rounded-md bg-bg-surface border border-border px-4 py-2 text-sm font-medium text-text transition-colors hover:bg-bg-tertiary"
-          onClick={() => setView('recovery-phrase')}
-        >
-          Regenerate Recovery Phrase
-        </button>
-      </div>
-    </div>
+      <SettingsGroup
+        title="Recovery phrase"
+        description="The 12 words you saved when you created your account. If you forget your password, they’re the only way back into your account and your encrypted messages."
+      >
+        <Callout tone="info">
+          Only get a new phrase if you lost yours or think someone else has seen
+          it. The 12 words you saved before will stop working.
+        </Callout>
+        <div>
+          <button
+            type="button"
+            className={buttonStyles.secondary}
+            onClick={() => setView('recovery-phrase')}
+          >
+            Get New Recovery Phrase
+          </button>
+        </div>
+      </SettingsGroup>
+    </SettingsPage>
   );
 }
 
@@ -242,7 +256,7 @@ function ChangePasswordForm({
         // The submitting form may no longer exist. Give this tab a non-secret
         // receipt without storing any phrase or changing the next login.
         window.alert(
-          'The password change succeeded. To get a recovery phrase, sign in to the original account with the new password, then choose Security → Regenerate Recovery Phrase. The old phrase no longer works.',
+          'The password change succeeded. To get a recovery phrase, sign in to the original account with the new password, then choose Settings → Password & Recovery → Get New Recovery Phrase. The old phrase no longer works.',
         );
         return;
       }
@@ -264,19 +278,11 @@ function ChangePasswordForm({
   }
 
   return (
-    <div className="max-w-md space-y-4">
-      <div className="flex items-center gap-2">
-        <button
-          type="button"
-          onClick={onBack}
-          className="text-xs text-text-muted hover:text-text transition-colors"
-        >
-          &larr; Back
-        </button>
-        <h2 className="text-xs font-semibold uppercase tracking-wider text-text-subtle">
-          Change Password
-        </h2>
-      </div>
+    <div className="max-w-md space-y-5">
+      <SubpageHeader onBack={onBack} title="Change Password">
+        You’ll get a new 12-word recovery phrase when this finishes. Your old
+        phrase stops working.
+      </SubpageHeader>
 
       <form onSubmit={handleSubmit} className="space-y-3">
         {/* Current password */}
@@ -294,7 +300,7 @@ function ChangePasswordForm({
             type="button"
             className="absolute right-2.5 top-1/2 -translate-y-1/2 text-text-muted hover:text-text"
             onClick={() => setShowCurrent(!showCurrent)}
-            tabIndex={-1}
+            aria-label={showCurrent ? 'Hide password' : 'Show password'}
           >
             {showCurrent ? <EyeSlashIcon size={16} /> : <EyeIcon size={16} />}
           </button>
@@ -315,7 +321,7 @@ function ChangePasswordForm({
             type="button"
             className="absolute right-2.5 top-1/2 -translate-y-1/2 text-text-muted hover:text-text"
             onClick={() => setShowNew(!showNew)}
-            tabIndex={-1}
+            aria-label={showNew ? 'Hide new password' : 'Show new password'}
           >
             {showNew ? <EyeSlashIcon size={16} /> : <EyeIcon size={16} />}
           </button>
@@ -345,7 +351,7 @@ function ChangePasswordForm({
           }
           className="w-full rounded-lg bg-accent px-5 py-3 text-sm font-medium text-black transition-colors hover:bg-accent-hover disabled:opacity-50"
         >
-          {submitting ? 'Changing...' : 'Change Password'}
+          {submitting ? 'Changing…' : 'Change Password'}
         </button>
       </form>
     </div>
@@ -433,24 +439,11 @@ function RegenerateRecoveryForm({
   }
 
   return (
-    <div className="max-w-md space-y-4">
-      <div className="flex items-center gap-2">
-        <button
-          type="button"
-          onClick={onBack}
-          className="text-xs text-text-muted hover:text-text transition-colors"
-        >
-          &larr; Back
-        </button>
-        <h2 className="text-xs font-semibold uppercase tracking-wider text-text-subtle">
-          Regenerate Recovery Phrase
-        </h2>
-      </div>
-
-      <p className="text-xs text-text-muted">
-        Enter your password to generate a new recovery phrase. Your current
-        phrase will stop working.
-      </p>
+    <div className="max-w-md space-y-5">
+      <SubpageHeader onBack={onBack} title="Get a New Recovery Phrase">
+        Enter your password to continue. The 12 words you saved before stop
+        working as soon as the new ones are shown.
+      </SubpageHeader>
 
       <form onSubmit={handleSubmit} className="space-y-3">
         <div className="relative">
@@ -467,7 +460,7 @@ function RegenerateRecoveryForm({
             type="button"
             className="absolute right-2.5 top-1/2 -translate-y-1/2 text-text-muted hover:text-text"
             onClick={() => setShowPassword(!showPassword)}
-            tabIndex={-1}
+            aria-label={showPassword ? 'Hide password' : 'Show password'}
           >
             {showPassword ? <EyeSlashIcon size={16} /> : <EyeIcon size={16} />}
           </button>
@@ -484,7 +477,7 @@ function RegenerateRecoveryForm({
           disabled={submitting || !password}
           className="w-full rounded-lg bg-accent px-5 py-3 text-sm font-medium text-black transition-colors hover:bg-accent-hover disabled:opacity-50"
         >
-          {submitting ? 'Generating...' : 'Generate New Recovery Phrase'}
+          {submitting ? 'Creating…' : 'Get New Recovery Phrase'}
         </button>
       </form>
     </div>
@@ -494,4 +487,33 @@ function RegenerateRecoveryForm({
 async function fetchSalt(identifier: string): Promise<Uint8Array> {
   const { getSalt } = await import('@meza/core');
   return getSalt(identifier);
+}
+
+/** Back link to the Password & Recovery page, then the sub-page's title. */
+function SubpageHeader({
+  onBack,
+  title,
+  children,
+}: {
+  onBack: () => void;
+  title: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <>
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          onClick={onBack}
+          className="text-sm text-text-muted hover:text-text transition-colors"
+        >
+          &larr; Password & Recovery
+        </button>
+      </div>
+      <div className="space-y-1">
+        <h2 className="text-lg font-semibold text-text">{title}</h2>
+        <p className="text-sm text-text-muted">{children}</p>
+      </div>
+    </>
+  );
 }

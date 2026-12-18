@@ -76,7 +76,9 @@ test('password change: writer and already-open peer can bootstrap on reload', as
   await peer.goto(origin);
   await settings(peer).waitFor();
   await settings(page).click();
-  await page.getByRole('button', { name: 'Security', exact: true }).click();
+  await page
+    .getByRole('button', { name: 'Password & Recovery', exact: true })
+    .click();
   const change = page.getByRole('button', {
     name: 'Change Password',
     exact: true,

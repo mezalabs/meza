@@ -1,10 +1,21 @@
 import { updateChannelGroup, useChannelGroupStore } from '@meza/core';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  CharCounter,
+  inputClass,
+  SettingsNotice,
+  SettingsPage,
+  useSettingsStatus,
+  useUnsavedChanges,
+} from './SettingsPrimitives.tsx';
+import { settingsErrorMessage } from './settingsErrors.ts';
 
 interface CategoryOverviewSectionProps {
   serverId: string;
   channelGroupId: string;
 }
+
+const NAME_MAX = 100;
 
 export function CategoryOverviewSection({
   serverId,
@@ -15,13 +26,11 @@ export function CategoryOverviewSection({
     () => groups?.find((g) => g.id === channelGroupId),
     [groups, channelGroupId],
   );
+  const status = useSettingsStatus();
 
   const [name, setName] = useState('');
   const [isSaving, setIsSaving] = useState(false);
-  const [feedback, setFeedback] = useState<{
-    type: 'success' | 'error';
-    message: string;
-  } | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const lastSyncedName = useRef<string | null>(null);
 
   // Sync the input from the store, but don't clobber unsaved local edits when
@@ -37,76 +46,73 @@ export function CategoryOverviewSection({
     }
   }, [group, name]);
 
-  if (!group) {
-    return <div className="text-sm text-text-muted">Category not found</div>;
-  }
-
   const trimmed = name.trim();
-  const nameValid = trimmed.length >= 1 && trimmed.length <= 100;
-  const isDirty = trimmed !== group.name;
+  const nameValid = trimmed.length >= 1 && trimmed.length <= NAME_MAX;
+  const isDirty = !!group && trimmed !== group.name;
 
   async function handleSave() {
     if (!nameValid || !isDirty) return;
     setIsSaving(true);
-    setFeedback(null);
+    setError(null);
     try {
       await updateChannelGroup(channelGroupId, { name: trimmed });
-      setFeedback({ type: 'success', message: 'Category updated' });
-    } catch {
-      setFeedback({ type: 'error', message: 'Failed to update category' });
+      status.saved();
+    } catch (err) {
+      setError(settingsErrorMessage(err, "Couldn't save the category."));
     } finally {
       setIsSaving(false);
     }
   }
 
-  return (
-    <div className="max-w-lg space-y-6">
-      <h2 className="text-xs font-semibold uppercase tracking-wider text-text-subtle">
-        Overview
-      </h2>
+  function reset() {
+    if (group) setName(group.name);
+    setError(null);
+  }
 
+  useUnsavedChanges({
+    dirty: isDirty,
+    saving: isSaving,
+    canSave: nameValid,
+    error,
+    onSave: () => void handleSave(),
+    onReset: reset,
+  });
+
+  if (!group) {
+    return <SettingsNotice>This category no longer exists.</SettingsNotice>;
+  }
+
+  return (
+    <SettingsPage
+      title="Overview"
+      description="Categories group channels in the sidebar. Channels in a category can follow its permissions."
+    >
       <div className="space-y-1.5">
         <label
           htmlFor="category-name"
           className="block text-sm font-medium text-text"
         >
-          Category Name
+          Category name
         </label>
         <input
           id="category-name"
           type="text"
           value={name}
           onChange={(e) => setName(e.target.value)}
-          maxLength={100}
-          className="w-full rounded-md border border-border bg-bg-surface px-3 py-2 text-sm text-text placeholder:text-text-subtle focus:border-accent focus:outline-none"
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') void handleSave();
+          }}
+          maxLength={NAME_MAX}
+          className={inputClass}
           placeholder="Category name"
+          aria-invalid={!nameValid}
         />
-        {!nameValid && name.length > 0 && (
-          <p className="text-xs text-error">
-            Category name must be 1–100 characters
-          </p>
+        {!nameValid ? (
+          <p className="text-xs text-error">A category needs a name.</p>
+        ) : (
+          <CharCounter length={name.length} max={NAME_MAX} />
         )}
       </div>
-
-      <div className="flex items-center gap-3">
-        <button
-          type="button"
-          disabled={!isDirty || !nameValid || isSaving}
-          onClick={handleSave}
-          className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-black transition-colors hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          {isSaving ? 'Saving...' : 'Save Changes'}
-        </button>
-        {feedback && (
-          <span
-            className={`text-sm ${
-              feedback.type === 'success' ? 'text-success' : 'text-error'
-            }`}
-          >
-            {feedback.message}
-          </span>
-        )}
-      </div>
-    </div>
+    </SettingsPage>
   );
 }

@@ -9,6 +9,7 @@ import {
 } from '@dnd-kit/core';
 import {
   SortableContext,
+  sortableKeyboardCoordinates,
   useSortable,
   verticalListSortingStrategy,
 } from '@dnd-kit/sortable';
@@ -30,9 +31,36 @@ import {
   useRoleStore,
   useServerStore,
 } from '@meza/core';
-import { CaretRightIcon, CheckIcon, MinusIcon } from '@phosphor-icons/react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  CaretRightIcon,
+  CheckIcon,
+  DotsSixVerticalIcon,
+  LockSimpleIcon,
+  MinusIcon,
+} from '@phosphor-icons/react';
+import {
+  type ReactNode,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { roleColorHex } from '../../utils/color.ts';
+import {
+  buttonStyles,
+  Callout,
+  ConfirmDialog,
+  SettingsPage,
+  SwitchRow,
+  useUnsavedChanges,
+} from './SettingsPrimitives.tsx';
+import { settingsErrorMessage } from './settingsErrors.ts';
+import {
+  hasElevatedPermissions,
+  selfAssignableToSend,
+  selfAssignBlockReason,
+} from './settingsRoles.ts';
 
 const EMPTY_ROLES: never[] = [];
 
@@ -55,6 +83,15 @@ function countPermissions(perms: bigint): number {
   return count;
 }
 
+interface Role {
+  id: string;
+  name: string;
+  color: number;
+  permissions: bigint;
+  position: number;
+  isSelfAssignable: boolean;
+}
+
 interface RolesSectionProps {
   serverId: string;
 }
@@ -68,6 +105,13 @@ export function RolesSection({ serverId }: RolesSectionProps) {
   const [showCreate, setShowCreate] = useState(false);
   const [expandedRoleId, setExpandedRoleId] = useState<string | null>(null);
   const [callerPermissions, setCallerPermissions] = useState<bigint>(0n);
+  // The open editor's unsaved state, so switching roles can ask first.
+  const [editorDirty, setEditorDirty] = useState(false);
+  const [pendingExpand, setPendingExpand] = useState<{
+    next: string | null;
+  } | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Role | null>(null);
+  const [reorderError, setReorderError] = useState('');
 
   // Drag snapshot: freeze role list during active drag to prevent gateway events
   // from corrupting dnd-kit state.
@@ -126,7 +170,9 @@ export function RolesSection({ serverId }: RolesSectionProps) {
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
-    useSensor(KeyboardSensor),
+    useSensor(KeyboardSensor, {
+      coordinateGetter: sortableKeyboardCoordinates,
+    }),
   );
 
   useEffect(() => {
@@ -142,10 +188,25 @@ export function RolesSection({ serverId }: RolesSectionProps) {
       .catch(() => {});
   }, [serverId, isAuthenticated]);
 
-  async function handleDeleteRole(roleId: string) {
-    await deleteRole(roleId);
-    useRoleStore.getState().removeRole(serverId, roleId);
-    setExpandedRoleId(null);
+  function applyExpand(next: string | null) {
+    setExpandedRoleId(next);
+    setEditorDirty(false);
+  }
+
+  function toggleRole(roleId: string) {
+    const next = expandedRoleId === roleId ? null : roleId;
+    if (editorDirty) {
+      setPendingExpand({ next });
+      return;
+    }
+    applyExpand(next);
+  }
+
+  async function confirmDelete() {
+    if (!deleteTarget) return;
+    await deleteRole(deleteTarget.id);
+    useRoleStore.getState().removeRole(serverId, deleteTarget.id);
+    if (expandedRoleId === deleteTarget.id) applyExpand(null);
   }
 
   function handleDragStart() {
@@ -174,24 +235,49 @@ export function RolesSection({ serverId }: RolesSectionProps) {
     // so reverse to get lowest-first.
     const roleIdsForApi = [...reordered].reverse();
 
-    useRoleStore.getState().reorderRoles(serverId, roleIdsForApi);
+    setReorderError('');
+    // The store reverts its optimistic order when the server refuses, without
+    // throwing, so compare the result with what was asked for.
+    void useRoleStore
+      .getState()
+      .reorderRoles(serverId, roleIdsForApi)
+      .then(() => {
+        const moved = new Set(reordered);
+        const now = (useRoleStore.getState().byServer[serverId] ?? [])
+          .filter((r) => moved.has(r.id))
+          .map((r) => r.id);
+        if (now.join() !== reordered.join()) {
+          setReorderError("Couldn't save the new order. Try again.");
+        }
+      });
   }
 
+  const rowProps = {
+    serverId,
+    callerPermissions,
+    isOwner,
+    onDirtyChange: setEditorDirty,
+    onRequestDelete: setDeleteTarget,
+  };
+
   return (
-    <div>
-      <div className="mb-4 flex items-center justify-between">
-        <h2 className="text-lg font-semibold text-text">Roles</h2>
+    <SettingsPage
+      title="Roles"
+      wide
+      description="Members get the permissions of every role they have. Roles higher in the list outrank the ones below: people who manage roles can only edit, reorder and assign roles below their own highest role. Drag the handle to reorder."
+      actions={
         <button
           type="button"
           onClick={() => setShowCreate(true)}
-          className="rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-black hover:bg-accent/80"
+          disabled={showCreate}
+          className={`${buttonStyles.primary} ${buttonStyles.small}`}
         >
           Create Role
         </button>
-      </div>
-
+      }
+    >
       {showCreate && (
-        <div className="mb-3 rounded-lg border border-border bg-bg-surface p-3">
+        <div className="rounded-lg border border-border bg-bg-surface p-4">
           <RoleForm
             serverId={serverId}
             callerPermissions={callerPermissions}
@@ -202,31 +288,32 @@ export function RolesSection({ serverId }: RolesSectionProps) {
         </div>
       )}
 
+      {reorderError && <Callout tone="danger" title={reorderError} />}
+
       {roles.length === 0 && !showCreate && (
-        <p className="text-sm text-text-muted">No roles configured.</p>
+        <p className="text-sm text-text-muted">No roles yet.</p>
       )}
 
-      <div className="flex flex-col gap-1.5">
-        {/* Non-draggable: roles above caller's position */}
+      <div className="flex flex-col gap-1">
         {aboveCallerRoles.map((role) => (
-          <RoleItem
+          <RoleRow
             key={role.id}
             role={role}
-            serverId={serverId}
             isEveryone={false}
             canEdit={false}
-            isExpanded={expandedRoleId === role.id}
+            isExpanded={false}
             onToggle={() => {}}
-            callerPermissions={callerPermissions}
-            isOwner={isOwner}
+            {...rowProps}
           />
         ))}
 
-        {/* Draggable roles below caller */}
         <DndContext
           sensors={sensors}
           collisionDetection={closestCenter}
           onDragStart={handleDragStart}
+          onDragCancel={() => {
+            isDraggingRef.current = false;
+          }}
           onDragEnd={handleDragEnd}
         >
           <SortableContext
@@ -234,17 +321,12 @@ export function RolesSection({ serverId }: RolesSectionProps) {
             strategy={verticalListSortingStrategy}
           >
             {draggableRoles.map((role) => (
-              <SortableRoleItem
+              <SortableRoleRow
                 key={role.id}
                 role={role}
-                serverId={serverId}
                 isExpanded={expandedRoleId === role.id}
-                onToggle={() =>
-                  setExpandedRoleId(expandedRoleId === role.id ? null : role.id)
-                }
-                callerPermissions={callerPermissions}
-                isOwner={isOwner}
-                onDelete={handleDeleteRole}
+                onToggle={() => toggleRole(role.id)}
+                {...rowProps}
               />
             ))}
           </SortableContext>
@@ -252,39 +334,52 @@ export function RolesSection({ serverId }: RolesSectionProps) {
 
         {/* @everyone always at the bottom */}
         {everyoneRole && (
-          <RoleItem
+          <RoleRow
             role={everyoneRole}
-            serverId={serverId}
             isEveryone={true}
             canEdit={true}
             isExpanded={expandedRoleId === everyoneRole.id}
-            onToggle={() =>
-              setExpandedRoleId(
-                expandedRoleId === everyoneRole.id ? null : everyoneRole.id,
-              )
-            }
-            callerPermissions={callerPermissions}
-            isOwner={isOwner}
+            onToggle={() => toggleRole(everyoneRole.id)}
+            {...rowProps}
           />
         )}
       </div>
-    </div>
+
+      <ConfirmDialog
+        open={pendingExpand !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingExpand(null);
+        }}
+        title="Discard unsaved changes?"
+        description="The changes you made to this role haven't been saved."
+        confirmLabel="Discard"
+        onConfirm={() => {
+          if (pendingExpand) applyExpand(pendingExpand.next);
+          setPendingExpand(null);
+        }}
+      />
+
+      <ConfirmDialog
+        open={deleteTarget !== null}
+        onOpenChange={(open) => {
+          if (!open) setDeleteTarget(null);
+        }}
+        title={`Delete ${deleteTarget?.name ?? 'role'}?`}
+        description="Everyone who has this role loses its permissions and color. This can't be undone."
+        errorFallback="Couldn't delete the role."
+        confirmLabel="Delete Role"
+        onConfirm={confirmDelete}
+      />
+    </SettingsPage>
   );
 }
 
 /* ---------------------------------------------------------------------------
- * Role Item (non-sortable, accordion style)
+ * Role rows
  * --------------------------------------------------------------------------- */
 
-interface RoleItemProps {
-  role: {
-    id: string;
-    name: string;
-    color: number;
-    permissions: bigint;
-    position: number;
-    isSelfAssignable: boolean;
-  };
+interface RoleRowProps {
+  role: Role;
   serverId: string;
   isEveryone: boolean;
   canEdit: boolean;
@@ -292,10 +387,13 @@ interface RoleItemProps {
   onToggle: () => void;
   callerPermissions: bigint;
   isOwner: boolean;
-  onDelete?: (id: string) => Promise<void>;
+  onDirtyChange: (dirty: boolean) => void;
+  onRequestDelete: (role: Role) => void;
+  /** The drag handle, for roles the caller may reorder. */
+  handle?: ReactNode;
 }
 
-function RoleItem({
+function RoleRow({
   role,
   serverId,
   isEveryone,
@@ -304,62 +402,77 @@ function RoleItem({
   onToggle,
   callerPermissions,
   isOwner,
-  onDelete,
-}: RoleItemProps) {
+  onDirtyChange,
+  onRequestDelete,
+  handle,
+}: RoleRowProps) {
   const permCount = countPermissions(role.permissions);
+  const editorId = useId();
+  const label = isEveryone ? '@everyone' : role.name;
+
+  const summary = (
+    <>
+      <span
+        className="truncate text-sm font-medium"
+        style={{ color: roleColorHex(role.color) }}
+      >
+        {label}
+      </span>
+      {isEveryone && (
+        <span className="shrink-0 rounded bg-bg-elevated px-1.5 py-0.5 text-xs text-text-muted">
+          default
+        </span>
+      )}
+      <span className="shrink-0 rounded bg-accent-subtle px-1.5 py-0.5 text-xs text-accent">
+        {permCount} {permCount === 1 ? 'permission' : 'permissions'}
+      </span>
+    </>
+  );
 
   return (
-    <div>
-      <button
-        type="button"
-        onClick={canEdit ? onToggle : undefined}
-        className={`flex w-full items-center gap-2 rounded-md px-3 py-2 text-left hover:bg-bg-elevated/50 ${
-          canEdit ? 'cursor-pointer' : 'cursor-default'
-        }`}
-      >
-        {canEdit && (
-          <CaretRightIcon
-            size={16}
-            className={`shrink-0 text-text-muted transition-transform ${isExpanded ? 'rotate-90' : ''}`}
-            aria-hidden="true"
-          />
+    <div
+      className={`rounded-md ${isExpanded ? 'bg-bg-surface' : 'hover:bg-bg-elevated/50'}`}
+    >
+      <div className="flex items-center gap-1 pr-2">
+        {handle ?? <span className="w-7 shrink-0" aria-hidden="true" />}
+        {canEdit ? (
+          <button
+            type="button"
+            onClick={onToggle}
+            aria-expanded={isExpanded}
+            aria-controls={isExpanded ? editorId : undefined}
+            className="flex min-w-0 flex-1 items-center gap-2 rounded-md py-2 pr-2 text-left focus-visible:outline-2 focus-visible:outline-accent"
+          >
+            <CaretRightIcon
+              size={16}
+              className={`shrink-0 text-text-muted transition-transform ${isExpanded ? 'rotate-90' : ''}`}
+              aria-hidden="true"
+            />
+            {summary}
+          </button>
+        ) : (
+          <div className="flex min-w-0 flex-1 items-center gap-2 py-2 pl-6">
+            {summary}
+          </div>
         )}
-        <span
-          className="text-sm font-medium"
-          style={{ color: roleColorHex(role.color) }}
-        >
-          {isEveryone ? '@everyone' : role.name}
-        </span>
-        {isEveryone && (
-          <span className="rounded bg-bg-elevated px-1.5 py-0.5 text-xs text-text-muted">
-            default
-          </span>
-        )}
-        <span className="rounded bg-accent-subtle px-1.5 py-0.5 text-xs text-accent">
-          {permCount} {permCount === 1 ? 'permission' : 'permissions'}
-        </span>
         {!canEdit && (
-          <span className="ml-auto rounded bg-bg-elevated px-1.5 py-0.5 text-xs text-text-muted">
-            higher role
+          <span className="ml-auto flex shrink-0 items-center gap-1 rounded bg-bg-elevated px-1.5 py-0.5 text-xs text-text-muted">
+            <LockSimpleIcon size={12} aria-hidden="true" />
+            Above your highest role
           </span>
         )}
-      </button>
+      </div>
 
       {isExpanded && canEdit && (
-        <div className="px-3 pb-3">
+        <div id={editorId} className="px-3 pt-1 pb-4 sm:pl-14">
           <RoleForm
             serverId={serverId}
-            roleId={role.id}
-            initialName={role.name}
-            initialColor={role.color}
-            initialPermissions={role.permissions}
-            initialIsSelfAssignable={role.isSelfAssignable}
+            role={role}
             isEveryone={isEveryone}
             callerPermissions={callerPermissions}
             isOwner={isOwner}
-            onCancel={onToggle}
-            onDone={onToggle}
-            onDelete={!isEveryone ? onDelete : undefined}
+            onDirtyChange={onDirtyChange}
+            onDelete={isEveryone ? undefined : () => onRequestDelete(role)}
           />
         </div>
       )}
@@ -367,86 +480,46 @@ function RoleItem({
   );
 }
 
-/* ---------------------------------------------------------------------------
- * Sortable Role Item (draggable, accordion style)
- * --------------------------------------------------------------------------- */
-
-function SortableRoleItem({
-  role,
-  serverId,
-  isExpanded,
-  onToggle,
-  callerPermissions,
-  isOwner,
-  onDelete,
-}: {
-  role: RoleItemProps['role'];
-  serverId: string;
-  isExpanded: boolean;
-  onToggle: () => void;
-  callerPermissions: bigint;
-  isOwner: boolean;
-  onDelete: (id: string) => Promise<void>;
-}) {
+function SortableRoleRow(
+  props: Omit<RoleRowProps, 'handle' | 'isEveryone' | 'canEdit'>,
+) {
   const {
     attributes,
     listeners,
     setNodeRef,
+    setActivatorNodeRef,
     transform,
     transition,
     isDragging,
-  } = useSortable({ id: role.id });
-
-  const style = {
-    transform: CSS.Transform.toString(transform),
-    transition,
-    opacity: isDragging ? 0.5 : 1,
-  };
-
-  const permCount = countPermissions(role.permissions);
+  } = useSortable({ id: props.role.id });
 
   return (
-    <div ref={setNodeRef} style={style}>
-      <button
-        type="button"
-        onClick={onToggle}
-        className="flex w-full cursor-grab items-center gap-2 rounded-md px-3 py-2 text-left hover:bg-bg-elevated/50 active:cursor-grabbing"
-        {...attributes}
-        {...listeners}
-      >
-        <CaretRightIcon
-          size={16}
-          className={`shrink-0 text-text-muted transition-transform ${isExpanded ? 'rotate-90' : ''}`}
-          aria-hidden="true"
-        />
-        <span
-          className="text-sm font-medium"
-          style={{ color: roleColorHex(role.color) }}
-        >
-          {role.name}
-        </span>
-        <span className="rounded bg-accent-subtle px-1.5 py-0.5 text-xs text-accent">
-          {permCount} {permCount === 1 ? 'permission' : 'permissions'}
-        </span>
-      </button>
-
-      {isExpanded && (
-        <div className="px-3 pb-3">
-          <RoleForm
-            serverId={serverId}
-            roleId={role.id}
-            initialName={role.name}
-            initialColor={role.color}
-            initialPermissions={role.permissions}
-            initialIsSelfAssignable={role.isSelfAssignable}
-            callerPermissions={callerPermissions}
-            isOwner={isOwner}
-            onCancel={onToggle}
-            onDone={onToggle}
-            onDelete={onDelete}
-          />
-        </div>
-      )}
+    <div
+      ref={setNodeRef}
+      style={{
+        transform: CSS.Transform.toString(transform),
+        transition,
+        opacity: isDragging ? 0.5 : 1,
+      }}
+    >
+      <RoleRow
+        {...props}
+        isEveryone={false}
+        canEdit={true}
+        handle={
+          <button
+            type="button"
+            ref={setActivatorNodeRef}
+            {...attributes}
+            {...listeners}
+            aria-label={`Move ${props.role.name}`}
+            title="Drag to reorder (or focus and use Space, then the arrow keys)"
+            className="flex h-8 w-7 shrink-0 cursor-grab touch-none items-center justify-center rounded-md text-text-subtle hover:text-text focus-visible:outline-2 focus-visible:outline-accent active:cursor-grabbing"
+          >
+            <DotsSixVerticalIcon size={16} weight="bold" aria-hidden="true" />
+          </button>
+        }
+      />
     </div>
   );
 }
@@ -526,54 +599,104 @@ function PermissionToggle({
 }
 
 /* ---------------------------------------------------------------------------
- * Role Form
+ * Role Form: create (inline Create button) or edit (unsaved-changes bar)
  * --------------------------------------------------------------------------- */
 
 interface RoleFormProps {
   serverId: string;
-  roleId?: string;
-  initialName?: string;
-  initialColor?: number;
-  initialPermissions?: bigint;
-  initialIsSelfAssignable?: boolean;
+  /** The role being edited; absent when creating one. */
+  role?: Role;
   isEveryone?: boolean;
   callerPermissions: bigint;
   isOwner: boolean;
-  onCancel: () => void;
-  onDone: () => void;
-  onDelete?: (roleId: string) => Promise<void>;
+  /** Creating only: close the form. */
+  onCancel?: () => void;
+  onDone?: () => void;
+  onDirtyChange?: (dirty: boolean) => void;
+  onDelete?: () => void;
 }
 
 function RoleForm({
   serverId,
-  roleId,
-  initialName = '',
-  initialColor = 0,
-  initialPermissions = 0n,
-  initialIsSelfAssignable = false,
+  role,
   isEveryone = false,
   callerPermissions,
   isOwner,
   onCancel,
   onDone,
+  onDirtyChange,
   onDelete,
 }: RoleFormProps) {
+  const initialName = role?.name ?? '';
+  const initialColorHex = roleColorHex(role?.color ?? 0) ?? '#000000';
+  const initialPermissions = role?.permissions ?? 0n;
+  const initialIsSelfAssignable = role?.isSelfAssignable ?? false;
+
   const [name, setName] = useState(initialName);
-  const [colorHex, setColorHex] = useState(
-    roleColorHex(initialColor) ?? '#000000',
-  );
+  const [colorHex, setColorHex] = useState(initialColorHex);
   const [permissions, setPermissions] = useState(initialPermissions);
   const [isSelfAssignable, setIsSelfAssignable] = useState(
     initialIsSelfAssignable,
   );
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [submitError, setSubmitError] = useState('');
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const [pendingAdminGrant, setPendingAdminGrant] = useState(false);
-  const [deleteConfirm, setDeleteConfirm] = useState(false);
-  const [isDeleting, setIsDeleting] = useState(false);
+  const nameId = useId();
+  const colorId = useId();
+
+  const blockReason = isEveryone
+    ? null
+    : selfAssignBlockReason(permissions, callerPermissions, isOwner);
+  // What a new role is created with: never self-assignable when blocked.
+  const effectiveSelfAssignable = isSelfAssignable && blockReason === null;
+  // What saving an existing role sends; undefined leaves it as stored.
+  const selfAssignableUpdate =
+    role === undefined || isEveryone
+      ? undefined
+      : selfAssignableToSend({
+          stored: initialIsSelfAssignable,
+          chosen: isSelfAssignable,
+          blocked: blockReason !== null,
+          permissionsChanged: permissions !== initialPermissions,
+        });
+  const shownSelfAssignable =
+    role === undefined
+      ? effectiveSelfAssignable
+      : (selfAssignableUpdate ?? initialIsSelfAssignable);
+
+  const dirty =
+    role !== undefined &&
+    (name !== initialName ||
+      colorHex !== initialColorHex ||
+      permissions !== initialPermissions ||
+      selfAssignableUpdate !== undefined);
+  const canSave = isEveryone || name.trim().length > 0;
+
+  function reset() {
+    setName(initialName);
+    setColorHex(initialColorHex);
+    setPermissions(initialPermissions);
+    setIsSelfAssignable(initialIsSelfAssignable);
+    setSubmitError(null);
+  }
+
+  useUnsavedChanges({
+    dirty,
+    saving: isSubmitting,
+    canSave,
+    error: submitError,
+    onSave: () => void handleSubmit(),
+    onReset: reset,
+  });
+
+  const onDirtyChangeRef = useRef(onDirtyChange);
+  onDirtyChangeRef.current = onDirtyChange;
+  useEffect(() => {
+    onDirtyChangeRef.current?.(dirty);
+  }, [dirty]);
 
   function togglePermission(perm: bigint, granted: boolean) {
-    // If granting ADMINISTRATOR, show confirmation instead.
+    // Granting ADMINISTRATOR asks first.
     if (
       granted &&
       perm === Permissions.ADMINISTRATOR &&
@@ -583,15 +706,6 @@ function RoleForm({
       return;
     }
     setPermissions((prev) => (granted ? prev | perm : prev & ~perm));
-  }
-
-  function confirmAdminGrant() {
-    setPermissions((prev) => prev | Permissions.ADMINISTRATOR);
-    setPendingAdminGrant(false);
-  }
-
-  function cancelAdminGrant() {
-    setPendingAdminGrant(false);
   }
 
   /** Whether the caller has a given permission (for escalation prevention). */
@@ -604,42 +718,38 @@ function RoleForm({
     const trimmed = isEveryone ? initialName || '@everyone' : name.trim();
     if (!isEveryone && !trimmed) return;
 
-    setSubmitError('');
+    setSubmitError(null);
     setIsSubmitting(true);
 
     const color = parseInt(colorHex.slice(1), 16) || 0;
 
     try {
-      if (roleId) {
-        await updateRole(roleId, {
+      if (role) {
+        await updateRole(role.id, {
           name: isEveryone ? undefined : trimmed,
           permissions,
           color,
-          isSelfAssignable: isEveryone ? undefined : isSelfAssignable,
+          isSelfAssignable: selfAssignableUpdate,
         });
       } else {
-        await createRole(serverId, trimmed, permissions, color);
+        await createRole(
+          serverId,
+          trimmed,
+          permissions,
+          color,
+          effectiveSelfAssignable,
+        );
       }
-      onDone();
-    } catch {
+      onDone?.();
+    } catch (err) {
       setSubmitError(
-        roleId ? 'Failed to update role' : 'Failed to create role',
+        settingsErrorMessage(
+          err,
+          role ? "Couldn't save the role." : "Couldn't create the role.",
+        ),
       );
     } finally {
       setIsSubmitting(false);
-    }
-  }
-
-  async function handleDelete() {
-    if (!roleId || !onDelete) return;
-    setIsDeleting(true);
-    try {
-      await onDelete(roleId);
-    } catch {
-      setSubmitError('Failed to delete role');
-    } finally {
-      setIsDeleting(false);
-      setDeleteConfirm(false);
     }
   }
 
@@ -647,28 +757,24 @@ function RoleForm({
 
   return (
     <div className="flex flex-col gap-4">
-      {/* @everyone header */}
       {isEveryone && (
-        <div className="flex items-center gap-2">
-          <span className="text-sm font-semibold text-text">@everyone</span>
-          <span className="rounded bg-bg-elevated px-1.5 py-0.5 text-xs text-text-muted">
-            default
-          </span>
-          <span className="text-xs text-text-subtle">
-            Base permissions for all server members
-          </span>
-        </div>
+        <p className="text-xs text-text-muted">
+          Base permissions for every member of the server, whatever other roles
+          they have.
+        </p>
       )}
 
-      {/* Name + Color row (hidden for @everyone) */}
       {!isEveryone && (
         <div className="flex gap-3">
           <div className="flex-1">
-            {/* biome-ignore lint/a11y/noLabelWithoutControl: label wraps its input */}
-            <label className="block text-sm font-medium text-text-muted">
+            <label
+              htmlFor={nameId}
+              className="block text-sm font-medium text-text-muted"
+            >
               Name
             </label>
             <input
+              id={nameId}
               type="text"
               value={name}
               onChange={(e) => setName(e.target.value)}
@@ -678,11 +784,14 @@ function RoleForm({
             />
           </div>
           <div>
-            {/* biome-ignore lint/a11y/noLabelWithoutControl: label is adjacent to its input */}
-            <label className="block text-sm font-medium text-text-muted">
+            <label
+              htmlFor={colorId}
+              className="block text-sm font-medium text-text-muted"
+            >
               Color
             </label>
             <input
+              id={colorId}
               type="color"
               value={colorHex}
               onChange={(e) => setColorHex(e.target.value)}
@@ -693,58 +802,37 @@ function RoleForm({
         </div>
       )}
 
-      {/* Self-assignable checkbox (hidden for @everyone) */}
       {!isEveryone && (
-        <label className="flex items-center gap-2 text-sm text-text">
-          <input
-            type="checkbox"
-            checked={isSelfAssignable}
-            onChange={() => setIsSelfAssignable((v) => !v)}
-            disabled={isSubmitting}
-            className="rounded border-border"
+        <div className="space-y-2">
+          <SwitchRow
+            label="Let members give themselves this role"
+            description={
+              blockReason === 'admin'
+                ? "Roles with Administrator can't be self-assigned."
+                : blockReason === 'exceeds'
+                  ? 'This role has permissions you don’t have, so you can’t let members give it to themselves.'
+                  : 'Members can pick it during onboarding.'
+            }
+            checked={shownSelfAssignable}
+            onChange={setIsSelfAssignable}
+            disabled={isSubmitting || blockReason !== null}
           />
-          Allow members to self-assign this role
-        </label>
+          {shownSelfAssignable && hasElevatedPermissions(permissions) && (
+            <Callout tone="warning" title="Anyone can take these permissions">
+              This role can moderate or manage the server, and any member can
+              give it to themselves.
+            </Callout>
+          )}
+        </div>
       )}
 
-      {/* Administrator warning banner */}
       {hasAdmin && (
-        <div className="rounded-md border border-warning/30 bg-warning/5 px-3 py-2 text-sm text-warning">
-          This role has Administrator privileges. Members with this role bypass
-          all permission checks and channel overrides.
-        </div>
+        <Callout tone="warning" title="Administrator">
+          Members with this role have every permission and ignore channel
+          permission settings.
+        </Callout>
       )}
 
-      {/* Pending admin grant confirmation */}
-      {pendingAdminGrant && (
-        <div className="rounded-md border border-warning/30 bg-warning/5 px-3 py-2">
-          <p className="text-sm font-medium text-warning">
-            Grant Administrator access?
-          </p>
-          <p className="mt-1 text-xs text-text-muted">
-            Members with this role will have full access to every permission and
-            bypass all channel overrides. This cannot be undone easily.
-          </p>
-          <div className="mt-2 flex gap-2">
-            <button
-              type="button"
-              onClick={confirmAdminGrant}
-              className="rounded-md bg-warning px-3 py-1 text-sm font-medium text-black hover:bg-warning/80"
-            >
-              Grant Administrator
-            </button>
-            <button
-              type="button"
-              onClick={cancelAdminGrant}
-              className="rounded-md bg-bg-surface px-3 py-1 text-sm text-text-muted hover:bg-bg-elevated hover:text-text"
-            >
-              Cancel
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* Permission categories */}
       <div>
         <span className="block text-sm font-medium text-text-muted">
           Permissions
@@ -763,71 +851,61 @@ function RoleForm({
         </div>
       </div>
 
-      {submitError && <p className="text-xs text-error">{submitError}</p>}
+      {/* Editing saves through the shell's unsaved-changes bar, which shows
+          the error; creating has its own buttons. */}
+      {submitError && !role && (
+        <p className="text-sm text-error" role="alert">
+          {submitError}
+        </p>
+      )}
 
-      {/* Action buttons */}
-      <div className="flex items-center justify-between">
-        {/* Delete (left side, only for existing non-@everyone roles) */}
-        <div>
-          {roleId &&
-            onDelete &&
-            !isEveryone &&
-            (deleteConfirm ? (
-              <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  disabled={isDeleting}
-                  onClick={handleDelete}
-                  className="rounded-md bg-error px-2 py-1 text-sm font-medium text-white hover:bg-error/80 disabled:opacity-50"
-                >
-                  {isDeleting ? 'Deleting...' : 'Confirm Delete'}
-                </button>
-                <button
-                  type="button"
-                  disabled={isDeleting}
-                  onClick={() => setDeleteConfirm(false)}
-                  className="rounded-md px-2 py-1 text-sm text-text-muted hover:text-text"
-                >
-                  Cancel
-                </button>
-              </div>
-            ) : (
+      {(!role || onDelete) && (
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            {role && onDelete && (
               <button
                 type="button"
-                onClick={() => setDeleteConfirm(true)}
-                className="rounded-md px-2 py-1 text-sm text-error hover:bg-error/10"
+                onClick={onDelete}
+                disabled={isSubmitting}
+                className={buttonStyles.dangerGhost}
               >
                 Delete Role
               </button>
-            ))}
+            )}
+          </div>
+          {!role && (
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={onCancel}
+                disabled={isSubmitting}
+                className={buttonStyles.ghost}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleSubmit}
+                disabled={isSubmitting || !canSave}
+                className={buttonStyles.primary}
+              >
+                {isSubmitting ? 'Creating…' : 'Create'}
+              </button>
+            </div>
+          )}
         </div>
+      )}
 
-        {/* Save / Cancel (right side) */}
-        <div className="flex gap-2">
-          <button
-            type="button"
-            onClick={onCancel}
-            disabled={isSubmitting}
-            className="rounded-md bg-bg-surface px-3 py-1.5 text-sm text-text-muted hover:bg-bg-elevated hover:text-text disabled:opacity-50"
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            onClick={handleSubmit}
-            disabled={isSubmitting || (!isEveryone && !name.trim())}
-            className="rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-black hover:bg-accent/80 disabled:opacity-50"
-          >
-            {isSubmitting
-              ? roleId
-                ? 'Saving...'
-                : 'Creating...'
-              : roleId
-                ? 'Save'
-                : 'Create'}
-          </button>
-        </div>
-      </div>
+      <ConfirmDialog
+        open={pendingAdminGrant}
+        onOpenChange={setPendingAdminGrant}
+        title="Grant Administrator?"
+        description="Members with this role get every permission, including ones added later, and ignore channel permission settings. Only give it to people you fully trust."
+        confirmLabel="Grant Administrator"
+        onConfirm={() => {
+          setPermissions((prev) => prev | Permissions.ADMINISTRATOR);
+        }}
+      />
     </div>
   );
 }
@@ -851,6 +929,10 @@ function PermissionCategory({
 }) {
   const meta = CATEGORY_META[category];
   const permKeys = PERMISSIONS_BY_CATEGORY[category];
+  const grantedCount = permKeys.filter((key) => {
+    const bit = Permissions[key as keyof typeof Permissions];
+    return bit !== undefined && (permissions & bit) !== 0n;
+  }).length;
 
   return (
     <details className="group">
@@ -862,8 +944,7 @@ function PermissionCategory({
         />
         <span>{meta.label}</span>
         <span className="text-xs font-normal text-text-subtle">
-          {permKeys.length}{' '}
-          {permKeys.length === 1 ? 'permission' : 'permissions'}
+          {grantedCount} of {permKeys.length} granted
         </span>
       </summary>
       <div className="flex flex-col gap-0.5 pb-1 pl-6">
@@ -877,16 +958,18 @@ function PermissionCategory({
           return (
             <div
               key={key}
-              className={`flex items-center justify-between rounded-md px-2 py-2 ${
-                canToggle ? '' : 'opacity-40 pointer-events-none'
-              }`}
-              title={canToggle ? undefined : 'You do not have this permission'}
+              className="flex items-center justify-between rounded-md px-2 py-2"
             >
-              <div className="flex-1 pr-4">
+              <div className={`flex-1 pr-4 ${canToggle ? '' : 'opacity-60'}`}>
                 <div className="text-sm font-medium text-text">{info.name}</div>
                 <div className="text-xs text-text-muted">
                   {info.description}
                 </div>
+                {!canToggle && (
+                  <div className="mt-0.5 text-xs text-text-subtle">
+                    You can’t change this because you don’t have it yourself.
+                  </div>
+                )}
               </div>
               <PermissionToggle
                 granted={isGranted}

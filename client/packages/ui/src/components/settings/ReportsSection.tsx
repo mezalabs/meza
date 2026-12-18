@@ -6,7 +6,9 @@ import {
   ResolveAction,
   resolveReport,
 } from '@meza/core';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { Callout, SettingsPage } from './SettingsPrimitives.tsx';
+import { settingsErrorMessage } from './settingsErrors.ts';
 
 interface ReportsSectionProps {
   /** Server scope. Empty string means platform queue (Administrator only). */
@@ -58,7 +60,7 @@ export function ReportsSection({ serverId }: ReportsSectionProps) {
       });
       setReports(res.reports);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load reports');
+      setError(settingsErrorMessage(err, 'Couldn’t load reports.'));
     } finally {
       setLoading(false);
     }
@@ -84,24 +86,26 @@ export function ReportsSection({ serverId }: ReportsSectionProps) {
           .filter((r) => r.status === statusFilter),
       );
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Action failed');
+      setError(
+        settingsErrorMessage(err, 'Couldn’t update the report. Try again.'),
+      );
     }
   };
 
-  const headerLabel = useMemo(
-    () => (serverId ? 'Server reports' : 'Platform reports'),
-    [serverId],
-  );
-
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h2 className="text-lg font-semibold text-text">{headerLabel}</h2>
-        <div className="flex gap-2">
+    <SettingsPage
+      title={serverId ? 'Reports' : 'Platform Reports'}
+      description="Messages members reported. Resolve a report once you’ve acted on it, or dismiss it if no action is needed."
+      wide
+    >
+      <div className="space-y-4">
+        <fieldset className="flex gap-2">
+          <legend className="sr-only">Show reports</legend>
           {STATUS_FILTERS.map((f) => (
             <button
               key={f.value}
               type="button"
+              aria-pressed={statusFilter === f.value}
               className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
                 statusFilter === f.value
                   ? 'bg-accent text-black'
@@ -112,116 +116,116 @@ export function ReportsSection({ serverId }: ReportsSectionProps) {
               {f.label}
             </button>
           ))}
-        </div>
-      </div>
+        </fieldset>
 
-      {error && (
-        <p className="rounded-md bg-error/10 px-3 py-2 text-sm text-error">
-          {error}
-        </p>
-      )}
+        {error && <Callout tone="danger">{error}</Callout>}
 
-      {loading && reports.length === 0 ? (
-        <p className="text-sm text-text-muted">Loading…</p>
-      ) : reports.length === 0 ? (
-        <p className="text-sm text-text-muted">
-          No {STATUS_LABELS[statusFilter].toLowerCase()} reports.
-        </p>
-      ) : (
-        <ul className="space-y-3">
-          {reports.map((r) => {
-            const expanded = expandedId === r.id;
-            return (
-              <li
-                key={r.id}
-                className="rounded-md border border-border bg-bg-surface p-3"
-              >
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex-1 min-w-0">
-                    <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-                      <span className="text-sm font-medium text-text">
-                        {CATEGORY_LABELS[r.category]}
-                      </span>
-                      <span className="text-xs text-text-muted">
-                        {STATUS_LABELS[r.status]}
-                      </span>
-                      <span className="text-xs text-text-muted">
-                        {r.createdAt
-                          ? new Date(
-                              Number(r.createdAt.seconds) * 1000,
-                            ).toLocaleString()
-                          : ''}
-                      </span>
+        {loading && reports.length === 0 ? (
+          <p className="text-sm text-text-muted">Loading…</p>
+        ) : reports.length === 0 && !error ? (
+          <p className="rounded-lg border border-dashed border-border px-4 py-8 text-center text-sm text-text-muted">
+            {statusFilter === ReportStatus.OPEN
+              ? 'No open reports. When a member reports a message, it shows up here.'
+              : `No ${STATUS_LABELS[statusFilter].toLowerCase()} reports.`}
+          </p>
+        ) : reports.length === 0 ? null : (
+          <ul className="space-y-3">
+            {reports.map((r) => {
+              const expanded = expandedId === r.id;
+              return (
+                <li
+                  key={r.id}
+                  className="rounded-md border border-border bg-bg-surface p-3"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex-1 min-w-0">
+                      <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+                        <span className="text-sm font-medium text-text">
+                          {CATEGORY_LABELS[r.category]}
+                        </span>
+                        <span className="text-xs text-text-muted">
+                          {STATUS_LABELS[r.status]}
+                        </span>
+                        <span className="text-xs text-text-muted">
+                          {r.createdAt
+                            ? new Date(
+                                Number(r.createdAt.seconds) * 1000,
+                              ).toLocaleString()
+                            : ''}
+                        </span>
+                      </div>
+                      {r.snapshotAuthorUsername && (
+                        <p className="mt-1 text-xs text-text-muted">
+                          Reported user: @{r.snapshotAuthorUsername}
+                        </p>
+                      )}
+                      {r.snapshotContent && (
+                        <button
+                          type="button"
+                          className="mt-2 block w-full text-left text-sm text-text"
+                          onClick={() => setExpandedId(expanded ? null : r.id)}
+                        >
+                          <span
+                            className={`block whitespace-pre-wrap break-words rounded bg-bg-elevated px-2 py-1 ${
+                              expanded ? '' : 'line-clamp-2'
+                            }`}
+                          >
+                            {r.snapshotContent}
+                          </span>
+                        </button>
+                      )}
+                      {r.reason && (
+                        <p className="mt-2 text-xs text-text-muted">
+                          <span className="font-medium text-text-muted">
+                            Reporter note:
+                          </span>{' '}
+                          {r.reason}
+                        </p>
+                      )}
                     </div>
-                    {r.snapshotAuthorUsername && (
-                      <p className="mt-1 text-xs text-text-muted">
-                        Reported user: @{r.snapshotAuthorUsername}
-                      </p>
+                    {r.status === ReportStatus.OPEN && (
+                      <div className="flex shrink-0 flex-col gap-1">
+                        <button
+                          type="button"
+                          className="rounded-md bg-accent px-3 py-1 text-xs font-medium text-black hover:bg-accent/80"
+                          onClick={() =>
+                            handleResolve(r.id, ResolveAction.RESOLVE)
+                          }
+                          aria-label={`Resolve report against ${r.snapshotAuthorUsername || 'unknown user'}`}
+                        >
+                          Resolve
+                        </button>
+                        <button
+                          type="button"
+                          className="rounded-md bg-bg-elevated px-3 py-1 text-xs text-text-muted hover:text-text"
+                          onClick={() =>
+                            handleResolve(r.id, ResolveAction.DISMISS)
+                          }
+                          aria-label={`Dismiss report against ${r.snapshotAuthorUsername || 'unknown user'}`}
+                        >
+                          Dismiss
+                        </button>
+                      </div>
                     )}
-                    {r.snapshotContent && (
+                    {r.status !== ReportStatus.OPEN && (
                       <button
                         type="button"
-                        className="mt-2 block w-full text-left text-sm text-text"
-                        onClick={() => setExpandedId(expanded ? null : r.id)}
+                        className="shrink-0 rounded-md bg-bg-elevated px-3 py-1 text-xs text-text-muted hover:text-text"
+                        onClick={() =>
+                          handleResolve(r.id, ResolveAction.REOPEN)
+                        }
+                        aria-label={`Reopen report against ${r.snapshotAuthorUsername || 'unknown user'}`}
                       >
-                        <span
-                          className={`block whitespace-pre-wrap break-words rounded bg-bg-elevated px-2 py-1 ${
-                            expanded ? '' : 'line-clamp-2'
-                          }`}
-                        >
-                          {r.snapshotContent}
-                        </span>
+                        Reopen
                       </button>
-                    )}
-                    {r.reason && (
-                      <p className="mt-2 text-xs text-text-muted">
-                        <span className="font-medium text-text-muted">
-                          Reporter note:
-                        </span>{' '}
-                        {r.reason}
-                      </p>
                     )}
                   </div>
-                  {r.status === ReportStatus.OPEN && (
-                    <div className="flex shrink-0 flex-col gap-1">
-                      <button
-                        type="button"
-                        className="rounded-md bg-accent px-3 py-1 text-xs font-medium text-black hover:bg-accent/80"
-                        onClick={() =>
-                          handleResolve(r.id, ResolveAction.RESOLVE)
-                        }
-                        aria-label={`Resolve report against ${r.snapshotAuthorUsername || 'unknown user'}`}
-                      >
-                        Resolve
-                      </button>
-                      <button
-                        type="button"
-                        className="rounded-md bg-bg-elevated px-3 py-1 text-xs text-text-muted hover:text-text"
-                        onClick={() =>
-                          handleResolve(r.id, ResolveAction.DISMISS)
-                        }
-                        aria-label={`Dismiss report against ${r.snapshotAuthorUsername || 'unknown user'}`}
-                      >
-                        Dismiss
-                      </button>
-                    </div>
-                  )}
-                  {r.status !== ReportStatus.OPEN && (
-                    <button
-                      type="button"
-                      className="shrink-0 rounded-md bg-bg-elevated px-3 py-1 text-xs text-text-muted hover:text-text"
-                      onClick={() => handleResolve(r.id, ResolveAction.REOPEN)}
-                      aria-label={`Reopen report against ${r.snapshotAuthorUsername || 'unknown user'}`}
-                    >
-                      Reopen
-                    </button>
-                  )}
-                </div>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-    </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
+    </SettingsPage>
   );
 }

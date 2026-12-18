@@ -9,7 +9,19 @@ import {
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { RnnoiseTrackProcessor } from '../../audio/rnnoise-processor.ts';
 import { useMediaDevices } from '../../hooks/useMediaDevices.ts';
-import { Switch } from '../shared/Switch.tsx';
+import {
+  buttonStyles,
+  Callout,
+  inputClass,
+  SettingsGroup,
+  SettingsPage,
+  SwitchRow,
+  useSettingsStatus,
+} from './SettingsPrimitives.tsx';
+import {
+  microphoneErrorMessage,
+  settingsErrorMessage,
+} from './settingsErrors.ts';
 
 const supportsOutputDeviceSelection =
   typeof HTMLMediaElement !== 'undefined' &&
@@ -25,6 +37,7 @@ export function VoiceAudioSection() {
     hasPermission,
     requestPermission,
   } = useMediaDevices();
+  const status = useSettingsStatus();
 
   const inputDeviceId = useAudioSettingsStore((s) => s.inputDeviceId);
   const outputDeviceId = useAudioSettingsStore((s) => s.outputDeviceId);
@@ -42,17 +55,23 @@ export function VoiceAudioSection() {
   const isInCall =
     voiceStatus === 'connected' || voiceStatus === 'reconnecting';
 
-  const [feedback, setFeedback] = useState<{
-    type: 'success' | 'error';
-    message: string;
-  } | null>(null);
-
-  // Auto-request permission on mount
-  useEffect(() => {
-    if (!hasPermission) {
-      requestPermission();
+  // Ask for the microphone only when the user chooses to, so opening this
+  // page never pops a browser permission prompt.
+  const [micError, setMicError] = useState<string | null>(null);
+  const [asking, setAsking] = useState(false);
+  async function allowMicrophone() {
+    setAsking(true);
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      for (const track of stream.getTracks()) track.stop();
+      setMicError(null);
+      await requestPermission();
+    } catch (err) {
+      setMicError(micErrorText(err));
+    } finally {
+      setAsking(false);
     }
-  }, [hasPermission, requestPermission]);
+  }
 
   // Stale device check: if stored device is not in the list, clear it
   useEffect(() => {
@@ -75,36 +94,42 @@ export function VoiceAudioSection() {
     }
   }, [outputDeviceId, audioOutputs]);
 
-  // Debounced server sync for processing settings
+  // Processing settings also sync to the profile, debounced. A change still
+  // pending when the page closes is sent right away rather than dropped.
   const syncTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const pendingRef = useRef<AudioPrefs | null>(null);
   const syncToServer = useCallback(
-    (prefs: {
-      noiseSuppression: boolean;
-      echoCancellation: boolean;
-      autoGainControl: boolean;
-      noiseCancellationMode: string;
-    }) => {
+    (prefs: AudioPrefs) => {
       clearTimeout(syncTimerRef.current);
+      pendingRef.current = prefs;
+      status.saving();
       syncTimerRef.current = setTimeout(async () => {
+        pendingRef.current = null;
         try {
           await updateProfile({ audioPreferences: prefs });
-          setFeedback({ type: 'success', message: 'Saved.' });
-        } catch {
-          setFeedback({ type: 'error', message: 'Failed to save.' });
+          status.saved();
+        } catch (err) {
+          status.failed(settingsErrorMessage(err, 'Couldn’t save. Try again.'));
         }
       }, 500);
     },
-    [],
+    [status],
   );
 
   useEffect(() => {
-    return () => clearTimeout(syncTimerRef.current);
+    return () => {
+      clearTimeout(syncTimerRef.current);
+      const pending = pendingRef.current;
+      if (pending) {
+        pendingRef.current = null;
+        void updateProfile({ audioPreferences: pending }).catch(() => {});
+      }
+    };
   }, []);
 
   function handleNoiseCancellationChange(mode: NoiseCancellationMode) {
     const store = useAudioSettingsStore.getState();
     store.setNoiseCancellationMode(mode);
-    setFeedback(null);
     syncToServer({
       // Keep noiseSuppression in sync for backward compat with old clients
       noiseSuppression: mode === 'standard',
@@ -114,15 +139,16 @@ export function VoiceAudioSection() {
     });
   }
 
-  function handleToggle(field: 'echoCancellation' | 'autoGainControl') {
+  function handleToggle(
+    field: 'echoCancellation' | 'autoGainControl',
+    newValue: boolean,
+  ) {
     const store = useAudioSettingsStore.getState();
-    const newValue = !store[field];
     const setter = {
       echoCancellation: store.setEchoCancellation,
       autoGainControl: store.setAutoGainControl,
     }[field];
     setter(newValue);
-    setFeedback(null);
     syncToServer({
       noiseSuppression: store.noiseCancellationMode === 'standard',
       echoCancellation:
@@ -133,254 +159,259 @@ export function VoiceAudioSection() {
     });
   }
 
+  const micBlockedReason = isInCall
+    ? 'Leave the voice channel to test your microphone.'
+    : !hasPermission
+      ? 'Allow microphone access to test it.'
+      : undefined;
+
   return (
-    <div className="max-w-md space-y-6">
-      <h2 className="text-xs font-semibold uppercase tracking-wider text-text-subtle">
-        Voice & Audio
-      </h2>
+    <SettingsPage
+      title="Voice & Audio"
+      description="Your microphone, speakers and how your voice is cleaned up in calls."
+    >
+      {deviceError && <Callout tone="danger" title={deviceError} />}
 
-      {deviceError && (
-        <div className="rounded-md bg-error/10 px-3 py-2 text-sm text-error">
-          {deviceError}
-        </div>
-      )}
-
-      {/* Input Device */}
-      <div className="space-y-3">
-        <label
-          htmlFor="audio-input-device"
-          className="block text-sm font-medium text-text"
-        >
-          Input Device
-        </label>
-        <select
-          id="audio-input-device"
-          className="w-full rounded-md border border-border bg-bg-surface px-3 py-2 text-sm text-text focus:border-accent focus:outline-none"
-          value={inputDeviceId ?? ''}
-          onChange={(e) =>
-            useAudioSettingsStore
-              .getState()
-              .setInputDevice(e.target.value || null)
-          }
-          disabled={!hasPermission}
-        >
-          <option value="">Default</option>
-          {audioInputs.map((d) => (
-            <option key={d.deviceId} value={d.deviceId}>
-              {d.label || `Microphone ${d.deviceId.slice(0, 8)}`}
-            </option>
-          ))}
-        </select>
-
-        <label
-          htmlFor="audio-input-gain"
-          className="block text-sm font-medium text-text"
-        >
-          Input Volume
-        </label>
-        <div className="flex items-center gap-4">
-          <input
-            id="audio-input-gain"
-            type="range"
-            min={0}
-            max={200}
-            step={1}
-            value={Math.round(inputGain * 100)}
-            onChange={(e) =>
-              useAudioSettingsStore
-                .getState()
-                .setInputGain(Number(e.target.value) / 100)
+      <SettingsGroup title="Microphone">
+        {!hasPermission && (
+          <Callout
+            tone={micError ? 'danger' : 'info'}
+            title={
+              micError ? 'Microphone unavailable' : 'Microphone access needed'
             }
-            className="flex-1 accent-accent"
-            aria-valuemin={0}
-            aria-valuemax={200}
-            aria-valuenow={Math.round(inputGain * 100)}
-          />
-          <span className="w-12 text-right text-sm tabular-nums text-text-muted">
-            {Math.round(inputGain * 100)}%
-          </span>
-        </div>
-      </div>
-
-      {/* Output Device */}
-      {supportsOutputDeviceSelection && (
-        <div className="space-y-3">
-          <label
-            htmlFor="audio-output-device"
-            className="block text-sm font-medium text-text"
+            action={
+              <button
+                type="button"
+                className={`${buttonStyles.secondary} ${buttonStyles.small}`}
+                onClick={allowMicrophone}
+                disabled={asking}
+              >
+                {micError ? 'Try Again' : 'Allow Microphone'}
+              </button>
+            }
           >
-            Output Device
+            {micError ??
+              'Allow access to choose your microphone and test it. Your browser will ask first.'}
+          </Callout>
+        )}
+
+        <div className="space-y-1.5">
+          <label
+            htmlFor="audio-input-device"
+            className="block text-sm text-text"
+          >
+            Input device
           </label>
           <select
-            id="audio-output-device"
-            className="w-full rounded-md border border-border bg-bg-surface px-3 py-2 text-sm text-text focus:border-accent focus:outline-none"
-            value={outputDeviceId ?? ''}
-            onChange={(e) =>
+            id="audio-input-device"
+            className={inputClass}
+            value={inputDeviceId ?? ''}
+            onChange={(e) => {
               useAudioSettingsStore
                 .getState()
-                .setOutputDevice(e.target.value || null)
-            }
+                .setInputDevice(e.target.value || null);
+              status.saved();
+            }}
+            disabled={!hasPermission}
           >
             <option value="">Default</option>
-            {audioOutputs.map((d) => (
+            {audioInputs.map((d) => (
               <option key={d.deviceId} value={d.deviceId}>
-                {d.label || `Speaker ${d.deviceId.slice(0, 8)}`}
+                {d.label || `Microphone ${d.deviceId.slice(0, 8)}`}
               </option>
             ))}
           </select>
+        </div>
 
-          <label
-            htmlFor="audio-output-volume"
-            className="block text-sm font-medium text-text"
-          >
-            Output Volume
-          </label>
-          <div className="flex items-center gap-4">
-            <input
-              id="audio-output-volume"
-              type="range"
-              min={0}
-              max={100}
-              step={1}
-              value={Math.round(outputVolume * 100)}
-              onChange={(e) =>
+        <VolumeSlider
+          id="audio-input-gain"
+          label="Input volume"
+          max={200}
+          value={inputGain}
+          onChange={(v) => useAudioSettingsStore.getState().setInputGain(v)}
+        />
+
+        <MicTest
+          inputDeviceId={inputDeviceId}
+          disabledReason={micBlockedReason}
+        />
+      </SettingsGroup>
+
+      {supportsOutputDeviceSelection && (
+        <SettingsGroup title="Speakers">
+          <div className="space-y-1.5">
+            <label
+              htmlFor="audio-output-device"
+              className="block text-sm text-text"
+            >
+              Output device
+            </label>
+            <select
+              id="audio-output-device"
+              className={inputClass}
+              value={outputDeviceId ?? ''}
+              onChange={(e) => {
                 useAudioSettingsStore
                   .getState()
-                  .setOutputVolume(Number(e.target.value) / 100)
-              }
-              className="flex-1 accent-accent"
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-valuenow={Math.round(outputVolume * 100)}
-            />
-            <span className="w-12 text-right text-sm tabular-nums text-text-muted">
-              {Math.round(outputVolume * 100)}%
-            </span>
+                  .setOutputDevice(e.target.value || null);
+                status.saved();
+              }}
+            >
+              <option value="">Default</option>
+              {audioOutputs.map((d) => (
+                <option key={d.deviceId} value={d.deviceId}>
+                  {d.label || `Speaker ${d.deviceId.slice(0, 8)}`}
+                </option>
+              ))}
+            </select>
           </div>
-        </div>
+
+          <VolumeSlider
+            id="audio-output-volume"
+            label="Output volume"
+            max={100}
+            value={outputVolume}
+            onChange={(v) =>
+              useAudioSettingsStore.getState().setOutputVolume(v)
+            }
+          />
+        </SettingsGroup>
       )}
 
-      {/* Audio Processing */}
-      <div className="space-y-3">
-        <span className="block text-sm font-medium text-text">
-          Audio Processing
-        </span>
-
-        {/* Noise Cancellation Mode — segmented control */}
+      <SettingsGroup
+        title="Voice processing"
+        description="Cleans up your voice before others hear it."
+      >
         <div className="space-y-1.5">
-          <span className="block text-sm text-text-muted">
-            Noise Cancellation
+          <span
+            id="noise-suppression-label"
+            className="block text-sm text-text"
+          >
+            Noise suppression
           </span>
           <NoiseCancellationSelector
             value={noiseCancellationMode}
             onChange={handleNoiseCancellationChange}
-            gigaCapable={gigaCapable}
           />
-          <p className="text-xs text-text-subtle">
-            {noiseCancellationMode === 'off' && 'No noise filtering applied.'}
-            {noiseCancellationMode === 'standard' &&
-              'Browser built-in noise suppression.'}
-            {noiseCancellationMode === 'giga' &&
-              'AI-powered noise suppression (RNNoise).'}
+          <p className="text-xs text-text-muted">
+            {NOISE_DESCRIPTIONS[noiseCancellationMode]}
           </p>
+          {noiseCancellationMode === 'giga' && !gigaCapable && (
+            <p className="text-xs text-warning">
+              This device may slow down with Enhanced (AI). Switch to Standard
+              if your voice cuts out.
+            </p>
+          )}
         </div>
 
-        {/* GIGA threshold + VAD meter — only visible in GIGA mode */}
         {noiseCancellationMode === 'giga' && (
           <GigaThresholdControl
             threshold={gigaThreshold}
             inputDeviceId={inputDeviceId}
-            disabled={isInCall || !hasPermission}
+            disabledReason={micBlockedReason}
           />
         )}
 
-        <ToggleSwitch
+        <SwitchRow
           id="audio-echo-cancellation"
-          label="Echo Cancellation"
+          label="Echo cancellation"
+          description="Stops others hearing themselves through your speakers."
           checked={echoCancellation}
-          onToggle={() => handleToggle('echoCancellation')}
+          onChange={(next) => handleToggle('echoCancellation', next)}
         />
-        <ToggleSwitch
+        <SwitchRow
           id="audio-agc"
-          label="Auto Gain Control"
+          label="Automatic volume"
+          description="Evens out your volume when you speak louder or softer."
           checked={autoGainControl}
-          onToggle={() => handleToggle('autoGainControl')}
+          onChange={(next) => handleToggle('autoGainControl', next)}
         />
-      </div>
+      </SettingsGroup>
 
-      {/* Soundboard */}
-      <div className="space-y-3">
-        <span className="block text-sm font-medium text-text">Soundboard</span>
-
-        <label
-          htmlFor="audio-soundboard-volume"
-          className="block text-sm text-text-muted"
-        >
-          Soundboard Volume
-        </label>
-        <p className="text-xs text-text-subtle">
-          Adjusts how loud soundboard sounds from other participants are for
-          you.
-        </p>
-        <div className="flex items-center gap-4">
-          <input
-            id="audio-soundboard-volume"
-            type="range"
-            min={0}
-            max={200}
-            step={1}
-            value={Math.round(soundboardVolume * 100)}
-            onChange={(e) =>
-              useAudioSettingsStore
-                .getState()
-                .setSoundboardVolume(Number(e.target.value) / 100)
-            }
-            className="flex-1 accent-accent"
-            aria-valuemin={0}
-            aria-valuemax={200}
-            aria-valuenow={Math.round(soundboardVolume * 100)}
-          />
-          <span className="w-12 text-right text-sm tabular-nums text-text-muted">
-            {Math.round(soundboardVolume * 100)}%
-          </span>
-        </div>
-
-        <ToggleSwitch
-          id="audio-hear-own-soundboard"
-          label="Hear Own Soundboard Sounds"
-          checked={hearOwnSoundboard}
-          onToggle={() => {
-            const store = useAudioSettingsStore.getState();
-            store.setHearOwnSoundboard(!store.hearOwnSoundboard);
-          }}
-        />
-      </div>
-
-      {/* Mic Test */}
-      <div className="space-y-3">
-        <span className="block text-sm font-medium text-text">Mic Test</span>
-        <MicTest
-          inputDeviceId={inputDeviceId}
-          disabled={isInCall || !hasPermission}
-          disabledReason={
-            isInCall
-              ? 'Leave voice channel to test your microphone'
-              : !hasPermission
-                ? 'Grant microphone access first'
-                : undefined
+      <SettingsGroup title="Soundboard">
+        <VolumeSlider
+          id="audio-soundboard-volume"
+          label="Soundboard volume"
+          hint="How loud other people’s soundboard sounds are for you."
+          max={200}
+          value={soundboardVolume}
+          onChange={(v) =>
+            useAudioSettingsStore.getState().setSoundboardVolume(v)
           }
         />
-      </div>
+        <SwitchRow
+          id="audio-hear-own-soundboard"
+          label="Hear your own sounds"
+          description="Play the sounds you trigger for you too."
+          checked={hearOwnSoundboard}
+          onChange={(next) => {
+            useAudioSettingsStore.getState().setHearOwnSoundboard(next);
+            status.saved();
+          }}
+        />
+      </SettingsGroup>
+    </SettingsPage>
+  );
+}
 
-      {feedback && (
-        <output
-          className={`text-sm ${
-            feedback.type === 'success' ? 'text-success' : 'text-error'
-          }`}
-        >
-          {feedback.message}
-        </output>
-      )}
+type AudioPrefs = {
+  noiseSuppression: boolean;
+  echoCancellation: boolean;
+  autoGainControl: boolean;
+  noiseCancellationMode: string;
+};
+
+const NOISE_DESCRIPTIONS: Record<NoiseCancellationMode, string> = {
+  off: 'No noise filtering.',
+  standard: 'Your browser’s built-in noise suppression.',
+  giga: 'Removes background noise with an AI model that runs on your device (RNNoise). Uses more CPU.',
+};
+
+function micErrorText(err: unknown): string {
+  return microphoneErrorMessage(
+    err instanceof Error || err instanceof DOMException ? err.name : undefined,
+  );
+}
+
+/** A percentage slider. Values are stored as fractions (1 = 100%). */
+function VolumeSlider({
+  id,
+  label,
+  hint,
+  max,
+  value,
+  onChange,
+}: {
+  id: string;
+  label: string;
+  hint?: string;
+  max: number;
+  value: number;
+  onChange: (value: number) => void;
+}) {
+  const percent = Math.round(value * 100);
+  return (
+    <div className="space-y-1.5">
+      <label htmlFor={id} className="block text-sm text-text">
+        {label}
+      </label>
+      {hint && <p className="text-xs text-text-muted">{hint}</p>}
+      <div className="flex items-center gap-4">
+        <input
+          id={id}
+          type="range"
+          min={0}
+          max={max}
+          step={1}
+          value={percent}
+          onChange={(e) => onChange(Number(e.target.value) / 100)}
+          className="flex-1 accent-accent"
+          aria-valuetext={`${percent}%`}
+        />
+        <span className="w-12 text-right text-sm tabular-nums text-text-muted">
+          {percent}%
+        </span>
+      </div>
     </div>
   );
 }
@@ -394,12 +425,14 @@ export function VoiceAudioSection() {
 function GigaThresholdControl({
   threshold,
   inputDeviceId,
-  disabled,
+  disabledReason,
 }: {
   threshold: number;
   inputDeviceId: string | null;
-  disabled: boolean;
+  /** Why the preview can't run right now; shown under the button. */
+  disabledReason?: string;
 }) {
+  const [error, setError] = useState<string | null>(null);
   const [vadProbability, setVadProbability] = useState(0);
   const [isListening, setIsListening] = useState(false);
   const streamRef = useRef<MediaStream | null>(null);
@@ -427,6 +460,7 @@ function GigaThresholdControl({
   const startListening = useCallback(async () => {
     if (busyRef.current) return;
     busyRef.current = true;
+    setError(null);
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: inputDeviceId ? { deviceId: { ideal: inputDeviceId } } : true,
@@ -465,8 +499,10 @@ function GigaThresholdControl({
       processor.setThreshold(threshold / 100);
 
       setIsListening(true);
-    } catch {
+      setError(null);
+    } catch (err) {
       stopListening();
+      setError(micErrorText(err));
     }
   }, [inputDeviceId, threshold, stopListening]);
 
@@ -487,7 +523,7 @@ function GigaThresholdControl({
     <div className="space-y-2 rounded-md border border-border bg-bg-surface p-3">
       <div className="flex items-center justify-between">
         <label htmlFor="giga-threshold" className="text-sm text-text-muted">
-          Noise Gate Threshold
+          Voice sensitivity
         </label>
         <span className="text-xs tabular-nums text-text-subtle">
           {threshold}%
@@ -527,28 +563,32 @@ function GigaThresholdControl({
               .setGigaThreshold(Number(e.target.value))
           }
           className="relative z-10 w-full opacity-0 cursor-pointer h-6"
-          aria-valuemin={0}
-          aria-valuemax={95}
-          aria-valuenow={threshold}
-          aria-label="GIGA noise gate threshold"
+          aria-valuetext={`${threshold}%`}
         />
       </div>
 
       <p className="text-xs text-text-subtle">
-        Audio below this voice confidence level is silenced. Lower = less
-        aggressive gating.
+        Sound the model is less sure is a voice than this is muted. Lower it if
+        your voice cuts out; raise it if background noise gets through.
       </p>
 
       {/* Live preview toggle */}
       <button
         type="button"
-        disabled={disabled}
+        disabled={!!disabledReason && !isListening}
         onClick={isListening ? stopListening : startListening}
-        className="rounded-md bg-bg-elevated px-3 py-1.5 text-xs font-medium text-text transition-colors hover:bg-border disabled:opacity-50"
-        title={disabled ? 'Leave voice channel first' : undefined}
+        className={`${buttonStyles.secondary} ${buttonStyles.small}`}
       >
-        {isListening ? 'Stop Preview' : 'Preview Threshold'}
+        {isListening ? 'Stop Preview' : 'Preview'}
       </button>
+      {disabledReason && !isListening && (
+        <p className="text-xs text-text-muted">{disabledReason}</p>
+      )}
+      {error && (
+        <p className="text-xs text-error" role="alert">
+          {error}
+        </p>
+      )}
 
       {isListening && (
         <div className="flex items-center gap-2">
@@ -566,32 +606,29 @@ function GigaThresholdControl({
   );
 }
 
-/** Segmented control for Off / Standard / GIGA noise cancellation modes. */
+/** Segmented control for Off / Standard / Enhanced (AI) noise suppression. */
 function NoiseCancellationSelector({
   value,
   onChange,
-  gigaCapable,
 }: {
   value: NoiseCancellationMode;
   onChange: (mode: NoiseCancellationMode) => void;
-  gigaCapable: boolean;
 }) {
+  // 'giga' is the stored value for the RNNoise mode; users see "Enhanced (AI)".
   const options: { mode: NoiseCancellationMode; label: string }[] = [
     { mode: 'off', label: 'Off' },
     { mode: 'standard', label: 'Standard' },
-    { mode: 'giga', label: 'GIGA' },
+    { mode: 'giga', label: 'Enhanced (AI)' },
   ];
 
   return (
     <div
-      className="inline-flex rounded-md border border-border bg-bg-surface"
+      className="inline-flex flex-wrap rounded-md border border-border bg-bg-surface"
       role="radiogroup"
-      aria-label="Noise cancellation mode"
+      aria-labelledby="noise-suppression-label"
     >
       {options.map(({ mode, label }) => {
         const isSelected = value === mode;
-        const showWarning = mode === 'giga' && !gigaCapable;
-
         return (
           // biome-ignore lint/a11y/useSemanticElements: segmented control requires custom radio buttons
           <button
@@ -600,23 +637,13 @@ function NoiseCancellationSelector({
             role="radio"
             aria-checked={isSelected}
             onClick={() => onChange(mode)}
-            className={`relative px-4 py-1.5 text-sm font-medium transition-colors first:rounded-l-md last:rounded-r-md ${
+            className={`px-4 py-1.5 text-sm font-medium transition-colors first:rounded-l-md last:rounded-r-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
               isSelected
-                ? 'bg-accent text-white'
-                : 'text-text-muted hover:text-text hover:bg-bg-elevated'
+                ? 'bg-accent text-black'
+                : 'text-text-muted hover:bg-bg-elevated hover:text-text'
             }`}
-            title={
-              showWarning
-                ? 'Your device may experience performance issues'
-                : undefined
-            }
           >
             {label}
-            {showWarning && (
-              <span className="ml-1 text-xs text-warning" aria-hidden="true">
-                !
-              </span>
-            )}
           </button>
         );
       })}
@@ -624,37 +651,16 @@ function NoiseCancellationSelector({
   );
 }
 
-function ToggleSwitch({
-  id,
-  label,
-  checked,
-  onToggle,
-}: {
-  id: string;
-  label: string;
-  checked: boolean;
-  onToggle: () => void;
-}) {
-  return (
-    <div className="flex items-center gap-3">
-      <Switch id={id} checked={checked} onChange={onToggle} />
-      <label htmlFor={id} className="text-sm text-text-muted cursor-pointer">
-        {label}
-      </label>
-    </div>
-  );
-}
-
 function MicTest({
   inputDeviceId,
-  disabled,
   disabledReason,
 }: {
   inputDeviceId: string | null;
-  disabled: boolean;
+  /** Why the test can't run right now; shown under the button. */
   disabledReason?: string;
 }) {
   const [isTesting, setIsTesting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
 
@@ -673,6 +679,7 @@ function MicTest({
   }, []);
 
   const start = useCallback(async () => {
+    setError(null);
     try {
       const constraints: MediaStreamConstraints = {
         audio: inputDeviceId ? { deviceId: { ideal: inputDeviceId } } : true,
@@ -685,8 +692,9 @@ function MicTest({
       const source = ctx.createMediaStreamSource(stream);
       source.connect(ctx.destination);
       setIsTesting(true);
-    } catch {
+    } catch (err) {
       stop();
+      setError(micErrorText(err));
     }
   }, [inputDeviceId, stop]);
 
@@ -696,14 +704,26 @@ function MicTest({
   }, [stop]);
 
   return (
-    <button
-      type="button"
-      disabled={disabled}
-      onClick={isTesting ? stop : start}
-      className="rounded-md bg-bg-surface px-4 py-2 text-sm font-medium text-text transition-colors hover:bg-bg-elevated disabled:opacity-50"
-      title={disabled ? disabledReason : undefined}
-    >
-      {isTesting ? 'Stop Test' : 'Test Microphone'}
-    </button>
+    <div className="space-y-1.5">
+      <button
+        type="button"
+        disabled={!!disabledReason && !isTesting}
+        onClick={isTesting ? stop : start}
+        className={buttonStyles.secondary}
+      >
+        {isTesting ? 'Stop Test' : 'Test Microphone'}
+      </button>
+      <p className="text-xs text-text-muted">
+        {isTesting
+          ? 'You should hear yourself. Use headphones to avoid feedback.'
+          : (disabledReason ??
+            'Plays your microphone back to you so you can check how you sound.')}
+      </p>
+      {error && (
+        <p className="text-xs text-error" role="alert">
+          {error}
+        </p>
+      )}
+    </div>
   );
 }

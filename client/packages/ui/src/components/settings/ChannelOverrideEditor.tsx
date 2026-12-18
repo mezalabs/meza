@@ -31,8 +31,16 @@ import {
 } from '@phosphor-icons/react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { roleColorHex } from '../../utils/color.ts';
+import {
+  buttonStyles,
+  Callout,
+  ConfirmDialog,
+  SettingsNotice,
+  SettingsPage,
+} from './SettingsPrimitives.tsx';
 import { SyncConfirmationDialog } from './SyncConfirmationDialog.tsx';
 import { SyncStatusBanner } from './SyncStatusBanner.tsx';
+import { settingsErrorMessage } from './settingsErrors.ts';
 
 /* ---------------------------------------------------------------------------
  * Types
@@ -273,7 +281,11 @@ function OverrideCategorySection({
               className={`flex items-center justify-between rounded-md px-2 py-2 ${
                 canToggle ? '' : 'pointer-events-none opacity-40'
               }`}
-              title={canToggle ? undefined : 'You do not have this permission'}
+              title={
+                canToggle
+                  ? undefined
+                  : 'You can only set permissions you have yourself'
+              }
             >
               <div className="flex-1 pr-4">
                 <div className="text-sm font-medium text-text">{info.name}</div>
@@ -298,6 +310,45 @@ function OverrideCategorySection({
 /* ---------------------------------------------------------------------------
  * RoleOverridePanel — editor for a single role's overrides
  * --------------------------------------------------------------------------- */
+
+/** The panel header's Remove button and its confirm dialog. */
+function RemoveOverrideButton({
+  name,
+  disabled,
+  onRemove,
+}: {
+  name: string;
+  disabled: boolean;
+  onRemove: () => Promise<void>;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        disabled={disabled}
+        className={`${buttonStyles.dangerGhost} ${buttonStyles.small}`}
+      >
+        Remove
+      </button>
+      <ConfirmDialog
+        open={open}
+        onOpenChange={setOpen}
+        title={`Remove ${name}'s permissions here?`}
+        description={
+          <p>
+            The changes made for {name} here are deleted. Their server-wide role
+            permissions still apply.
+          </p>
+        }
+        errorFallback="Couldn't remove these permissions."
+        confirmLabel="Remove"
+        onConfirm={onRemove}
+      />
+    </>
+  );
+}
 
 function RoleOverridePanel({
   targetId,
@@ -335,8 +386,6 @@ function RoleOverridePanel({
     acceptExternal,
   } = usePermissionEditor(initialAllow, initialDeny);
   const [isSaving, setIsSaving] = useState(false);
-  const [isRemoving, setIsRemoving] = useState(false);
-  const [removeConfirm, setRemoveConfirm] = useState(false);
   const [error, setError] = useState('');
 
   async function handleSave() {
@@ -355,25 +404,18 @@ function RoleOverridePanel({
           .upsertOverride(targetId, override);
       }
       onSaved();
-    } catch {
-      setError('Failed to save override');
+    } catch (err) {
+      setError(settingsErrorMessage(err, "Couldn't save these permissions."));
     } finally {
       setIsSaving(false);
     }
   }
 
   async function handleRemove() {
-    setIsRemoving(true);
     setError('');
-    try {
-      await deletePermissionOverride(targetId, roleId);
-      usePermissionOverrideStore.getState().removeOverride(targetId, roleId);
-      onRemove();
-    } catch {
-      setError('Failed to remove override');
-    } finally {
-      setIsRemoving(false);
-    }
+    await deletePermissionOverride(targetId, roleId);
+    usePermissionOverrideStore.getState().removeOverride(targetId, roleId);
+    onRemove();
   }
 
   return (
@@ -391,36 +433,11 @@ function RoleOverridePanel({
           )}
           <span className="text-sm font-semibold text-text">{roleName}</span>
         </div>
-        <div>
-          {removeConfirm ? (
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                disabled={isRemoving}
-                onClick={handleRemove}
-                className="rounded-md bg-error px-2 py-1 text-sm font-medium text-white hover:bg-error/80 disabled:opacity-50"
-              >
-                {isRemoving ? 'Removing...' : 'Confirm Remove'}
-              </button>
-              <button
-                type="button"
-                disabled={isRemoving}
-                onClick={() => setRemoveConfirm(false)}
-                className="rounded-md px-2 py-1 text-sm text-text-muted hover:text-text"
-              >
-                Cancel
-              </button>
-            </div>
-          ) : (
-            <button
-              type="button"
-              onClick={() => setRemoveConfirm(true)}
-              className="rounded-md px-2 py-1 text-sm text-error hover:bg-error/10"
-            >
-              Remove Override
-            </button>
-          )}
-        </div>
+        <RemoveOverrideButton
+          name={roleName}
+          disabled={!!disabled}
+          onRemove={handleRemove}
+        />
       </div>
 
       {/* Category sections */}
@@ -444,14 +461,14 @@ function RoleOverridePanel({
       {externalChange && (
         <div className="flex items-center justify-between rounded-md border border-warning/30 bg-warning/5 px-3 py-2">
           <span className="text-sm text-warning">
-            Permissions were updated externally
+            Someone else changed these permissions.
           </span>
           <button
             type="button"
             onClick={acceptExternal}
             className="rounded-md bg-warning/10 px-3 py-1.5 text-sm text-warning hover:bg-warning/20"
           >
-            Refresh
+            Show their changes
           </button>
         </div>
       )}
@@ -460,7 +477,7 @@ function RoleOverridePanel({
       {isDirty && (
         <div className="flex items-center justify-between rounded-md border border-border bg-bg-surface px-3 py-2">
           <span className="text-sm text-text-muted">
-            You have unsaved changes
+            You have unsaved changes.
           </span>
           <div className="flex items-center gap-2">
             <button
@@ -477,7 +494,7 @@ function RoleOverridePanel({
               disabled={isSaving || !!disabled}
               className="rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-black hover:bg-accent/80 disabled:opacity-50"
             >
-              {isSaving ? 'Saving...' : 'Save'}
+              {isSaving ? 'Saving…' : 'Save changes'}
             </button>
           </div>
         </div>
@@ -571,7 +588,7 @@ export function ChannelOverrideEditor({
         })
         .catch(() => {
           if (!stale) {
-            setFetchError('Failed to load category overrides');
+            setFetchError("Couldn't load the category's permissions.");
           }
         });
       return () => {
@@ -627,8 +644,10 @@ export function ChannelOverrideEditor({
       getEffectivePermissions(serverId).then((perms) =>
         setCallerPermissions(perms),
       ),
-    ]).catch(() => {
-      setFetchError('Failed to load permission data');
+    ]).catch((err) => {
+      setFetchError(
+        settingsErrorMessage(err, "Couldn't load permissions. Try again."),
+      );
       usePermissionOverrideStore.getState().setLoading(targetId, false);
     });
   }, [serverId, targetId, isAuthenticated, reconnectCount]);
@@ -766,8 +785,8 @@ export function ChannelOverrideEditor({
           .upsertOverride(targetId, override);
       }
       setExpandedRoleId(roleId);
-    } catch {
-      setFetchError('Failed to add override');
+    } catch (err) {
+      setFetchError(settingsErrorMessage(err, "Couldn't add that role."));
     }
   }
 
@@ -788,8 +807,8 @@ export function ChannelOverrideEditor({
           .upsertOverride(targetId, override);
       }
       setExpandedUserId(targetUserId);
-    } catch {
-      setFetchError('Failed to add user override');
+    } catch (err) {
+      setFetchError(settingsErrorMessage(err, "Couldn't add that member."));
     }
   }
 
@@ -799,9 +818,10 @@ export function ChannelOverrideEditor({
     setFetchError('');
     try {
       await syncChannelPermissions(channelId);
-      setSyncDialogOpen(false);
-    } catch {
-      setFetchError('Failed to sync permissions');
+    } catch (err) {
+      throw new Error(
+        settingsErrorMessage(err, "Couldn't match the category's permissions."),
+      );
     } finally {
       setIsSyncing(false);
     }
@@ -816,24 +836,22 @@ export function ChannelOverrideEditor({
   }
 
   if (overrideLoading) {
-    return <div className="text-sm text-text-muted">Loading overrides...</div>;
+    return <SettingsNotice>Loading permissions…</SettingsNotice>;
   }
 
   return (
-    <div>
-      <div className="mb-4 flex items-center justify-between">
-        <div>
-          <h2 className="text-lg font-semibold text-text">
-            {isCategory ? 'Category' : 'Channel'} Permission Overrides
-          </h2>
-          <p className="text-xs text-text-muted">
-            {isCategory
-              ? 'Override permissions for all synced channels in this category.'
-              : 'Override permissions for this specific channel. Overrides take precedence over server-level permissions.'}
-          </p>
-        </div>
-      </div>
-
+    <SettingsPage
+      title="Permissions"
+      wide
+      description={
+        <>
+          {isCategory
+            ? 'Change what a role or member can do in every channel in this category. Anything you leave unset follows their server-wide role permissions.'
+            : 'Change what a role or member can do in this channel. Anything you leave unset follows the category and their server-wide role permissions.'}{' '}
+          Owners and Administrators always have every permission.
+        </>
+      }
+    >
       {!isCategory && (
         <SyncStatusBanner
           channelGroupId={channel?.channelGroupId}
@@ -851,9 +869,8 @@ export function ChannelOverrideEditor({
           onClose={() => setSyncDialogOpen(false)}
           onConfirm={handleSync}
           channelName={channel?.name ?? ''}
-          categoryName={categoryName ?? 'category'}
+          categoryName={categoryName ?? 'its category'}
           overrideCount={overrides.length}
-          isSyncing={isSyncing}
         />
       )}
 
@@ -862,9 +879,9 @@ export function ChannelOverrideEditor({
         channel?.permissionsSynced &&
         channel?.channelGroupId &&
         categoryOverrides.length > 0 && (
-          <div className="mb-4 rounded-md border border-border/50 bg-bg-surface/30 p-4">
-            <h3 className="mb-3 text-xs font-semibold uppercase tracking-wide text-text-subtle">
-              Inherited from {categoryName ?? 'Category'}
+          <div className="rounded-md border border-border/50 bg-bg-surface/30 p-4">
+            <h3 className="mb-3 text-sm font-semibold text-text">
+              From {categoryName ?? 'the category'}
             </h3>
             <div className="flex flex-col gap-3">
               {categoryOverrides.map((o) => {
@@ -939,18 +956,24 @@ export function ChannelOverrideEditor({
               })}
             </div>
             <p className="mt-3 text-xs text-text-muted">
-              These are inherited from the category. Add channel-specific
-              overrides below to diverge.
+              Set in the category's settings. Add a role or member below to
+              change their permissions in this channel only.
             </p>
           </div>
         )}
 
       {/* Segmented control: Roles | Members */}
-      <div className="mb-4 flex gap-0.5 rounded-md bg-bg-surface p-0.5">
+      <div
+        className="flex gap-0.5 rounded-md bg-bg-surface p-0.5"
+        role="tablist"
+        aria-label="Permissions for"
+      >
         {(['roles', 'members'] as const).map((tab) => (
           <button
             key={tab}
             type="button"
+            role="tab"
+            aria-selected={activeTab === tab}
             onClick={() => setActiveTab(tab)}
             className={`flex-1 rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
               activeTab === tab
@@ -973,11 +996,7 @@ export function ChannelOverrideEditor({
         ))}
       </div>
 
-      {fetchError && (
-        <div className="mb-3 rounded-md border border-error/30 bg-error/5 px-3 py-2 text-sm text-error">
-          {fetchError}
-        </div>
-      )}
+      {fetchError && <Callout tone="danger" title={fetchError} />}
 
       {/* Roles tab */}
       {activeTab === 'roles' && (
@@ -987,6 +1006,7 @@ export function ChannelOverrideEditor({
             {addingRoleId !== null ? (
               <div className="flex items-center gap-2">
                 <select
+                  aria-label="Role to add"
                   className="rounded-md border border-border bg-bg-surface px-3 py-1.5 text-sm text-text focus:border-accent focus:outline-none"
                   value=""
                   onChange={(e) => {
@@ -994,7 +1014,7 @@ export function ChannelOverrideEditor({
                   }}
                 >
                   <option value="" disabled>
-                    Select a role...
+                    Choose a role…
                   </option>
                   {availableRoles.map((r) => (
                     <option key={r.id} value={r.id}>
@@ -1017,14 +1037,15 @@ export function ChannelOverrideEditor({
                 disabled={availableRoles.length === 0 || isSyncing}
                 className="rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-black hover:bg-accent/80 disabled:opacity-50"
               >
-                Add Role Override
+                Add a role
               </button>
             )}
           </div>
 
           {overrideRoles.length === 0 && !fetchError && (
             <p className="text-sm text-text-muted">
-              No role permission overrides configured for this channel.
+              No roles have permissions set here yet. Add a role to allow or
+              block something for it here only.
             </p>
           )}
 
@@ -1040,6 +1061,7 @@ export function ChannelOverrideEditor({
                 >
                   <button
                     type="button"
+                    aria-expanded={isExpanded}
                     onClick={() =>
                       setExpandedRoleId(isExpanded ? null : role.id)
                     }
@@ -1063,7 +1085,7 @@ export function ChannelOverrideEditor({
                     </span>
                     {isEveryone && (
                       <span className="rounded bg-bg-elevated px-1.5 py-0.5 text-xs text-text-muted">
-                        default
+                        everyone
                       </span>
                     )}
                   </button>
@@ -1103,7 +1125,10 @@ export function ChannelOverrideEditor({
                   type="text"
                   value={memberSearch}
                   onChange={(e) => setMemberSearch(e.target.value)}
-                  placeholder="Search members..."
+                  placeholder="Search members…"
+                  aria-label="Search members"
+                  // biome-ignore lint/a11y/noAutofocus: the user just asked to add a member
+                  autoFocus
                   className="w-full rounded-md border border-border bg-bg-surface px-3 py-1.5 text-sm text-text placeholder:text-text-subtle focus:border-accent focus:outline-none"
                 />
                 {availableMembers.length > 0 && (
@@ -1123,14 +1148,16 @@ export function ChannelOverrideEditor({
                     ))}
                     {availableMembers.length > 20 && (
                       <p className="px-3 py-1.5 text-xs text-text-subtle">
-                        {availableMembers.length - 20} more — refine your search
+                        {availableMembers.length - 20} more. Keep typing to
+                        narrow the list.
                       </p>
                     )}
                   </div>
                 )}
                 {memberSearch.trim() && availableMembers.length === 0 && (
                   <p className="text-xs text-text-subtle">
-                    No matching members found
+                    No members match. Owners, you, and members with a role above
+                    yours can't be added.
                   </p>
                 )}
                 <button
@@ -1151,14 +1178,15 @@ export function ChannelOverrideEditor({
                 disabled={isSyncing}
                 className="rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-black hover:bg-accent/80 disabled:opacity-50"
               >
-                Add Member Override
+                Add a member
               </button>
             )}
           </div>
 
           {overrideUsers.length === 0 && !fetchError && (
             <p className="text-sm text-text-muted">
-              No member permission overrides configured for this channel.
+              No members have permissions set here yet. Add a member to allow or
+              block something for one person.
             </p>
           )}
 
@@ -1175,6 +1203,7 @@ export function ChannelOverrideEditor({
                 >
                   <button
                     type="button"
+                    aria-expanded={isExpanded}
                     onClick={() =>
                       setExpandedUserId(isExpanded ? null : member.userId)
                     }
@@ -1191,7 +1220,7 @@ export function ChannelOverrideEditor({
                     </span>
                     {!canEdit && (
                       <span className="rounded bg-bg-elevated px-1.5 py-0.5 text-xs text-text-muted">
-                        higher role
+                        Role above yours
                       </span>
                     )}
                   </button>
@@ -1220,7 +1249,7 @@ export function ChannelOverrideEditor({
           </div>
         </>
       )}
-    </div>
+    </SettingsPage>
   );
 }
 
@@ -1262,8 +1291,6 @@ function UserOverridePanel({
     acceptExternal,
   } = usePermissionEditor(initialAllow, initialDeny);
   const [isSaving, setIsSaving] = useState(false);
-  const [isRemoving, setIsRemoving] = useState(false);
-  const [removeConfirm, setRemoveConfirm] = useState(false);
   const [error, setError] = useState('');
 
   async function handleSave() {
@@ -1283,27 +1310,20 @@ function UserOverridePanel({
           .upsertOverride(targetId, override);
       }
       onSaved();
-    } catch {
-      setError('Failed to save override');
+    } catch (err) {
+      setError(settingsErrorMessage(err, "Couldn't save these permissions."));
     } finally {
       setIsSaving(false);
     }
   }
 
   async function handleRemove() {
-    setIsRemoving(true);
     setError('');
-    try {
-      await deletePermissionOverride(targetId, '', targetUserId);
-      usePermissionOverrideStore
-        .getState()
-        .removeOverride(targetId, '', targetUserId);
-      onRemove();
-    } catch {
-      setError('Failed to remove override');
-    } finally {
-      setIsRemoving(false);
-    }
+    await deletePermissionOverride(targetId, '', targetUserId);
+    usePermissionOverrideStore
+      .getState()
+      .removeOverride(targetId, '', targetUserId);
+    onRemove();
   }
 
   return (
@@ -1311,37 +1331,11 @@ function UserOverridePanel({
       {/* Header */}
       <div className="flex items-center justify-between">
         <span className="text-sm font-semibold text-text">{displayName}</span>
-        <div>
-          {removeConfirm ? (
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                disabled={isRemoving}
-                onClick={handleRemove}
-                className="rounded-md bg-error px-2 py-1 text-sm font-medium text-white hover:bg-error/80 disabled:opacity-50"
-              >
-                {isRemoving ? 'Removing...' : 'Confirm Remove'}
-              </button>
-              <button
-                type="button"
-                disabled={isRemoving}
-                onClick={() => setRemoveConfirm(false)}
-                className="rounded-md px-2 py-1 text-sm text-text-muted hover:text-text"
-              >
-                Cancel
-              </button>
-            </div>
-          ) : (
-            <button
-              type="button"
-              onClick={() => setRemoveConfirm(true)}
-              disabled={disabled}
-              className="rounded-md px-2 py-1 text-sm text-error hover:bg-error/10 disabled:opacity-50"
-            >
-              Remove Override
-            </button>
-          )}
-        </div>
+        <RemoveOverrideButton
+          name={displayName}
+          disabled={!!disabled}
+          onRemove={handleRemove}
+        />
       </div>
 
       {/* Category sections */}
@@ -1363,14 +1357,14 @@ function UserOverridePanel({
       {externalChange && (
         <div className="flex items-center justify-between rounded-md border border-warning/30 bg-warning/5 px-3 py-2">
           <span className="text-sm text-warning">
-            Permissions were updated externally
+            Someone else changed these permissions.
           </span>
           <button
             type="button"
             onClick={acceptExternal}
             className="rounded-md bg-warning/10 px-3 py-1.5 text-sm text-warning hover:bg-warning/20"
           >
-            Refresh
+            Show their changes
           </button>
         </div>
       )}
@@ -1378,7 +1372,7 @@ function UserOverridePanel({
       {isDirty && !disabled && (
         <div className="flex items-center justify-between rounded-md border border-border bg-bg-surface px-3 py-2">
           <span className="text-sm text-text-muted">
-            You have unsaved changes
+            You have unsaved changes.
           </span>
           <div className="flex items-center gap-2">
             <button
@@ -1395,7 +1389,7 @@ function UserOverridePanel({
               disabled={isSaving}
               className="rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-black hover:bg-accent/80 disabled:opacity-50"
             >
-              {isSaving ? 'Saving...' : 'Save'}
+              {isSaving ? 'Saving…' : 'Save changes'}
             </button>
           </div>
         </div>

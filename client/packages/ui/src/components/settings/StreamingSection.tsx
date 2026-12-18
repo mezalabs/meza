@@ -1,11 +1,15 @@
-import { useLocalParticipant } from '@livekit/components-react';
+import {
+  useLocalParticipant,
+  useMaybeRoomContext,
+} from '@livekit/components-react';
 import type {
   ContentHint,
   ScreenSharePresetKey,
   ViewerQuality,
 } from '@meza/core';
 import { useStreamSettingsStore, useVoiceStore } from '@meza/core';
-import { useState } from 'react';
+import type { Room } from 'livekit-client';
+import { useId, useState } from 'react';
 import { useShareAudioSetting } from '../../hooks/useShareAudioSetting.ts';
 import {
   describeEffectiveMode,
@@ -15,7 +19,15 @@ import type { AutoReason } from '../../utils/screenShareAuto.ts';
 import { SHARE_AUDIO_WITH_CALL_HINT } from '../../utils/screenShareOwnAudio.ts';
 import { collectStreamStats } from '../../utils/streamStats.ts';
 import { getVoiceRoom } from '../../utils/voiceControls.ts';
-import { Switch } from '../shared/Switch.tsx';
+import {
+  buttonStyles,
+  Callout,
+  inputClass,
+  SettingsGroup,
+  SettingsPage,
+  SwitchRow,
+  useSettingsStatus,
+} from './SettingsPrimitives.tsx';
 
 const PRESET_OPTIONS: { value: ScreenSharePresetKey; label: string }[] = [
   { value: 'h360fps3', label: '360p \u00B7 3 fps (Low bandwidth)' },
@@ -37,150 +49,125 @@ const QUALITY_OPTIONS: { value: ViewerQuality; label: string }[] = [
   { value: 'low', label: 'Low' },
 ];
 
+/** A labelled select with an optional hint under it. */
+function SelectField({
+  label,
+  hint,
+  value,
+  onChange,
+  children,
+}: {
+  label: string;
+  hint?: string;
+  value: string;
+  onChange: (value: string) => void;
+  children: React.ReactNode;
+}) {
+  const id = useId();
+  return (
+    <div className="space-y-1.5">
+      <label htmlFor={id} className="block text-sm text-text">
+        {label}
+      </label>
+      <select
+        id={id}
+        className={inputClass}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        aria-describedby={hint ? `${id}-hint` : undefined}
+      >
+        {children}
+      </select>
+      {hint && (
+        <p id={`${id}-hint`} className="text-xs text-text-muted">
+          {hint}
+        </p>
+      )}
+    </div>
+  );
+}
+
 export function StreamingSection() {
   const preset = useStreamSettingsStore((s) => s.preset);
   const contentHint = useStreamSettingsStore((s) => s.contentHint);
   const simulcast = useStreamSettingsStore((s) => s.simulcast);
   const defaultQuality = useStreamSettingsStore((s) => s.defaultQuality);
+  const status = useSettingsStatus();
+  // Settings can open without a voice connection (always on mobile), where
+  // there's no LiveKit room to read; useLocalParticipant would throw there.
+  const room = useMaybeRoomContext();
 
-  const isSharing = useIsScreenSharing();
+  const store = useStreamSettingsStore.getState;
 
   return (
-    <div className="max-w-md space-y-6">
-      <h2 className="text-xs font-semibold uppercase tracking-wider text-text-subtle">
-        Streaming
-      </h2>
-
-      {/* Publisher settings */}
-      <div className="space-y-4">
-        <h3 className="text-sm font-medium text-text">Screen Share Quality</h3>
-
-        {isSharing && (
-          <p className="text-xs text-warning">
-            Changes apply next time you share your screen.
-          </p>
-        )}
-
-        {/* Quality preset */}
-        <div className="space-y-1.5">
-          <label
-            htmlFor="stream-preset"
-            className="block text-sm text-text-muted"
-          >
-            Quality preset
-          </label>
-          <select
-            id="stream-preset"
-            className="w-full rounded-md border border-border bg-bg-surface px-3 py-2 text-sm text-text focus:border-accent focus:outline-none"
-            value={preset}
-            onChange={(e) =>
-              useStreamSettingsStore
-                .getState()
-                .setPreset(e.target.value as ScreenSharePresetKey)
-            }
-          >
-            {PRESET_OPTIONS.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.label}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        {/* Content optimization */}
-        <div className="space-y-1.5">
-          <label
-            htmlFor="content-hint"
-            className="block text-sm text-text-muted"
-          >
-            Optimize for
-          </label>
-          <select
-            id="content-hint"
-            className="w-full rounded-md border border-border bg-bg-surface px-3 py-2 text-sm text-text focus:border-accent focus:outline-none"
-            value={contentHint}
-            onChange={(e) =>
-              useStreamSettingsStore
-                .getState()
-                .setContentHint(e.target.value as ContentHint)
-            }
-          >
-            <option value="auto">Auto (Recommended)</option>
-            <option value="detail">Text & images (sharper)</option>
-            <option value="motion">Games & video (smoother)</option>
-          </select>
-          <p className="text-xs text-text-subtle">
-            When your computer can&apos;t keep up, sharper drops frames to keep
-            text crisp; smoother lowers resolution to keep the frame rate. Auto
-            starts sharp and switches to smooth while your computer is
-            struggling, such as when a game is running. Applies immediately.
-          </p>
-          <EffectiveModeNote />
-        </div>
-
-        {/* Simulcast toggle */}
-        <div className="space-y-1.5">
-          <div className="flex items-center gap-3">
-            <Switch
-              id="simulcast-toggle"
-              checked={simulcast}
-              onChange={(v) =>
-                useStreamSettingsStore.getState().setSimulcast(v)
-              }
-            />
-            <label
-              htmlFor="simulcast-toggle"
-              className="text-sm text-text-muted cursor-pointer"
-            >
-              Multi-quality broadcasting
-            </label>
-          </div>
-          <p className="text-xs text-text-subtle pl-14">
-            Publish multiple quality layers so viewers can choose their
-            preferred quality. Encodes the stream several times, so it uses more
-            CPU or GPU and more upload bandwidth.
-          </p>
-        </div>
-
+    <SettingsPage
+      title="Screen Share"
+      description="How your screen looks when you share it, and how others’ shares look to you."
+    >
+      <SettingsGroup title="When you share">
+        {room && <SharingNotice room={room} />}
+        <SelectField
+          label="Quality"
+          hint="Higher quality needs a faster upload connection."
+          value={preset}
+          onChange={(v) => {
+            store().setPreset(v as ScreenSharePresetKey);
+            status.saved();
+          }}
+        >
+          {PRESET_OPTIONS.map((opt) => (
+            <option key={opt.value} value={opt.value}>
+              {opt.label}
+            </option>
+          ))}
+        </SelectField>
+        <SelectField
+          label="Optimize for"
+          hint="When your computer can’t keep up, sharper drops frames to keep text crisp, and smoother lowers the resolution to keep the frame rate. Auto starts sharp and switches to smooth while your computer is struggling, such as when a game is running. Changes here apply right away, even while you share."
+          value={contentHint}
+          onChange={(v) => {
+            store().setContentHint(v as ContentHint);
+            status.saved();
+          }}
+        >
+          <option value="auto">Auto (Recommended)</option>
+          <option value="detail">Text & images (sharper)</option>
+          <option value="motion">Games & video (smoother)</option>
+        </SelectField>
+        <EffectiveModeNote />
+        <SwitchRow
+          id="simulcast-toggle"
+          label="Multi-quality broadcasting"
+          description="Send several quality levels so viewers on slow connections can pick a lower one. Encodes your share several times, so it uses more CPU or GPU and more upload bandwidth."
+          checked={simulcast}
+          onChange={(next) => {
+            store().setSimulcast(next);
+            status.saved();
+          }}
+        />
         {window.electronAPI && <ShareAudioRow />}
-      </div>
+      </SettingsGroup>
 
-      {/* Viewer settings */}
-      <div className="space-y-4">
-        <h3 className="text-sm font-medium text-text">Viewing</h3>
-
-        <div className="space-y-1.5">
-          <label
-            htmlFor="viewer-quality"
-            className="block text-sm text-text-muted"
-          >
-            Default quality
-          </label>
-          <select
-            id="viewer-quality"
-            className="w-full rounded-md border border-border bg-bg-surface px-3 py-2 text-sm text-text focus:border-accent focus:outline-none"
-            value={defaultQuality}
-            onChange={(e) =>
-              useStreamSettingsStore
-                .getState()
-                .setDefaultQuality(e.target.value as ViewerQuality)
-            }
-          >
-            {QUALITY_OPTIONS.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.label}
-              </option>
-            ))}
-          </select>
-          <p className="text-xs text-text-subtle">
-            Quality preference for incoming screen shares. Only applies when the
-            sharer has multi-quality broadcasting enabled.
-          </p>
-        </div>
-      </div>
+      <SettingsGroup title="When you watch">
+        <SelectField
+          label="Default quality"
+          hint="Used for others’ screen shares when they have multi-quality broadcasting on."
+          value={defaultQuality}
+          onChange={(v) => {
+            store().setDefaultQuality(v as ViewerQuality);
+            status.saved();
+          }}
+        >
+          {QUALITY_OPTIONS.map((opt) => (
+            <option key={opt.value} value={opt.value}>
+              {opt.label}
+            </option>
+          ))}
+        </SelectField>
+      </SettingsGroup>
 
       <StreamDiagnostics />
-    </div>
+    </SettingsPage>
   );
 }
 
@@ -193,27 +180,18 @@ function ShareAudioRow() {
   const { checked, toggle, canExclude } = useShareAudioSetting();
   const echoes = canExclude === false;
   return (
-    <div className="space-y-1.5">
-      <div className="flex items-center gap-3">
-        <Switch
-          id="share-audio-toggle"
-          checked={checked}
-          onChange={toggle}
-          disabled={canExclude === null}
-        />
-        <label
-          htmlFor="share-audio-toggle"
-          className="text-sm text-text-muted cursor-pointer"
-        >
-          {echoes ? 'Share audio, including the call' : 'Share audio'}
-        </label>
-      </div>
-      <p className="text-xs text-text-subtle pl-14">
-        {echoes
+    <SwitchRow
+      id="share-audio-toggle"
+      label={echoes ? 'Share audio, including the call' : 'Share audio'}
+      description={
+        echoes
           ? SHARE_AUDIO_WITH_CALL_HINT
-          : "Shares what your computer plays, such as a game, with your screen. Meza's own sound (the call and streams you watch) is left out."}
-      </p>
-    </div>
+          : 'Shares what your computer plays, such as a game, with your screen. Meza’s own sound (the call and streams you watch) is left out.'
+      }
+      checked={checked}
+      onChange={toggle}
+      disabled={canExclude === null}
+    />
   );
 }
 
@@ -296,12 +274,13 @@ function StreamDiagnostics() {
     }
   };
 
-  const buttonClass =
-    'rounded-md bg-bg-surface px-3 py-1.5 text-sm text-text hover:bg-bg-elevated transition-colors disabled:cursor-not-allowed disabled:opacity-50';
+  const buttonClass = buttonStyles.secondary;
 
   return (
-    <div className="space-y-4">
-      <h3 className="text-sm font-medium text-text">Diagnostics</h3>
+    <SettingsGroup
+      title="Diagnostics"
+      description="Measures your screen share and any you’re watching for 30 seconds (encoder, frame rate, what’s limiting it). Start it, switch back to your game, then come back and copy the numbers into a report about a choppy stream."
+    >
       <div className="space-y-1.5">
         <div className="flex items-center gap-2">
           <button
@@ -320,25 +299,28 @@ function StreamDiagnostics() {
             </button>
           )}
         </div>
-        {status === 'failed' && (
-          <p className="text-xs text-warning">
-            Couldn&apos;t collect or copy the stats. Try again.
+        {!connected && (
+          <p className="text-xs text-text-muted">
+            Join a voice channel to measure.
           </p>
         )}
-        <p className="text-xs text-text-subtle">
-          Measures your screen share and any you&apos;re watching for 30 seconds
-          (encoder, frame rate, what&apos;s limiting it). Start it, switch back
-          to your game, then come back and copy the numbers into a report about
-          a choppy stream.
-        </p>
+        {status === 'failed' && (
+          <p className="text-xs text-warning">
+            Couldn’t collect or copy the stats. Try again.
+          </p>
+        )}
       </div>
-    </div>
+    </SettingsGroup>
   );
 }
 
-/** Check if the local user is currently sharing their screen. */
-function useIsScreenSharing(): boolean {
-  const voiceStatus = useVoiceStore((s) => s.status);
-  const { localParticipant } = useLocalParticipant();
-  return voiceStatus === 'connected' && localParticipant.isScreenShareEnabled;
+/** Shown while you're sharing: most changes only apply to your next share. */
+function SharingNotice({ room }: { room: Room }) {
+  const { localParticipant } = useLocalParticipant({ room });
+  if (!localParticipant.isScreenShareEnabled) return null;
+  return (
+    <Callout tone="warning" title="You’re sharing your screen">
+      Quality and multi-quality changes apply the next time you start sharing.
+    </Callout>
+  );
 }

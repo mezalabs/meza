@@ -52,7 +52,7 @@ function keyEventToString(e: KeyboardEvent): string | null {
 interface KeybindRecorderProps {
   keybindId: KeybindId;
   currentKeys: string;
-  onDone: () => void;
+  onDone?: () => void;
 }
 
 export function KeybindRecorder({
@@ -103,13 +103,13 @@ export function KeybindRecorder({
       useKeybindOverridesStore.getState().setOverride(keybindId, captured);
     }
     setCaptured(null);
-    onDone();
+    onDone?.();
   };
 
   const cancel = () => {
     setCaptured(null);
     setRecording(false);
-    onDone();
+    onDone?.();
   };
 
   const isBrowserReserved =
@@ -119,7 +119,7 @@ export function KeybindRecorder({
     return (
       <div ref={containerRef} className="flex items-center gap-2">
         <kbd className="rounded-md bg-accent/20 px-3 py-1 font-mono text-xs text-accent animate-pulse">
-          Press a key...
+          Press a key…
         </kbd>
         <button
           type="button"
@@ -156,7 +156,8 @@ export function KeybindRecorder({
         </div>
         {isBrowserReserved && (
           <span className="text-xs text-warning">
-            Reserved by browser — may not work in the web client.
+            Your browser uses this shortcut, so it may not work in Meza on the
+            web.
           </span>
         )}
         {conflicts.length > 0 && (
@@ -169,24 +170,22 @@ export function KeybindRecorder({
     );
   }
 
+  const label = KEYBINDS[keybindId].label;
   return (
-    <div className="flex items-center gap-2">
-      <kbd
-        className={`rounded-md px-2 py-0.5 font-mono text-xs ${
-          currentKeys
-            ? 'bg-bg-surface text-text-subtle'
-            : 'text-text-subtle italic'
-        }`}
-      >
-        {currentKeys ? displayKeysFor(currentKeys) : 'Not set'}
-      </kbd>
-      <button
-        type="button"
-        onClick={startRecording}
-        className="rounded px-2 py-0.5 text-xs text-text-subtle hover:bg-bg-surface hover:text-text"
-      >
-        Edit
-      </button>
-    </div>
+    <button
+      type="button"
+      onClick={startRecording}
+      aria-label={`${label}: ${
+        currentKeys ? displayKeysFor(currentKeys) : 'not set'
+      }. Change shortcut`}
+      title="Click to change"
+      className={`rounded-md border px-2 py-0.5 font-mono text-xs transition-colors hover:border-accent hover:text-text focus-visible:outline-2 focus-visible:outline-accent ${
+        currentKeys
+          ? 'border-border bg-bg-surface text-text-muted'
+          : 'border-dashed border-border italic text-text-subtle'
+      }`}
+    >
+      {currentKeys ? displayKeysFor(currentKeys) : 'Not set'}
+    </button>
   );
 }

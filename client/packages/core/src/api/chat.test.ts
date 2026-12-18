@@ -27,6 +27,8 @@ const { mockClient } = vi.hoisted(() => {
     createInvite: fn(),
     resolveInvite: fn(),
     joinServer: fn(),
+    leaveServer: fn(),
+    listInvites: fn(),
     listMembers: fn(),
     editMessage: fn(),
     deleteMessage: fn(),
@@ -92,6 +94,10 @@ const registered = vi.hoisted(() => ({
   guard: null as
     | null
     | ((channelId: string) => Promise<((userId: string) => boolean) | null>),
+}));
+
+vi.mock('../crypto/channel-keys.ts', () => ({
+  forgetChannelKeys: vi.fn(),
 }));
 
 vi.mock('../crypto/index.ts', async () => ({
@@ -214,15 +220,16 @@ describe('createServer', () => {
     expect(useServerStore.getState().servers.s1).toBeDefined();
   });
 
-  it('maps AlreadyExists to friendly message', async () => {
+  it('maps AlreadyExists to a taken-name message', async () => {
     const { createServer } = await import('./chat.ts');
     mockClient.createServer.mockRejectedValue(
       new ConnectError('dup', Code.AlreadyExists),
     );
 
     await expect(createServer('X')).rejects.toThrow();
+    // Not "already a member": creating a server is not joining one.
     expect(useServerStore.getState().error).toBe(
-      'You are already a member of this server',
+      'That name is already taken. Try another one.',
     );
   });
 });
@@ -428,6 +435,59 @@ describe('invites', () => {
     await joinServer('abc');
     expect(useServerStore.getState().servers.s1).toBeDefined();
   });
+
+  it('joinServer explains AlreadyExists as an existing membership', async () => {
+    const { joinServer } = await import('./chat.ts');
+    mockClient.joinServer.mockRejectedValue(
+      new ConnectError('dup', Code.AlreadyExists),
+    );
+
+    await expect(joinServer('abc')).rejects.toThrow(
+      'You are already a member of this server',
+    );
+  });
+
+  it('listInvites returns the invites', async () => {
+    const { listInvites } = await import('./chat.ts');
+    mockClient.listInvites.mockResolvedValue({ invites: [{ code: 'x' }] });
+
+    await expect(listInvites('s1')).resolves.toEqual([{ code: 'x' }]);
+    expect(mockClient.listInvites).toHaveBeenCalledWith({ serverId: 's1' });
+  });
+});
+
+describe('leaveServer', () => {
+  it('forgets the server, its channels and their keys', async () => {
+    const { leaveServer } = await import('./chat.ts');
+    const { forgetChannelKeys } = await import('../crypto/channel-keys.ts');
+    mockClient.leaveServer.mockResolvedValue({});
+    useServerStore.setState({
+      servers: { s1: { id: 's1', name: 'Gone' } as never },
+    });
+    useChannelStore.setState({
+      byServer: { s1: [{ id: 'c1', serverId: 's1' } as never] },
+    });
+
+    await leaveServer('s1');
+
+    expect(mockClient.leaveServer).toHaveBeenCalledWith({ serverId: 's1' });
+    expect(forgetChannelKeys).toHaveBeenCalledWith(['c1']);
+    expect(useServerStore.getState().servers.s1).toBeUndefined();
+    expect(useChannelStore.getState().byServer.s1).toBeUndefined();
+  });
+
+  it('keeps everything when the server refuses', async () => {
+    const { leaveServer } = await import('./chat.ts');
+    mockClient.leaveServer.mockRejectedValue(
+      new ConnectError('owner', Code.PermissionDenied),
+    );
+    useServerStore.setState({
+      servers: { s1: { id: 's1', name: 'Mine' } as never },
+    });
+
+    await expect(leaveServer('s1')).rejects.toThrow('You do not have access');
+    expect(useServerStore.getState().servers.s1).toBeDefined();
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -542,6 +602,16 @@ describe('role API', () => {
 
     await createRole('s1', 'Mod');
     expect(useRoleStore.getState().byServer.s1).toHaveLength(1);
+  });
+
+  it('createRole sends isSelfAssignable', async () => {
+    const { createRole } = await import('./chat.ts');
+    mockClient.createRole.mockResolvedValue({ role: undefined });
+
+    await createRole('s1', 'Pingable', 0n, 0, true);
+    expect(mockClient.createRole).toHaveBeenCalledWith(
+      expect.objectContaining({ isSelfAssignable: true }),
+    );
   });
 
   it('updateRole updates in store', async () => {

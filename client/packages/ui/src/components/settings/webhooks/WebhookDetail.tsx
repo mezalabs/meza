@@ -1059,7 +1059,6 @@ function ExcerptsSetting({
           onChange={toggle}
           disabled={saving}
           size="sm"
-          onSurface
           aria-labelledby={labelId}
         />
       }
