@@ -47,7 +47,7 @@ updates:
         update-types:
           - minor
           - patch
-    # Platform floors (AGENTS.md): Capacitor 7 keeps iOS 14 and Android API 23,
+    # Platform floors (the platform-floors check, `task check:policy`): Capacitor 7 keeps iOS 14 and Android API 23,
     # and Electron's major sets the oldest macOS. Raise them on purpose, not
     # through a Dependabot bump. Capacitor plugins move majors with Capacitor.
     ignore:

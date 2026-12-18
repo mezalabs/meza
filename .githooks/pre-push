@@ -4,9 +4,10 @@
 #
 # Only the checks for the parts of the tree a push changes run: server checks
 # when server/, proto/ or tools/ changed, client checks when client/,
-# scripts/seed/ (type-checked by check:all) or proto/ changed. Changes are
-# measured from where the pushed branch forked off the remote's default
-# branch. CI still runs everything.
+# scripts/seed/ (type-checked by check:all) or proto/ changed, and each policy
+# check (scripts/policy/check.mjs, `task check:policy`) when its files changed.
+# Changes are measured from where the pushed branch forked off the remote's
+# default branch. CI still runs everything.
 #
 # MEZA_PREPUSH_ALL=1 git push   runs every check regardless of what changed.
 set -euo pipefail
@@ -22,6 +23,11 @@ else
   RED='' GREEN='' DIM='' BOLD='' RESET=''
 fi
 
+LOG_DIR=$(mktemp -d)
+trap 'rm -rf "$LOG_DIR"' EXIT
+CHANGED="$LOG_DIR/changed-paths"
+: > "$CHANGED"
+
 pass() { printf "  ${GREEN}✓${RESET} %s\n" "$1"; }
 fail() { printf "  ${RED}✗${RESET} %s\n" "$1"; }
 skip() { printf "  ${DIM}– %s${RESET}\n" "$1"; }
@@ -29,11 +35,15 @@ skip() { printf "  ${DIM}– %s${RESET}\n" "$1"; }
 # ─── Decide which checks this push needs ────────────────────────────────────
 RUN_SERVER=0
 RUN_CLIENT=0
+RUN_POLICY_TESTS=0
+SCOPE_ALL=0
 SCOPE_REASON=""
 
 run_all() {
   RUN_SERVER=1
   RUN_CLIENT=1
+  RUN_POLICY_TESTS=1
+  SCOPE_ALL=1
   SCOPE_REASON="$1"
 }
 
@@ -51,6 +61,7 @@ classify() {
       server/*|tools/*)         RUN_SERVER=1 ;;
       client/*|scripts/seed/*)  RUN_CLIENT=1 ;;
       proto/*)                  RUN_SERVER=1; RUN_CLIENT=1 ;;
+      scripts/policy/*)         RUN_POLICY_TESTS=1 ;;
     esac
   done
 }
@@ -62,6 +73,7 @@ elif [ -t 0 ]; then
   run_all "no ref list on stdin"
 else
   READ_ANY=0
+  PUSHES=0
   BASE_REF=$(default_ref || true)
   while read -r _local_ref local_sha _remote_ref remote_sha; do
     if [ -z "${local_sha:-}" ]; then
@@ -71,6 +83,7 @@ else
     if [ "$local_sha" = "$ZERO" ]; then
       continue   # branch deletion: nothing to check
     fi
+    PUSHES=1
 
     base=""
     if [ -n "$BASE_REF" ]; then
@@ -84,23 +97,17 @@ else
       break
     fi
 
-    classify < <(git diff --name-only "$base" "$local_sha")
-    if [ "$RUN_SERVER" = "1" ] && [ "$RUN_CLIENT" = "1" ]; then
-      break
-    fi
+    git diff --name-only "$base" "$local_sha" >> "$CHANGED"
   done
   if [ "$READ_ANY" = "0" ]; then
     run_all "no ref list on stdin"
+  elif [ "$PUSHES" = "0" ]; then
+    printf "${BOLD}Pre-push:${RESET} only branch deletions; nothing to check.\n"
+    exit 0
+  elif [ "$SCOPE_ALL" = "0" ]; then
+    classify < "$CHANGED"
   fi
 fi
-
-if [ "$RUN_SERVER" = "0" ] && [ "$RUN_CLIENT" = "0" ]; then
-  printf "${BOLD}Pre-push:${RESET} no changes under server/, client/, scripts/seed/, proto/ or tools/; skipping checks.\n"
-  exit 0
-fi
-
-LOG_DIR=$(mktemp -d)
-trap 'rm -rf "$LOG_DIR"' EXIT
 
 FAILED=0
 
@@ -114,12 +121,34 @@ run_check() {
     || echo 1 > "$LOG_DIR/$name.exit"
 }
 
-# ─── Launch the selected checks in parallel ─────────────────────────────────
 printf "${BOLD}Running pre-push checks (mirroring CI)...${RESET}\n"
 if [ -n "$SCOPE_REASON" ]; then
   printf "${DIM}Running every check: %s${RESET}\n" "$SCOPE_REASON"
 fi
 echo ""
+
+# ─── Policy checks, first and on their own ──────────────────────────────────
+# Its codegen check regenerates server/gen and client/gen, which the parallel
+# checks below compile, so it can't run alongside them. It always runs; each
+# of its checks is skipped when the push doesn't touch that check's files.
+POLICY_ARGS=()
+if [ "$SCOPE_ALL" = "0" ]; then
+  POLICY_ARGS=(--changed "$CHANGED")
+fi
+printf "${BOLD}Policy${RESET} (scripts/policy/check.mjs)\n"
+if (cd "$ROOT" && node scripts/policy/check.mjs ${POLICY_ARGS[@]+"${POLICY_ARGS[@]}"}) > "$LOG_DIR/policy.log" 2>&1; then
+  sed 's/^/  /' "$LOG_DIR/policy.log"
+else
+  sed 's/^/  /' "$LOG_DIR/policy.log"
+  fail "policy checks"
+  FAILED=1
+fi
+echo ""
+
+# ─── Launch the selected checks in parallel ─────────────────────────────────
+if [ "$RUN_POLICY_TESTS" = "1" ]; then
+  run_check "policy-test" "$ROOT" node --test scripts/policy/ &
+fi
 
 if [ "$RUN_SERVER" = "1" ]; then
   run_check "server-vet"   "$ROOT/server" go vet ./... &
@@ -151,6 +180,11 @@ report() {
     FAILED=1
   fi
 }
+
+if [ "$RUN_POLICY_TESTS" = "1" ]; then
+  report "policy-test" "node --test scripts/policy/"
+  echo ""
+fi
 
 printf "${BOLD}Server${RESET}\n"
 if [ "$RUN_SERVER" = "1" ]; then

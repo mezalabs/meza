@@ -29,7 +29,7 @@ while IFS=: read -r file line text; do
     echo "$file:$line: golang:$tag, want golang:$want-* (server/go.mod)" >&2
     status=1
   fi
-done < <(grep -n -E '^FROM[[:space:]].*golang:' deploy/docker/Dockerfile*)
+done < <(grep -H -n -E '^FROM[[:space:]].*golang:' deploy/docker/Dockerfile*)
 
 if [ "$found" = 0 ]; then
   echo "no golang images found in deploy/docker/Dockerfile*" >&2

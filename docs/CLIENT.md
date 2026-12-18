@@ -116,7 +116,8 @@ These splits are intentional:
 
 - A full re-resolve of `client/pnpm-lock.yaml` can quietly bind desktop's
   `electron-vite` or Vitest to landing's Vite 8, which is outside their
-  declared ranges. After any lock change, check which Vite each importer got.
+  declared ranges. The `vite-binding` policy check (`task check:policy`)
+  fails when that happens.
 - `@bufbuild/protoc-gen-es` (root devDependency) must be the same version as
   `@bufbuild/protobuf`; bump them together and run `task gen`.
 - `@bufbuild/protobuf` must be the same version in `client/` (used by
