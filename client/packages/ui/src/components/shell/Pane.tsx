@@ -111,7 +111,7 @@ export function Pane({
                   className="h-4 w-4 rounded-xs object-cover flex-shrink-0"
                 />
               ) : (
-                <span className="flex h-4 w-4 items-center justify-center rounded-xs bg-accent text-[9px] font-bold text-black flex-shrink-0">
+                <span className="flex h-4 w-4 items-center justify-center rounded-xs bg-bg-tertiary text-[9px] font-bold text-text flex-shrink-0">
                   {serverName.charAt(0).toUpperCase()}
                 </span>
               )}

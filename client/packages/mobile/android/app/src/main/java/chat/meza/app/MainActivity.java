@@ -16,7 +16,7 @@ import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
 
-    private static final int BG = Color.parseColor("#121212");
+    private static final int BG = Color.parseColor("#101012");
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {

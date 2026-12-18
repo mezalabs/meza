@@ -620,7 +620,7 @@ export function Sidebar({ style }: { style?: React.CSSProperties }) {
               >
                 <span>Friends</span>
                 {friendRequestCount > 0 && (
-                  <span className="flex items-center justify-center min-w-5 h-5 px-1 text-sm font-bold text-white bg-accent rounded-full">
+                  <span className="flex items-center justify-center min-w-5 h-5 px-1 text-sm font-bold text-black bg-accent rounded-full">
                     {friendRequestCount}
                   </span>
                 )}
@@ -1343,7 +1343,7 @@ function ServerIcon({
             isSelected
               ? iconSrc
                 ? ''
-                : 'bg-accent text-black'
+                : 'bg-bg-tertiary text-text-primary ring-1 ring-inset ring-border-hover'
               : 'bg-bg-surface text-text-muted hover:bg-bg-elevated'
           }`}
           title={serverName}
