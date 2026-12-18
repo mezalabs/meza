@@ -6,8 +6,9 @@
 # when server/, proto/ or tools/ changed, client checks when client/,
 # scripts/seed/ (type-checked by check:all) or proto/ changed, and each policy
 # check (scripts/policy/check.mjs, `task check:policy`) when its files changed.
-# Changes are measured from where the pushed branch forked off the remote's
-# default branch. CI still runs everything.
+# The policy checks read each pushed commit itself (--ref), not the working
+# tree. Changes are measured from where the pushed branch forked off the
+# remote's default branch. CI still runs everything.
 #
 # MEZA_PREPUSH_ALL=1 git push   runs every check regardless of what changed.
 set -euo pipefail
@@ -38,6 +39,7 @@ RUN_CLIENT=0
 RUN_POLICY_TESTS=0
 SCOPE_ALL=0
 SCOPE_REASON=""
+REFS=()   # the pushed commits, one policy run each
 
 run_all() {
   RUN_SERVER=1
@@ -67,8 +69,9 @@ classify() {
 }
 
 if [ "${MEZA_PREPUSH_ALL:-0}" = "1" ]; then
-  run_all "MEZA_PREPUSH_ALL=1"
-elif [ -t 0 ]; then
+  run_all "MEZA_PREPUSH_ALL=1"   # still reads the ref list below, for --ref
+fi
+if [ -t 0 ]; then
   # Run by hand rather than by git: no ref list on stdin.
   run_all "no ref list on stdin"
 else
@@ -84,6 +87,9 @@ else
       continue   # branch deletion: nothing to check
     fi
     PUSHES=1
+    REF_N=${#REFS[@]}
+    REFS+=("$local_sha")
+    : > "$LOG_DIR/changed-$REF_N"
 
     base=""
     if [ -n "$BASE_REF" ]; then
@@ -94,10 +100,11 @@ else
     fi
     if [ -z "$base" ]; then
       run_all "no base to diff against (fetch $REMOTE and retry to narrow it)"
-      break
+      continue
     fi
 
-    git diff --name-only "$base" "$local_sha" >> "$CHANGED"
+    git diff --name-only "$base" "$local_sha" > "$LOG_DIR/changed-$REF_N"
+    cat "$LOG_DIR/changed-$REF_N" >> "$CHANGED"
   done
   if [ "$READ_ANY" = "0" ]; then
     run_all "no ref list on stdin"
@@ -127,23 +134,34 @@ if [ -n "$SCOPE_REASON" ]; then
 fi
 echo ""
 
-# ─── Policy checks, first and on their own ──────────────────────────────────
-# Its codegen check regenerates server/gen and client/gen, which the parallel
-# checks below compile, so it can't run alongside them. It always runs; each
-# of its checks is skipped when the push doesn't touch that check's files.
-POLICY_ARGS=()
-if [ "$SCOPE_ALL" = "0" ]; then
-  POLICY_ARGS=(--changed "$CHANGED")
-fi
-printf "${BOLD}Policy${RESET} (scripts/policy/check.mjs)\n"
-if (cd "$ROOT" && node scripts/policy/check.mjs ${POLICY_ARGS[@]+"${POLICY_ARGS[@]}"}) > "$LOG_DIR/policy.log" 2>&1; then
-  sed 's/^/  /' "$LOG_DIR/policy.log"
+# ─── Policy checks, once per pushed commit ──────────────────────────────────
+# Each run reads the pushed commit (--ref), so an uncommitted fix can't make a
+# push pass and `git push origin other-branch` checks that branch. Each check
+# is skipped when that commit doesn't touch its files. Run by hand (no ref
+# list), it checks the working tree.
+run_policy() {
+  local label="$1"; shift
+  printf "${BOLD}Policy${RESET} (scripts/policy/check.mjs, %s)\n" "$label"
+  if (cd "$ROOT" && node scripts/policy/check.mjs "$@") > "$LOG_DIR/policy.log" 2>&1; then
+    sed 's/^/  /' "$LOG_DIR/policy.log"
+  else
+    sed 's/^/  /' "$LOG_DIR/policy.log"
+    fail "policy checks ($label)"
+    FAILED=1
+  fi
+  echo ""
+}
+if [ "${#REFS[@]}" -eq 0 ]; then
+  run_policy "working tree"
 else
-  sed 's/^/  /' "$LOG_DIR/policy.log"
-  fail "policy checks"
-  FAILED=1
+  for i in "${!REFS[@]}"; do
+    if [ "$SCOPE_ALL" = "0" ]; then
+      run_policy "${REFS[$i]:0:10}" --ref "${REFS[$i]}" --changed "$LOG_DIR/changed-$i"
+    else
+      run_policy "${REFS[$i]:0:10}" --ref "${REFS[$i]}"
+    fi
+  done
 fi
-echo ""
 
 # ─── Launch the selected checks in parallel ─────────────────────────────────
 if [ "$RUN_POLICY_TESTS" = "1" ]; then

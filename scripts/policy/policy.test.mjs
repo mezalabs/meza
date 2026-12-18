@@ -8,7 +8,6 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
   chmodSync,
-  copyFileSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -23,7 +22,7 @@ import { after, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { affects, createContext, gitFreeEnv, runChecks } from './check.mjs';
 import { CHECKS } from './checks.mjs';
-import { isGoPseudoVersion, parseGoMod, parseImporters, specifierIsPrerelease } from './lib.mjs';
+import { parseImporters, specifierIsPrerelease } from './lib.mjs';
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const VITE6 = '6.4.6(@types/node@24.12.0)(yaml@2.8.3)';
@@ -46,33 +45,6 @@ function lock(importers) {
   return `${out}packages:\n\n  vite@6.4.6:\n    resolution: {integrity: sha512-x}\n`;
 }
 
-const DEPENDABOT = `version: 2
-updates:
-  - package-ecosystem: gomod
-    directory: /server
-    cooldown:
-      default-days: 7
-    schedule:
-      interval: weekly
-
-  - package-ecosystem: npm
-    directory: /client
-    cooldown:
-      default-days: 7
-    ignore:
-      - dependency-name: "@capacitor/*"
-        update-types: ["version-update:semver-major"]
-      - dependency-name: "@capawesome/*"
-        update-types: ["version-update:semver-major"]
-      - dependency-name: "electron"
-        update-types: ["version-update:semver-major"]
-
-  - package-ecosystem: npm
-    directory: /scripts/seed
-    cooldown:
-      default-days: 7
-`;
-
 const NPMRC = '# Seven days, in minutes.\nminimum-release-age=10080\nverify-deps-before-run=error\n';
 
 const json = (o) => `${JSON.stringify(o, null, 2)}\n`;
@@ -82,7 +54,6 @@ function goodFiles() {
     '.gitignore': 'node_modules/\n',
     'client/package.json': json({
       devDependencies: { '@bufbuild/protoc-gen-es': '2.17.0', vite: '6.4.6', vitest: '^4.1.11' },
-      pnpm: { overrides: { 'lodash@<4.18.0': '4.18.0', 'tar@>=7.0.0 <7.5.21': '7.5.21' } },
     }),
     'client/packages/core/package.json': json({
       dependencies: { '@bufbuild/protobuf': '2.17.0', '@connectrpc/connect': '2.3.0' },
@@ -96,7 +67,6 @@ function goodFiles() {
     }),
     'client/packages/landing/package.json': json({ devDependencies: { vite: '8.4.1', astro: '^7.0.0' } }),
     'client/packages/mobile/package.json': json({
-      version: '0.4.16',
       dependencies: { '@capacitor/core': '7.6.11', '@capawesome/capacitor-badge': '7.0.1' },
     }),
     'scripts/seed/package.json': json({
@@ -153,12 +123,11 @@ function goodFiles() {
       "export default {\n  build: {\n    target: [\n      'es2020',\n      'safari14',\n      'ios14',\n    ],\n  },\n};\n",
     'client/vitest.config.ts': "export default { test: { projects: ['packages/*'] } };\n",
     'client/packages/core/src/a.test.ts': "import { test } from 'vitest';\ntest('x', () => {});\n",
-    '.github/dependabot.yml': DEPENDABOT,
     'client/.npmrc': NPMRC,
     'scripts/seed/.npmrc': NPMRC,
-    'client/packages/mobile/android/app/build.gradle': 'android {\n    defaultConfig {\n        versionCode 4\n        versionName "0.4.16"\n    }\n}\n',
+    'client/packages/mobile/android/variables.gradle': 'ext {\n    minSdkVersion = 23\n    compileSdkVersion = 35\n}\n',
     'client/packages/mobile/ios/App/App.xcodeproj/project.pbxproj':
-      '\t\t\t\tMARKETING_VERSION = 0.4.16;\n\t\t\t\tMARKETING_VERSION = 0.4.16;\n',
+      '\t\t\t\tIPHONEOS_DEPLOYMENT_TARGET = 14.0;\n\t\t\t\tIPHONEOS_DEPLOYMENT_TARGET = 14.0;\n',
     'server/go.mod': 'module example.com/server\n\ngo 1.27.4\n\nrequire (\n\texample.com/a v1.0.0\n\texample.com/x v0.1.0 // indirect\n)\n',
     'tools/go.mod': 'module example.com/tools\n\ngo 1.27.4\n',
     'deploy/docker/Dockerfile.go': 'FROM golang:1.27.4-alpine AS build\n',
@@ -214,8 +183,6 @@ function fixture(change = {}, { base = {} } = {}) {
   // Refuse to go on unless git now sees the temp dir as its own repository.
   assert.equal(realpathSync(git(root, 'rev-parse', '--show-toplevel').trim()), realpathSync(root));
   write(root, { ...goodFiles(), ...base });
-  mkdirSync(join(root, 'scripts'), { recursive: true });
-  copyFileSync(join(REPO, 'scripts/check-go-version.sh'), join(root, 'scripts/check-go-version.sh'));
   for (const bin of ['buf', 'protoc-gen-es']) {
     write(root, { [`client/node_modules/.bin/${bin}`]: '#!/bin/sh\n' });
     chmodSync(join(root, `client/node_modules/.bin/${bin}`), 0o755);
@@ -232,22 +199,11 @@ function commitAll(root, msg) {
   git(root, 'commit', '-qm', msg);
 }
 
-const DAY = 86_400_000;
-const NOW = new Date('2026-12-17T12:00:00Z');
-
-function fakeFetch(times) {
-  return async (url) => {
-    if (times === 'offline') throw new Error('getaddrinfo ENOTFOUND proxy.golang.org');
-    const key = Object.keys(times).find((k) => url.endsWith(k));
-    if (!key) return { ok: false, status: 404, json: async () => ({}) };
-    return { ok: true, status: 200, json: async () => ({ Time: times[key] }) };
-  };
-}
-
-async function check(id, root, { base = 'HEAD', fetchTimes = {}, ctxPatch = {} } = {}) {
+/** Run one check on a fixture: its working tree, or commit `ref`. */
+async function check(id, root, { ref = null, ctxPatch = {} } = {}) {
   const c = CHECKS.find((x) => x.id === id);
   assert.ok(c, `no check ${id}`);
-  const ctx = { ...createContext(root, { base, now: NOW, fetchImpl: fakeFetch(fetchTimes) }), hasCommand: () => true, ...ctxPatch };
+  const ctx = { ...createContext(root, { ref }), hasCommand: () => true, ...ctxPatch };
   const [r] = await runChecks(ctx, [c]);
   return r;
 }
@@ -331,7 +287,6 @@ describe('the suite leaves the repository it runs in alone', { skip: IN_DECOY_RU
 
 test('the good fixture passes every check', async () => {
   const root = fixture();
-  git(root, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
   for (const c of CHECKS) {
     const r = await check(c.id, root);
     expectStatus(r, 'pass');
@@ -341,7 +296,7 @@ test('the good fixture passes every check', async () => {
 test('the real repository parses: every check finds what it looks for', async () => {
   // Guards against a parser silently matching nothing on the real files.
   const ctx = createContext(REPO, {});
-  for (const c of CHECKS.filter((x) => !['codegen', 'go-module-age', 'rebased', 'pnpm-overrides', 'go-version'].includes(x.id))) {
+  for (const c of CHECKS.filter((x) => x.id !== 'codegen')) {
     const [r] = await runChecks(ctx, [c]);
     assert.notEqual(r.status, 'not-run', `${c.id}: ${r.details.join('\n')}`);
     assert.doesNotMatch(r.details.join('\n'), /reads the wrong|no .* found|is missing/, c.id);
@@ -399,11 +354,11 @@ describe('vite-binding', () => {
 });
 
 describe('platform-floors', () => {
-  test('electron raised to 46', async () => {
+  test('Electron may move to any major', async () => {
     const r = await check('platform-floors', fixture(editJson('client/packages/desktop/package.json', (p) => {
-      p.devDependencies.electron = '46.0.0';
+      p.devDependencies.electron = '47.0.0';
     })));
-    expectStatus(r, 'fail', /electron "46\.0\.0" is not major 45/);
+    expectStatus(r, 'pass');
   });
   test('a Capacitor plugin on 8', async () => {
     const r = await check('platform-floors', fixture(editJson('client/packages/mobile/package.json', (p) => {
@@ -425,11 +380,18 @@ describe('platform-floors', () => {
     }));
     expectStatus(r, 'fail', /lacks 'safari14'[\s\S]*has 'safari16'/);
   });
-  test('Dependabot no longer ignores electron majors', async () => {
+  test('iOS deployment target raised to 15.0 in one configuration', async () => {
     const r = await check('platform-floors', fixture({
-      '.github/dependabot.yml': DEPENDABOT.replace('      - dependency-name: "electron"\n        update-types: ["version-update:semver-major"]\n', ''),
+      'client/packages/mobile/ios/App/App.xcodeproj/project.pbxproj':
+        '\t\t\t\tIPHONEOS_DEPLOYMENT_TARGET = 14.0;\n\t\t\t\tIPHONEOS_DEPLOYMENT_TARGET = 15.0;\n',
     }));
-    expectStatus(r, 'fail', /must ignore "electron" semver-major/);
+    expectStatus(r, 'fail', /IPHONEOS_DEPLOYMENT_TARGET = 15\.0; the floor is 14\.0/);
+  });
+  test('Android minSdkVersion raised to 24', async () => {
+    const r = await check('platform-floors', fixture({
+      'client/packages/mobile/android/variables.gradle': 'ext {\n    minSdkVersion = 24\n}\n',
+    }));
+    expectStatus(r, 'fail', /minSdkVersion = 24; the floor is 23/);
   });
 });
 
@@ -454,87 +416,9 @@ describe('release-age-guards', () => {
     }));
     expectStatus(r, 'pass');
   });
-  test('Dependabot cooldown below 7 days', async () => {
-    const r = await check('release-age-guards', fixture({ '.github/dependabot.yml': DEPENDABOT.replace('default-days: 7\n    schedule', 'default-days: 3\n    schedule') }));
-    expectStatus(r, 'fail', /gomod \/server: cooldown default-days: 3/);
-  });
-  test('Dependabot entry without a cooldown', async () => {
-    const r = await check('release-age-guards', fixture({
-      '.github/dependabot.yml': `${DEPENDABOT}\n  - package-ecosystem: github-actions\n    directory: /\n    schedule:\n      interval: weekly\n`,
-    }));
-    expectStatus(r, 'fail', /github-actions \/: no cooldown\.default-days/);
-  });
   test('release age set in pnpm-workspace.yaml', async () => {
     const r = await check('release-age-guards', fixture({ 'client/pnpm-workspace.yaml': 'packages:\n  - packages/*\nminimumReleaseAge: 60\n' }));
     expectStatus(r, 'fail', /pnpm-workspace\.yaml: sets minimumReleaseAge/);
-  });
-});
-
-describe('go-module-age', () => {
-  const ADDED = 'module example.com/server\n\ngo 1.27.4\n\nrequire (\n\texample.com/a v1.0.0\n\texample.com/New v1.2.0\n\texample.com/x v0.1.0 // indirect\n)\n';
-  const info = (days) => ({ 'example.com/!new/@v/v1.2.0.info': new Date(NOW - days * DAY).toISOString() });
-
-  test('a module added 30 days after release passes', async () => {
-    expectStatus(await check('go-module-age', fixture({ 'server/go.mod': ADDED }), { fetchTimes: info(30) }), 'pass', /1 added/);
-  });
-  test('a module released 2 days ago fails', async () => {
-    const r = await check('go-module-age', fixture({ 'server/go.mod': ADDED }), { fetchTimes: info(2) });
-    expectStatus(r, 'fail', /example\.com\/New v1\.2\.0: published .* \(2\.0 days ago\)/);
-  });
-  test('a fresh module with an advisory comment passes as a security fix', async () => {
-    const r = await check('go-module-age', fixture({ 'server/go.mod': ADDED.replace('v1.2.0', 'v1.2.0 // GO-2026-4321') }), { fetchTimes: info(1) });
-    expectStatus(r, 'pass', /GO-2026-4321/);
-  });
-  test('a prerelease fails', async () => {
-    const r = await check('go-module-age', fixture({ 'server/go.mod': ADDED.replace('v1.2.0', 'v1.3.0-rc.1') }), {
-      fetchTimes: { 'v1.3.0-rc.1.info': new Date(NOW - 30 * DAY).toISOString() },
-    });
-    expectStatus(r, 'fail', /a prerelease/);
-  });
-  test('a direct pseudo-version fails, an indirect one is allowed', async () => {
-    const pseudo = 'v0.0.0-20261116191925-e77a43154acb';
-    const times = { [`${pseudo}.info`]: new Date(NOW - 30 * DAY).toISOString() };
-    expectStatus(await check('go-module-age', fixture({ 'server/go.mod': ADDED.replace('v1.2.0', pseudo) }), { fetchTimes: times }), 'fail', /pseudo-version/);
-    expectStatus(
-      await check('go-module-age', fixture({ 'server/go.mod': ADDED.replace('v1.2.0', `${pseudo} // indirect`) }), { fetchTimes: times }),
-      'pass',
-    );
-  });
-  test('offline is not run, not a pass', async () => {
-    expectStatus(await check('go-module-age', fixture({ 'server/go.mod': ADDED }), { fetchTimes: 'offline' }), 'not-run', /Could not reach the Go module proxy/);
-  });
-  test('no base is not run', async () => {
-    const root = fixture({ 'server/go.mod': ADDED });
-    const r = await check('go-module-age', root, { base: null });
-    expectStatus(r, 'not-run', /No base commit/);
-  });
-});
-
-describe('pnpm-overrides', () => {
-  test('an override removed', async () => {
-    const r = await check('pnpm-overrides', fixture(editJson('client/package.json', (p) => {
-      delete p.pnpm.overrides['lodash@<4.18.0'];
-    })));
-    expectStatus(r, 'fail', /override "lodash@<4\.18\.0": "4\.18\.0" was removed/);
-  });
-  test('an override lowered', async () => {
-    const r = await check('pnpm-overrides', fixture(editJson('client/package.json', (p) => {
-      p.pnpm.overrides['tar@>=7.0.0 <7.5.21'] = '7.5.20';
-    })));
-    expectStatus(r, 'fail', /lowered from 7\.5\.21 to 7\.5\.20/);
-  });
-  test('an override replaced by a range', async () => {
-    const r = await check('pnpm-overrides', fixture(editJson('client/package.json', (p) => {
-      p.pnpm.overrides['tar@>=7.0.0 <7.5.21'] = '^7.0.0';
-    })));
-    expectStatus(r, 'fail', /not a plain version/);
-  });
-  test('raising or adding an override passes', async () => {
-    const r = await check('pnpm-overrides', fixture(editJson('client/package.json', (p) => {
-      p.pnpm.overrides['tar@>=7.0.0 <7.5.21'] = '7.5.30';
-      p.pnpm.overrides['minimist@<1.2.8'] = '1.2.8';
-    })));
-    expectStatus(r, 'pass');
   });
 });
 
@@ -607,22 +491,6 @@ describe('tracked-files', () => {
   });
 });
 
-describe('mobile-version', () => {
-  test('build.gradle behind package.json', async () => {
-    const files = goodFiles();
-    const r = await check('mobile-version', fixture({
-      'client/packages/mobile/android/app/build.gradle': files['client/packages/mobile/android/app/build.gradle'].replace('0.4.16', '0.4.15'),
-    }));
-    expectStatus(r, 'fail', /versionName "0\.4\.15", package\.json has 0\.4\.16/);
-  });
-  test('one Xcode configuration behind', async () => {
-    const r = await check('mobile-version', fixture({
-      'client/packages/mobile/ios/App/App.xcodeproj/project.pbxproj': '\t\t\t\tMARKETING_VERSION = 0.4.16;\n\t\t\t\tMARKETING_VERSION = 0.4.12;\n',
-    }));
-    expectStatus(r, 'fail', /MARKETING_VERSION 0\.4\.12/);
-  });
-});
-
 describe('go-version', () => {
   test('a Dockerfile on another Go', async () => {
     const r = await check('go-version', fixture({ 'deploy/docker/Dockerfile.go': 'FROM golang:1.26.1-alpine AS build\n' }));
@@ -640,7 +508,7 @@ describe('codegen', () => {
     write(root, { 'proto/a.proto': 'syntax = "proto3";\nmessage A {}\n' });
     commitAll(root, 'change proto only');
     const r = await check('codegen', root);
-    expectStatus(r, 'fail', /Generated code is out of date[\s\S]*server\/gen\/a\.proto\.txt/);
+    expectStatus(r, 'fail', /Generated code is out of date[\s\S]*server\/gen\/a\.proto\.txt[\s\S]*task gen/);
   });
   test('a hand-edited generated file', async () => {
     const root = fixture();
@@ -648,37 +516,69 @@ describe('codegen', () => {
     commitAll(root, 'hand edit');
     expectStatus(await check('codegen', root), 'fail', /out of date/);
   });
-  test('uncommitted changes under generated paths: not run', async () => {
+  test('an uncommitted hand edit fails, with the fix', async () => {
     const root = fixture();
     write(root, { 'server/gen/a.proto.txt': 'wip\n' });
-    expectStatus(await check('codegen', root), 'not-run', /uncommitted changes/);
+    expectStatus(await check('codegen', root), 'fail', /out of date[\s\S]*task gen/);
   });
-  test('missing buf: not run', async () => {
+  test('missing buf fails with the install command', async () => {
     const root = fixture();
     rmSync(join(root, 'client/node_modules/.bin/buf'));
-    expectStatus(await check('codegen', root), 'not-run', /pnpm install --frozen-lockfile/);
+    expectStatus(await check('codegen', root), 'fail', /\(cd client && pnpm install --frozen-lockfile\)/);
   });
-  test('gen.sh failing fails', async () => {
-    const root = fixture({ 'scripts/gen.sh': '#!/usr/bin/env bash\necho boom >&2\nexit 1\n' });
-    git(root, 'commit', '-qm', 'broken gen');
-    expectStatus(await check('codegen', root), 'fail', /scripts\/gen\.sh failed:[\s\S]*boom/);
+  test('no Go toolchain is not run', async () => {
+    expectStatus(await check('codegen', fixture(), { ctxPatch: { hasCommand: () => false } }), 'not-run', /go is not on PATH/);
+  });
+  test('a failing gen.sh fails and leaves the working tree as it was', async () => {
+    // Like the real gen.sh, empty the output trees first, then fail.
+    const root = fixture({ 'scripts/gen.sh': '#!/usr/bin/env bash\nrm -rf server/gen client/gen\necho boom >&2\nexit 1\n' });
+    commitAll(root, 'broken gen');
+    const before = git(root, 'status', '--porcelain', '--untracked-files=all');
+    expectStatus(await check('codegen', root), 'fail', /scripts\/gen\.sh failed \(in a scratch copy; your working tree is untouched\)[\s\S]*boom/);
+    assert.equal(readFileSync(join(root, 'server/gen/a.proto.txt'), 'utf8'), 'syntax = "proto3";\n');
+    assert.equal(git(root, 'status', '--porcelain', '--untracked-files=all'), before);
+  });
+  test('a passing run leaves the working tree as it was', async () => {
+    const root = fixture();
+    write(root, { 'proto/a.proto': 'syntax = "proto3";\nmessage B {}\n' });
+    const before = git(root, 'status', '--porcelain', '--untracked-files=all');
+    expectStatus(await check('codegen', root), 'fail');
+    assert.equal(git(root, 'status', '--porcelain', '--untracked-files=all'), before);
+    assert.equal(readFileSync(join(root, 'server/gen/a.proto.txt'), 'utf8'), 'syntax = "proto3";\n');
   });
 });
 
-describe('rebased', () => {
-  test('behind origin/main', async () => {
+// ─── --ref: the pre-push hook checks the pushed commit ──────────────────────
+
+describe('--ref reads the commit, not the working tree', () => {
+  test('an uncommitted fix does not make the pushed commit pass', async () => {
     const root = fixture();
-    git(root, 'commit', '-q', '--allow-empty', '-m', 'work');
-    git(root, 'checkout', '-q', '-b', 'other', 'HEAD~1');
-    write(root, { 'README.md': 'x\n' });
-    git(root, 'add', '-A');
-    git(root, 'commit', '-qm', 'main moved');
-    git(root, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
-    git(root, 'checkout', '-q', 'main');
-    expectStatus(await check('rebased', root), 'fail', /git rebase origin\/main/);
+    write(root, { 'client/.npmrc': NPMRC.replace('10080', '60') });
+    commitAll(root, 'lower the age');
+    write(root, { 'client/.npmrc': NPMRC }); // fixed on disk only
+    expectStatus(await check('release-age-guards', root), 'pass');
+    expectStatus(await check('release-age-guards', root, { ref: 'HEAD' }), 'fail', /minimum-release-age=60/);
   });
-  test('no origin/main: not run', async () => {
-    expectStatus(await check('rebased', fixture()), 'not-run');
+  test('pushing another branch checks that branch', async () => {
+    const root = fixture();
+    git(root, 'checkout', '-q', '-b', 'other');
+    write(root, { '.env': 'SECRET=1\n' });
+    commitAll(root, 'track .env');
+    git(root, 'checkout', '-q', 'main');
+    expectStatus(await check('tracked-files', root, { ref: 'HEAD' }), 'pass');
+    expectStatus(await check('tracked-files', root, { ref: 'other' }), 'fail', /\.env: looks like a credential/);
+  });
+  test('codegen generates from the pushed commit', async () => {
+    const root = fixture();
+    git(root, 'checkout', '-q', '-b', 'other');
+    write(root, { 'proto/a.proto': 'syntax = "proto3";\nmessage C {}\n' });
+    commitAll(root, 'proto without task gen');
+    git(root, 'checkout', '-q', 'main');
+    expectStatus(await check('codegen', root, { ref: 'HEAD' }), 'pass');
+    expectStatus(await check('codegen', root, { ref: 'other' }), 'fail', /out of date/);
+  });
+  test('an unknown ref is an error', () => {
+    assert.throws(() => createContext(fixture(), { ref: 'no-such-branch' }), /not a commit/);
   });
 });
 
@@ -709,27 +609,10 @@ test('parseImporters reads quoted names and peer suffixes', () => {
   assert.deepEqual(imp, { '.': { '@a/b': { group: 'devDependencies', specifier: '^1.0.0', version: '1.2.3(x@1.0.0)' } } });
 });
 
-test('parseGoMod reads blocks, single lines, comments and replaces', () => {
-  const mods = parseGoMod(
-    'module m\n\nrequire a.com/x v1.0.0 // GHSA-aaaa-bbbb-cccc\n\nrequire (\n\tb.com/y v2.0.0 // indirect\n)\n\nreplace c.com/z => d.com/z v1.1.0\nreplace e.com/w => ../w\n',
-  );
-  assert.deepEqual(
-    mods.map((m) => [m.kind, m.path, m.version, m.indirect]),
-    [
-      ['require', 'a.com/x', 'v1.0.0', false],
-      ['require', 'b.com/y', 'v2.0.0', true],
-      ['replace', 'd.com/z', 'v1.1.0', false],
-    ],
-  );
-});
-
-test('prerelease and pseudo-version detection', () => {
+test('prerelease detection', () => {
   assert.equal(specifierIsPrerelease('^1.0.0'), false);
   assert.equal(specifierIsPrerelease('workspace:*'), false);
   assert.equal(specifierIsPrerelease('npm:foo@1.0.0-beta.1'), true);
-  assert.equal(isGoPseudoVersion('v0.0.0-20261116191925-e77a43154acb'), true);
-  assert.equal(isGoPseudoVersion('v1.2.4-0.20261116191925-e77a43154acb'), true);
-  assert.equal(isGoPseudoVersion('v1.3.0-rc.1'), false);
 });
 
 test('--help explains how to run the checks; an unknown flag points to it', () => {

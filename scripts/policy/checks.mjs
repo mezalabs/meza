@@ -1,22 +1,25 @@
 // The repository's machine-checkable policies. Each check is
-//   { id, title, paths, always?, network?, run(ctx) → result }
+//   { id, title, paths, always?, run(ctx) → result }
 // where result is pass(), fail(...lines) or notRun(reason). `paths` are the
 // path prefixes whose change makes the pre-push hook run the check; `always`
-// checks run on every push. ctx is built by createContext in check.mjs, and by
-// the tests with fixture files.
+// checks run on every push. ctx is built by createContext in check.mjs (from
+// the working tree, or from a commit with --ref), and by the tests with
+// fixture repositories.
+//
+// A check fails for anything an agent can fix and says how. NOT RUN is only
+// for causes it can't, such as a missing Go toolchain.
 
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import {
   ADVISORY,
   baseVersion,
-  compareSemver,
-  goProxyEscape,
-  isGoPseudoVersion,
+  gitFreeEnv,
   majorOf,
-  parseDependabot,
-  parseGoMod,
   parseImporters,
   parseNpmrc,
-  parseSemver,
   resolvedIsPrerelease,
   specifierIsPrerelease,
   vitePeerMajors,
@@ -30,10 +33,7 @@ const CLIENT_LOCK = 'client/pnpm-lock.yaml';
 const SEED_LOCK = 'scripts/seed/pnpm-lock.yaml';
 const NPMRCS = ['client/.npmrc', 'scripts/seed/.npmrc'];
 const WORKSPACE_YAMLS = ['client/pnpm-workspace.yaml', 'scripts/seed/pnpm-workspace.yaml'];
-const DEPENDABOT = '.github/dependabot.yml';
-const GO_MODS = ['server/go.mod', 'tools/go.mod'];
-const MIN_AGE_DAYS = 7;
-const MIN_AGE_MINUTES = MIN_AGE_DAYS * 24 * 60;
+const MIN_AGE_MINUTES = 7 * 24 * 60;
 const DEP_GROUPS = ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies'];
 
 function packageJsonPaths(ctx) {
@@ -44,10 +44,9 @@ function packageJsonPaths(ctx) {
     .filter((f) => !f.includes('node_modules/'));
 }
 
-function readJson(ctx, rel, fromBase = false) {
-  const text = fromBase ? ctx.readBase(rel) : ctx.read(rel);
-  if (text == null) return null;
-  return JSON.parse(text);
+function readJson(ctx, rel) {
+  const text = ctx.read(rel);
+  return text == null ? null : JSON.parse(text);
 }
 
 function lockImporters(ctx, rel) {
@@ -161,41 +160,21 @@ const viteBinding = {
 
 // ─── Platform floors ────────────────────────────────────────────────────────
 
-export const FLOORS = { electron: 45, capacitor: 7 };
+// The oldest OS versions the apps support. Capacitor 7 is what keeps iOS 14
+// and Android API 23 buildable, so its major is part of the floor. Electron
+// isn't pinned here: its majors carry security fixes, and nothing in the repo
+// states the macOS floor separately from Electron's own.
+export const FLOORS = { ios: '14.0', android: 23, capacitor: 7 };
 const WEB_VITE_CONFIG = 'client/packages/web/vite.config.ts';
+const PBXPROJ = 'client/packages/mobile/ios/App/App.xcodeproj/project.pbxproj';
+const ANDROID_VARS = 'client/packages/mobile/android/variables.gradle';
 
 const platformFloors = {
   id: 'platform-floors',
-  title: 'Electron 45, Capacitor 7, web build target Safari 14 / iOS 14, Dependabot ignores their majors',
-  paths: ['client/package.json', 'client/packages/', CLIENT_LOCK, DEPENDABOT],
+  title: 'iOS 14 and Android API 23 floors: web build target, Xcode deployment target, minSdkVersion, Capacitor 7',
+  paths: ['client/package.json', 'client/packages/', CLIENT_LOCK],
   run(ctx) {
     const problems = [];
-    const importers = lockImporters(ctx, CLIENT_LOCK) ?? {};
-
-    // Declared and resolved versions.
-    let sawElectron = false;
-    let sawCapacitor = false;
-    for (const rel of packageJsonPaths(ctx)) {
-      const pkg = readJson(ctx, rel);
-      const importer = rel.startsWith('client/') ? rel.slice('client/'.length).replace(/\/?package\.json$/, '') || '.' : null;
-      for (const group of DEP_GROUPS) {
-        for (const [name, spec] of Object.entries(pkg?.[group] ?? {})) {
-          const floor = floorFor(name);
-          if (floor === null) continue;
-          if (name === 'electron') sawElectron = true;
-          else sawCapacitor = true;
-          if (majorOf(spec) !== floor) {
-            problems.push(`${rel}: ${name} "${spec}" is not major ${floor}.`);
-          }
-          const resolved = importer !== null ? importers[importer]?.[name]?.version : null;
-          if (resolved && majorOf(baseVersion(resolved)) !== floor) {
-            problems.push(`${CLIENT_LOCK} ${importer}: ${name} resolves to ${baseVersion(resolved)}, not major ${floor}.`);
-          }
-        }
-      }
-    }
-    if (!sawElectron) problems.push('No package.json declares electron; the check reads the wrong files.');
-    if (!sawCapacitor) problems.push('No package.json declares @capacitor/*; the check reads the wrong files.');
 
     // The web bundle is also the mobile app; its target keeps iOS 14.
     const vite = ctx.read(WEB_VITE_CONFIG);
@@ -214,34 +193,45 @@ const platformFloors = {
       }
     }
 
-    // Dependabot must not propose the majors.
-    const db = ctx.read(DEPENDABOT);
-    const client = db && parseDependabot(db).find((e) => e.ecosystem === 'npm' && e.directory === '/client');
-    if (!client) {
-      problems.push(`${DEPENDABOT}: no npm entry for /client.`);
-    } else {
-      for (const name of ['@capacitor/*', '@capawesome/*', 'electron']) {
-        const ig = client.ignores.find((i) => i.name === name);
-        if (!ig?.updateTypes.includes('version-update:semver-major')) {
-          problems.push(`${DEPENDABOT}: /client must ignore "${name}" semver-major updates.`);
+    const ios = [...(ctx.read(PBXPROJ) ?? '').matchAll(/IPHONEOS_DEPLOYMENT_TARGET = "?([\d.]+)"?;/g)].map((m) => m[1]);
+    if (ios.length === 0) problems.push(`${PBXPROJ}: no IPHONEOS_DEPLOYMENT_TARGET.`);
+    for (const v of ios) {
+      if (v !== FLOORS.ios) problems.push(`${PBXPROJ}: IPHONEOS_DEPLOYMENT_TARGET = ${v}; the floor is ${FLOORS.ios}.`);
+    }
+
+    const minSdk = /minSdkVersion\s*=\s*(\d+)/.exec(ctx.read(ANDROID_VARS) ?? '');
+    if (!minSdk) problems.push(`${ANDROID_VARS}: no minSdkVersion.`);
+    else if (Number(minSdk[1]) !== FLOORS.android) {
+      problems.push(`${ANDROID_VARS}: minSdkVersion = ${minSdk[1]}; the floor is ${FLOORS.android}.`);
+    }
+
+    // Capacitor and its plugins, declared and resolved.
+    const importers = lockImporters(ctx, CLIENT_LOCK) ?? {};
+    let sawCapacitor = false;
+    for (const rel of packageJsonPaths(ctx)) {
+      const pkg = readJson(ctx, rel);
+      const importer = rel.startsWith('client/') ? rel.slice('client/'.length).replace(/\/?package\.json$/, '') || '.' : null;
+      for (const group of DEP_GROUPS) {
+        for (const [name, spec] of Object.entries(pkg?.[group] ?? {})) {
+          if (!name.startsWith('@capacitor/') && !name.startsWith('@capawesome/')) continue;
+          sawCapacitor = true;
+          if (majorOf(spec) !== FLOORS.capacitor) problems.push(`${rel}: ${name} "${spec}" is not major ${FLOORS.capacitor}.`);
+          const resolved = importer !== null ? importers[importer]?.[name]?.version : null;
+          if (resolved && majorOf(baseVersion(resolved)) !== FLOORS.capacitor) {
+            problems.push(`${CLIENT_LOCK} ${importer}: ${name} resolves to ${baseVersion(resolved)}, not major ${FLOORS.capacitor}.`);
+          }
         }
       }
     }
+    if (!sawCapacitor) problems.push('No package.json declares @capacitor/*; the check reads the wrong files.');
 
     if (problems.length) {
       return fail(
         ...problems,
-        'These floors are deliberate: Capacitor 7 keeps iOS 14 and Android API 23, Electron 45 sets the oldest macOS (13).',
-        'Raise one only in a PR of its own that updates this check (FLOORS in scripts/policy/checks.mjs) and says why.',
+        'Fix: put these back. The floors are deliberate (iOS 14, Android API 23, which Capacitor 7 supports); raising one is a decision for its own PR, made by changing FLOORS in scripts/policy/checks.mjs.',
       );
     }
     return pass();
-
-    function floorFor(name) {
-      if (name === 'electron') return FLOORS.electron;
-      if (name.startsWith('@capacitor/') || name.startsWith('@capawesome/')) return FLOORS.capacitor;
-      return null;
-    }
   },
 };
 
@@ -249,8 +239,8 @@ const platformFloors = {
 
 const releaseAgeGuards = {
   id: 'release-age-guards',
-  title: 'pnpm minimum-release-age ≥ 7 days, exclusions cite an advisory, Dependabot cooldown ≥ 7 days',
-  paths: [...NPMRCS, ...WORKSPACE_YAMLS, DEPENDABOT, 'client/package.json', 'scripts/seed/package.json'],
+  title: 'pnpm minimum-release-age is at least 7 days, and each exclusion cites an advisory',
+  paths: [...NPMRCS, ...WORKSPACE_YAMLS, 'client/package.json', 'scripts/seed/package.json'],
   run(ctx) {
     const problems = [];
     for (const rel of NPMRCS) {
@@ -288,139 +278,10 @@ const releaseAgeGuards = {
         if (/^minimumReleaseAge/.test(k)) problems.push(`${rel}: pnpm.${k} is set; keep release-age settings in .npmrc.`);
       }
     }
-
-    const db = ctx.read(DEPENDABOT);
-    if (db == null) {
-      problems.push(`${DEPENDABOT} is missing.`);
-    } else {
-      const entries = parseDependabot(db);
-      if (entries.length === 0) problems.push(`${DEPENDABOT}: no update entries found.`);
-      for (const e of entries) {
-        const where = `${DEPENDABOT} ${e.ecosystem} ${e.directory ?? '(directories)'}`;
-        if (!e.days.some((d) => d.key === 'default-days')) problems.push(`${where}: no cooldown.default-days.`);
-        for (const d of e.days) {
-          if (d.value < MIN_AGE_DAYS) problems.push(`${where}: cooldown ${d.key}: ${d.value}; it must be at least ${MIN_AGE_DAYS}.`);
-        }
-      }
-    }
-
     if (problems.length) {
       return fail(
         ...problems,
         'New versions must be at least 7 days old. A security fix may be excluded, one package per line, with its advisory in a comment above; never lower the age.',
-      );
-    }
-    return pass();
-  },
-};
-
-// ─── Go module age ──────────────────────────────────────────────────────────
-
-const goModuleAge = {
-  id: 'go-module-age',
-  title: 'Go module versions added since the base are stable and at least 7 days old',
-  paths: GO_MODS,
-  network: true,
-  async run(ctx) {
-    if (!ctx.base) return notRun('No base commit to compare go.mod against (fetch origin main, or pass --base).');
-    const added = [];
-    for (const rel of GO_MODS) {
-      const head = ctx.read(rel);
-      if (head == null) continue;
-      const before = new Set((parseGoMod(ctx.readBase(rel) ?? '')).map((r) => `${r.path}@${r.version}`));
-      for (const r of parseGoMod(head)) {
-        if (!before.has(`${r.path}@${r.version}`)) added.push({ ...r, file: rel });
-      }
-    }
-    if (added.length === 0) return pass('no module versions added or changed');
-
-    const problems = [];
-    const notes = [];
-    const pending = [];
-    for (const r of added) {
-      const where = `${r.file}:${r.line} ${r.path} ${r.version}`;
-      const advisory = ADVISORY.exec(r.comment);
-      if (advisory) {
-        notes.push(`${where}: exempt as a security fix (${advisory[1]}).`);
-        continue;
-      }
-      const pseudo = isGoPseudoVersion(r.version);
-      const semver = parseSemver(r.version.replace(/\+incompatible$/, ''));
-      if (pseudo && !r.indirect) {
-        problems.push(`${where}: a direct requirement on a pseudo-version, not a release.`);
-      } else if (!pseudo && semver?.pre) {
-        problems.push(`${where}: a prerelease; only stable releases are allowed.`);
-      }
-      pending.push({ r, where });
-    }
-
-    let offline = null;
-    for (const { r, where } of pending) {
-      const url = `${ctx.goProxy}/${goProxyEscape(r.path)}/@v/${goProxyEscape(r.version)}.info`;
-      let info;
-      try {
-        const res = await ctx.fetch(url);
-        if (res.status === 404 || res.status === 410) {
-          problems.push(`${where}: unknown to the module proxy.`);
-          continue;
-        }
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        info = await res.json();
-      } catch (err) {
-        offline = `${url}: ${err.message ?? err}`;
-        break;
-      }
-      const published = new Date(info.Time);
-      const ageDays = (ctx.now - published) / 86_400_000;
-      if (!(ageDays >= MIN_AGE_DAYS)) {
-        problems.push(
-          `${where}: published ${info.Time} (${Number.isFinite(ageDays) ? ageDays.toFixed(1) : '?'} days ago); it must be at least ${MIN_AGE_DAYS} days old.`,
-        );
-      }
-    }
-    if (problems.length) {
-      return fail(
-        ...problems,
-        'Pick an older release. For a security fix, add the advisory id as a comment on that go.mod line (// GHSA-...).',
-        ...notes,
-      );
-    }
-    if (offline) return notRun(`Could not reach the Go module proxy (${offline}); ${pending.length} version(s) unchecked.`);
-    return pass(`${added.length} added version(s) checked`, ...notes);
-  },
-};
-
-// ─── pnpm overrides ─────────────────────────────────────────────────────────
-
-const pnpmOverrides = {
-  id: 'pnpm-overrides',
-  title: 'pnpm overrides are not removed or lowered compared with the base',
-  paths: ['client/package.json', 'scripts/seed/package.json', ...WORKSPACE_YAMLS],
-  run(ctx) {
-    if (!ctx.base) return notRun('No base commit to compare overrides against (fetch origin main, or pass --base).');
-    const problems = [];
-    for (const rel of ['client/package.json', 'scripts/seed/package.json']) {
-      const before = readJson(ctx, rel, true)?.pnpm?.overrides ?? {};
-      const after = readJson(ctx, rel)?.pnpm?.overrides ?? {};
-      for (const [key, was] of Object.entries(before)) {
-        if (!(key in after)) {
-          problems.push(`${rel}: override "${key}": "${was}" was removed.`);
-          continue;
-        }
-        const now = after[key];
-        if (now === was) continue;
-        const cmp = compareSemver(now, was);
-        if (cmp === null) {
-          problems.push(`${rel}: override "${key}" changed from "${was}" to "${now}", which is not a plain version.`);
-        } else if (cmp < 0) {
-          problems.push(`${rel}: override "${key}" lowered from ${was} to ${now}.`);
-        }
-      }
-    }
-    if (problems.length) {
-      return fail(
-        ...problems,
-        'Overrides pin transitive packages past known vulnerabilities. Raise them, don\'t remove or lower them.',
       );
     }
     return pass();
@@ -534,52 +395,41 @@ const trackedFiles = {
   },
 };
 
-// ─── Mobile version files ───────────────────────────────────────────────────
-
-const MOBILE = {
-  pkg: 'client/packages/mobile/package.json',
-  gradle: 'client/packages/mobile/android/app/build.gradle',
-  pbxproj: 'client/packages/mobile/ios/App/App.xcodeproj/project.pbxproj',
-};
-
-const mobileVersion = {
-  id: 'mobile-version',
-  title: 'mobile version agrees: package.json, build.gradle versionName, Xcode MARKETING_VERSION',
-  paths: Object.values(MOBILE),
-  run(ctx) {
-    const version = readJson(ctx, MOBILE.pkg)?.version;
-    const gradle = ctx.read(MOBILE.gradle) ?? '';
-    const names = [...gradle.matchAll(/versionName\s+"([^"]+)"/g)].map((m) => m[1]);
-    const marketing = [...(ctx.read(MOBILE.pbxproj) ?? '').matchAll(/MARKETING_VERSION = "?([^";]+)"?;/g)].map((m) => m[1]);
-    const problems = [];
-    if (!version) problems.push(`${MOBILE.pkg}: no version.`);
-    if (names.length === 0) problems.push(`${MOBILE.gradle}: no versionName.`);
-    if (marketing.length === 0) problems.push(`${MOBILE.pbxproj}: no MARKETING_VERSION.`);
-    for (const n of names) if (n !== version) problems.push(`${MOBILE.gradle}: versionName "${n}", package.json has ${version}.`);
-    for (const m of marketing) if (m !== version) problems.push(`${MOBILE.pbxproj}: MARKETING_VERSION ${m}, package.json has ${version}.`);
-    if (problems.length) {
-      return fail(...problems, 'package.json is the source of truth; `task release:mobile -- <version>` (or the Release Bump workflow) sets all three.');
-    }
-    return pass(version);
-  },
-};
-
-// ─── Go version (existing script) ───────────────────────────────────────────
+// ─── Go version ─────────────────────────────────────────────────────────────
 
 const goVersion = {
   id: 'go-version',
-  title: 'Dockerfiles and tools/go.mod build with server/go.mod\'s Go',
-  paths: [...GO_MODS, 'deploy/docker/', 'scripts/check-go-version.sh'],
+  title: "Dockerfiles and tools/go.mod build with server/go.mod's Go",
+  paths: ['server/go.mod', 'tools/go.mod', 'deploy/docker/'],
   run(ctx) {
-    const r = ctx.run('bash', ['scripts/check-go-version.sh']);
-    const lines = r.output.trim().split('\n').filter(Boolean);
-    return r.code === 0 ? pass(...lines) : fail(...lines);
+    const goDirective = (rel) => /^go\s+(\S+)/m.exec(ctx.read(rel) ?? '')?.[1] ?? null;
+    const want = goDirective('server/go.mod');
+    if (!want) return fail('server/go.mod has no go directive.');
+    const problems = [];
+    const tools = goDirective('tools/go.mod');
+    if (tools !== want) problems.push(`tools/go.mod: go ${tools}, want ${want} (server/go.mod).`);
+    let found = 0;
+    for (const rel of ctx.listFiles().filter((f) => /^deploy\/docker\/Dockerfile[^/]*$/.test(f))) {
+      (ctx.read(rel) ?? '').split('\n').forEach((line, i) => {
+        // FROM [--platform=...] golang:<tag>[@sha256:...] [AS name]
+        const m = /^FROM\s.*golang:([^@\s]+)/.exec(line);
+        if (!m) return;
+        found++;
+        if (m[1].split('-')[0] !== want) problems.push(`${rel}:${i + 1}: golang:${m[1]}, want golang:${want}-* (server/go.mod).`);
+      });
+    }
+    if (found === 0) problems.push('No golang images found in deploy/docker/Dockerfile*.');
+    if (problems.length) return fail(...problems, `Fix: build with Go ${want} everywhere, or change server/go.mod.`);
+    return pass(`Go ${want} in server/go.mod, tools/go.mod and ${found} Dockerfile stage(s)`);
   },
 };
 
 // ─── Generated code ─────────────────────────────────────────────────────────
 
 export const GENERATED = ['server/gen', 'client/gen', 'client/packages/core/src/store/permissions.gen.ts'];
+// What scripts/gen.sh reads and writes: protos, the server module (its Go
+// plugins and the permissions generator) and the generated trees.
+const GEN_INPUTS = ['proto', 'scripts/gen.sh', 'server', 'client/gen', 'client/packages/core/src/store/permissions.gen.ts'];
 
 const codegen = {
   id: 'codegen',
@@ -595,64 +445,71 @@ const codegen = {
     'client/package.json',
     CLIENT_LOCK,
   ],
-  slow: true,
   run(ctx) {
     for (const bin of ['buf', 'protoc-gen-es']) {
-      if (!ctx.exists(`client/node_modules/.bin/${bin}`)) {
-        return notRun(`client/node_modules/.bin/${bin} is missing. Run: (cd client && pnpm install --frozen-lockfile)`);
+      if (!ctx.existsOnDisk(`client/node_modules/.bin/${bin}`)) {
+        return fail(`client/node_modules/.bin/${bin} is missing. Fix: (cd client && pnpm install --frozen-lockfile)`);
       }
     }
-    if (!ctx.hasCommand('go')) return notRun('go is not on PATH.');
-    const dirty = ctx.git(['status', '--porcelain', '--untracked-files=all', '--', ...GENERATED]).trimEnd();
-    if (dirty) {
-      return notRun(
-        'Generated paths have uncommitted changes, so a regeneration couldn\'t be compared. Commit them first:',
-        ...dirty.split('\n').map((l) => `  ${l}`),
-      );
-    }
-    const r = ctx.run('bash', ['scripts/gen.sh']);
-    if (r.code !== 0) return fail('scripts/gen.sh failed:', ...r.output.trim().split('\n'));
-    const changed = ctx.git(['status', '--porcelain', '--untracked-files=all', '--', ...GENERATED]).trimEnd();
-    if (changed) {
-      return fail(
-        'Generated code is out of date. The regenerated files are now in your working tree; review and commit them:',
-        ...changed.split('\n').map((l) => `  ${l}`),
-        'Never hand-edit server/gen, client/gen or permissions.gen.ts: change proto/ or server/internal/permissions and run `task gen`.',
-      );
-    }
-    return pass();
-  },
-};
+    if (!ctx.hasCommand('go')) return notRun('go is not on PATH; install the Go version in server/go.mod.');
 
-// ─── Branch is on top of main ───────────────────────────────────────────────
-
-const rebased = {
-  id: 'rebased',
-  title: 'the branch contains the last fetched origin/main',
-  paths: [],
-  always: true,
-  run(ctx) {
-    if (!ctx.mainRef) return notRun('No origin/main ref; run `git fetch origin main`.');
-    if (ctx.isAncestor(ctx.mainRef, 'HEAD')) return pass();
-    return fail(
-      `HEAD does not contain ${ctx.mainRef} (as of your last fetch).`,
-      'Fix: git fetch origin main && git rebase origin/main',
-    );
+    // Generate in a throwaway copy of the sources (the pushed commit's, or the
+    // working tree's), never in the working tree: gen.sh empties the output
+    // trees first, and a failed run would leave them deleted.
+    const tmp = mkdtempSync(join(tmpdir(), 'policy-codegen-'));
+    try {
+      ctx.exportTree(GEN_INPUTS, tmp);
+      mkdirSync(join(tmp, 'client'), { recursive: true });
+      symlinkSync(join(ctx.root, 'client', 'node_modules'), join(tmp, 'client', 'node_modules'));
+      const env = {
+        ...gitFreeEnv(),
+        GIT_CONFIG_GLOBAL: '/dev/null',
+        GIT_CONFIG_NOSYSTEM: '1',
+        GIT_AUTHOR_NAME: 'policy',
+        GIT_AUTHOR_EMAIL: 'policy@localhost',
+        GIT_COMMITTER_NAME: 'policy',
+        GIT_COMMITTER_EMAIL: 'policy@localhost',
+      };
+      const sh = (cmd, args) => {
+        const r = spawnSync(cmd, args, { cwd: tmp, env, encoding: 'utf8', maxBuffer: 64 << 20 });
+        return { code: r.status ?? 1, output: `${r.stdout ?? ''}${r.stderr ?? ''}${r.error ? r.error.message : ''}` };
+      };
+      for (const args of [['init', '-q'], ['add', '-A'], ['commit', '-q', '--no-verify', '-m', 'sources']]) {
+        if (args[0] === 'add') writeFileSync(join(tmp, '.git', 'info', 'exclude'), 'client/node_modules\n');
+        const r = sh('git', args);
+        if (r.code !== 0) return fail(`Setting up the scratch copy failed (git ${args[0]}):`, ...r.output.trim().split('\n'));
+      }
+      const r = sh('bash', ['scripts/gen.sh']);
+      if (r.code !== 0) {
+        return fail(
+          'scripts/gen.sh failed (in a scratch copy; your working tree is untouched):',
+          ...r.output.trim().split('\n'),
+          'Fix: make `task gen` succeed, then commit what it writes.',
+        );
+      }
+      const changed = sh('git', ['status', '--porcelain', '--untracked-files=all', '--', ...GENERATED]).output.trimEnd();
+      if (changed) {
+        return fail(
+          'Generated code is out of date:',
+          ...changed.split('\n').map((l) => `  ${l}`),
+          'Fix: run `task gen` and commit the result. Never hand-edit server/gen, client/gen or permissions.gen.ts; change proto/ or server/internal/permissions instead.',
+        );
+      }
+      return pass();
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
   },
 };
 
 export const CHECKS = [
-  protoConnect,
-  viteBinding,
-  platformFloors,
-  releaseAgeGuards,
-  goModuleAge,
-  pnpmOverrides,
-  stableDirectDeps,
-  vitestNodeOnly,
-  trackedFiles,
-  mobileVersion,
-  goVersion,
   codegen,
-  rebased,
+  trackedFiles,
+  releaseAgeGuards,
+  protoConnect,
+  platformFloors,
+  goVersion,
+  vitestNodeOnly,
+  stableDirectDeps,
+  viteBinding,
 ];

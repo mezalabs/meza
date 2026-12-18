@@ -69,6 +69,12 @@
   --text-xl: 1.25rem;
   --text-2xl: 1.5rem;
 
+  /* ── Bars and hit targets (h-bar, size-hit, …; -touch below md) ── */
+  --spacing-bar: 2.75rem; /* 44px: sidebar footer, single-line composer */
+  --spacing-bar-touch: 3.25rem; /* 52px */
+  --spacing-hit: 2rem; /* 32px: minimum icon-button hit target */
+  --spacing-hit-touch: 2.75rem; /* 44px */
+
   /* ── Border radius (mixed: rounded interactive, subtle containers) ── */
   --radius-xs: 4px;
   --radius-sm: 6px;
@@ -76,6 +82,8 @@
   --radius-lg: 14px;
   --radius-xl: 20px;
   --radius-full: 9999px;
+  /* Tiled content panes: as round as buttons and server icons, not modals. */
+  --radius-pane: var(--radius-md);
 
   /* ── Shadows (subtle) ── */
   --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.3);

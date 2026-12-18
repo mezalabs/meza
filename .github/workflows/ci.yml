@@ -5,6 +5,10 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  # Runs CI on the merge queue's temporary branches too, so these jobs can be
+  # made required checks. Without required checks it only adds a run per
+  # queued PR; the queue doesn't wait for it.
+  merge_group:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -20,10 +24,7 @@ jobs:
     timeout-minutes: 10
 
     steps:
-      # Full history: some checks compare against the merge base with main.
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
 
       - uses: actions/setup-node@v4
         with:
@@ -33,11 +34,10 @@ jobs:
         run: node --test scripts/policy/policy.test.mjs
 
       # The same runner as `task check:policy` and the pre-push hook. --strict
-      # fails a check that couldn't run (e.g. the Go module proxy is down).
-      # codegen runs in its own job below, where buf is installed; `rebased`
-      # is for local pushes (a PR build already merges main).
+      # fails a check that couldn't run. codegen runs in its own job below,
+      # where buf is installed.
       - name: Policy checks
-        run: node scripts/policy/check.mjs --strict --skip codegen,rebased
+        run: node scripts/policy/check.mjs --strict --skip codegen
 
   server-test:
     name: Server Tests

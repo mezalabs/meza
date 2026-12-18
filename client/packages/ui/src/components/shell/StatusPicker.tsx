@@ -102,7 +102,7 @@ export function StatusPicker() {
       <Popover.Trigger asChild>
         <button
           type="button"
-          className="text-sm text-text-muted truncate hover:text-text transition-colors text-left"
+          className="h-hit max-md:h-hit-touch rounded-md px-1 text-sm text-text-muted truncate hover:text-text transition-colors text-left"
         >
           {currentLabel}
         </button>

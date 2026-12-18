@@ -95,6 +95,7 @@ import {
   useVisibleUnreadSum,
 } from '../notifications/state.ts';
 import { Avatar } from '../shared/Avatar.tsx';
+import { BAR_BUTTON, BAR_ICON_SIZE } from '../shared/barButton.ts';
 import { MezaIcon } from '../shared/MezaIcon.tsx';
 import { PresenceDot } from '../shared/PresenceDot.tsx';
 import { MobileVoiceBar } from '../voice/MobileVoiceBar.tsx';
@@ -454,8 +455,7 @@ export function Sidebar({ style }: { style?: React.CSSProperties }) {
   // When currentMember is undefined (not loaded yet), stay blocked to
   // prevent a flash of channel content before the member record arrives.
   const rulesBlocked =
-    !!selectedServer?.rulesRequired &&
-    (!currentMember || !currentMember.rulesAcknowledgedAt);
+    !!selectedServer?.rulesRequired && !currentMember?.rulesAcknowledgedAt;
 
   return (
     <aside
@@ -1001,11 +1001,13 @@ function SidebarFooter() {
   }, [room]);
 
   return (
-    <div className="flex-shrink-0 mx-1.5 mb-4 mt-1 h-[60px] rounded-lg border border-border/50 bg-bg-surface px-3">
-      <div className="flex h-full items-center gap-2">
+    // md:mb-[15px] puts the bottom edge level with the composer's beside it:
+    // ContentArea p-1.5 (6px) + pane border (1px) + composer pb-2 (8px).
+    <div className="flex-shrink-0 mx-1.5 mt-1 mb-4 md:mb-[15px] h-bar max-md:h-bar-touch rounded-lg border border-border/50 bg-bg-surface px-1.5">
+      <div className="flex h-full items-center gap-1">
         <button
           type="button"
-          className="flex flex-1 min-w-0 items-center gap-2 rounded-md hover:bg-bg-elevated transition-colors -my-1 -ml-2 -mr-1 py-1 pl-2 pr-1"
+          className="flex h-hit max-md:h-hit-touch flex-1 min-w-0 items-center gap-2 rounded-md px-1.5 hover:bg-bg-elevated transition-colors"
           onClick={() => user?.id && openProfilePane(user.id)}
           aria-label="View profile"
         >
@@ -1020,14 +1022,14 @@ function SidebarFooter() {
               <Avatar
                 avatarUrl={user?.avatarUrl}
                 displayName={user?.displayName || 'Unknown'}
-                size="lg"
+                size="md"
                 className="!bg-bg-elevated"
               />
             </div>
             {user?.id && (
               <PresenceDot
                 userId={user.id}
-                size="md"
+                size="sm"
                 className="absolute bottom-0 right-0 ring-2 ring-bg-overlay"
               />
             )}
@@ -1043,7 +1045,7 @@ function SidebarFooter() {
         </div>
         <button
           type="button"
-          className={`p-1 transition-colors ${
+          className={`${BAR_BUTTON} ${
             !isVoiceConnected
               ? 'text-text-subtle cursor-not-allowed'
               : micEnabled
@@ -1065,18 +1067,18 @@ function SidebarFooter() {
           }
         >
           {micEnabled ? (
-            <MicrophoneIcon size={22} aria-hidden="true" />
+            <MicrophoneIcon size={BAR_ICON_SIZE} aria-hidden="true" />
           ) : (
-            <MicrophoneSlashIcon size={22} aria-hidden="true" />
+            <MicrophoneSlashIcon size={BAR_ICON_SIZE} aria-hidden="true" />
           )}
         </button>
         <button
           type="button"
-          className="p-1 text-text-muted hover:text-text"
+          className={`${BAR_BUTTON} text-text-muted hover:text-text`}
           onClick={() => setOverlay({ type: 'settings' })}
           aria-label="Settings"
         >
-          <GearIcon size={22} aria-hidden="true" />
+          <GearIcon size={BAR_ICON_SIZE} aria-hidden="true" />
         </button>
       </div>
     </div>

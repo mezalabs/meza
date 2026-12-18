@@ -2,6 +2,7 @@ import { SmileyIcon } from '@phosphor-icons/react';
 import * as Popover from '@radix-ui/react-popover';
 import { memo, useState } from 'react';
 import { useMobile } from '../../hooks/useMobile.ts';
+import { BAR_BUTTON, BAR_ICON_SIZE } from '../shared/barButton.ts';
 import { EmojiPicker } from './EmojiPicker.tsx';
 
 interface EmojiPickerButtonProps {
@@ -32,13 +33,13 @@ export const EmojiPickerButton = memo(function EmojiPickerButton({
       <button
         type="button"
         aria-label="Insert emoji"
-        className={`flex-shrink-0 mr-5 transition-colors disabled:opacity-50 ${
+        className={`${BAR_BUTTON} disabled:opacity-50 ${
           mobileEmojiOpen ? 'text-accent' : 'text-text-muted hover:text-text'
         }`}
         disabled={disabled}
         onClick={onMobileToggle}
       >
-        <SmileyIcon size={22} aria-hidden="true" />
+        <SmileyIcon size={BAR_ICON_SIZE} aria-hidden="true" />
       </button>
     );
   }
@@ -56,10 +57,10 @@ export const EmojiPickerButton = memo(function EmojiPickerButton({
         <button
           type="button"
           aria-label="Insert emoji"
-          className="flex-shrink-0 mr-5 text-text-muted transition-colors hover:text-text disabled:opacity-50 data-[state=open]:text-accent"
+          className={`${BAR_BUTTON} text-text-muted hover:text-text disabled:opacity-50 data-[state=open]:text-accent`}
           disabled={disabled}
         >
-          <SmileyIcon size={22} aria-hidden="true" />
+          <SmileyIcon size={BAR_ICON_SIZE} aria-hidden="true" />
         </button>
       </Popover.Trigger>
       <Popover.Portal>

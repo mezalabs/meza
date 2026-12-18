@@ -191,6 +191,7 @@ export function ChannelsStep({
               if (ch.type !== ChannelType.VOICE) return null;
               return (
                 <div
+                  // biome-ignore lint/suspicious/noArrayIndexKey: rows are edited and removed by index; names can repeat
                   key={`${ch.name}-${i}`}
                   className="flex items-center gap-2 rounded-lg bg-bg-surface px-3 py-2"
                 >

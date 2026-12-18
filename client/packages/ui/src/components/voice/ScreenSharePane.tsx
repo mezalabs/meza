@@ -192,7 +192,7 @@ function StreamQualitySelector({
   );
 
   // Only show if the track is simulcasted
-  if (!publication || !publication.simulcasted) return null;
+  if (!publication?.simulcasted) return null;
 
   const handleChange = (newQuality: ViewerQuality) => {
     setQuality(newQuality);

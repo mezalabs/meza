@@ -103,6 +103,7 @@ export function OnboardingStep({
               if (ch.type !== ChannelType.TEXT) return null;
               return (
                 <label
+                  // biome-ignore lint/suspicious/noArrayIndexKey: rows are toggled by index; names can repeat
                   key={`${ch.name}-${i}`}
                   className="flex items-center gap-2 rounded-lg bg-bg-surface px-3 py-2 text-sm text-text cursor-pointer hover:bg-bg-elevated"
                 >

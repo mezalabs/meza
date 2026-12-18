@@ -9,7 +9,7 @@ The versions below are pinned in `mise.toml`. With [mise](https://mise.jdx.dev),
 `task doctor` (or `bash scripts/doctor.sh` before Task is installed) checks
 everything on this list and prints how to fix what's missing.
 
-- [Go](https://go.dev/) 1.27.4
+- [Go](https://go.dev/) 1.27.5
 - [Node.js](https://nodejs.org/) 22.23.4 or newer (required by the Astro landing build)
 - [pnpm](https://pnpm.io/) 10.29.3 (pinned in `client/package.json`)
 - [Docker](https://www.docker.com/) and Docker Compose
@@ -54,11 +54,12 @@ remote's default branch):
 - `client/`, `scripts/seed/` or `proto/`: `pnpm test`, `pnpm check:all` and
   `pnpm lint` in `client/`. `check:all` type-checks `scripts/seed` too, so
   install its dependencies once (`pnpm install --frozen-lockfile` there).
-- Every push: the policy checks (`task check:policy`), first and on their own.
-  Each one runs only when the push touches its files; `codegen` regenerates
-  `server/gen` and `client/gen` to compare them. A check that can't reach a
-  verdict, such as the Go module age check offline, reports NOT RUN rather
-  than passing; CI runs them with `--strict`, where that fails.
+- Every push: the policy checks (`task check:policy`), on each pushed commit
+  rather than the working tree. Each one runs only when that commit touches
+  its files; `codegen` regenerates `server/gen` and `client/gen` in a scratch
+  copy to compare them. A failure says how to fix it. NOT RUN is only for a
+  cause you can't fix from the repo, such as no Go toolchain; CI runs the
+  checks with `--strict`, where that fails too.
 
 A change to the hook itself, or `MEZA_PREPUSH_ALL=1 git push`, runs every
 check. CI always runs everything. Expect a full run to take a few minutes.

@@ -136,7 +136,7 @@ export function carryDecrypted(
   return fetched.map((m) => {
     if (m.keyVersion === 0) return m;
     const old = prev[m.id];
-    if (!old || old.keyVersion !== 0 || !sameEdit(old, m)) return m;
+    if (old?.keyVersion !== 0 || !sameEdit(old, m)) return m;
     return {
       ...m,
       encryptedContent: old.encryptedContent,

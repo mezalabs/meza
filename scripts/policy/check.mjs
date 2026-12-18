@@ -1,80 +1,80 @@
 #!/usr/bin/env node
 // Repository policy checks: the rules a machine can verify, in one place.
-// Run by `task check:policy`, by .githooks/pre-push (scoped to what the push
-// changed) and by CI, which passes --strict.
-//
-//   node scripts/policy/check.mjs [--only a,b] [--skip a,b] [--changed FILE]
-//                                 [--base REF] [--strict] [--list]
-//
-// --changed FILE  newline-separated paths; checks none of them touch are skipped
-// --base REF      what "added" and "removed" are measured against
-//                 (default: merge-base of HEAD and origin/main)
-// --strict        a check that could not run fails the run (CI)
-//
-// Each check prints PASS, FAIL, NOT RUN (it could not reach a verdict, e.g.
-// offline) or SKIP (not affected by the change). Exit 1 on any FAIL, or on
-// NOT RUN with --strict.
+// Run by `task check:policy` (on the working tree), by .githooks/pre-push (on
+// each pushed commit, scoped to what it changed) and by CI. See --help.
 
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { cpSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CHECKS } from './checks.mjs';
+import { gitFreeEnv } from './lib.mjs';
+
+export { gitFreeEnv };
 
 /**
- * The environment without GIT_* variables. Git hooks export GIT_DIR and
- * GIT_INDEX_FILE, which would point every git command at the repository being
- * pushed rather than at `root`; each command here finds its repo from its cwd.
+ * What the checks read. With `ref`, files come from that commit (the pre-push
+ * hook passes each pushed commit, so uncommitted edits can't make a push pass
+ * and `git push origin other-branch` checks that branch). Without it, from the
+ * working tree, for `task check:policy` while you work.
  */
-export function gitFreeEnv() {
-  return Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_')));
-}
-
-export function createContext(root, { base, fetchImpl = globalThis.fetch, now = new Date() } = {}) {
+export function createContext(root, { ref = null } = {}) {
   const env = gitFreeEnv();
-  const git = (args) =>
-    execFileSync('git', args, { cwd: root, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 << 20 });
-  const tryGit = (args) => {
+  const git = (args, opts = {}) =>
+    execFileSync('git', args, { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 256 << 20, ...opts });
+  let sha = null;
+  if (ref) {
     try {
-      return git(args).trim();
+      sha = git(['rev-parse', '--verify', '-q', `${ref}^{commit}`], { encoding: 'utf8' }).trim();
     } catch {
-      return null;
+      throw new Error(`--ref ${ref}: not a commit`);
+    }
+  }
+  const inRef = (rel) => {
+    try {
+      git(['cat-file', '-e', `${sha}:${rel}`]);
+      return true;
+    } catch {
+      return false;
     }
   };
-  const mainRef = tryGit(['rev-parse', '--verify', '-q', 'refs/remotes/origin/main']) ? 'origin/main' : null;
-  let baseSha = null;
-  if (base) baseSha = tryGit(['rev-parse', '--verify', '-q', `${base}^{commit}`]);
-  else if (mainRef) baseSha = tryGit(['merge-base', 'HEAD', mainRef]);
-  if (base && !baseSha) throw new Error(`--base ${base}: not a commit`);
 
   let files = null;
   return {
     root,
-    base: baseSha,
-    mainRef,
-    now,
-    goProxy: 'https://proxy.golang.org',
-    fetch: (url) => fetchImpl(url, { signal: AbortSignal.timeout(10_000) }),
-    git,
+    ref: sha,
+    source: sha ? sha.slice(0, 10) : 'working tree',
     read(rel) {
+      if (sha) return inRef(rel) ? git(['show', `${sha}:${rel}`], { encoding: 'utf8' }) : null;
       const p = join(root, rel);
       return existsSync(p) ? readFileSync(p, 'utf8') : null;
     },
-    readBase(rel) {
-      if (!baseSha) return null;
-      return tryGit(['cat-file', '-e', `${baseSha}:${rel}`]) === null ? null : git(['show', `${baseSha}:${rel}`]);
-    },
-    exists: (rel) => existsSync(join(root, rel)),
     listFiles() {
-      files ??= git(['ls-files', '-z']).split('\0').filter(Boolean);
+      files ??= git(sha ? ['ls-tree', '-r', '-z', '--name-only', sha] : ['ls-files', '-z'], { encoding: 'utf8' })
+        .split('\0')
+        .filter(Boolean);
       return files;
     },
-    isAncestor: (a, b) => tryGit(['merge-base', '--is-ancestor', a, b]) !== null,
-    hasCommand: (cmd) => spawnSync('sh', ['-c', `command -v ${cmd}`], { stdio: 'ignore' }).status === 0,
-    run(cmd, args) {
-      const r = spawnSync(cmd, args, { cwd: root, env, encoding: 'utf8', maxBuffer: 64 << 20 });
-      return { code: r.status ?? 1, output: `${r.stdout ?? ''}${r.stderr ?? ''}${r.error ? r.error.message : ''}` };
+    /** Write `paths` (files or directories) from the source into `dest`. */
+    exportTree(paths, dest) {
+      if (sha) {
+        const present = paths.filter(inRef);
+        if (present.length === 0) return;
+        const tar = git(['archive', '--format=tar', sha, '--', ...present]);
+        execFileSync('tar', ['-x', '-C', dest], { input: tar, maxBuffer: 256 << 20 });
+        return;
+      }
+      const list = git(['ls-files', '-co', '--exclude-standard', '-z', '--', ...paths], { encoding: 'utf8' });
+      for (const rel of new Set(list.split('\0').filter(Boolean))) {
+        const src = join(root, rel);
+        if (!existsSync(src)) continue; // deleted in the working tree
+        mkdirSync(dirname(join(dest, rel)), { recursive: true });
+        cpSync(src, join(dest, rel), { dereference: false });
+      }
     },
+    /** For the local toolchain (node_modules), which is never part of a commit. */
+    existsOnDisk: (rel) => existsSync(join(root, rel)),
+    hasCommand: (cmd) => spawnSync('sh', ['-c', `command -v ${cmd}`], { stdio: 'ignore' }).status === 0,
   };
 }
 
@@ -107,16 +107,17 @@ push (each check only when the push touches its files) and CI runs it with
 --strict, so a rule here never needs restating in prose. A failing check says
 what is wrong and how to fix it.
 
-Each check prints PASS, FAIL, NOT RUN (no verdict, e.g. offline) or SKIP (not
-affected by the change). Exit 1 on any FAIL, or on NOT RUN with --strict.
+Each check prints PASS, FAIL (with the fix), NOT RUN (a cause an agent can't
+fix, such as no Go toolchain) or SKIP (not affected by the change). Exit 1 on
+any FAIL, or on NOT RUN with --strict.
 
 Options:
   --list            name every check and the rule it enforces
   --only a,b        run only these checks
   --skip a,b        run all but these
   --changed FILE    newline-separated paths; checks none of them touch are skipped
-  --base REF        compare "added" and "removed" against REF
-                    (default: merge-base of HEAD and origin/main)
+  --ref REF         check the files of commit REF instead of the working tree
+                    (the pre-push hook passes each pushed commit)
   --strict          a check that could not run fails the run (CI)
   --help            this text
 
@@ -124,7 +125,7 @@ Tests: node --test scripts/policy/policy.test.mjs   (task test:policy)
 Checks live in scripts/policy/checks.mjs; change a rule there, with a test.`;
 
 function parseArgs(argv) {
-  const opts = { only: null, skip: [], changed: null, base: null, strict: false, list: false, help: false };
+  const opts = { only: null, skip: [], changed: null, ref: null, strict: false, list: false, help: false };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     const val = () => {
@@ -135,7 +136,7 @@ function parseArgs(argv) {
     if (a === '--only') opts.only = val().split(',').filter(Boolean);
     else if (a === '--skip') opts.skip.push(...val().split(',').filter(Boolean));
     else if (a === '--changed') opts.changed = val();
-    else if (a === '--base') opts.base = val();
+    else if (a === '--ref') opts.ref = val();
     else if (a === '--strict') opts.strict = true;
     else if (a === '--list') opts.list = true;
     else if (a === '--help' || a === '-h') opts.help = true;
@@ -159,7 +160,7 @@ async function main() {
     return 0;
   }
   const root = execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim();
-  const ctx = createContext(root, { base: opts.base });
+  const ctx = createContext(root, { ref: opts.ref });
   const checks = CHECKS.filter((c) => (opts.only ? opts.only.includes(c.id) : true) && !opts.skip.includes(c.id));
   const changed = opts.changed === null ? null : readFileSync(opts.changed, 'utf8').split('\n').filter(Boolean);
 
@@ -171,7 +172,7 @@ async function main() {
     'not-run': color('33', 'NOT RUN'),
     skip: color('2', 'SKIP   '),
   };
-  console.log(`Policy checks (base: ${ctx.base ? ctx.base.slice(0, 10) : 'none'})`);
+  console.log(`Policy checks (${ctx.source})`);
   const results = await runChecks(ctx, checks, { changed });
   for (const r of results) {
     const head = r.status === 'pass' || r.status === 'skip' ? r.check.id : `${r.check.id}: ${r.check.title}`;

@@ -197,7 +197,7 @@ ports above, not the container-internal addresses.
 
 ## Dockerfile
 
-Both server Dockerfiles pin the official `golang:1.27.4-alpine` builder by image
+Both server Dockerfiles pin the official `golang:1.27.5-alpine` builder by image
 index digest and copy a stripped binary into a non-root `alpine:3.21` runtime.
 `deploy/docker/Dockerfile` builds the `SERVICE` argument with `CGO_ENABLED=0`.
 `deploy/docker/Dockerfile.media` builds media with CGO and libvips development
@@ -276,17 +276,18 @@ JSON structured logs shipped to Loki via Promtail.
 
 Configured at `.github/workflows/ci.yml`:
 
+- **policy** — the policy checks' tests, then `scripts/policy/check.mjs --strict` (the same checks as `task check:policy` and the pre-push hook) except `codegen`
 - **server-test** — `go vet` + `go test -race` (installs libvips-dev)
 - **server-vuln** — `govulncheck` at the version pinned in `tools/go.mod`, advisory only: the job passes whatever the scan finds. Findings (exit 3) or a scan that didn't complete (no verdict, not a clean result) show as a warning annotation and in the job summary. On PRs, `vuln-comment.yml` posts them as a PR comment and updates that comment once the scan is clean.
-- **server-build** — `scripts/check-go-version.sh` (the `golang` images in `deploy/docker/Dockerfile*` and `tools/go.mod` match `server/go.mod`), then `go build ./...`
-- **codegen** — runs `scripts/gen.sh` (`task gen`) and fails if `server/gen`, `client/gen` or the generated client permission bits differ from what is committed
+- **server-build** — `go build ./...`
+- **codegen** — the policy `codegen` check: runs `scripts/gen.sh` (`task gen`) in a scratch copy and fails if `server/gen`, `client/gen` or the generated client permission bits differ from what is committed
 - **client-test** — `pnpm test`, `pnpm check:all` (TypeScript across root, e2e, desktop main/preload, landing and `scripts/seed`), `pnpm lint` (Biome, warnings fail)
 - **web-build** — `pnpm --filter @meza/web... build`, as `Dockerfile.client` runs it
 - **desktop-build** — `electron-vite build` (no packaging)
 - **android-build** — web build, `cap sync`, then `./gradlew assembleDebug` on JDK 21. iOS isn't built in CI.
 - **seed-db-test** — `scripts/seed` `pnpm test:db` against a `postgres:19-alpine` service container (keep it on the dev stack's major)
 
-Triggers: push to `main` and pull requests to `main`.
+Triggers: push to `main`, pull requests to `main`, and merge queue entries (`merge_group`).
 
 > **[Planned]** Integration tests with Docker service containers, proto linting, container image builds, and deployment automation.
 

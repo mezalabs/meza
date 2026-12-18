@@ -1,6 +1,15 @@
 // Parsers and small helpers for the policy checks. No dependencies: this runs
 // before `pnpm install`, from the pre-push hook and from CI.
 
+/**
+ * The environment without GIT_* variables. Git hooks export GIT_DIR and
+ * GIT_INDEX_FILE, which would point every git command at the repository being
+ * pushed rather than at the directory it runs in.
+ */
+export function gitFreeEnv() {
+  return Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_')));
+}
+
 /** Strip one layer of YAML single or double quotes. */
 export function unquote(s) {
   const t = s.trim();
@@ -83,20 +92,6 @@ export function parseSemver(v) {
   return { major: +m[1], minor: +m[2], patch: +m[3], pre: m[4] ?? null };
 }
 
-/** -1, 0 or 1; null when either side isn't a plain version. Prereleases sort first. */
-export function compareSemver(a, b) {
-  const x = parseSemver(a);
-  const y = parseSemver(b);
-  if (!x || !y) return null;
-  for (const k of ['major', 'minor', 'patch']) {
-    if (x[k] !== y[k]) return x[k] < y[k] ? -1 : 1;
-  }
-  if (x.pre === y.pre) return 0;
-  if (x.pre === null) return 1;
-  if (y.pre === null) return -1;
-  return x.pre < y.pre ? -1 : 1;
-}
-
 /** Every Vite major a lockfile version string binds as a peer: "(vite@6.4.6(...))" → [6]. */
 export function vitePeerMajors(version) {
   return [...String(version).matchAll(/\(vite@(\d+)\./g)].map((m) => Number(m[1]));
@@ -155,98 +150,3 @@ export function parseNpmrc(text) {
 
 /** A security advisory id: GHSA-xxxx-xxxx-xxxx, CVE-YYYY-NNNN or GO-YYYY-NNNN. */
 export const ADVISORY = /\b(GHSA(?:-[0-9a-z]{4}){3}|CVE-\d{4}-\d{4,}|GO-\d{4}-\d{4,})\b/i;
-
-/**
- * go.mod → [{ path, version, indirect, comment, line, kind }] for every
- * versioned require, and for every replace whose target is a module version
- * (not a local directory).
- */
-export function parseGoMod(text) {
-  const out = [];
-  let block = null;
-  text.split('\n').forEach((raw, i) => {
-    const hash = raw.indexOf('//');
-    const comment = hash >= 0 ? raw.slice(hash + 2).trim() : '';
-    const code = (hash >= 0 ? raw.slice(0, hash) : raw).trim();
-    if (block) {
-      if (code === ')') {
-        block = null;
-        return;
-      }
-      if (code) add(block, code, comment, i + 1);
-      return;
-    }
-    const m = /^(require|replace)\s*(\()?\s*(.*)$/.exec(code);
-    if (!m) return;
-    if (m[2]) {
-      block = m[1];
-      return;
-    }
-    add(m[1], m[3], comment, i + 1);
-  });
-  return out;
-
-  function add(kind, code, comment, line) {
-    const indirect = /(^|;)\s*indirect\b/.test(comment);
-    if (kind === 'require') {
-      const [path, version] = code.split(/\s+/);
-      if (path && version) out.push({ kind, path, version, indirect, comment, line });
-      return;
-    }
-    const rhs = code.split('=>')[1];
-    if (!rhs) return;
-    const [path, version] = rhs.trim().split(/\s+/);
-    if (path && version && !path.startsWith('.') && !path.startsWith('/')) {
-      out.push({ kind, path, version, indirect: false, comment, line });
-    }
-  }
-}
-
-/** A Go pseudo-version (v0.0.0-20261116191925-e77a43154acb and its variants). */
-export function isGoPseudoVersion(v) {
-  return /-(?:0\.)?\d{14}-[0-9a-f]{12}(\+incompatible)?$|\.0\.\d{14}-[0-9a-f]{12}(\+incompatible)?$/.test(v);
-}
-
-/** Case-encode a module path or version for the module proxy protocol. */
-export function goProxyEscape(s) {
-  return s.replace(/[A-Z]/g, (c) => `!${c.toLowerCase()}`);
-}
-
-/**
- * The update entries of a .github/dependabot.yml, as raw text blocks with the
- * fields the checks read. Dependabot's file is hand-written YAML; this reads
- * the block layout used in this repo (two-space indents, `- package-ecosystem`
- * starting each entry).
- */
-export function parseDependabot(text) {
-  const lines = text.split('\n');
-  const entries = [];
-  let cur = null;
-  for (const line of lines) {
-    const m = /^ {2}- package-ecosystem:\s*"?([^"\s]+)"?/.exec(line);
-    if (m) {
-      cur = { ecosystem: m[1], lines: [] };
-      entries.push(cur);
-      continue;
-    }
-    if (cur && /^\S/.test(line)) cur = null;
-    if (cur) cur.lines.push(line);
-  }
-  return entries.map(({ ecosystem, lines: body }) => {
-    const text = body.join('\n');
-    const dir = /^\s+directory:\s*"?([^"\s]+)"?/m.exec(text);
-    const days = [...text.matchAll(/^\s+([a-z-]+-days):\s*(\d+)/gm)].map((d) => ({
-      key: d[1],
-      value: Number(d[2]),
-    }));
-    const ignores = [];
-    const re = /-\s+dependency-name:\s*"?([^"\n]+?)"?\s*\n(?:\s+versions:[^\n]*\n)?\s+update-types:\s*\[([^\]]*)\]/g;
-    for (const ig of text.matchAll(re)) {
-      ignores.push({
-        name: ig[1].trim(),
-        updateTypes: ig[2].split(',').map((t) => unquote(t)),
-      });
-    }
-    return { ecosystem, directory: dir ? dir[1] : null, days, ignores, text };
-  });
-}

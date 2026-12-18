@@ -36,7 +36,7 @@ const edgeStyles: Record<Exclude<DropPosition, 'center'>, string> = {
 export function DropZoneOverlay({ zone }: { zone: DropPosition }) {
   if (zone === 'center') {
     return (
-      <div className="pointer-events-none absolute inset-0 z-10 rounded-xl border-2 border-accent bg-accent/10" />
+      <div className="pointer-events-none absolute inset-0 z-10 rounded-pane border-2 border-accent bg-accent/10" />
     );
   }
 

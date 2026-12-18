@@ -27,8 +27,14 @@ updates:
       day: monday
     open-pull-requests-limit: 2
 
+  # client/ and scripts/seed share one entry so a group can span both
+  # directories: @bufbuild/protobuf, protoc-gen-es and Connect have to land in
+  # both lockfiles in the same PR, or the proto-connect-versions policy check
+  # fails. (Dependabot allows a directory in only one npm entry.)
   - package-ecosystem: npm
-    directory: /client
+    directories:
+      - /client
+      - /scripts/seed
     cooldown:
       default-days: 7
     schedule:
@@ -36,9 +42,14 @@ updates:
       day: monday
     open-pull-requests-limit: 5
     groups:
+      # Listed first: an update joins the first group it matches.
+      protobuf-connect:
+        patterns:
+          - "@bufbuild/protobuf"
+          - "@bufbuild/protoc-gen-es"
+          - "@connectrpc/*"
       # The context and dropdown menus share one @radix-ui/react-menu core.
       # Bump them together, majors included, so the lockfile keeps one copy.
-      # Listed first: an update joins the first group it matches.
       radix-menus:
         patterns:
           - "@radix-ui/react-context-menu"
@@ -47,9 +58,14 @@ updates:
         update-types:
           - minor
           - patch
-    # Platform floors (the platform-floors check, `task check:policy`):
-    # Capacitor 7 keeps iOS 14 and Android API 23, and Electron's major sets
-    # the oldest macOS. Raise them on purpose, not through a Dependabot bump.
+        # The LiveKit SDK carries E2EE voice, which CI doesn't exercise. It
+        # comes as its own PR so it can be checked by hand before merging.
+        exclude-patterns:
+          - "livekit-client"
+          - "@livekit/*"
+    # Platform floors: Capacitor 7 keeps iOS 14 and Android API 23 (the
+    # platform-floors policy check holds those), and Electron's major sets the
+    # oldest macOS. Raise them on purpose, not through a Dependabot bump.
     # Capacitor plugins move majors with Capacitor.
     ignore:
       - dependency-name: "@capacitor/*"
@@ -58,14 +74,14 @@ updates:
         update-types: ["version-update:semver-major"]
       - dependency-name: "electron"
         update-types: ["version-update:semver-major"]
-
-  - package-ecosystem: npm
-    directory: /scripts/seed
-    cooldown:
-      default-days: 7
-    schedule:
-      interval: monthly
-    open-pull-requests-limit: 3
+      # Both bring in @emnapi/* 2.0.0-beta: astro 7.5 through
+      # @astrojs/compiler-rs 0.6, and an @astrojs/check update by re-resolving
+      # @astrojs/language-server to 2.17.4 (@astrojs/astro2tsx). Drop these once
+      # those depend on a stable emnapi.
+      - dependency-name: "astro"
+        versions: [">=7.5.0"]
+      - dependency-name: "@astrojs/check"
+        versions: [">0.9.8"]
 
   # Images in the dev stack (deploy/docker/docker-compose.yml). Dependabot
   # updates the tag and the pinned digest together.

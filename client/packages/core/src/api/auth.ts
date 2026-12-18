@@ -32,6 +32,7 @@ import { useFederationStore } from '../store/federation.ts';
 import { useFriendStore } from '../store/friends.ts';
 import { useGatewayStore } from '../store/gateway.ts';
 import { useKeybindOverridesStore } from '../store/keybindOverrides.ts';
+import { useLayoutPreferencesStore } from '../store/layoutPreferences.ts';
 import { useMemberStore } from '../store/members.ts';
 import { useMessageStore } from '../store/messages.ts';
 import { useNotificationPrefsStore } from '../store/notificationPrefs.ts';
@@ -480,6 +481,7 @@ useAuthStore.subscribe((state, previous) => {
   useNotificationSettingsStore.getState().reset(true);
   useStreamSettingsStore.getState().reset(true);
   useKeybindOverridesStore.getState().resetAll(true);
+  useLayoutPreferencesStore.getState().reset();
   disconnect();
   disconnectAllSpokes();
 

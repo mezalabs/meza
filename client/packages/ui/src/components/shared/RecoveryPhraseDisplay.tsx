@@ -41,6 +41,7 @@ export function RecoveryPhraseDisplay({
       <div className="grid grid-cols-3 gap-2 rounded-lg border border-border bg-bg-base p-4">
         {words.map((word, i) => (
           <div
+            // biome-ignore lint/suspicious/noArrayIndexKey: a word's position in the phrase is its identity; words can repeat
             key={`${i}-${word}`}
             className="flex items-center justify-center"
           >

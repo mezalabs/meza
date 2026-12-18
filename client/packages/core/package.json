@@ -12,16 +12,16 @@
   },
   "dependencies": {
     "@bufbuild/protobuf": "2.17.0",
-    "@connectrpc/connect": "2.3.0",
-    "@connectrpc/connect-web": "2.3.0",
+    "@connectrpc/connect": "^2.4.0",
+    "@connectrpc/connect-web": "^2.4.0",
     "@meza/gen": "workspace:*",
-    "@noble/curves": "^2.4.0",
-    "@noble/hashes": "^2.4.0",
-    "@scure/bip39": "^2.4.0",
+    "@noble/curves": "^2.5.0",
+    "@noble/hashes": "^2.5.0",
+    "@scure/bip39": "^2.5.0",
     "emojibase": "^18.0.0",
     "emojibase-data": "^18.0.0",
-    "hash-wasm": "^4.12.0",
-    "immer": "^11.2.13",
+    "hash-wasm": "^4.13.0",
+    "immer": "^11.2.14",
     "nanoid": "^6.0.2",
     "zustand": "^5.1.0"
   }
