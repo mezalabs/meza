@@ -12,7 +12,16 @@ import {
 import { originMediaQuery } from '../utils/media-url.ts';
 import { getBaseUrl, isCapacitor } from '../utils/platform.ts';
 import { transport } from './client.ts';
-import { enqueueMedia, type MediaTaskOptions } from './media-queue.ts';
+import {
+  abortError,
+  enqueueMedia,
+  type MediaTaskOptions,
+} from './media-queue.ts';
+
+/** signal.throwIfAborted(), which Safari only has from 15.4. */
+function throwIfAborted(signal?: AbortSignal): void {
+  if (signal?.aborted) throw abortError(signal);
+}
 
 /**
  * In Capacitor DEV mode, the phone can't reach the S3 host (localhost:9000)
@@ -44,18 +53,22 @@ export async function createUpload(
   sizeBytes: number,
   purpose: UploadPurpose,
   originalContentType?: string,
+  signal?: AbortSignal,
 ): Promise<{
   uploadId: string;
   uploadUrl: string;
   thumbnailUploadUrl: string;
 }> {
-  const res = await mediaClient.createUpload({
-    filename,
-    contentType,
-    sizeBytes: BigInt(sizeBytes),
-    purpose,
-    originalContentType: originalContentType ?? '',
-  });
+  const res = await mediaClient.createUpload(
+    {
+      filename,
+      contentType,
+      sizeBytes: BigInt(sizeBytes),
+      purpose,
+      originalContentType: originalContentType ?? '',
+    },
+    { signal },
+  );
   return {
     uploadId: res.uploadId,
     uploadUrl: normalizePresignedUrl(res.uploadUrl),
@@ -70,6 +83,7 @@ export async function completeUpload(
     height?: number;
     encryptedKey?: Uint8Array;
     isSpoiler?: boolean;
+    signal?: AbortSignal;
   },
 ): Promise<{
   attachmentId: string;
@@ -79,13 +93,16 @@ export async function completeUpload(
   height: number;
   microThumbnail: Uint8Array;
 }> {
-  const res = await mediaClient.completeUpload({
-    uploadId,
-    width: opts?.width ?? 0,
-    height: opts?.height ?? 0,
-    encryptedKey: opts?.encryptedKey ?? new Uint8Array(),
-    isSpoiler: opts?.isSpoiler ?? false,
-  });
+  const res = await mediaClient.completeUpload(
+    {
+      uploadId,
+      width: opts?.width ?? 0,
+      height: opts?.height ?? 0,
+      encryptedKey: opts?.encryptedKey ?? new Uint8Array(),
+      isSpoiler: opts?.isSpoiler ?? false,
+    },
+    { signal: opts?.signal },
+  );
   return {
     attachmentId: res.attachmentId,
     url: res.url,
@@ -223,7 +240,10 @@ export async function uploadEncryptedFile(
   channelId: string,
   onProgress?: (percent: number) => void,
   isSpoiler?: boolean,
+  /** Cancels the upload, wherever it has got to, until it completes. */
+  signal?: AbortSignal,
 ): Promise<EncryptedUploadResult> {
+  throwIfAborted(signal);
   // 1. Read file bytes
   const fileBytes = new Uint8Array(await file.arrayBuffer());
 
@@ -235,13 +255,23 @@ export async function uploadEncryptedFile(
   let microBlob: Blob | null = null;
   let width = 0;
   let height = 0;
+  let contentType = file.type;
 
   if (file.type.startsWith('image/')) {
-    const result = await generateImageThumbnail(file);
-    thumbBlob = result.thumb;
-    microBlob = result.micro;
-    width = result.width;
-    height = result.height;
+    // An image the browser can't decode (HEIC, say) still uploads, labelled
+    // as a plain file so it shows as a download rather than an empty image.
+    const result = await generateImageThumbnail(file).catch((err) => {
+      console.warn('[media] no thumbnail for', file.name, err);
+      return null;
+    });
+    if (result) {
+      thumbBlob = result.thumb;
+      microBlob = result.micro;
+      width = result.width;
+      height = result.height;
+    } else {
+      contentType = 'application/octet-stream';
+    }
   } else if (file.type.startsWith('video/')) {
     const result = await generateVideoThumbnail(file);
     if (result) {
@@ -251,6 +281,8 @@ export async function uploadEncryptedFile(
       height = result.height;
     }
   }
+
+  throwIfAborted(signal);
 
   // 4. Encrypt file
   const encryptedFile = await encryptFile(fileKey, fileBytes);
@@ -262,6 +294,8 @@ export async function uploadEncryptedFile(
     encryptedThumb = await encryptFile(fileKey, thumbBytes);
   }
 
+  throwIfAborted(signal);
+
   // 6. Wrap file key with channel key (returns version-prefixed envelope)
   const encryptedKey = await wrapFileKey(channelId, fileKey);
 
@@ -271,16 +305,29 @@ export async function uploadEncryptedFile(
     'application/octet-stream',
     encryptedFile.length,
     UploadPurpose.CHAT_ATTACHMENT,
-    file.type,
+    contentType,
+    signal,
   );
 
   // 8. Upload encrypted file + thumbnail in parallel
   const uploads: Promise<void>[] = [
-    putFile(uploadUrl, 'application/octet-stream', encryptedFile, onProgress),
+    putFile(
+      uploadUrl,
+      'application/octet-stream',
+      encryptedFile,
+      onProgress,
+      signal,
+    ),
   ];
   if (encryptedThumb && thumbnailUploadUrl) {
     uploads.push(
-      putFile(thumbnailUploadUrl, 'application/octet-stream', encryptedThumb),
+      putFile(
+        thumbnailUploadUrl,
+        'application/octet-stream',
+        encryptedThumb,
+        undefined,
+        signal,
+      ),
     );
   }
   await Promise.all(uploads);
@@ -291,6 +338,7 @@ export async function uploadEncryptedFile(
     height,
     encryptedKey,
     isSpoiler,
+    signal,
   });
 
   // 10. Read micro-thumbnail bytes for message JSON
@@ -304,7 +352,7 @@ export async function uploadEncryptedFile(
     height,
     microThumbnail: microBytes,
     filename: file.name,
-    contentType: file.type,
+    contentType,
     sizeBytes: file.size,
   };
 }
@@ -317,9 +365,16 @@ function putFile(
   contentType: string,
   data: File | Uint8Array,
   onProgress?: (percent: number) => void,
+  signal?: AbortSignal,
 ): Promise<void> {
   return new Promise<void>((resolve, reject) => {
+    // A throw here rejects the promise.
+    throwIfAborted(signal);
     const xhr = new XMLHttpRequest();
+    const abort = () => xhr.abort();
+    signal?.addEventListener('abort', abort, { once: true });
+    // Fires after load, error and abort alike.
+    xhr.onloadend = () => signal?.removeEventListener('abort', abort);
     xhr.upload.onprogress = (e) => {
       if (e.lengthComputable && onProgress) {
         onProgress(Math.round((e.loaded / e.total) * 100));
@@ -330,6 +385,8 @@ function putFile(
         ? resolve()
         : reject(new Error(`Upload failed: ${xhr.status}`));
     xhr.onerror = () => reject(new Error('Upload failed'));
+    xhr.onabort = () =>
+      reject(signal ? abortError(signal) : new Error('Upload aborted'));
     xhr.open('PUT', url);
     xhr.setRequestHeader('Content-Type', contentType);
     // XHR.send accepts File natively but not Uint8Array — use ArrayBuffer

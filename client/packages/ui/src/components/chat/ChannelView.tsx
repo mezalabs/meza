@@ -1076,6 +1076,7 @@ export function ChannelView({
             insertEmojiRef={insertEmojiRef}
             focusRef={composerFocusRef}
             addFilesRef={composerAddFilesRef}
+            fileDropLabel={fileDrop.dropLabel}
           />
         )}
 
@@ -1219,7 +1220,7 @@ function SingleImagePlaceholder({ attachment }: { attachment: Attachment }) {
   return (
     <div
       data-attachment-skeleton=""
-      className="relative overflow-hidden rounded-md"
+      className="relative overflow-hidden rounded-[14px]"
       style={imageBoxStyle(attachment.width, attachment.height)}
     >
       <ProgressiveImage

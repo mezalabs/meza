@@ -6,7 +6,7 @@ import {
   useDMStore,
   useToastStore,
 } from '@meza/core';
-import { PaperclipIcon, ProhibitIcon } from '@phosphor-icons/react';
+import { ProhibitIcon } from '@phosphor-icons/react';
 import { useChannelPermission } from '../../hooks/useChannelPermission.ts';
 import { useFileDrop } from '../../hooks/useFileDrop.ts';
 import {
@@ -30,7 +30,8 @@ interface ChatFileDropOptions {
  * Files dragged from the desktop or a file manager onto a channel or DM.
  * They become drafts in this chat's composer, as if picked with the
  * paperclip, and nothing is sent until the user sends. Spread `props` on
- * the chat's container (it must be `relative`) and render `overlay`.
+ * the chat's container (it must be `relative`), render `overlay`, and pass
+ * `dropLabel` to the composer, which shows itself as the drop target.
  */
 export function useChatFileDrop({
   channelId,
@@ -96,23 +97,24 @@ export function useChatFileDrop({
     },
   });
 
-  const overlay = active ? (
-    <div
-      className={`pointer-events-none absolute inset-2 z-30 flex flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed bg-bg-base/85 animate-fade-in ${
-        blockedReason ? 'border-error/70' : 'border-accent/70'
-      }`}
-      data-testid="chat-file-drop-overlay"
-    >
-      {blockedReason ? (
+  // A chat that takes the files lights up its composer (see `dropLabel`);
+  // one that refuses them says why over the whole chat.
+  const overlay =
+    active && blockedReason ? (
+      <div
+        className="pointer-events-none absolute inset-2 z-30 flex flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed border-error/70 bg-bg-base/85 animate-fade-in"
+        data-testid="chat-file-drop-overlay"
+      >
         <ProhibitIcon size={32} className="text-error" aria-hidden="true" />
-      ) : (
-        <PaperclipIcon size={32} className="text-accent" aria-hidden="true" />
-      )}
-      <p className="max-w-xs text-center text-sm text-text">
-        {blockedReason ?? chatDropLabel({ channelName, dmName })}
-      </p>
-    </div>
-  ) : null;
+        <p className="max-w-xs text-center text-sm text-text">
+          {blockedReason}
+        </p>
+      </div>
+    ) : null;
 
-  return { props, overlay };
+  /** Set while files dragged over the chat would be taken: where they go. */
+  const dropLabel =
+    active && !blockedReason ? chatDropLabel({ channelName, dmName }) : null;
+
+  return { props, overlay, dropLabel };
 }

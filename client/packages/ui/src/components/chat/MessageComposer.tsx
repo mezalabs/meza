@@ -14,13 +14,9 @@ import {
   useToastStore,
 } from '@meza/core';
 import {
-  EyeIcon,
-  EyeSlashIcon,
-  FileIcon,
-  FolderOpenIcon,
+  ImagesIcon,
   PaperclipIcon,
   PaperPlaneRightIcon,
-  XIcon,
 } from '@phosphor-icons/react';
 import { ProsemirrorAdapterProvider } from '@prosemirror-adapter/react';
 import {
@@ -52,8 +48,17 @@ import {
 } from '../shared/barButton.ts';
 import { stripMarkdown } from '../shared/stripMarkdown.ts';
 import { ChannelAutocomplete } from './ChannelAutocomplete.tsx';
+import {
+  AttachmentTray,
+  type PendingFile,
+} from './composer/AttachmentTray.tsx';
 import type { AutocompleteState } from './composer/ComposerEditor.tsx';
 import type { ComposerEditorHandle } from './composer/schema.ts';
+import {
+  describeUploadError,
+  eachLimit,
+  GENERIC_UPLOAD_ERROR,
+} from './composerFiles.ts';
 import { EmojiAutocomplete } from './EmojiAutocomplete.tsx';
 import { EmojiPickerButton } from './EmojiPickerButton.tsx';
 import { GifPicker } from './GifPicker.tsx';
@@ -83,16 +88,8 @@ function extractMentions(text: string) {
   };
 }
 
-interface PendingFile {
-  id: string;
-  file: File;
-  preview: string | null;
-  progress: number; // 0-100
-  error: string | null;
-  isSpoiler: boolean;
-  /** The channel it was staged in: it shows and sends only there. */
-  channelId: string;
-}
+/** Uploads in flight at once for one message. */
+const UPLOAD_CONCURRENCY = 3;
 
 /** A Space file staged as a share card, tagged like a PendingFile. */
 interface PendingRef {
@@ -132,6 +129,8 @@ interface MessageComposerProps {
   focusRef?: React.MutableRefObject<Focusable | null>;
   /** Set while the composer is mounted: stages files dropped on its chat. */
   addFilesRef?: React.MutableRefObject<((files: File[]) => void) | null>;
+  /** Set while files dragged over this chat would be taken: where they go. */
+  fileDropLabel?: string | null;
 }
 
 export function MessageComposer({
@@ -145,6 +144,7 @@ export function MessageComposer({
   insertEmojiRef,
   focusRef,
   addFilesRef,
+  fileDropLabel,
 }: MessageComposerProps) {
   const [sending, setSending] = useState(false);
   // Everything staged, tagged by channel; only this channel's show or send.
@@ -167,6 +167,15 @@ export function MessageComposer({
   });
   const [acSelectedIndex, setAcSelectedIndex] = useState(0);
   const sendingRef = useRef(false);
+  /** Cancels the send in flight: its uploads, and the send itself. */
+  const sendAbortRef = useRef<AbortController | null>(null);
+  /**
+   * Files removed during the send in flight. Not "missing from the tray":
+   * leaving the channel mid-send sets its files aside, yet they still send.
+   */
+  const removedMidSendRef = useRef(new Set<string>());
+  /** Per file, cancels its upload when it's removed mid-send. */
+  const uploadAbortsRef = useRef(new Map<string, AbortController>());
   const editorRef = useRef<ComposerEditorHandle>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   // Ref to hold the "select current item" function — set by each autocomplete component's parent logic
@@ -244,6 +253,7 @@ export function MessageComposer({
       const files: PendingFile[] = back.files.map((f) => ({
         ...f,
         preview: previewOf(f.file),
+        status: 'ready',
         progress: 0,
         error: null,
       }));
@@ -309,6 +319,7 @@ export function MessageComposer({
       id: crypto.randomUUID(),
       file,
       preview: previewOf(file),
+      status: 'ready',
       progress: 0,
       error: null,
       isSpoiler: false,
@@ -359,6 +370,12 @@ export function MessageComposer({
   }, [droppedFiles, droppedRefs, channelId, sending]);
 
   function removeFile(id: string) {
+    // Removing one mid-send cancels its upload; the rest go on.
+    uploadAbortsRef.current.get(id)?.abort();
+    removedMidSendRef.current.add(id);
+    pendingFilesRef.current = pendingFilesRef.current.filter(
+      (f) => f.id !== id,
+    );
     setPendingFiles((prev) => {
       const removed = prev.find((f) => f.id === id);
       if (removed?.preview) URL.revokeObjectURL(removed.preview);
@@ -368,9 +385,34 @@ export function MessageComposer({
 
   function toggleSpoiler(id: string) {
     setPendingFiles((prev) =>
-      prev.map((f) => (f.id === id ? { ...f, isSpoiler: !f.isSpoiler } : f)),
+      // The flag is encrypted with the upload, so a changed one goes up again.
+      prev.map((f) =>
+        f.id === id
+          ? {
+              ...f,
+              isSpoiler: !f.isSpoiler,
+              status: 'ready',
+              result: undefined,
+            }
+          : f,
+      ),
     );
   }
+
+  /** Update one staged file, skipping the re-render when nothing changed. */
+  const patchFile = useCallback((id: string, patch: Partial<PendingFile>) => {
+    setPendingFiles((prev) => {
+      const current = prev.find((f) => f.id === id);
+      const unchanged =
+        !current ||
+        (Object.keys(patch) as (keyof PendingFile)[]).every(
+          (k) => current[k] === patch[k],
+        );
+      return unchanged
+        ? prev
+        : prev.map((f) => (f === current ? { ...f, ...patch } : f));
+    });
+  }, []);
 
   function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     if (e.target.files && e.target.files.length > 0) {
@@ -435,58 +477,111 @@ export function MessageComposer({
       }
 
       text = text.trim();
-      const hasFiles = pendingFiles.length > 0;
+      // The ref, not the render's state: a file removed a moment ago is gone.
+      const files = stagedIn(pendingFilesRef.current, channelId);
+      const hasFiles = files.length > 0;
       const hasRefs = pendingRefs.length > 0;
       if ((!text && !hasFiles && !hasRefs) || sendingRef.current) return;
       sendingRef.current = true;
       setSending(true);
+      const batch = new AbortController();
+      sendAbortRef.current = batch;
+      const removed = new Set<string>();
+      removedMidSendRef.current = removed;
 
       try {
-        // Upload files
-        const encryptedResults: EncryptedUploadResult[] = [];
-        const uploadedFiles: UploadedFile[] = [];
-        let hasErrors = false;
+        // Encrypt and upload the attachments not already up from an
+        // earlier try, a few at a time.
+        const results = new Map<string, EncryptedUploadResult>();
+        for (const f of files) if (f.result) results.set(f.id, f.result);
+        const todo = files.filter((f) => !f.result);
+        const failed: { name: string; error: string }[] = [];
+        const todoIds = new Set(todo.map((f) => f.id));
+        setPendingFiles((prev) =>
+          prev.map((f) =>
+            todoIds.has(f.id)
+              ? { ...f, status: 'queued', progress: 0, error: null }
+              : f,
+          ),
+        );
 
-        for (const pf of pendingFiles) {
+        await eachLimit(todo, UPLOAD_CONCURRENCY, async (pf) => {
+          // Skip one removed while it waited its turn.
+          if (batch.signal.aborted || removed.has(pf.id)) return;
+          const ctrl = new AbortController();
+          const cancel = () => ctrl.abort();
+          batch.signal.addEventListener('abort', cancel, { once: true });
+          uploadAbortsRef.current.set(pf.id, ctrl);
+          patchFile(pf.id, { status: 'uploading' });
           try {
             const result = await uploadEncryptedFile(
               pf.file,
               channelId,
-              (percent) => {
-                setPendingFiles((prev) =>
-                  prev.map((f) =>
-                    f.id === pf.id ? { ...f, progress: percent } : f,
-                  ),
-                );
-              },
+              (progress) => patchFile(pf.id, { progress }),
               pf.isSpoiler,
+              ctrl.signal,
             );
-            encryptedResults.push(result);
-            uploadedFiles.push({
-              attachmentId: result.attachmentId,
-              filename: result.filename,
-              contentType: result.contentType,
-              sizeBytes: result.sizeBytes,
-              url: '',
-              hasThumbnail: result.microThumbnail.length > 0,
-              width: result.width,
-              height: result.height,
-              microThumbnail: result.microThumbnail,
-            });
-          } catch {
-            hasErrors = true;
-            setPendingFiles((prev) =>
-              prev.map((f) =>
-                f.id === pf.id
-                  ? { ...f, error: 'Upload failed', progress: 0 }
-                  : f,
-              ),
-            );
-            break;
+            results.set(pf.id, result);
+            patchFile(pf.id, { status: 'done', progress: 100, result });
+          } catch (err) {
+            // Aborted: removed, or the whole send was cancelled.
+            if (ctrl.signal.aborted) return;
+            const error = describeUploadError(err);
+            failed.push({ name: pf.file.name, error });
+            patchFile(pf.id, { status: 'failed', progress: 0, error });
+          } finally {
+            batch.signal.removeEventListener('abort', cancel);
+            uploadAbortsRef.current.delete(pf.id);
           }
+        });
+        // Past the uploads, Escape no longer cancels the send: the message
+        // goes as soon as it's encrypted, and Escape cancels a reply again.
+        sendAbortRef.current = null;
+
+        if (batch.signal.aborted || failed.length > 0) {
+          setPendingFiles((prev) =>
+            prev.map((f) =>
+              f.status === 'queued' || f.status === 'uploading'
+                ? { ...f, status: 'ready', progress: 0 }
+                : f,
+            ),
+          );
+          if (failed.length > 0) {
+            const [first] = failed;
+            const reason =
+              first.error === GENERIC_UPLOAD_ERROR ? '' : `: ${first.error}`;
+            useToastStore
+              .getState()
+              .addToast(
+                `${failed.length === 1 ? first.name : `${failed.length} files`} didn’t upload${reason}. Nothing was sent yet; press Retry.`,
+                'error',
+              );
+          }
+          throw new Error('Send cancelled');
         }
 
-        if (hasErrors && uploadedFiles.length === 0) return;
+        // Send what is still attached, in tray order; anything removed
+        // meanwhile is left out, anything added meanwhile stays a draft.
+        const sent = files.filter(
+          (f) => results.has(f.id) && !removed.has(f.id),
+        );
+        const encryptedResults = sent.map(
+          (f) => results.get(f.id) as EncryptedUploadResult,
+        );
+        if (!text && encryptedResults.length === 0 && !hasRefs) return;
+        const uploadedFiles: UploadedFile[] = encryptedResults.map(
+          (result) => ({
+            attachmentId: result.attachmentId,
+            filename: result.filename,
+            contentType: result.contentType,
+            sizeBytes: result.sizeBytes,
+            url: '',
+            hasThumbnail: result.microThumbnail.length > 0,
+            width: result.width,
+            height: result.height,
+            microThumbnail: result.microThumbnail,
+          }),
+        );
 
         const attachmentMeta =
           encryptedResults.length > 0
@@ -512,7 +607,7 @@ export function MessageComposer({
             : undefined,
         );
         const encrypted = await encrypt(plaintext);
-        if (!encrypted) return;
+        if (!encrypted) throw new Error('Encryption unavailable');
         const encryptedContent = encrypted.data;
         const keyVersion = encrypted.keyVersion;
         const { mentionedUserIds, mentionedRoleIds, mentionEveryone } =
@@ -535,7 +630,7 @@ export function MessageComposer({
         // Clear only what this message carried, wherever it now is: still
         // shown, or set aside because the pane moved on mid-send. Anything
         // staged since stays.
-        const sentFiles = new Set(pendingFiles.map((f) => f.id));
+        const sentFiles = new Set(sent.map((f) => f.id));
         const sentRefs = new Set(pendingRefs.map((r) => r.id));
         stash.dropSent(channelId, sentFiles, sentRefs);
         setPendingFiles((prev) =>
@@ -553,23 +648,30 @@ export function MessageComposer({
         if (replyingTo) {
           useMessageStore.getState().setReplyingTo(channelId, null);
         }
-      } catch {
-        // Error set in store
+      } catch (err) {
+        // Rethrown so the editor keeps the caption for another try; a
+        // text-only send reports its error through the message store.
+        if (hasFiles) throw err;
       } finally {
+        sendAbortRef.current = null;
         sendingRef.current = false;
         flushSync(() => setSending(false));
         editorRef.current?.focus();
       }
     },
-    [channelId, serverId, encrypt, pendingFiles, pendingRefs, replyingTo],
+    [channelId, serverId, encrypt, pendingRefs, replyingTo, patchFile],
   );
 
-  // Handler for ComposerEditor onSend callback
+  // The editor clears once its onSend resolves. A text-only message shows
+  // at once, so it clears straight away; one with attachments waits for the
+  // uploads, so a failed or cancelled one doesn't lose its caption.
   const handleEditorSend = useCallback(
     (wireText: string) => {
-      handleSend(wireText);
+      const send = handleSend(wireText);
+      if (stagedIn(pendingFilesRef.current, channelId).length > 0) return send;
+      send.catch(() => {});
     },
-    [handleSend],
+    [handleSend, channelId],
   );
 
   const handleTyping = useCallback(() => {
@@ -578,7 +680,9 @@ export function MessageComposer({
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: cancelReply is a stable local function
   const handleCancel = useCallback(() => {
-    if (replyingTo) {
+    if (sendAbortRef.current) {
+      sendAbortRef.current.abort();
+    } else if (replyingTo) {
       cancelReply();
     }
   }, [replyingTo]);
@@ -681,120 +785,6 @@ export function MessageComposer({
         </div>
       )}
 
-      {/* Pending files preview strip */}
-      {(pendingFiles.length > 0 || pendingRefs.length > 0) && (
-        <div className="flex flex-wrap gap-2 mb-2">
-          {pendingRefs.map((ref) => (
-            <div
-              key={ref.id}
-              className="group relative flex h-32 w-32 flex-col items-center justify-center gap-1 rounded-md border border-accent/30 bg-bg-elevated px-2 text-center"
-              title={`From this channel's Space. Sent as a link to the file, not a copy.`}
-            >
-              <FolderOpenIcon
-                size={24}
-                className="text-accent-muted"
-                aria-hidden="true"
-              />
-              <p className="max-w-[112px] truncate text-xs text-text">
-                {ref.name}
-              </p>
-              <p className="text-[10px] text-text-subtle">from Space</p>
-              <button
-                type="button"
-                onClick={() =>
-                  setPendingRefs((prev) =>
-                    prev.filter((r) => r.entry.id !== ref.id),
-                  )
-                }
-                className="absolute inset-0 flex items-center justify-center rounded-md bg-black/50 text-white opacity-0 transition-opacity hover:text-error group-hover:opacity-100 focus-visible:opacity-100"
-                aria-label={`Remove ${ref.name}`}
-                title="Remove"
-              >
-                <XIcon weight="bold" size={28} aria-hidden="true" />
-              </button>
-            </div>
-          ))}
-          {pendingFiles.map((pf) => (
-            <div
-              key={pf.id}
-              className="relative h-32 w-32 rounded-md border border-border bg-bg-elevated overflow-hidden [&:hover_.preview-overlay]:opacity-100 [&:hover_.spoiler-badge]:opacity-0"
-            >
-              {pf.preview ? (
-                <img
-                  src={pf.preview}
-                  alt={pf.file.name}
-                  className="h-full w-full object-cover"
-                />
-              ) : (
-                <div className="flex h-full w-full items-center justify-center">
-                  <div className="text-center px-1">
-                    <FileIcon
-                      size={24}
-                      className="mx-auto text-text-muted"
-                      aria-hidden="true"
-                    />
-                    <p className="text-xs text-text-muted mt-1 truncate max-w-[112px]">
-                      {pf.file.name}
-                    </p>
-                  </div>
-                </div>
-              )}
-
-              <div className="preview-overlay absolute inset-0 z-10 flex opacity-0 transition-opacity duration-150">
-                <button
-                  type="button"
-                  onClick={() => toggleSpoiler(pf.id)}
-                  className="flex-1 flex items-center justify-center bg-black/50 text-white hover:bg-black/60 transition-colors"
-                  title={pf.isSpoiler ? 'Remove spoiler' : 'Mark as spoiler'}
-                >
-                  {pf.isSpoiler ? (
-                    <EyeIcon weight="bold" size={28} aria-hidden="true" />
-                  ) : (
-                    <EyeSlashIcon weight="bold" size={28} aria-hidden="true" />
-                  )}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => removeFile(pf.id)}
-                  className="flex-1 flex items-center justify-center bg-black/50 text-white hover:text-error hover:bg-black/60 transition-colors"
-                  title="Remove"
-                >
-                  <XIcon weight="bold" size={28} aria-hidden="true" />
-                </button>
-              </div>
-
-              {pf.isSpoiler && (
-                <div className="spoiler-badge absolute inset-0 z-[5] flex items-center justify-center bg-black/70 pointer-events-none transition-opacity duration-150">
-                  <EyeSlashIcon
-                    weight="bold"
-                    size={20}
-                    className="text-white/60"
-                    aria-hidden="true"
-                  />
-                </div>
-              )}
-
-              {sending && !pf.error && pf.progress < 100 && (
-                <div className="absolute bottom-0 left-0 right-0 h-1 bg-border">
-                  <div
-                    className="h-full bg-accent transition-[width] duration-150"
-                    style={{ width: `${pf.progress}%` }}
-                  />
-                </div>
-              )}
-
-              {pf.error && (
-                <div className="absolute inset-0 flex items-center justify-center bg-error/20">
-                  <span className="text-[10px] text-error font-medium">
-                    Failed
-                  </span>
-                </div>
-              )}
-            </div>
-          ))}
-        </div>
-      )}
-
       <div className="relative">
         {/* GIF picker */}
         {gifPickerQuery !== null && (
@@ -802,7 +792,7 @@ export function MessageComposer({
             initialQuery={gifPickerQuery}
             onSelect={(gifUrl) => {
               setGifPickerQuery(null);
-              handleSend(gifUrl);
+              handleSend(gifUrl).catch(() => {});
             }}
             onClose={() => setGifPickerQuery(null)}
           />
@@ -863,102 +853,135 @@ export function MessageComposer({
           onChange={handleFileChange}
         />
 
-        <div className="flex items-center min-h-bar max-md:min-h-bar-touch rounded-lg border border-border/50 bg-bg-surface px-1.5 transition-colors">
-          {/* Attachment button */}
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            disabled={!canAttachMore}
-            className={`${BAR_BUTTON} text-text-muted hover:text-text disabled:opacity-50`}
-            title={
-              mayAttach
-                ? 'Attach files'
-                : 'You can’t attach files in this channel'
-            }
-          >
-            <PaperclipIcon
-              weight="regular"
-              size={BAR_ICON_SIZE}
-              aria-hidden="true"
+        <div
+          className={`relative flex flex-col rounded-lg border bg-bg-surface transition-[border-color,box-shadow] ${
+            fileDropLabel
+              ? 'border-accent ring-2 ring-accent/30'
+              : 'border-border/50'
+          }`}
+        >
+          {(pendingFiles.length > 0 || pendingRefs.length > 0) && (
+            <AttachmentTray
+              files={pendingFiles}
+              refs={pendingRefs}
+              sending={sending}
+              onRemove={removeFile}
+              onRemoveRef={(id) =>
+                setPendingRefs((prev) =>
+                  prev.filter(
+                    (r) => !(r.channelId === channelId && r.entry.id === id),
+                  ),
+                )
+              }
+              onToggleSpoiler={toggleSpoiler}
+              onRetry={() => editorRef.current?.send()}
             />
-          </button>
-
-          {/* ProseMirror composer editor */}
-          {/* biome-ignore lint/a11y/noStaticElementInteractions: click closes emoji panel, editor inside handles keyboard */}
-          {/* biome-ignore lint/a11y/useKeyWithClickEvents: editor inside handles keyboard */}
-          <div
-            className="flex-1 overflow-y-auto"
-            // Same text height as before the bar shrank (mobile 2 x 22px
-            // lines, desktop 114px), plus the editor's vertical padding
-            // (28px mobile, 20px desktop).
-            style={{ maxHeight: isMobile ? '72px' : '134px' }}
-            onClick={mobileEmojiOpen ? onMobileEmojiClose : undefined}
-          >
-            <Suspense
-              fallback={
-                <div className={`${COMPOSER_TEXT_PAD} text-text-subtle`}>
-                  {placeholderText}
-                </div>
-              }
-            >
-              <ProsemirrorAdapterProvider>
-                <ComposerEditor
-                  ref={editorRef}
-                  channelId={channelId}
-                  padClassName={COMPOSER_TEXT_PAD}
-                  onSend={handleEditorSend}
-                  onCancel={handleCancel}
-                  onTyping={handleTyping}
-                  onFilesPasted={addFiles}
-                  attachLimit={canAttachMore ? MAX_ATTACHMENT_BYTES : undefined}
-                  placeholder={placeholderText}
-                  autoFocus={!isMobile}
-                  hasFiles={pendingFiles.length > 0 || pendingRefs.length > 0}
-                  onAutocompleteChange={handleAutocompleteChange}
-                  onAutocompleteArrow={handleAutocompleteArrow}
-                  onAutocompleteSelect={handleAutocompleteSelect}
-                />
-              </ProsemirrorAdapterProvider>
-            </Suspense>
-          </div>
-
-          <EmojiPickerButton
-            onSelect={(emoji) => {
-              // Custom emojis come as <:name:id> or <a:name:id> — insert as node
-              const match = emoji.match(/^<(a?):([^:]+):([^>]+)>$/);
-              if (match) {
-                editorRef.current?.insertCustomEmoji(
-                  match[3],
-                  match[2],
-                  match[1] === 'a',
-                );
-              } else {
-                // Unicode emoji — insert as text
-                editorRef.current?.insertText(emoji);
-              }
-            }}
-            onClose={() => editorRef.current?.focus()}
-            disabled={sending || disabled}
-            serverId={serverId}
-            mobileEmojiOpen={mobileEmojiOpen}
-            onMobileToggle={onMobileEmojiToggle}
-          />
-
-          {/* Mobile send button */}
-          {isMobile && (
+          )}
+          {fileDropLabel && (
+            <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center gap-2 rounded-lg bg-bg-surface/90 text-sm font-medium text-accent animate-fade-in">
+              <ImagesIcon size={20} aria-hidden="true" />
+              {fileDropLabel}
+            </div>
+          )}
+          <div className="flex items-center min-h-bar max-md:min-h-bar-touch px-1.5">
+            {/* Attachment button */}
             <button
               type="button"
-              // Prevent the button from stealing focus so the keyboard
-              // doesn't briefly dismiss and reopen after sending.
-              onPointerDown={(e) => e.preventDefault()}
-              onClick={() => editorRef.current?.send()}
-              disabled={sending || disabled}
-              className={`${BAR_BUTTON} text-accent disabled:text-text-subtle`}
-              aria-label="Send message"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={!canAttachMore}
+              className={`${BAR_BUTTON} text-text-muted hover:text-text disabled:opacity-50`}
+              title={
+                mayAttach
+                  ? 'Attach files'
+                  : 'You can’t attach files in this channel'
+              }
             >
-              <PaperPlaneRightIcon size={BAR_ICON_SIZE} aria-hidden="true" />
+              <PaperclipIcon
+                weight="regular"
+                size={BAR_ICON_SIZE}
+                aria-hidden="true"
+              />
             </button>
-          )}
+
+            {/* ProseMirror composer editor */}
+            {/* biome-ignore lint/a11y/noStaticElementInteractions: click closes emoji panel, editor inside handles keyboard */}
+            {/* biome-ignore lint/a11y/useKeyWithClickEvents: editor inside handles keyboard */}
+            <div
+              className="flex-1 overflow-y-auto"
+              // Same text height as before the bar shrank (mobile 2 x 22px
+              // lines, desktop 114px), plus the editor's vertical padding
+              // (28px mobile, 20px desktop).
+              style={{ maxHeight: isMobile ? '72px' : '134px' }}
+              onClick={mobileEmojiOpen ? onMobileEmojiClose : undefined}
+            >
+              <Suspense
+                fallback={
+                  <div className={`${COMPOSER_TEXT_PAD} text-text-subtle`}>
+                    {placeholderText}
+                  </div>
+                }
+              >
+                <ProsemirrorAdapterProvider>
+                  <ComposerEditor
+                    ref={editorRef}
+                    channelId={channelId}
+                    padClassName={COMPOSER_TEXT_PAD}
+                    onSend={handleEditorSend}
+                    onCancel={handleCancel}
+                    onTyping={handleTyping}
+                    onFilesPasted={addFiles}
+                    attachLimit={
+                      canAttachMore ? MAX_ATTACHMENT_BYTES : undefined
+                    }
+                    placeholder={placeholderText}
+                    autoFocus={!isMobile}
+                    hasFiles={pendingFiles.length > 0 || pendingRefs.length > 0}
+                    onAutocompleteChange={handleAutocompleteChange}
+                    onAutocompleteArrow={handleAutocompleteArrow}
+                    onAutocompleteSelect={handleAutocompleteSelect}
+                  />
+                </ProsemirrorAdapterProvider>
+              </Suspense>
+            </div>
+
+            <EmojiPickerButton
+              onSelect={(emoji) => {
+                // Custom emojis come as <:name:id> or <a:name:id> — insert as node
+                const match = emoji.match(/^<(a?):([^:]+):([^>]+)>$/);
+                if (match) {
+                  editorRef.current?.insertCustomEmoji(
+                    match[3],
+                    match[2],
+                    match[1] === 'a',
+                  );
+                } else {
+                  // Unicode emoji — insert as text
+                  editorRef.current?.insertText(emoji);
+                }
+              }}
+              onClose={() => editorRef.current?.focus()}
+              disabled={sending || disabled}
+              serverId={serverId}
+              mobileEmojiOpen={mobileEmojiOpen}
+              onMobileToggle={onMobileEmojiToggle}
+            />
+
+            {/* Mobile send button */}
+            {isMobile && (
+              <button
+                type="button"
+                // Prevent the button from stealing focus so the keyboard
+                // doesn't briefly dismiss and reopen after sending.
+                onPointerDown={(e) => e.preventDefault()}
+                onClick={() => editorRef.current?.send()}
+                disabled={sending || disabled}
+                className={`${BAR_BUTTON} text-accent disabled:text-text-subtle`}
+                aria-label="Send message"
+              >
+                <PaperPlaneRightIcon size={BAR_ICON_SIZE} aria-hidden="true" />
+              </button>
+            )}
+          </div>
         </div>
       </div>
     </div>
