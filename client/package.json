@@ -24,7 +24,7 @@
     "@noble/hashes": "^2.5.0",
     "fake-indexeddb": "^6.2.9",
     "typescript": "7.0.2",
-    "vite": "6.4.6",
+    "vite": "8.4.2",
     "vitest": "^4.1.11"
   },
   "dependencies": {
