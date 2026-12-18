@@ -21,6 +21,7 @@ import { installEditMenu } from './editMenu.js';
 import { registerIpcHandlers } from './ipc.js';
 import { installLinkGuard } from './linkGuard.js';
 import { createLinkPolicy } from './linkPolicy.js';
+import { restoreMonitorVolume } from './linuxMonitorVolume.js';
 import { getSavedWindowState, store, trackWindowState } from './store.js';
 import { createTray, destroyTray } from './tray.js';
 import { initAutoUpdater } from './updater.js';
@@ -404,12 +405,15 @@ app.whenReady().then(() => {
   // Chromium ignores the constraint and the renderer decides whether to
   // share audio at all (screenShareOwnAudio.ts in @meza/ui). Keep 'loopback'
   // here, never 'loopbackWithMute', which would silence the sharer's call.
+  // On Linux, first undo the monitor volume older versions turned down
+  // (linuxMonitorVolume.ts).
 
   if (isWayland) {
     // Linux Wayland: construct a synthetic source from the primary display.
     // PipeWire fires once for the actual capture — no picker dialog.
     session.defaultSession.setDisplayMediaRequestHandler(
-      (request, callback) => {
+      async (request, callback) => {
+        if (request.audioRequested) await restoreMonitorVolume();
         const primary = screen.getPrimaryDisplay();
         const source = {
           id: `screen:${primary.id}:0`,
@@ -432,20 +436,24 @@ app.whenReady().then(() => {
     // calls screen-share:select again (re-arming it and the expiry) and
     // retries with video only, so audioRequested is false the second time.
     session.defaultSession.setDisplayMediaRequestHandler(
-      (request, callback) => {
-        if (pendingSource) {
-          if (pendingSourceTimeout) {
-            clearTimeout(pendingSourceTimeout);
-            pendingSourceTimeout = null;
-          }
-          callback({
-            video: pendingSource,
-            ...(request.audioRequested ? { audio: 'loopback' as const } : {}),
-          });
-          pendingSource = null;
-        } else {
+      async (request, callback) => {
+        const source = pendingSource;
+        pendingSource = null;
+        if (!source) {
           callback({});
+          return;
         }
+        if (pendingSourceTimeout) {
+          clearTimeout(pendingSourceTimeout);
+          pendingSourceTimeout = null;
+        }
+        if (request.audioRequested && process.platform === 'linux') {
+          await restoreMonitorVolume();
+        }
+        callback({
+          video: source,
+          ...(request.audioRequested ? { audio: 'loopback' as const } : {}),
+        });
       },
     );
   }

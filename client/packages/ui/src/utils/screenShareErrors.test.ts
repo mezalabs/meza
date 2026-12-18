@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  audioFallbackNotice,
   classifyScreenShareError,
   isAudioCaptureError,
   shouldRetryWithoutAudio,
@@ -161,6 +162,21 @@ describe('classifyScreenShareError', () => {
     );
     expect(result.kind).toBe('audio-failed');
     expect(result.message).toContain('system audio');
+  });
+
+  it('says what Linux needs for system audio', () => {
+    const err = domError('NotReadableError', 'Could not start audio source');
+    const ctx = { ...ownPickerCapture, ownPicker: false };
+    expect(
+      classifyScreenShareError(err, { ...ctx, platform: 'linux' }).message,
+    ).toContain('PipeWire with pipewire-pulse');
+    expect(
+      classifyScreenShareError(err, { ...ctx, platform: 'darwin' }).message,
+    ).not.toContain('PulseAudio');
+    expect(audioFallbackNotice('linux')).toContain('PulseAudio');
+    expect(audioFallbackNotice('win32')).toBe(
+      "Sharing without sound: system audio couldn't be captured.",
+    );
   });
 
   it('reports other capture failures with their reason', () => {

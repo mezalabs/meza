@@ -5,6 +5,7 @@ import {
   useVoiceStore,
 } from '@meza/core';
 import type { Room } from 'livekit-client';
+import { applyScreenShareAudioVolume } from '../stores/streamAudio.ts';
 
 /**
  * Module-scoped ref to the LiveKit room instance.
@@ -88,6 +89,10 @@ export function toggleDeafen(): boolean | null {
 
   // Update store state
   voiceState.setDeafened(newDeafened);
+  // Screen share audio follows deafen too (it reads the store just set).
+  for (const p of roomRef.remoteParticipants.values()) {
+    applyScreenShareAudioVolume(p);
+  }
 
   // Update participants store for immediate sidebar feedback
   const channelId = voiceState.channelId;
