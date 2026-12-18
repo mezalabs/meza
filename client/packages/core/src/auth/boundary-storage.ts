@@ -29,6 +29,7 @@ export function clearBoundaryStorage(
     'meza:notification_settings',
     'meza:keybind_overrides',
     'meza:media_token',
+    'meza:layout_preferences',
   ])
     localStorage.removeItem(key);
   if (!retainDirectory) clearActiveDirectory();
