@@ -117,6 +117,8 @@ interface ComposerEditorProps {
    */
   attachLimit?: number;
   placeholder?: string;
+  /** Padding classes on the editable area; the message composer passes COMPOSER_TEXT_PAD. */
+  padClassName?: string;
   channelId: string;
   autoFocus?: boolean;
   /** Whether the composer has pending attachments or Space share cards (allows sending with empty text). */
@@ -152,6 +154,7 @@ export const ComposerEditor = forwardRef<
     onFilesPasted,
     attachLimit,
     placeholder = 'Type a message\u2026',
+    padClassName = 'px-3 py-[18px]',
     channelId,
     autoFocus,
     onAutocompleteChange,
@@ -460,8 +463,7 @@ export const ComposerEditor = forwardRef<
       // reads back. ProseMirror's default doubles every line break.
       clipboardTextSerializer: clipboardText,
       attributes: {
-        class:
-          'flex-1 resize-none rounded-none border-none bg-transparent text-text leading-[22px] focus:outline-none overflow-y-auto px-3 py-[18px]',
+        class: `flex-1 resize-none rounded-none border-none bg-transparent text-text leading-[22px] focus:outline-none overflow-y-auto ${padClassName}`,
         autocapitalize: 'sentences',
         autocorrect: 'on',
         spellcheck: 'true',
