@@ -197,7 +197,7 @@ ports above, not the container-internal addresses.
 
 ## Dockerfile
 
-Both server Dockerfiles pin the official `golang:1.27.4-alpine` builder by image
+Both server Dockerfiles pin the official `golang:1.27.5-alpine` builder by image
 index digest and copy a stripped binary into a non-root `alpine:3.21` runtime.
 `deploy/docker/Dockerfile` builds the `SERVICE` argument with `CGO_ENABLED=0`.
 `deploy/docker/Dockerfile.media` builds media with CGO and libvips development

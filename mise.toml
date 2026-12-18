@@ -7,7 +7,7 @@
 # buf and govulncheck are pinned by the repo itself (client devDependencies and
 # tools/go.mod), so they are not listed here.
 [tools]
-go = "1.27.4"
+go = "1.27.5"
 node = "22.23.4"
 pnpm = "10.29.3"
 task = "3.54.0"
