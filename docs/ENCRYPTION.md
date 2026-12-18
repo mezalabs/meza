@@ -185,7 +185,7 @@ This ensures the text encryption key (used directly with Meza's AAD scheme) and 
 2. `deriveVoiceKey(channelKey, channelId)` produces the voice subkey via HKDF
 3. `ExternalE2EEKeyProvider.setKey(voiceKey)` feeds the key to LiveKit's E2EE worker
 4. LiveKit worker encrypts outbound frames and decrypts inbound frames in a dedicated Web Worker
-5. On disconnect: `setKey(new ArrayBuffer(0))` clears the key provider
+5. On disconnect: `resetE2EEKeyProvider()` hangs up the room, then clears the key provider with `setKey(new ArrayBuffer(0))`. The order matters: LiveKit derives a working key from the empty one, so clearing it mid-call would encrypt the last frames with a key anyone can compute
 6. On logout: `resetE2EEKeyProvider()` is called alongside `clearChannelKeyCache()`
 
 ### Threat Model (Voice-Specific)

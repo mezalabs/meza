@@ -55,7 +55,8 @@ import {
   getScreenSharePreset,
   viewerQualityToVideoQuality,
 } from '../../utils/streamPresets.ts';
-import { setVoiceRoom } from '../../utils/voiceControls.ts';
+import { getVoiceRoom, setVoiceRoom } from '../../utils/voiceControls.ts';
+import { createVoiceKey } from '../../utils/voiceKey.ts';
 
 const STREAM_VIEWER_TOPIC = 'meza:stream-viewer';
 const decoder = new TextDecoder();
@@ -63,7 +64,7 @@ const decoder = new TextDecoder();
 // --- E2EE setup ---
 
 /** Module-level key provider — survives channel switches, cleared on logout. */
-export const e2eeKeyProvider = new ExternalE2EEKeyProvider({
+const e2eeKeyProvider = new ExternalE2EEKeyProvider({
   ratchetWindowSize: 0, // disabled — no ratchet coordination protocol
   failureTolerance: 10,
 });
@@ -74,9 +75,15 @@ function createE2EEWorker() {
   });
 }
 
-/** Clear E2EE key material. Call from session teardown alongside clearChannelKeyCache(). */
+/** The key for the current call. Set it before LiveKitRoom connects. */
+export const voiceKey = createVoiceKey((key) => e2eeKeyProvider.setKey(key));
+
+/**
+ * Hang up, then clear the E2EE key material. Call when leaving a call, and from
+ * session teardown alongside clearChannelKeyCache().
+ */
 export function resetE2EEKeyProvider() {
-  e2eeKeyProvider.setKey(new ArrayBuffer(0));
+  void voiceKey.clearAfter(getVoiceRoom()?.disconnect());
 }
 
 /** Applies per-user and global output volumes to a remote participant. */
