@@ -16,8 +16,7 @@
   --font-*: initial;
 
   /* Dark, near-neutral with a faint cool cast. Surfaces step up in small,
-     even increments; hover and pressed states are translucent washes so
-     they read the same on every surface. Text stays at WCAG AA or better
+     even increments, with hairline borders at low alpha. Text stays at WCAG AA or better
      on bg-base and bg-elevated (subtle is the floor, ≥4.5:1). */
 
   /* ── Background layers (ascending lightness) ── */
@@ -26,8 +25,7 @@
   --color-bg-secondary: #19191b; /* oklch(0.215 0.003 270) — panel backgrounds */
   --color-bg-elevated: #1e1e21; /* oklch(0.238 0.004 270) — menus, dialogs, popovers */
   --color-bg-tertiary: #252528; /* oklch(0.265 0.004 270) — pills, chips, active tabs */
-  --color-bg-hover: rgb(255 255 255 / 0.06); /* hover wash, any surface */
-  --color-bg-pressed: rgb(255 255 255 / 0.09); /* pressed / selected wash */
+  --color-bg-hover: #2b2b2e; /* oklch(0.29 0.004 270) — hover on tertiary fills, one step up */
   --color-bg-overlay: #0e0e10; /* oklch(0.165 0.003 270) */
 
   /* ── Accent: a quiet mint, kept for primary actions and selection ── */
