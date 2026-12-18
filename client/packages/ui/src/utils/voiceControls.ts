@@ -13,8 +13,39 @@ import { applyScreenShareAudioVolume } from '../stores/streamAudio.ts';
  */
 let roomRef: Room | null = null;
 
+/** Microphone changes run one at a time, in the order they were asked for. */
+let micQueue: Promise<void> = Promise.resolve();
+/** What the last queued change asks for, until it has been applied. */
+let micTarget: boolean | null = null;
+/** While Push-to-mute is held: whether pressing it opened the microphone. */
+let holdOpenedMic: boolean | null = null;
+
+function isMicOn(room: Room): boolean {
+  return micTarget ?? room.localParticipant.isMicrophoneEnabled;
+}
+
+/**
+ * Turn the microphone on or off. LiveKit applies it asynchronously, so a
+ * quick second change must not go by the state from before the first.
+ */
+function setMic(room: Room, enabled: boolean) {
+  micTarget = enabled;
+  const change = micQueue
+    .then(async () => {
+      await room.localParticipant.setMicrophoneEnabled(enabled);
+    })
+    .catch(() => {})
+    .then(() => {
+      if (micQueue === change) micTarget = null;
+    });
+  micQueue = change;
+}
+
 export function setVoiceRoom(room: Room | null) {
   roomRef = room;
+  micQueue = Promise.resolve();
+  micTarget = null;
+  holdOpenedMic = null;
 }
 
 export function getVoiceRoom(): Room | null {
@@ -27,17 +58,38 @@ export function getVoiceRoom(): Room | null {
  */
 export function toggleMute(): boolean | null {
   if (!roomRef) return null;
-  const lp = roomRef.localParticipant;
-  const wasEnabled = lp.isMicrophoneEnabled;
-  const newEnabled = !wasEnabled;
-  lp.setMicrophoneEnabled(newEnabled).catch(() => {});
+  return applyMic(roomRef, !isMicOn(roomRef));
+}
+
+/**
+ * Push-to-mute pressed: flip the microphone for as long as it is held.
+ * Returns the new enabled state, or null if no room.
+ */
+export function pressHoldMute(): boolean | null {
+  if (!roomRef) return null;
+  holdOpenedMic = !isMicOn(roomRef);
+  return applyMic(roomRef, holdOpenedMic);
+}
+
+/** Push-to-mute released: put the microphone back as it was. */
+export function releaseHoldMute(): boolean | null {
+  if (!roomRef || holdOpenedMic === null) return null;
+  const restore = !holdOpenedMic;
+  holdOpenedMic = null;
+  return applyMic(roomRef, restore);
+}
+
+function applyMic(room: Room, newEnabled: boolean): boolean {
+  setMic(room, newEnabled);
 
   // Update participants store for immediate sidebar feedback
   const channelId = useVoiceStore.getState().channelId;
   if (channelId) {
     useVoiceParticipantsStore
       .getState()
-      .updateParticipant(channelId, lp.identity, { isMuted: !newEnabled });
+      .updateParticipant(channelId, room.localParticipant.identity, {
+        isMuted: !newEnabled,
+      });
   }
 
   return newEnabled;
@@ -57,11 +109,9 @@ export function toggleDeafen(): boolean | null {
 
   if (newDeafened) {
     // Save current mute state before deafening
-    voiceState.setPreDeafenMuteState(
-      !roomRef.localParticipant.isMicrophoneEnabled,
-    );
+    voiceState.setPreDeafenMuteState(!isMicOn(roomRef));
     // Mute mic
-    roomRef.localParticipant.setMicrophoneEnabled(false).catch(() => {});
+    setMic(roomRef, false);
     // Silence all remote audio
     for (const p of roomRef.remoteParticipants.values()) {
       try {
@@ -74,7 +124,7 @@ export function toggleDeafen(): boolean | null {
     // Restore pre-deafen mute state
     const wasMuted = voiceState.preDeafenMuteState;
     if (!wasMuted) {
-      roomRef.localParticipant.setMicrophoneEnabled(true).catch(() => {});
+      setMic(roomRef, true);
     }
     // Restore remote audio to per-user/global volumes
     const audio = useAudioSettingsStore.getState();

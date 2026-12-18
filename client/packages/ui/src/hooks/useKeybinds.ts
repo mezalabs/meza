@@ -1,22 +1,29 @@
 import {
   ackMessage,
+  deafenSound,
+  holdMicSound,
   KEYBINDS,
   type Keybind,
   type KeybindId,
   matchesKeybind,
+  micSound,
+  playSound,
   shouldSuppressKeybind,
-  soundManager,
   useChannelStore,
   useKeybindOverridesStore,
   useMessageStore,
-  useNotificationSettingsStore,
   useReadStateStore,
   useVoiceStore,
 } from '@meza/core';
 import { useEffect, useMemo, useRef } from 'react';
 import { useNavigationStore } from '../stores/navigation.ts';
 import { useTilingStore } from '../stores/tiling.ts';
-import { toggleDeafen, toggleMute } from '../utils/voiceControls.ts';
+import {
+  pressHoldMute,
+  releaseHoldMute,
+  toggleDeafen,
+  toggleMute,
+} from '../utils/voiceControls.ts';
 
 interface UseKeybindsOptions {
   onShowShortcuts: () => void;
@@ -49,22 +56,12 @@ export function useKeybinds({ onShowShortcuts }: UseKeybindsOptions) {
       'toggle-mute': () => {
         if (useVoiceStore.getState().status !== 'connected') return;
         const newEnabled = toggleMute();
-        if (newEnabled !== null) {
-          const { soundEnabled, enabledSounds } =
-            useNotificationSettingsStore.getState();
-          const type = newEnabled ? 'unmute' : 'mute';
-          if (soundEnabled && enabledSounds[type]) soundManager.play(type);
-        }
+        if (newEnabled !== null) playSound(micSound(newEnabled));
       },
       'toggle-deafen': () => {
         if (useVoiceStore.getState().status !== 'connected') return;
         const newDeafened = toggleDeafen();
-        if (newDeafened !== null) {
-          const { soundEnabled, enabledSounds } =
-            useNotificationSettingsStore.getState();
-          const type = newDeafened ? 'mute' : 'unmute';
-          if (soundEnabled && enabledSounds[type]) soundManager.play(type);
-        }
+        if (newDeafened !== null) playSound(deafenSound(newDeafened));
       },
       // --- Channels ---
       'mark-channel-read': () => {
@@ -110,11 +107,13 @@ export function useKeybinds({ onShowShortcuts }: UseKeybindsOptions) {
       'push-to-mute': {
         onPress: () => {
           if (useVoiceStore.getState().status !== 'connected') return;
-          toggleMute();
+          const micOn = pressHoldMute();
+          if (micOn !== null) playSound(holdMicSound('press', micOn));
         },
         onRelease: () => {
-          if (useVoiceStore.getState().status !== 'connected') return;
-          toggleMute();
+          // Even while reconnecting: the mic must not stay open.
+          const micOn = releaseHoldMute();
+          if (micOn !== null) playSound(holdMicSound('release', micOn));
         },
       },
       'push-to-deafen': {

@@ -1,6 +1,5 @@
 import {
   type BadgeMode,
-  type SoundType,
   soundManager,
   useNotificationSettingsStore,
 } from '@meza/core';
@@ -13,40 +12,7 @@ import {
   SettingsPage,
   SwitchRow,
 } from './SettingsPrimitives.tsx';
-
-const SOUND_GROUPS: {
-  title: string;
-  sounds: { type: SoundType; label: string }[];
-}[] = [
-  {
-    title: 'Messages',
-    sounds: [
-      { type: 'message', label: 'Channel messages' },
-      { type: 'dm', label: 'Direct messages' },
-      { type: 'mention', label: 'Mentions (@you, @everyone)' },
-    ],
-  },
-  {
-    title: 'Voice and calls',
-    sounds: [
-      { type: 'voice-join', label: 'Someone joins your voice channel' },
-      { type: 'voice-leave', label: 'Someone leaves your voice channel' },
-      { type: 'call-connect', label: 'Call connected' },
-      { type: 'call-end', label: 'Call ended' },
-      { type: 'mute', label: 'You mute your microphone' },
-      { type: 'unmute', label: 'You unmute your microphone' },
-    ],
-  },
-  {
-    title: 'Screen share',
-    sounds: [
-      { type: 'stream-start', label: 'Someone starts sharing their screen' },
-      { type: 'stream-end', label: 'A screen share ends' },
-      { type: 'stream-join', label: 'A viewer joins your screen share' },
-      { type: 'stream-leave', label: 'A viewer leaves your screen share' },
-    ],
-  },
-];
+import { SOUND_GROUPS } from './soundGroups.ts';
 
 const BADGE_OPTIONS: {
   value: BadgeMode;

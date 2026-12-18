@@ -17,10 +17,11 @@ import {
   listMembers,
   listMessageRequests,
   listServers,
+  micSound,
   Permissions,
+  playSound,
   resolveIconUrl,
   resolveMediaUrl,
-  soundManager,
   useAudioSettingsStore,
   useAuthStore,
   useChannelGroupStore,
@@ -31,7 +32,6 @@ import {
   useGatewayStore,
   useInviteStore,
   useMemberStore,
-  useNotificationSettingsStore,
   useRoleStore,
   useServerStore,
   useUsersStore,
@@ -85,6 +85,7 @@ import {
   openProfilePane,
   useTilingStore,
 } from '../../stores/tiling.ts';
+import { toggleMute } from '../../utils/voiceControls.ts';
 import { UserMenu } from '../chat/UserMenu.tsx';
 import { CreateGroupDMDialog } from '../dm/CreateGroupDMDialog.tsx';
 import { NotificationSheet } from '../notifications/NotificationSheet.tsx';
@@ -1042,12 +1043,8 @@ function SidebarFooter() {
           }`}
           disabled={!isVoiceConnected}
           onClick={() => {
-            if (!room) return;
-            room.localParticipant.setMicrophoneEnabled(!micEnabled);
-            const { soundEnabled, enabledSounds } =
-              useNotificationSettingsStore.getState();
-            const type = micEnabled ? 'mute' : 'unmute';
-            if (soundEnabled && enabledSounds[type]) soundManager.play(type);
+            const newEnabled = toggleMute();
+            if (newEnabled !== null) playSound(micSound(newEnabled));
           }}
           aria-label={micLabel}
           title={micLabel}

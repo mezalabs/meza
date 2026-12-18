@@ -7,9 +7,9 @@ import {
   leaveVoiceChannel,
   mapVoiceError,
   onServerForgotten,
+  playSound,
   soundManager,
   useAuthStore,
-  useNotificationSettingsStore,
   useVoiceParticipantsStore,
   useVoiceStore,
 } from '@meza/core';
@@ -63,6 +63,8 @@ export async function voiceConnect(channelId: string, channelName: string) {
   if (state.status === 'connecting') return;
 
   useVoiceStore.getState().setConnecting(channelId, channelName);
+  // Have every sound ready, so push-to-talk starts without a delay.
+  void soundManager.warm();
 
   // Optimistic: show local user in channel immediately
   const userId = useAuthStore.getState().user?.id;
@@ -100,11 +102,7 @@ export async function voiceConnect(channelId: string, channelName: string) {
     useVoiceStore
       .getState()
       .setConnected(res.livekitUrl, res.livekitToken, res.canScreenShare);
-    const { soundEnabled, enabledSounds } =
-      useNotificationSettingsStore.getState();
-    if (soundEnabled && enabledSounds['call-connect']) {
-      soundManager.play('call-connect');
-    }
+    playSound('call-connect');
   } catch (err) {
     // Rollback optimistic add on failure
     if (userId) {
@@ -138,11 +136,7 @@ export function voiceDisconnect() {
   // Before the store update, which unmounts the room's handlers and its ref.
   resetE2EEKeyProvider();
   useVoiceStore.getState().disconnect();
-  const { soundEnabled, enabledSounds } =
-    useNotificationSettingsStore.getState();
-  if (soundEnabled && enabledSounds['call-end']) {
-    soundManager.play('call-end');
-  }
+  playSound('call-end');
 }
 
 /** Stable hook — returns the same function references across renders. */
