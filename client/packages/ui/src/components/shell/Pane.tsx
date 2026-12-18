@@ -196,7 +196,7 @@ export function Pane({
               }}
               aria-label={`Close ${label}`}
             >
-              <XIcon aria-hidden="true" />
+              <XIcon weight="regular" aria-hidden="true" />
             </button>
           )}
         </div>
