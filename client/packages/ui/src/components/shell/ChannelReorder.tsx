@@ -231,11 +231,11 @@ export function ChannelReorderProvider({
   const commit = useCallback(
     (channelId: string, target: MoveTarget) => {
       if (!serverId) return;
-      if (target.groupId)
-        setReveal((r) => ({
-          groupId: target.groupId,
-          seq: (r?.seq ?? 0) + 1,
-        }));
+      // '' is the ungrouped Text / Voice lists, which collapse too.
+      setReveal((r) => ({
+        groupId: target.groupId,
+        seq: (r?.seq ?? 0) + 1,
+      }));
       const done = moveChannel(serverId, channelId, target);
       // The store has the new order already; announce it now.
       announceMove(channelId);
