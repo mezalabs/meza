@@ -136,16 +136,17 @@ describe('low-order point rejection', () => {
     );
   });
 
-  it.each(
-    lowOrderPoints,
-  )('wrapIdentityForRecovery throws for low-order point %s', async (hex) => {
-    const identity = generateIdentityKeypair();
-    const badPub = hexToBytes(hex);
+  it.each(lowOrderPoints)(
+    'wrapIdentityForRecovery throws for low-order point %s',
+    async (hex) => {
+      const identity = generateIdentityKeypair();
+      const badPub = hexToBytes(hex);
 
-    await expect(wrapIdentityForRecovery(identity, badPub)).rejects.toThrow(
-      'low-order point',
-    );
-  });
+      await expect(wrapIdentityForRecovery(identity, badPub)).rejects.toThrow(
+        'low-order point',
+      );
+    },
+  );
 
   it('unwrapIdentityFromRecovery throws when envelope contains low-order sender ephemeral pub', async () => {
     // Craft a fake 124-byte envelope with a low-order point as the sender ephemeral pub

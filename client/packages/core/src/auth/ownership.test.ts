@@ -80,26 +80,26 @@ it('only the committed claimant can finish; a late original 401 can select the s
   expect((await repo.reserve(original, true)).kind).toBe('rotated');
 });
 
-it.each([
-  false,
-  true,
-])('direct claim failure, protected waiter = %s', async (join) => {
-  const original = await login();
-  const claim = await repo.reserve(original, false);
-  if (claim.kind !== 'send') throw new Error('expected send');
-  if (join) expect((await repo.reserve(original, true)).kind).toBe('wait');
-  expect((await repo.finish(claim.ticket, null)).status).toBe(
-    join ? 'signed-out' : 'active',
-  );
-  expect((await repo.restore()).owner === original.owner).toBe(!join);
-  expect(localStorage.getItem('meza:user') === null).toBe(join);
-  if (join) {
-    dbStorage.set('meza:access_token', source.accessToken);
-    dbStorage.set('meza:refresh_token', source.refreshToken);
-    dbStorage.set('meza:user', userJson);
-    expect((await repo.restore()).status).toBe('signed-out');
-  }
-});
+it.each([false, true])(
+  'direct claim failure, protected waiter = %s',
+  async (join) => {
+    const original = await login();
+    const claim = await repo.reserve(original, false);
+    if (claim.kind !== 'send') throw new Error('expected send');
+    if (join) expect((await repo.reserve(original, true)).kind).toBe('wait');
+    expect((await repo.finish(claim.ticket, null)).status).toBe(
+      join ? 'signed-out' : 'active',
+    );
+    expect((await repo.restore()).owner === original.owner).toBe(!join);
+    expect(localStorage.getItem('meza:user') === null).toBe(join);
+    if (join) {
+      dbStorage.set('meza:access_token', source.accessToken);
+      dbStorage.set('meza:refresh_token', source.refreshToken);
+      dbStorage.set('meza:user', userJson);
+      expect((await repo.restore()).status).toBe('signed-out');
+    }
+  },
+);
 
 it('even identical replacements fence old intents, claim outcomes and waiters', async () => {
   const original = await login();
@@ -221,26 +221,26 @@ it('unknown marker or unavailable IDB does not fall back to legacy slots', async
   expect(dbStorage.has('meza:origin_auth_format')).toBe(false);
 });
 
-it.each([
-  'meza:refresh_token',
-  'meza:user',
-])('does not publish partial replacement after %s write fails', async (key) => {
-  const session = await login();
-  const fn = write.getMockImplementation();
-  write.mockImplementation((k, v) => {
-    if (k === key) throw new Error('fault');
-    dbStorage.set(k, v);
-  });
-  try {
-    await expect(
-      repo.replace(session.owner, { ...rotated, userJson }),
-    ).rejects.toThrow();
-  } finally {
-    if (fn) write.mockImplementation(fn);
-  }
-  expect((await repo.restore()).status).toBe('recovery');
-  await expect(repo.reserve(session, true)).rejects.toThrow();
-});
+it.each(['meza:refresh_token', 'meza:user'])(
+  'does not publish partial replacement after %s write fails',
+  async (key) => {
+    const session = await login();
+    const fn = write.getMockImplementation();
+    write.mockImplementation((k, v) => {
+      if (k === key) throw new Error('fault');
+      dbStorage.set(k, v);
+    });
+    try {
+      await expect(
+        repo.replace(session.owner, { ...rotated, userJson }),
+      ).rejects.toThrow();
+    } finally {
+      if (fn) write.mockImplementation(fn);
+    }
+    expect((await repo.restore()).status).toBe('recovery');
+    await expect(repo.reserve(session, true)).rejects.toThrow();
+  },
+);
 
 it('completed owned close fences a pending claim and a later stale cleanup cannot remove a new login', async () => {
   const original = await login();
@@ -351,49 +351,54 @@ it.each([
   'unbound',
   'mismatch',
   'explicit logout',
-] as const)('only carries a proven membership through reauth: %s', async (mode) => {
-  const a = await login();
-  await repo.mutateSpoke(a.owner, { kind: 'join', spoke: member });
-  let boundary = a.owner;
-  if (mode === 'implicit retirement') {
-    const c = await repo.reserve(a, true);
-    if (c.kind !== 'send') throw new Error('expected claimant');
-    boundary = (await repo.finish(c.ticket, null)).owner;
-  }
-  if (mode === 'explicit logout')
-    boundary = (await repo.closeOwned(a.owner)).owner;
-  if (mode === 'unbound') {
-    const r = await row();
-    delete r.directorySeal;
-    const db = await getCryptoDB();
-    const tx = db.transaction('key-bundle', 'readwrite');
-    tx.objectStore('key-bundle').put(r);
-    await new Promise<void>((resolve) => {
-      tx.oncomplete = () => resolve();
-    });
-  }
-  if (mode === 'mismatch')
-    dbStorage.set('meza:federation', `${dbStorage.get('meza:federation')} `);
-  const next =
-    mode === 'other API' ? new OriginOwnership('https://other.invalid') : repo;
-  const b = await next.replace(
-    boundary,
-    mode === 'different account'
-      ? {
-          ...source,
-          userJson: JSON.stringify({
-            id: 'other',
-            username: 'person',
-            connections: [],
-          }),
-        }
-      : source,
-  );
-  const keep = mode === 'same account' || mode === 'implicit retirement';
-  expect(b.owner !== a.owner).toBe(true);
-  expect(!!b.directory?.[member.instanceUrl]).toBe(keep);
-  expect(dbStorage.has('meza:federation')).toBe(keep);
-});
+] as const)(
+  'only carries a proven membership through reauth: %s',
+  async (mode) => {
+    const a = await login();
+    await repo.mutateSpoke(a.owner, { kind: 'join', spoke: member });
+    let boundary = a.owner;
+    if (mode === 'implicit retirement') {
+      const c = await repo.reserve(a, true);
+      if (c.kind !== 'send') throw new Error('expected claimant');
+      boundary = (await repo.finish(c.ticket, null)).owner;
+    }
+    if (mode === 'explicit logout')
+      boundary = (await repo.closeOwned(a.owner)).owner;
+    if (mode === 'unbound') {
+      const r = await row();
+      delete r.directorySeal;
+      const db = await getCryptoDB();
+      const tx = db.transaction('key-bundle', 'readwrite');
+      tx.objectStore('key-bundle').put(r);
+      await new Promise<void>((resolve) => {
+        tx.oncomplete = () => resolve();
+      });
+    }
+    if (mode === 'mismatch')
+      dbStorage.set('meza:federation', `${dbStorage.get('meza:federation')} `);
+    const next =
+      mode === 'other API'
+        ? new OriginOwnership('https://other.invalid')
+        : repo;
+    const b = await next.replace(
+      boundary,
+      mode === 'different account'
+        ? {
+            ...source,
+            userJson: JSON.stringify({
+              id: 'other',
+              username: 'person',
+              connections: [],
+            }),
+          }
+        : source,
+    );
+    const keep = mode === 'same account' || mode === 'implicit retirement';
+    expect(b.owner !== a.owner).toBe(true);
+    expect(!!b.directory?.[member.instanceUrl]).toBe(keep);
+    expect(dbStorage.has('meza:federation')).toBe(keep);
+  },
+);
 
 it('rekey cannot overwrite a newer cache, and pending old-key writes cannot overwrite the rekey', async () => {
   const a = await login();

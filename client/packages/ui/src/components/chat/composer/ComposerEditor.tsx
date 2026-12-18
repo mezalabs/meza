@@ -619,4 +619,4 @@ export const ComposerEditor = forwardRef<
 });
 
 // Re-export for parent use
-export type { ComposerEditorProps, AutocompleteState };
+export type { AutocompleteState, ComposerEditorProps };

@@ -11,4 +11,4 @@ onlyBuiltDependencies:
 # browser, desktop and mobile builds never load it, so don't install its
 # native binaries.
 ignoredOptionalDependencies:
-  - '@napi-rs/canvas'
+  - "@napi-rs/canvas"
