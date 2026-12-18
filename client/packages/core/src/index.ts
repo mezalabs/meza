@@ -466,7 +466,16 @@ export {
 export { startPushRegistration } from './push/push-manager.ts';
 export type { PushAdapter, PushSubscriptionDetails } from './push/types.ts';
 // Sound
-export type { SoundType } from './sound/SoundManager.ts';
+export type { SoundType } from './sound/catalog.ts';
+export {
+  deafenSound,
+  holdMicSound,
+  micSound,
+  roomDisconnectedSound,
+  SOUND_TYPES,
+  streamViewerSound,
+} from './sound/catalog.ts';
+export { playSound } from './sound/playSound.ts';
 export { soundManager } from './sound/SoundManager.ts';
 export {
   describeSpaceNameProblem,

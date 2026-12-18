@@ -8,13 +8,14 @@ import {
   VideoTrack,
 } from '@livekit/components-react';
 import {
+  deafenSound,
   getProfile,
+  micSound,
   paneCount,
-  soundManager,
+  playSound,
   useAudioSettingsStore,
   useChannelStore,
   useLayoutPreferencesStore,
-  useNotificationSettingsStore,
   useUsersStore,
   useVoiceParticipantsStore,
   useVoiceStore,
@@ -710,12 +711,7 @@ function MuteButton() {
       type="button"
       onClick={() => {
         const newEnabled = toggleMute();
-        if (newEnabled !== null) {
-          const { soundEnabled, enabledSounds } =
-            useNotificationSettingsStore.getState();
-          const type = newEnabled ? 'unmute' : 'mute';
-          if (soundEnabled && enabledSounds[type]) soundManager.play(type);
-        }
+        if (newEnabled !== null) playSound(micSound(newEnabled));
       }}
       className={`${CONTROL_BUTTON} ${
         isMicEnabled ? 'text-text-muted' : 'text-text'
@@ -739,12 +735,7 @@ function DeafenButton() {
       type="button"
       onClick={() => {
         const newDeafened = toggleDeafen();
-        if (newDeafened !== null) {
-          const { soundEnabled, enabledSounds } =
-            useNotificationSettingsStore.getState();
-          const type = newDeafened ? 'mute' : 'unmute';
-          if (soundEnabled && enabledSounds[type]) soundManager.play(type);
-        }
+        if (newDeafened !== null) playSound(deafenSound(newDeafened));
       }}
       className={`${CONTROL_BUTTON} ${
         isDeafened ? 'text-error' : 'text-text-muted'

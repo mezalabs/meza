@@ -6,11 +6,12 @@ import {
 } from '@livekit/components-react';
 import {
   participantGain,
+  playSound,
   type RoomParticipant,
-  soundManager,
+  roomDisconnectedSound,
+  streamViewerSound,
   useAudioSettingsStore,
   useGatewayStore,
-  useNotificationSettingsStore,
   useStreamSettingsStore,
   useToastStore,
   useVoiceParticipantsStore,
@@ -248,11 +249,7 @@ function VoiceEventHandler() {
       applyParticipantVolume(participant);
       applySoundboardVolume(participant);
       // Play voice-join sound for non-self participants
-      const { soundEnabled, enabledSounds } =
-        useNotificationSettingsStore.getState();
-      if (soundEnabled && enabledSounds['voice-join']) {
-        soundManager.play('voice-join');
-      }
+      playSound('voice-join');
       // Optimistic: add participant to sidebar immediately
       const channelId = useVoiceStore.getState().channelId;
       if (channelId) {
@@ -276,11 +273,7 @@ function VoiceEventHandler() {
       // Ignore hidden preview participants — they should be invisible.
       if (_participant.identity.startsWith('preview:')) return;
 
-      const { soundEnabled, enabledSounds } =
-        useNotificationSettingsStore.getState();
-      if (soundEnabled && enabledSounds['voice-leave']) {
-        soundManager.play('voice-leave');
-      }
+      playSound('voice-leave');
       // Optimistic: remove participant from sidebar immediately
       const channelId = useVoiceStore.getState().channelId;
       if (channelId) {
@@ -332,11 +325,7 @@ function VoiceEventHandler() {
             isStreamingVideo: true,
           });
       }
-      const { soundEnabled, enabledSounds } =
-        useNotificationSettingsStore.getState();
-      if (soundEnabled && enabledSounds['stream-start']) {
-        soundManager.play('stream-start');
-      }
+      playSound('stream-start');
     };
 
     const onLocalTrackUnpublished = (publication: LocalTrackPublication) => {
@@ -349,11 +338,7 @@ function VoiceEventHandler() {
             isStreamingVideo: false,
           });
       }
-      const { soundEnabled, enabledSounds } =
-        useNotificationSettingsStore.getState();
-      if (soundEnabled && enabledSounds['stream-end']) {
-        soundManager.play('stream-end');
-      }
+      playSound('stream-end');
     };
 
     // Stream sounds + sidebar sync: remote participant starts/stops streaming
@@ -370,11 +355,7 @@ function VoiceEventHandler() {
             isStreamingVideo: true,
           });
       }
-      const { soundEnabled, enabledSounds } =
-        useNotificationSettingsStore.getState();
-      if (soundEnabled && enabledSounds['stream-start']) {
-        soundManager.play('stream-start');
-      }
+      playSound('stream-start');
     };
 
     const onTrackUnpublished = (
@@ -390,11 +371,7 @@ function VoiceEventHandler() {
             isStreamingVideo: false,
           });
       }
-      const { soundEnabled, enabledSounds } =
-        useNotificationSettingsStore.getState();
-      if (soundEnabled && enabledSounds['stream-end']) {
-        soundManager.play('stream-end');
-      }
+      playSound('stream-end');
     };
 
     // Stream viewer sounds: publisher receives join/leave data messages
@@ -407,14 +384,7 @@ function VoiceEventHandler() {
       if (topic !== STREAM_VIEWER_TOPIC) return;
       try {
         const msg = JSON.parse(decoder.decode(payload));
-        const { soundEnabled, enabledSounds } =
-          useNotificationSettingsStore.getState();
-        if (!soundEnabled) return;
-        if (msg.type === 'join' && enabledSounds['stream-join']) {
-          soundManager.play('stream-join');
-        } else if (msg.type === 'leave' && enabledSounds['stream-leave']) {
-          soundManager.play('stream-leave');
-        }
+        playSound(streamViewerSound(msg.type));
       } catch {
         // Ignore malformed data
       }
@@ -811,7 +781,9 @@ export function PersistentVoiceConnection({
       onDisconnected={() => {
         // Don't reset state if we're mid-switch (connecting to a new channel).
         // The old room's disconnect event would otherwise nuke the new connection.
-        if (useVoiceStore.getState().status !== 'connecting') {
+        const { status } = useVoiceStore.getState();
+        playSound(roomDisconnectedSound(status));
+        if (status !== 'connecting') {
           useVoiceStore.getState().disconnect();
         }
       }}

@@ -49,7 +49,8 @@ import {
   decideForMessage,
   loadNotificationPreferences,
 } from '../notify/prefs.ts';
-import type { SoundType } from '../sound/SoundManager.ts';
+import { messageSound, type SoundType } from '../sound/catalog.ts';
+import { playSound } from '../sound/playSound.ts';
 import { soundManager } from '../sound/SoundManager.ts';
 import {
   assertAttached,
@@ -68,7 +69,6 @@ import { useGatewayStore } from '../store/gateway.ts';
 import { useMemberStore } from '../store/members.ts';
 import { useMessageStore } from '../store/messages.ts';
 import { useNotificationPrefsStore } from '../store/notificationPrefs.ts';
-import { useNotificationSettingsStore } from '../store/notificationSettings.ts';
 import { usePermissionOverrideStore } from '../store/permission-overrides.ts';
 import { usePinStore } from '../store/pins.ts';
 import { usePresenceStore } from '../store/presence.ts';
@@ -213,11 +213,6 @@ function maybePlaySound(type: SoundType, authorId?: string): void {
   if (!isPrimaryTab) return;
   if (Date.now() < reconnectGraceUntil) return;
 
-  const { soundEnabled, enabledSounds } =
-    useNotificationSettingsStore.getState();
-  if (!soundEnabled) return;
-  if (!enabledSounds[type]) return;
-
   // DND check
   const { myStatus } = usePresenceStore.getState();
   if (myStatus === PresenceStatus.DND) return;
@@ -225,7 +220,7 @@ function maybePlaySound(type: SoundType, authorId?: string): void {
   // Blocked user check
   if (authorId && useBlockStore.getState().isBlocked(authorId)) return;
 
-  soundManager.play(type);
+  playSound(type);
 }
 
 async function getOrFetchPublicKey(userId: string): Promise<Uint8Array | null> {
@@ -805,15 +800,16 @@ function dispatch(op: GatewayOpCode, payload: Uint8Array) {
               useReadStateStore.getState().incrementUnread(msg.channelId);
             }
             if (decision.notify) {
-              // Notification sound: mention > dm > message
-              const direct = msg.mentionedUserIds.includes(currentUserId ?? '');
-              let soundType: SoundType = 'message';
-              if (likelyDM && !direct) {
-                soundType = 'dm';
-              } else if (decision.mention) {
-                soundType = 'mention';
-              }
-              maybePlaySound(soundType, msg.authorId);
+              maybePlaySound(
+                messageSound({
+                  isDM: likelyDM,
+                  mentionsYou: msg.mentionedUserIds.includes(
+                    currentUserId ?? '',
+                  ),
+                  isMention: decision.mention,
+                }),
+                msg.authorId,
+              );
             }
           }
           // Native OS notification for desktop (Electron). Kept outside the

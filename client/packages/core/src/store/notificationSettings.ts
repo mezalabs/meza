@@ -1,26 +1,10 @@
 import { create } from 'zustand';
 import { immer } from 'zustand/middleware/immer';
-import type { SoundType } from '../sound/SoundManager.ts';
+import { SOUND_TYPES, type SoundType } from '../sound/catalog.ts';
 import { soundManager } from '../sound/SoundManager.ts';
 import { repository, useAuthStore } from './auth.ts';
 
 const NOTIFICATION_SETTINGS_KEY = 'meza:notification_settings';
-
-const ALL_SOUND_TYPES: SoundType[] = [
-  'message',
-  'dm',
-  'mention',
-  'voice-join',
-  'voice-leave',
-  'call-connect',
-  'call-end',
-  'stream-start',
-  'stream-end',
-  'stream-join',
-  'stream-leave',
-  'mute',
-  'unmute',
-];
 
 export type BadgeMode = 'all' | 'mentions_dms' | 'off';
 
@@ -40,11 +24,26 @@ export interface NotificationSettingsActions {
 }
 
 function defaultEnabledSounds(): Record<SoundType, boolean> {
-  const result = {} as Record<SoundType, boolean>;
-  for (const type of ALL_SOUND_TYPES) {
-    result[type] = true;
+  return Object.fromEntries(SOUND_TYPES.map((t) => [t, true])) as Record<
+    SoundType,
+    boolean
+  >;
+}
+
+/** Saved per-sound choices, with sounds added since they were saved. */
+export function readEnabledSounds(
+  saved: Record<string, unknown>,
+): Record<SoundType, boolean> {
+  const enabled = defaultEnabledSounds();
+  for (const type of SOUND_TYPES) {
+    const value = saved[type];
+    if (typeof value === 'boolean') enabled[type] = value;
   }
-  return result;
+  // Deafening played the mute sounds before it had its own; whoever turned
+  // those off keeps it silent.
+  if (typeof saved.deafen !== 'boolean') enabled.deafen = enabled.mute;
+  if (typeof saved.undeafen !== 'boolean') enabled.undeafen = enabled.unmute;
+  return enabled;
 }
 
 const initialState: NotificationSettingsState = {
@@ -76,13 +75,7 @@ function loadFromStorage(): Partial<NotificationSettingsState> {
       parsed.enabledSounds !== null &&
       !Array.isArray(parsed.enabledSounds)
     ) {
-      const enabled = { ...defaultEnabledSounds() };
-      for (const type of ALL_SOUND_TYPES) {
-        if (typeof parsed.enabledSounds[type] === 'boolean') {
-          enabled[type] = parsed.enabledSounds[type];
-        }
-      }
-      result.enabledSounds = enabled;
+      result.enabledSounds = readEnabledSounds(parsed.enabledSounds);
     }
     if (
       parsed.badgeMode === 'all' ||

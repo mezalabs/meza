@@ -1,54 +1,11 @@
-export type SoundType =
-  | 'message'
-  | 'dm'
-  | 'mention'
-  | 'voice-join'
-  | 'voice-leave'
-  | 'call-connect'
-  | 'call-end'
-  | 'stream-start'
-  | 'stream-end'
-  | 'stream-join'
-  | 'stream-leave'
-  | 'mute'
-  | 'unmute';
-
-const SOUND_FILES: Record<SoundType, string> = {
-  message: '/sounds/message.wav',
-  dm: '/sounds/dm.wav',
-  mention: '/sounds/mention.wav',
-  'voice-join': '/sounds/voice-join.wav',
-  'voice-leave': '/sounds/voice-leave.wav',
-  'call-connect': '/sounds/call-connect.wav',
-  'call-end': '/sounds/call-end.wav',
-  'stream-start': '/sounds/stream-start.wav',
-  'stream-end': '/sounds/stream-end.wav',
-  'stream-join': '/sounds/stream-join.wav',
-  'stream-leave': '/sounds/stream-leave.wav',
-  mute: '/sounds/mute.wav',
-  unmute: '/sounds/unmute.wav',
-};
-
-const COOLDOWNS: Record<SoundType, number> = {
-  message: 2000,
-  dm: 0,
-  mention: 2000,
-  'voice-join': 2000,
-  'voice-leave': 2000,
-  'call-connect': 0,
-  'call-end': 0,
-  'stream-start': 0,
-  'stream-end': 0,
-  'stream-join': 2000,
-  'stream-leave': 2000,
-  mute: 0,
-  unmute: 0,
-};
+import { SOUND_TYPES, SOUNDS, type SoundType } from './catalog.ts';
 
 class SoundManager {
   private ctx: AudioContext | null = null;
   private gain: GainNode | null = null;
+  private volume = 1;
   private buffers = new Map<SoundType, AudioBuffer>();
+  private decoding = new Map<SoundType, Promise<AudioBuffer | null>>();
   private rawData = new Map<SoundType, ArrayBuffer>();
   private lastPlayed = new Map<SoundType, number>();
   private prefetchPromise: Promise<void> | null = null;
@@ -61,105 +18,117 @@ class SoundManager {
   }
 
   private async doPrefetch(): Promise<void> {
-    const entries = Object.entries(SOUND_FILES) as [SoundType, string][];
-    const results = await Promise.allSettled(
-      entries.map(async ([type, url]) => {
-        const response = await fetch(url);
-        if (!response.ok) return;
-        this.rawData.set(type, await response.arrayBuffer());
+    // Sounds can share a file; fetch each file once.
+    const files = new Map<string, Promise<ArrayBuffer | null>>();
+    const load = (url: string) => {
+      let data = files.get(url);
+      if (!data) {
+        data = fetch(url).then((r) => (r.ok ? r.arrayBuffer() : null));
+        files.set(url, data);
+      }
+      return data;
+    };
+    await Promise.all(
+      SOUND_TYPES.map(async (type) => {
+        try {
+          const data = await load(SOUNDS[type].file);
+          if (data) this.rawData.set(type, data);
+        } catch {
+          console.warn(`[SoundManager] Failed to load sound: ${type}`);
+        }
       }),
     );
-    for (let i = 0; i < results.length; i++) {
-      if (results[i].status === 'rejected') {
-        console.warn(`[SoundManager] Failed to load sound: ${entries[i][0]}`);
-      }
-    }
   }
 
-  /** Create AudioContext and decode prefetched data into AudioBuffers. */
-  private async ensureContext(): Promise<boolean> {
-    if (this.ctx && this.gain) return true;
-
+  private ensureContext(): AudioContext | null {
+    if (this.ctx) return this.ctx;
     try {
-      this.ctx = new AudioContext();
-      this.gain = this.ctx.createGain();
-      this.gain.connect(this.ctx.destination);
+      const ctx = new AudioContext();
+      this.gain = ctx.createGain();
+      this.gain.gain.value = this.volume;
+      this.gain.connect(ctx.destination);
+      this.ctx = ctx;
     } catch (err) {
       console.warn('[SoundManager] Failed to create AudioContext:', err);
-      return false;
     }
+    return this.ctx;
+  }
 
-    // Decode any prefetched raw data into AudioBuffers
-    for (const [type, raw] of this.rawData) {
-      try {
-        const buf = await this.ctx.decodeAudioData(raw.slice(0));
-        this.buffers.set(type, buf);
-      } catch {
+  /** Decode a prefetched sound, once. Null if it isn't loaded or is broken. */
+  private decode(
+    ctx: AudioContext,
+    type: SoundType,
+  ): Promise<AudioBuffer | null> {
+    const pending = this.decoding.get(type);
+    if (pending) return pending;
+    const raw = this.rawData.get(type);
+    if (!raw) return Promise.resolve(null);
+    const decoding = ctx
+      .decodeAudioData(raw.slice(0))
+      .then((buffer) => {
+        this.buffers.set(type, buffer);
+        this.rawData.delete(type);
+        return buffer;
+      })
+      .catch(() => {
         console.warn(`[SoundManager] Failed to decode sound: ${type}`);
-      }
-    }
-    this.rawData.clear();
-    return true;
+        return null;
+      });
+    this.decoding.set(type, decoding);
+    return decoding;
+  }
+
+  /**
+   * Decode every sound and start the AudioContext, so the next play() starts
+   * at once. Call from a user gesture (browser autoplay policy).
+   */
+  async warm(): Promise<void> {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    if (ctx.state === 'suspended') void ctx.resume().catch(() => {});
+    await this.prefetch();
+    await Promise.all(SOUND_TYPES.map((type) => this.decode(ctx, type)));
   }
 
   /** Play a notification sound if cooldown has elapsed. */
   async play(type: SoundType): Promise<void> {
-    if (!(await this.ensureContext())) return;
-
-    // Cooldown check
-    const cooldown = COOLDOWNS[type];
-    if (cooldown > 0) {
-      const last = this.lastPlayed.get(type) ?? 0;
-      if (Date.now() - last < cooldown) return;
-    }
-
-    const buffer = this.buffers.get(type);
-    if (!buffer) return;
-
-    // Resume suspended AudioContext (browser autoplay policy)
-    if (this.ctx?.state === 'suspended') {
-      try {
-        await this.ctx?.resume();
-      } catch {
-        return;
-      }
-    }
-
-    const source = this.ctx?.createBufferSource();
-    if (!source || !this.gain) return;
-    source.buffer = buffer;
-    source.connect(this.gain);
-    source.start();
-    this.lastPlayed.set(type, Date.now());
+    const last = this.lastPlayed.get(type) ?? 0;
+    if (Date.now() - last < SOUNDS[type].cooldown) return;
+    if (await this.start(type)) this.lastPlayed.set(type, Date.now());
   }
 
   /** Play a sound ignoring cooldown (for settings preview). */
   async preview(type: SoundType): Promise<void> {
-    if (!(await this.ensureContext())) return;
+    await this.start(type);
+  }
 
-    const buffer = this.buffers.get(type);
-    if (!buffer) return;
+  /** Runs without awaiting anything once the sound is decoded (see warm). */
+  private async start(type: SoundType): Promise<boolean> {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.gain) return false;
+    const buffer = this.buffers.get(type) ?? (await this.decode(ctx, type));
+    if (!buffer) return false;
 
-    if (this.ctx?.state === 'suspended') {
+    // Resume suspended AudioContext (browser autoplay policy)
+    if (ctx.state === 'suspended') {
       try {
-        await this.ctx?.resume();
+        await ctx.resume();
       } catch {
-        return;
+        return false;
       }
     }
 
-    const source = this.ctx?.createBufferSource();
-    if (!source || !this.gain) return;
+    const source = ctx.createBufferSource();
     source.buffer = buffer;
     source.connect(this.gain);
     source.start();
+    return true;
   }
 
   /** Set notification sound volume (0.0 - 1.0). */
   setVolume(v: number): void {
-    if (this.gain) {
-      this.gain.gain.value = Math.max(0, Math.min(1, v));
-    }
+    this.volume = Math.max(0, Math.min(1, v));
+    if (this.gain) this.gain.gain.value = this.volume;
   }
 }
 
