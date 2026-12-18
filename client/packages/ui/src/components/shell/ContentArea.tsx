@@ -29,7 +29,6 @@ import {
   SpeakerHighIcon,
   UserIcon,
   UsersThreeIcon,
-  XIcon,
 } from '@phosphor-icons/react';
 import { useCallback, useMemo, useState } from 'react';
 import { resolveDisplayName } from '../../hooks/useDisplayName.ts';
@@ -608,6 +607,8 @@ export function ContentArea({
   );
 }
 
+const OVERLAY_PANE_ID = '__overlay__';
+
 function OverlayPane({
   content,
   onClose,
@@ -628,29 +629,20 @@ function OverlayPane({
     currentUserId,
     channelGroupsByServer,
   );
-  const children = renderPaneContent(content, { paneId: '__overlay__' });
+  const children = renderPaneContent(content, { paneId: OVERLAY_PANE_ID });
 
   return (
     <div className="absolute inset-0 z-10 flex flex-col m-1.5">
-      <section className="flex flex-1 min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border border-border/40 shadow-md">
-        <div className="flex flex-shrink-0 items-center gap-2.5 bg-bg-base px-4 h-10">
-          <span className="text-text-subtle">{paneIcon(content)}</span>
-          <span className="flex-1 truncate font-medium text-text-muted text-sm">
-            {meta.label}
-          </span>
-          <button
-            type="button"
-            className="rounded-md p-1 text-text-subtle hover:bg-bg-elevated hover:text-text"
-            onClick={onClose}
-            aria-label={`Close ${meta.label}`}
-          >
-            <XIcon weight="regular" size={18} aria-hidden="true" />
-          </button>
-        </div>
-        <div className="flex flex-1 flex-col min-h-0 overflow-hidden bg-bg-base">
-          {children}
-        </div>
-      </section>
+      <Pane
+        paneId={OVERLAY_PANE_ID}
+        label={meta.label}
+        icon={paneIcon(content)}
+        showClose
+        onClose={onClose}
+        dragDisabled
+      >
+        {children}
+      </Pane>
     </div>
   );
 }
