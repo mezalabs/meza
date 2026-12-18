@@ -203,58 +203,57 @@ it('does not install a held spoke exchange into the same spoke of a replacement 
   });
 });
 
-it.each([
-  'replace',
-  'remove and rejoin',
-  'reset and rejoin',
-] as const)('does not retry a delayed spoke 401 after %s at the same URL', async (boundary) => {
-  await addSpoke('original');
-  const held = hold();
-  rpc
-    .mockReturnValueOnce(held.response)
-    .mockResolvedValueOnce(Response.json({}));
-  const pending = leaveSpoke();
-  await vi.waitFor(() => expect(rpc).toHaveBeenCalledTimes(1));
-  const store = useFederationStore.getState();
-  if (boundary === 'remove and rejoin') await store.removeSpoke(instanceUrl);
-  if (boundary === 'reset and rejoin') store.reset();
-  await addSpoke('replacement', 'other-refresh');
-  held.deliver(rejected());
-  await expect(pending).rejects.toMatchObject({ code: Code.Unauthenticated });
-  expect(rpc).toHaveBeenCalledTimes(1);
-  // New protected requests do use the replacement connection.
-  await leaveSpoke();
-  expect(
-    new Headers(rpc.mock.calls[1][1]?.headers).get('Authorization') ===
-      'Bearer replacement',
-  ).toBe(true);
-});
+it.each(['replace', 'remove and rejoin', 'reset and rejoin'] as const)(
+  'does not retry a delayed spoke 401 after %s at the same URL',
+  async (boundary) => {
+    await addSpoke('original');
+    const held = hold();
+    rpc
+      .mockReturnValueOnce(held.response)
+      .mockResolvedValueOnce(Response.json({}));
+    const pending = leaveSpoke();
+    await vi.waitFor(() => expect(rpc).toHaveBeenCalledTimes(1));
+    const store = useFederationStore.getState();
+    if (boundary === 'remove and rejoin') await store.removeSpoke(instanceUrl);
+    if (boundary === 'reset and rejoin') store.reset();
+    await addSpoke('replacement', 'other-refresh');
+    held.deliver(rejected());
+    await expect(pending).rejects.toMatchObject({ code: Code.Unauthenticated });
+    expect(rpc).toHaveBeenCalledTimes(1);
+    // New protected requests do use the replacement connection.
+    await leaveSpoke();
+    expect(
+      new Headers(rpc.mock.calls[1][1]?.headers).get('Authorization') ===
+        'Bearer replacement',
+    ).toBe(true);
+  },
+);
 
-it.each([
-  'success',
-  'failure',
-])('ignores held spoke refresh %s after a same-login rejoin', async (outcome) => {
-  await addSpoke('original');
-  const held = hold();
-  rpc
-    .mockResolvedValueOnce(rejected())
-    .mockResolvedValueOnce(Response.json({ assertionToken: 'assertion' }))
-    .mockReturnValueOnce(held.response);
-  const pending = leaveSpoke();
-  await vi.waitFor(() => expect(rpc).toHaveBeenCalledTimes(3));
-  await addSpoke('replacement'); // Even matching refresh tokens are not proof of ownership.
-  held.deliver(outcome === 'success' ? rotated() : rejected());
-  await expect(pending).rejects.toMatchObject({ code: Code.Unauthenticated });
-  expect(rpc).toHaveBeenCalledTimes(3);
-  const spoke = useFederationStore.getState().spokes[instanceUrl];
-  expect(
-    spoke.accessToken === 'replacement' &&
-      spoke.refreshToken === 'spoke-refresh',
-  ).toBe(true);
-  expect(spoke.status).toBe('disconnected');
-  expect(spoke.lastError).toBeNull();
-  expectCredentials('original', 'refresh');
-});
+it.each(['success', 'failure'])(
+  'ignores held spoke refresh %s after a same-login rejoin',
+  async (outcome) => {
+    await addSpoke('original');
+    const held = hold();
+    rpc
+      .mockResolvedValueOnce(rejected())
+      .mockResolvedValueOnce(Response.json({ assertionToken: 'assertion' }))
+      .mockReturnValueOnce(held.response);
+    const pending = leaveSpoke();
+    await vi.waitFor(() => expect(rpc).toHaveBeenCalledTimes(3));
+    await addSpoke('replacement'); // Even matching refresh tokens are not proof of ownership.
+    held.deliver(outcome === 'success' ? rotated() : rejected());
+    await expect(pending).rejects.toMatchObject({ code: Code.Unauthenticated });
+    expect(rpc).toHaveBeenCalledTimes(3);
+    const spoke = useFederationStore.getState().spokes[instanceUrl];
+    expect(
+      spoke.accessToken === 'replacement' &&
+        spoke.refreshToken === 'spoke-refresh',
+    ).toBe(true);
+    expect(spoke.status).toBe('disconnected');
+    expect(spoke.lastError).toBeNull();
+    expectCredentials('original', 'refresh');
+  },
+);
 
 it('retries a delayed spoke 401 once after a sibling rotates the same connection', async () => {
   await addSpoke('original');

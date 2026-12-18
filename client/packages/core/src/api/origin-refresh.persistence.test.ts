@@ -44,65 +44,65 @@ beforeEach(async () => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-it.each([
-  'late success',
-  'late failure',
-] as const)('preserves the other tab’s committed credentials: %s', async (which) => {
-  const first = await tab();
-  await first.login('first');
-  const other = await tab();
-  expect(other.auth).not.toBe(first.auth);
+it.each(['late success', 'late failure'] as const)(
+  'preserves the other tab’s committed credentials: %s',
+  async (which) => {
+    const first = await tab();
+    await first.login('first');
+    const other = await tab();
+    expect(other.auth).not.toBe(first.auth);
 
-  let finish!: (response: Response) => void;
-  const held = new Promise<Response>((resolve) => {
-    finish = resolve;
-  });
-  rpc.mockResolvedValueOnce(denied()).mockReturnValueOnce(held);
-  const pending = first.devices();
-  await vi.waitFor(() => expect(rpc).toHaveBeenCalledTimes(2));
+    let finish!: (response: Response) => void;
+    const held = new Promise<Response>((resolve) => {
+      finish = resolve;
+    });
+    rpc.mockResolvedValueOnce(denied()).mockReturnValueOnce(held);
+    const pending = first.devices();
+    await vi.waitFor(() => expect(rpc).toHaveBeenCalledTimes(2));
 
-  await other.login('other');
-  finish(which === 'late success' ? rotation('late') : denied());
-  await expect(pending).rejects.toThrow();
+    await other.login('other');
+    finish(which === 'late success' ? rotation('late') : denied());
+    await expect(pending).rejects.toThrow();
 
-  // A fresh document must restore exactly the winner, with no retry by the loser.
-  const restored = (await tab()).auth();
-  expect
-    .soft(restored.accessToken === 'other-a', 'winner access slot')
-    .toBe(true);
-  expect
-    .soft(restored.refreshToken === 'other-r', 'winner refresh slot')
-    .toBe(true);
-  expect.soft(restored.user?.id).toBe('other');
-  expect(rpc.mock.calls.length).toBe(2);
-});
+    // A fresh document must restore exactly the winner, with no retry by the loser.
+    const restored = (await tab()).auth();
+    expect
+      .soft(restored.accessToken === 'other-a', 'winner access slot')
+      .toBe(true);
+    expect
+      .soft(restored.refreshToken === 'other-r', 'winner refresh slot')
+      .toBe(true);
+    expect.soft(restored.user?.id).toBe('other');
+    expect(rpc.mock.calls.length).toBe(2);
+  },
+);
 
-it.each([
-  'rotate',
-  'reject',
-] as const)('persists a current session’s %s outcome', async (which) => {
-  const active = await tab();
-  await active.login('first');
-  rpc.mockResolvedValueOnce(denied());
-  if (which === 'rotate') {
-    rpc
-      .mockResolvedValueOnce(rotation('next'))
-      .mockResolvedValueOnce(Response.json({}));
-    await active.devices();
-  } else {
+it.each(['rotate', 'reject'] as const)(
+  'persists a current session’s %s outcome',
+  async (which) => {
+    const active = await tab();
+    await active.login('first');
     rpc.mockResolvedValueOnce(denied());
-    await expect(active.devices()).rejects.toThrow();
-  }
-  const restored = (await tab()).auth();
-  expect(restored.accessToken === (which === 'rotate' ? 'next-a' : null)).toBe(
-    true,
-  );
-  expect(restored.refreshToken === (which === 'rotate' ? 'next-r' : null)).toBe(
-    true,
-  );
-  expect(restored.user?.id).toBe(which === 'rotate' ? 'first' : undefined);
-  expect(rpc.mock.calls.length).toBe(which === 'rotate' ? 3 : 2);
-});
+    if (which === 'rotate') {
+      rpc
+        .mockResolvedValueOnce(rotation('next'))
+        .mockResolvedValueOnce(Response.json({}));
+      await active.devices();
+    } else {
+      rpc.mockResolvedValueOnce(denied());
+      await expect(active.devices()).rejects.toThrow();
+    }
+    const restored = (await tab()).auth();
+    expect(
+      restored.accessToken === (which === 'rotate' ? 'next-a' : null),
+    ).toBe(true);
+    expect(
+      restored.refreshToken === (which === 'rotate' ? 'next-r' : null),
+    ).toBe(true);
+    expect(restored.user?.id).toBe(which === 'rotate' ? 'first' : undefined);
+    expect(rpc.mock.calls.length).toBe(which === 'rotate' ? 3 : 2);
+  },
+);
 
 it('a second tab cannot consume the pending single-use token or clear the winner', async () => {
   const a = await tab();

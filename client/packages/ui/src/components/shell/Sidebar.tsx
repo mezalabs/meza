@@ -455,8 +455,7 @@ export function Sidebar({ style }: { style?: React.CSSProperties }) {
   // When currentMember is undefined (not loaded yet), stay blocked to
   // prevent a flash of channel content before the member record arrives.
   const rulesBlocked =
-    !!selectedServer?.rulesRequired &&
-    (!currentMember || !currentMember.rulesAcknowledgedAt);
+    !!selectedServer?.rulesRequired && !currentMember?.rulesAcknowledgedAt;
 
   return (
     <aside
