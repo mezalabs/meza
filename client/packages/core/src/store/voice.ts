@@ -19,6 +19,8 @@ export interface VoiceState {
   isDeafened: boolean;
   /** Mute state before deafening, so undeafen can restore it. */
   preDeafenMuteState: boolean;
+  /** Other participants' screen shares hidden for the current call. */
+  hiddenScreenShares: string[];
 }
 
 export interface VoiceActions {
@@ -29,6 +31,7 @@ export interface VoiceActions {
   setError: (error: string | null) => void;
   setDeafened: (deafened: boolean) => void;
   setPreDeafenMuteState: (muted: boolean) => void;
+  setScreenShareHidden: (identity: string, hidden: boolean) => void;
 }
 
 const initialState: VoiceState = {
@@ -41,6 +44,7 @@ const initialState: VoiceState = {
   error: null,
   isDeafened: false,
   preDeafenMuteState: false,
+  hiddenScreenShares: [],
 };
 
 export const useVoiceStore = create<VoiceState & VoiceActions>()(
@@ -55,6 +59,7 @@ export const useVoiceStore = create<VoiceState & VoiceActions>()(
         state.livekitUrl = null;
         state.livekitToken = null;
         state.error = null;
+        state.hiddenScreenShares = [];
       });
     },
 
@@ -90,6 +95,13 @@ export const useVoiceStore = create<VoiceState & VoiceActions>()(
     setPreDeafenMuteState: (muted) => {
       set((state) => {
         state.preDeafenMuteState = muted;
+      });
+    },
+
+    setScreenShareHidden: (identity, hidden) => {
+      set((state) => {
+        const rest = state.hiddenScreenShares.filter((id) => id !== identity);
+        state.hiddenScreenShares = hidden ? [...rest, identity] : rest;
       });
     },
   })),

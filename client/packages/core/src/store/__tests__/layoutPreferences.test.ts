@@ -91,7 +91,7 @@ describe('layoutPreferences store', () => {
     expect(auth.storePreference).toHaveBeenCalledWith(
       'owner-1',
       STORAGE_KEY,
-      '{"voiceLobbyCollapsed":true}',
+      '{"voiceLobbyCollapsed":true,"hideOwnScreenShare":false}',
     );
   });
 
@@ -102,5 +102,32 @@ describe('layoutPreferences store', () => {
     useLayoutPreferencesStore.getState().setVoiceLobbyCollapsed(true);
     expect(useLayoutPreferencesStore.getState().voiceLobbyCollapsed).toBe(true);
     expect(auth.storePreference).not.toHaveBeenCalled();
+  });
+
+  it('loads and resets hideOwnScreenShare', async () => {
+    storage.setItem(STORAGE_KEY, '{"hideOwnScreenShare":true}');
+    const { useLayoutPreferencesStore } = await import(
+      '../layoutPreferences.ts'
+    );
+    expect(useLayoutPreferencesStore.getState().hideOwnScreenShare).toBe(true);
+    expect(useLayoutPreferencesStore.getState().voiceLobbyCollapsed).toBe(
+      false,
+    );
+    useLayoutPreferencesStore.getState().reset();
+    expect(useLayoutPreferencesStore.getState().hideOwnScreenShare).toBe(false);
+  });
+
+  it('saves every field, so one setter keeps the other choice', async () => {
+    auth.state = { owner: 'owner-1', isAuthenticated: true };
+    storage.setItem(STORAGE_KEY, '{"voiceLobbyCollapsed":true}');
+    const { useLayoutPreferencesStore } = await import(
+      '../layoutPreferences.ts'
+    );
+    useLayoutPreferencesStore.getState().setHideOwnScreenShare(true);
+    expect(auth.storePreference).toHaveBeenLastCalledWith(
+      'owner-1',
+      STORAGE_KEY,
+      '{"voiceLobbyCollapsed":true,"hideOwnScreenShare":true}',
+    );
   });
 });

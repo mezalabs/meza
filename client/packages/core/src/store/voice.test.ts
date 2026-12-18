@@ -10,6 +10,7 @@ beforeEach(() => {
     channelName: null,
     canScreenShare: false,
     error: null,
+    hiddenScreenShares: [],
   });
 });
 
@@ -77,5 +78,29 @@ describe('voice store', () => {
     useVoiceStore.getState().setError(null);
 
     expect(useVoiceStore.getState().error).toBeNull();
+  });
+
+  it('hides and shows a screen share by identity, without duplicates', () => {
+    const { setScreenShareHidden } = useVoiceStore.getState();
+    setScreenShareHidden('alice', true);
+    setScreenShareHidden('alice', true);
+    setScreenShareHidden('bob', true);
+    expect(useVoiceStore.getState().hiddenScreenShares).toEqual([
+      'alice',
+      'bob',
+    ]);
+    setScreenShareHidden('alice', false);
+    setScreenShareHidden('carol', false);
+    expect(useVoiceStore.getState().hiddenScreenShares).toEqual(['bob']);
+  });
+
+  it('forgets hidden screen shares when a call ends or a new one starts', () => {
+    useVoiceStore.getState().setScreenShareHidden('alice', true);
+    useVoiceStore.getState().disconnect();
+    expect(useVoiceStore.getState().hiddenScreenShares).toEqual([]);
+
+    useVoiceStore.getState().setScreenShareHidden('alice', true);
+    useVoiceStore.getState().setConnecting('ch2', 'Other');
+    expect(useVoiceStore.getState().hiddenScreenShares).toEqual([]);
   });
 });
