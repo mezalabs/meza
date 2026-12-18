@@ -19,6 +19,10 @@ import {
 } from 'livekit-client';
 import { useEffect, useState } from 'react';
 import { useDisplayName } from '../../hooks/useDisplayName.ts';
+import {
+  applyScreenShareAudioVolume,
+  useStreamAudioStore,
+} from '../../stores/streamAudio.ts';
 import { useTilingStore } from '../../stores/tiling.ts';
 import { viewerQualityToVideoQuality } from '../../utils/streamPresets.ts';
 import {
@@ -26,7 +30,6 @@ import {
   usePaneChromeShown,
   usePinPaneChrome,
 } from '../shell/paneChrome.ts';
-import { setScreenShareAudioVolume } from './PersistentVoiceConnection.tsx';
 
 const encoder = new TextEncoder();
 const STREAM_VIEWER_TOPIC = 'meza:stream-viewer';
@@ -166,21 +169,26 @@ function StreamAudioToggle({
 }: {
   participant: RemoteParticipant | undefined;
 }) {
-  const [isMuted, setIsMuted] = useState(true);
+  const identity = participant?.identity;
+  const isMuted = useStreamAudioStore(
+    (s) => !identity || !s.listening[identity],
+  );
 
-  // Start muted — sync initial volume with the muted state
+  // Closing the stream stops listening, so a later share from the same
+  // person starts silent again instead of playing with no Mute button.
   useEffect(() => {
-    if (participant) {
-      setScreenShareAudioVolume(participant, true);
-    }
+    if (!participant) return;
+    return () => {
+      useStreamAudioStore.getState().setListening(participant.identity, false);
+      applyScreenShareAudioVolume(participant);
+    };
   }, [participant]);
 
   if (!participant) return null;
 
   const toggle = () => {
-    const newMuted = !isMuted;
-    setScreenShareAudioVolume(participant, newMuted);
-    setIsMuted(newMuted);
+    useStreamAudioStore.getState().setListening(participant.identity, isMuted);
+    applyScreenShareAudioVolume(participant);
   };
 
   return (

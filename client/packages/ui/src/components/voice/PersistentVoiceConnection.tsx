@@ -48,6 +48,10 @@ import {
 } from '../../audio/rnnoise-processor.ts';
 import { useScreenShareModeStore } from '../../stores/screenShareMode.ts';
 import {
+  applyScreenShareAudioVolume,
+  useStreamAudioStore,
+} from '../../stores/streamAudio.ts';
+import {
   applyTrackHint,
   startAutoMode,
 } from '../../utils/screenShareAutoController.ts';
@@ -110,28 +114,6 @@ function applySoundboardVolume(participant: RemoteParticipant) {
   }
 }
 
-/**
- * Sets ScreenShareAudio gain for a remote participant. Viewers opt in to
- * listening, so muted is the default when they first see a stream.
- *
- * Mute uses 0.0001 (~-80 dB, inaudible) instead of 0: LiveKit's
- * RemoteAudioTrack.setVolume stores the value and reapplies it on track
- * attach via `if (this.elementVolume)`. 0 is falsy, so muting before the
- * audio element attaches silently fails and the viewer hears full-volume
- * audio. A near-zero gain passes the truthy check.
- * See: livekit-client/src/room/track/RemoteAudioTrack.ts (attach, connectWebAudio).
- */
-export function setScreenShareAudioVolume(
-  participant: RemoteParticipant,
-  muted: boolean,
-) {
-  try {
-    participant.setVolume(muted ? 0.0001 : 1, Track.Source.ScreenShareAudio);
-  } catch {
-    // GainNode may not be ready during track attach
-  }
-}
-
 /** Invisible component that listens to LiveKit room events and syncs them to the voice store. */
 function VoiceEventHandler() {
   const room = useRoomContext();
@@ -141,6 +123,14 @@ function VoiceEventHandler() {
     setVoiceRoom(room);
     return () => setVoiceRoom(null);
   }, [room]);
+
+  // Streams start silent again in the next call. A switch between channels
+  // keeps this handler and the Room, so key it by channel, not by room.
+  const channelId = useVoiceStore((s) => s.channelId);
+  useEffect(() => {
+    void channelId;
+    return () => useStreamAudioStore.getState().reset();
+  }, [channelId]);
 
   // Enable E2EE on the room — setupE2EE() in the Room constructor only
   // configures the infrastructure (worker, key provider), but the local
@@ -205,16 +195,15 @@ function VoiceEventHandler() {
           .catch(() => {});
       }
       // Reapply output volumes. Reconnect can rebind the HTMLMediaElement
-      // and drop the ScreenShareAudio mute, so re-assert it to match the
-      // join-time invariant (viewers opt in before hearing a stream).
+      // and drop the ScreenShareAudio gain, so re-assert the viewer's choice.
       for (const p of room.remoteParticipants.values()) {
         applyParticipantVolume(p);
         applySoundboardVolume(p);
-        setScreenShareAudioVolume(p, true);
+        applyScreenShareAudioVolume(p);
       }
     };
 
-    // Auto-mute screen share audio so streams start silent for viewers.
+    // Screen share audio plays only once the viewer unmutes it.
     // Apply default viewer quality for screen share video tracks.
     const onTrackSubscribed = (
       track: RemoteTrack,
@@ -222,7 +211,7 @@ function VoiceEventHandler() {
       participant: RemoteParticipant,
     ) => {
       if (track.source === Track.Source.ScreenShareAudio) {
-        setScreenShareAudioVolume(participant, true);
+        applyScreenShareAudioVolume(participant);
       }
       if (
         track.source === Track.Source.Unknown &&
@@ -660,6 +649,7 @@ function AudioSettingsSync() {
     void locallyMuted;
     for (const p of room.remoteParticipants.values()) {
       applyParticipantVolume(p);
+      applyScreenShareAudioVolume(p);
     }
   }, [room, outputVolume, perUserVolumes, locallyMuted]);
 

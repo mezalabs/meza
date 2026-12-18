@@ -77,8 +77,13 @@ describe('wantsShareAudio', () => {
 });
 
 describe('displayAudioConstraints', () => {
-  it('asks to restrict our own audio, or for no audio', () => {
-    expect(displayAudioConstraints(true)).toEqual({ restrictOwnAudio: true });
+  it('asks to restrict our own audio without voice processing, or for no audio', () => {
+    expect(displayAudioConstraints(true)).toEqual({
+      restrictOwnAudio: true,
+      echoCancellation: false,
+      noiseSuppression: false,
+      autoGainControl: false,
+    });
     expect(displayAudioConstraints(false)).toBe(false);
   });
 });

@@ -4,7 +4,7 @@ import { useStreamSettingsStore, useToastStore } from '@meza/core';
 import { type LocalParticipant, ParticipantEvent, Track } from 'livekit-client';
 import { useCallback, useState } from 'react';
 import {
-  AUDIO_FALLBACK_NOTICE,
+  audioFallbackNotice,
   classifyScreenShareError,
   SCREEN_SHARE_LOG_PREFIX,
   type ScreenShareErrorContext,
@@ -15,6 +15,7 @@ import {
   displayAudioConstraints,
   keepCapturedAudio,
   OWN_AUDIO_DROPPED_NOTICE,
+  PORTAL_AUDIO_HINT,
   wantsShareAudio,
 } from '../utils/screenShareOwnAudio.ts';
 import {
@@ -29,6 +30,9 @@ import { loadCanExcludeOwnAudio } from './useCanExcludeOwnAudio.ts';
 // a race condition where both components start screen sharing
 // simultaneously.
 let isToggling = false;
+
+/** Shown once per app run: on Wayland no picker offers the audio switch. */
+let portalAudioHintShown = false;
 
 export interface UseScreenShareToggleResult {
   toggle: () => Promise<void>;
@@ -236,6 +240,9 @@ export function useScreenShareToggle(
         );
         if (desktop && audio) {
           await dropOwnAudioIfLeaking(localParticipant, canExclude);
+        } else if (desktop && !portalAudioHintShown) {
+          portalAudioHintShown = true;
+          useToastStore.getState().addToast(PORTAL_AUDIO_HINT, 'info');
         }
       } catch (failure) {
         reportFailure(failure, { audioRequested: audio, ownPicker: false });
@@ -309,7 +316,12 @@ export function useScreenShareToggle(
       }
       try {
         await startScreenShare(localParticipant, false);
-        useToastStore.getState().addToast(AUDIO_FALLBACK_NOTICE, 'info');
+        useToastStore
+          .getState()
+          .addToast(
+            audioFallbackNotice(window.electronAPI?.app?.getPlatform?.()),
+            'info',
+          );
       } catch (failure) {
         reportFailure(failure, { audioRequested: false, ownPicker: true });
       }

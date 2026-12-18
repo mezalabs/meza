@@ -83,14 +83,23 @@ export function wantsShareAudio(
 
 /**
  * The getDisplayMedia audio constraint for a share: always ask Chromium to
- * leave our own audio out (ignored where unsupported). An object instead of
- * `true` changes nothing else, `true` means "no constraints".
+ * leave our own audio out (ignored where unsupported), and turn off the
+ * voice processing meant for microphones. Chromium applies echo
+ * cancellation, noise suppression and auto gain to system audio unless
+ * told not to; they mangle music and games, and on Linux (PulseAudio and
+ * PipeWire monitors) echo cancellation with auto gain turns the captured
+ * system audio into silence.
  */
 export function displayAudioConstraints(
   wanted: boolean,
 ): false | DisplayAudioConstraints {
   if (!wanted) return false;
-  return { restrictOwnAudio: true };
+  return {
+    restrictOwnAudio: true,
+    echoCancellation: false,
+    noiseSuppression: false,
+    autoGainControl: false,
+  };
 }
 
 /**
@@ -139,3 +148,10 @@ export const OWN_AUDIO_DROPPED_NOTICE =
 
 export const SHARE_AUDIO_WITH_CALL_HINT =
   "This computer can't keep Meza's sound out of shared audio: viewers will hear the call echo back.";
+
+/**
+ * Where the OS portal picks the source (Linux Wayland), Meza's picker and its
+ * audio switch never show, so say where the switch is.
+ */
+export const PORTAL_AUDIO_HINT =
+  'Sharing without sound. To share what your computer plays, turn on “Share audio” in Settings → Screen Share.';

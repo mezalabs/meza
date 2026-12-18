@@ -42,8 +42,22 @@ export interface ClassifiedScreenShareError {
   message: string | null;
 }
 
-export const AUDIO_FALLBACK_NOTICE =
-  "Sharing without sound: system audio couldn't be captured.";
+/**
+ * Why system audio can fail on Linux: Chromium captures it from the default
+ * output's PulseAudio monitor (PipeWire serves it through pipewire-pulse).
+ * With bare ALSA there is no monitor to open.
+ */
+const LINUX_AUDIO_HINT =
+  ' On Linux this needs PulseAudio, or PipeWire with pipewire-pulse.';
+
+function audioHint(platform: string | undefined): string {
+  return platform === 'linux' ? LINUX_AUDIO_HINT : '';
+}
+
+/** Shown when a share went ahead without the system audio it asked for. */
+export function audioFallbackNotice(platform: string | undefined): string {
+  return `Sharing without sound: system audio couldn't be captured.${audioHint(platform)}`;
+}
 
 function errorName(err: unknown): string {
   if (err && typeof err === 'object' && 'name' in err) {
@@ -161,7 +175,7 @@ export function classifyScreenShareError(
   if (isAudioCaptureError(err, ctx)) {
     return {
       kind: 'audio-failed',
-      message: "Couldn't start sharing: system audio couldn't be captured.",
+      message: `Couldn't start sharing: system audio couldn't be captured.${audioHint(ctx.platform)}`,
     };
   }
 
