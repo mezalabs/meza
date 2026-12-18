@@ -62,14 +62,17 @@ import { Avatar } from '../shared/Avatar.tsx';
 import { PresenceDot } from '../shared/PresenceDot.tsx';
 import { ScreenPickerDialog } from './ScreenPickerDialog.tsx';
 import { SoundboardPanel } from './SoundboardPanel.tsx';
+import { voiceLayout } from './voiceLayout.ts';
 
 /* ——— Main component ——— */
 
 interface VoicePanelProps {
   channelId: string;
+  /** The tiling pane showing this panel; mobile has none. */
+  paneId?: string;
 }
 
-export function VoicePanel({ channelId }: VoicePanelProps) {
+export function VoicePanel({ channelId, paneId }: VoicePanelProps) {
   const voiceStatus = useVoiceStore((s) => s.status);
   const voiceChannelId = useVoiceStore((s) => s.channelId);
   const error = useVoiceStore((s) => s.error);
@@ -102,21 +105,16 @@ export function VoicePanel({ channelId }: VoicePanelProps) {
   const lobbyCollapsed = useLayoutPreferencesStore(
     (s) => s.voiceLobbyCollapsed,
   );
-  // On desktop the companion chat can live in its own pane. While it does,
-  // the panel leaves it out and the lobby takes the whole height.
-  const chatInOwnPane = useTilingStore(
-    (s) =>
-      !simpleMode &&
-      Object.values(s.panes).some(
-        (c) => c.type === 'channel' && c.channelId === voiceTextChannelId,
-      ),
-  );
-  // showChannelPane replaces the focused (voice) pane when it can't split.
-  const canSplit = useTilingStore(
-    (s) => !simpleMode && paneCount(s.root) < MAX_PANES,
-  );
-  const chatId = chatInOwnPane ? undefined : voiceTextChannelId;
-  const collapsed = !!chatId && lobbyCollapsed;
+  const panes = useTilingStore((s) => s.panes);
+  const openPanes = useTilingStore((s) => paneCount(s.root));
+  const { chatId, collapsed, canSplit } = voiceLayout({
+    voiceTextChannelId,
+    panes,
+    paneCount: openPanes,
+    maxPanes: MAX_PANES,
+    simpleMode,
+    lobbyCollapsed,
+  });
 
   const errorBox = error && (
     <div className="rounded-md bg-error/10 px-3 py-2 text-sm text-error">
@@ -128,7 +126,8 @@ export function VoicePanel({ channelId }: VoicePanelProps) {
       {canSplit && (
         <button
           type="button"
-          onClick={() => showChannelPane(chatId)}
+          // Split beside this pane, even when focus came by keyboard
+          onClick={() => showChannelPane(chatId, paneId)}
           className={ICON_BUTTON}
           title="Open chat in its own pane"
           aria-label="Open chat in its own pane"
@@ -178,12 +177,18 @@ export function VoicePanel({ channelId }: VoicePanelProps) {
           {errorBox}
         </div>
       ) : (
-        /* Voice lobby: scrolls rather than squeezing the chat below its minimum */
-        <div className="relative flex min-h-0 flex-col">
+        /* Voice lobby: up to half the panel above the chat, scrolling past
+           that; the whole panel when there is no chat below it. */
+        <div
+          className={`flex min-h-0 flex-col ${chatId ? 'max-h-1/2' : 'flex-1'}`}
+        >
           {lobbyActions && (
-            <div className="absolute top-2 right-2 z-10">{lobbyActions}</div>
+            <div className="flex shrink-0 justify-end px-2 pt-2">
+              {lobbyActions}
+            </div>
           )}
-          <div className="flex min-h-0 flex-col items-center justify-center-safe gap-4 overflow-y-auto p-4">
+          {/* safe center: top-aligned where unsupported (Safari < 17.6) */}
+          <div className="flex min-h-0 flex-1 flex-col items-center justify-center-safe gap-4 overflow-y-auto p-4">
             {(isConnectedHere || isConnecting) && (
               <span
                 className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium ${
@@ -214,9 +219,9 @@ export function VoicePanel({ channelId }: VoicePanelProps) {
         </div>
       )}
 
-      {/* Companion text chat, tall enough to keep the composer in view */}
+      {/* Companion text chat */}
       {chatId && (
-        <div className="flex min-h-72 flex-1 flex-col border-t border-border">
+        <div className="flex min-h-0 flex-1 flex-col border-t border-border">
           <ChannelView channelId={chatId} serverId={serverId} />
         </div>
       )}
@@ -247,12 +252,6 @@ function CompactConnectedStrip({ serverId }: { serverId?: string }) {
 
   return (
     <>
-      <span
-        className="shrink-0 text-success"
-        title="Voice is end-to-end encrypted"
-      >
-        <LockKey size={14} weight="fill" aria-hidden="true" />
-      </span>
       <div className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden py-1 pl-0.5">
         <span className="sr-only">{participants.length} in voice:</span>
         {shown.map((p) => (
@@ -293,13 +292,15 @@ function CompactParticipant({
   const displayName = useDisplayName(userId, serverId);
   const avatarUrl = useUsersStore((s) => s.profiles[userId]?.avatarUrl);
   const isSharing = participant.isScreenShareEnabled;
+  const label = `${displayName}${isLocal ? ' (you)' : ''}${isSharing ? ', sharing screen' : ''}`;
 
   return (
     <ProfilePopoverCard userId={userId} serverId={serverId}>
       <button
         type="button"
         className="relative shrink-0 cursor-pointer"
-        title={`${displayName}${isLocal ? ' (you)' : ''}${isSharing ? ' — sharing screen' : ''}`}
+        title={label}
+        aria-label={label}
       >
         <div
           className={`rounded-full transition-shadow ${

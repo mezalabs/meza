@@ -244,7 +244,7 @@ function renderPaneContent(
         </div>
       );
     case 'voice':
-      return <VoicePanel channelId={content.channelId} />;
+      return <VoicePanel channelId={content.channelId} paneId={opts.paneId} />;
     case 'screenShare':
       return (
         <ScreenSharePane

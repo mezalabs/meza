@@ -2,6 +2,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const STORAGE_KEY = 'meza:layout_preferences';
 
+const auth = vi.hoisted(() => ({
+  state: { owner: null as string | null, isAuthenticated: false },
+  storePreference: vi.fn(),
+}));
+
+vi.mock('../auth.ts', () => ({
+  useAuthStore: { getState: () => auth.state },
+  repository: () => ({ storePreference: auth.storePreference }),
+}));
+
 function createLocalStorageStub() {
   const store = new Map<string, string>();
   return {
@@ -23,6 +33,8 @@ describe('layoutPreferences store', () => {
     storage = createLocalStorageStub();
     vi.stubGlobal('localStorage', storage);
     vi.resetModules();
+    auth.state = { owner: null, isAuthenticated: false };
+    auth.storePreference.mockReset().mockResolvedValue(undefined);
   });
 
   afterEach(() => {
@@ -67,5 +79,28 @@ describe('layoutPreferences store', () => {
       false,
     );
     expect(storage.getItem(STORAGE_KEY)).not.toBeNull();
+  });
+
+  it('saves the choice for the signed-in owner', async () => {
+    auth.state = { owner: 'owner-1', isAuthenticated: true };
+    const { useLayoutPreferencesStore } = await import(
+      '../layoutPreferences.ts'
+    );
+    useLayoutPreferencesStore.getState().setVoiceLobbyCollapsed(true);
+    expect(useLayoutPreferencesStore.getState().voiceLobbyCollapsed).toBe(true);
+    expect(auth.storePreference).toHaveBeenCalledWith(
+      'owner-1',
+      STORAGE_KEY,
+      '{"voiceLobbyCollapsed":true}',
+    );
+  });
+
+  it('changes only memory when signed out', async () => {
+    const { useLayoutPreferencesStore } = await import(
+      '../layoutPreferences.ts'
+    );
+    useLayoutPreferencesStore.getState().setVoiceLobbyCollapsed(true);
+    expect(useLayoutPreferencesStore.getState().voiceLobbyCollapsed).toBe(true);
+    expect(auth.storePreference).not.toHaveBeenCalled();
   });
 });
