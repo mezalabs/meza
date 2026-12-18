@@ -121,12 +121,16 @@ function VoiceEventHandler() {
   // Expose the room instance for imperative access (keybind-driven mute/deafen).
   useEffect(() => {
     setVoiceRoom(room);
-    return () => {
-      setVoiceRoom(null);
-      // Streams start silent again in the next call.
-      useStreamAudioStore.getState().reset();
-    };
+    return () => setVoiceRoom(null);
   }, [room]);
+
+  // Streams start silent again in the next call. A switch between channels
+  // keeps this handler and the Room, so key it by channel, not by room.
+  const channelId = useVoiceStore((s) => s.channelId);
+  useEffect(() => {
+    void channelId;
+    return () => useStreamAudioStore.getState().reset();
+  }, [channelId]);
 
   // Enable E2EE on the room — setupE2EE() in the Room constructor only
   // configures the infrastructure (worker, key provider), but the local

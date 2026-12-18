@@ -35,11 +35,12 @@ function pactl(args: string[]): Promise<string> {
 }
 
 /**
- * Raise the default monitor source to 100% if it is below. Never throws:
- * without pactl (or a PulseAudio-compatible server) there is nothing to do,
- * and the share goes ahead either way.
+ * On Linux, raise the default monitor source to 100% if it is below; a
+ * no-op elsewhere. Never throws: without pactl (or a PulseAudio-compatible
+ * server) there is nothing to do, and the share goes ahead either way.
  */
 export async function restoreMonitorVolume(): Promise<void> {
+  if (process.platform !== 'linux') return;
   try {
     const percents = parseVolumePercents(
       await pactl(['get-source-volume', MONITOR]),

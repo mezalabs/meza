@@ -174,6 +174,16 @@ function StreamAudioToggle({
     (s) => !identity || !s.listening[identity],
   );
 
+  // Closing the stream stops listening, so a later share from the same
+  // person starts silent again instead of playing with no Mute button.
+  useEffect(() => {
+    if (!participant) return;
+    return () => {
+      useStreamAudioStore.getState().setListening(participant.identity, false);
+      applyScreenShareAudioVolume(participant);
+    };
+  }, [participant]);
+
   if (!participant) return null;
 
   const toggle = () => {

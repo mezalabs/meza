@@ -447,9 +447,7 @@ app.whenReady().then(() => {
           clearTimeout(pendingSourceTimeout);
           pendingSourceTimeout = null;
         }
-        if (request.audioRequested && process.platform === 'linux') {
-          await restoreMonitorVolume();
-        }
+        if (request.audioRequested) await restoreMonitorVolume();
         callback({
           video: source,
           ...(request.audioRequested ? { audio: 'loopback' as const } : {}),
