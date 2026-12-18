@@ -2,6 +2,7 @@ import type { Attachment } from '@meza/core';
 import {
   acquireBlobURL,
   acquireCachedBlobURL,
+  CHAT_IMAGE_MAX_WIDTH,
   decryptFile,
   fetchEncryptedMedia,
   getMediaURL,
@@ -36,6 +37,7 @@ import {
 } from '../../utils/filePreview.ts';
 import { imageBoxStyle } from '../../utils/imageBox.ts';
 import { AttachmentMenu, InnerMenu } from './ContentMenus.tsx';
+import { mosaicLayout } from './mediaLayout.ts';
 import { ProgressiveImage } from './ProgressiveImage.tsx';
 
 function formatFileSize(bytes: bigint): string {
@@ -206,7 +208,7 @@ function ImageTile({
       ref={ref}
       type="button"
       onClick={() => index >= 0 && openViewer(gallery, index, channelId)}
-      className="cursor-pointer rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus relative overflow-hidden"
+      className={`cursor-pointer ${cover ? '' : 'rounded-[14px] '}focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus relative overflow-hidden`}
       aria-label={`View ${attachment.filename} in image viewer`}
       style={
         cover
@@ -272,7 +274,9 @@ function MessageImage(props: ImageProps) {
     >
       <div className="contents">
         {attachment.isSpoiler ? (
-          <SpoilerOverlay attachmentId={attachment.id}>{inner}</SpoilerOverlay>
+          <SpoilerOverlay attachmentId={attachment.id} inGrid={props.cover}>
+            {inner}
+          </SpoilerOverlay>
         ) : (
           inner
         )}
@@ -282,9 +286,11 @@ function MessageImage(props: ImageProps) {
 }
 
 /**
- * The cells of a message's image grid (2 or more images), each filled by
- * `cell`. Shared with the skeleton shown before the message decrypts, so the
- * two always line up: with 3 images the first is a tall cell on the left.
+ * The cells of a message's image mosaic (2 or more images), each filled by
+ * `cell`, iMessage style: cropped tiles on a fixed grid whose aspect ratio is
+ * known before anything loads, the last tile counting any images past the
+ * sixth as "+N" (the viewer still pages through them all). Shared with the
+ * skeleton shown before the message decrypts, so the two always line up.
  */
 export function ImageGridLayout<T extends { id: string }>({
   items,
@@ -293,20 +299,36 @@ export function ImageGridLayout<T extends { id: string }>({
   items: T[];
   cell: (item: T) => ReactNode;
 }) {
-  const tallFirst = items.length === 3;
+  const layout = mosaicLayout(items.length);
+  const last = layout.tiles.length - 1;
   return (
     <div
-      className={`grid grid-cols-2 ${tallFirst ? 'grid-rows-2 ' : ''}gap-1 w-full max-w-[400px] rounded-md overflow-hidden`}
+      className="grid gap-0.5 overflow-hidden rounded-[14px]"
+      style={{
+        width: CHAT_IMAGE_MAX_WIDTH,
+        maxWidth: '100%',
+        aspectRatio: String(layout.aspectRatio),
+        gridTemplateColumns: `repeat(${layout.columns}, minmax(0, 1fr))`,
+        gridTemplateRows: `repeat(${layout.rows}, minmax(0, 1fr))`,
+      }}
     >
-      {items.map((item, i) => {
-        const tall = tallFirst && i === 0;
+      {layout.tiles.map((t, i) => {
+        const item = items[t.index];
         return (
           <div
             key={item.id}
-            className={`relative ${tall ? 'row-span-2' : ''}`}
-            style={{ aspectRatio: tall ? '1/2' : '1/1' }}
+            className="relative overflow-hidden rounded-[5px]"
+            style={{
+              gridColumn: `${t.column} / span ${t.columnSpan}`,
+              gridRow: `${t.row} / span ${t.rowSpan}`,
+            }}
           >
             {cell(item)}
+            {i === last && layout.overflow > 0 && (
+              <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/50 text-2xl font-semibold text-white">
+                +{layout.overflow}
+              </div>
+            )}
           </div>
         );
       })}
@@ -356,7 +378,7 @@ function VideoAttachment({ attachment }: { attachment: Attachment }) {
     <video
       controls
       preload="metadata"
-      className="max-w-[400px] max-h-[300px] rounded-md"
+      className="max-w-[400px] max-h-[300px] rounded-[14px]"
     >
       <source src={src} type={attachment.contentType} />
       <track kind="captions" />
@@ -509,7 +531,7 @@ function EncryptedVideoAttachment({
         <video
           controls
           autoPlay
-          className="max-w-[400px] max-h-[300px] rounded-md"
+          className="max-w-[400px] max-h-[300px] rounded-[14px]"
           src={videoUrl}
         >
           <track kind="captions" />
@@ -526,7 +548,7 @@ function EncryptedVideoAttachment({
         type="button"
         onClick={handlePlay}
         disabled={loading}
-        className="relative block cursor-pointer rounded-md overflow-hidden focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+        className="relative block cursor-pointer rounded-[14px] overflow-hidden focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
         aria-label={`Play ${attachment.filename}`}
         style={imageBoxStyle(attachment.width, attachment.height)}
       >
@@ -714,9 +736,12 @@ function FileIcon() {
 
 function SpoilerOverlay({
   attachmentId,
+  inGrid,
   children,
 }: {
   attachmentId: string;
+  /** In a mosaic cell, which does its own rounding */
+  inGrid?: boolean;
   children: React.ReactNode;
 }) {
   const revealed = useContentWarningStore((s) =>
@@ -727,7 +752,9 @@ function SpoilerOverlay({
   if (revealed) return <>{children}</>;
 
   return (
-    <div className="relative h-full rounded-md overflow-hidden">
+    <div
+      className={`relative h-full overflow-hidden ${inGrid ? '' : 'rounded-[14px]'}`}
+    >
       <div
         className="blur-xl pointer-events-none select-none h-full"
         aria-hidden="true"
@@ -737,7 +764,7 @@ function SpoilerOverlay({
       <button
         type="button"
         onClick={() => reveal(attachmentId)}
-        className="absolute inset-0 flex items-center justify-center bg-black/40 rounded-md cursor-pointer"
+        className="absolute inset-0 flex items-center justify-center bg-black/40 cursor-pointer"
         aria-label="Reveal spoiler image"
       >
         <div className="flex items-center gap-2 rounded-full bg-black/60 px-4 py-2 text-sm text-white">

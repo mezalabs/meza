@@ -34,7 +34,11 @@ export interface MediaTaskOptions {
   signal?: AbortSignal;
 }
 
-function abortError(signal: AbortSignal): unknown {
+/**
+ * Why `signal` aborted. `signal.reason` is undefined before Safari 15.4, so
+ * an AbortError stands in.
+ */
+export function abortError(signal: AbortSignal): unknown {
   return signal.reason ?? new DOMException('Aborted', 'AbortError');
 }
 

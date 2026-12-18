@@ -294,21 +294,47 @@ export const ComposerEditor = forwardRef<
     const snapshotDoc = view.state.doc;
     try {
       await onSend(wireText as WireFormatText);
-      // Only clear if user hasn't typed new content during async send
-      if (view && !view.isDestroyed && view.state.doc.eq(snapshotDoc)) {
-        const emptyDoc = composerSchema.nodes.doc.create(
-          null,
-          composerSchema.nodes.paragraph.create(),
-        );
-        const tr = view.state.tr.replaceWith(
-          0,
-          view.state.doc.content.size,
-          emptyDoc.content,
-        );
-        view.dispatch(tr);
+      if (view.isDestroyed) {
+        // The channel was left mid-send, its text saved as a draft: drop
+        // the part that was sent, keeping anything typed after it.
+        const draft = draftMap.get(channelId);
+        if (draft?.startsWith(wireText)) {
+          const rest = draft.slice(wireText.length).replace(/^\s+/, '');
+          if (rest) draftMap.set(channelId, rest);
+          else draftMap.delete(channelId);
+        }
+      } else {
+        draftMap.delete(channelId);
+        // Remove what was sent. Text typed while a slow send (one with
+        // attachments) was in flight stays; if the sent text was edited
+        // meanwhile, leave everything rather than guess.
+        let rest: string | null = null;
+        if (view.state.doc.eq(snapshotDoc)) {
+          rest = '';
+        } else {
+          const now = serializeDoc(view.state.doc);
+          if (now.startsWith(wireText)) {
+            rest = now.slice(wireText.length).replace(/^\s+/, '');
+          }
+        }
+        if (rest !== null) {
+          const doc = rest
+            ? deserializeText(rest, composerSchema)
+            : composerSchema.nodes.doc.create(
+                null,
+                composerSchema.nodes.paragraph.create(),
+              );
+          view.dispatch(
+            view.state.tr.replaceWith(
+              0,
+              view.state.doc.content.size,
+              doc.content,
+            ),
+          );
+        }
       }
-      // Clear draft
-      draftMap.delete(channelId);
+    } catch {
+      // The send failed or was cancelled: keep the text for another try.
     } finally {
       sendingRef.current = false;
     }
