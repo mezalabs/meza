@@ -461,7 +461,7 @@ export const ComposerEditor = forwardRef<
       clipboardTextSerializer: clipboardText,
       attributes: {
         class:
-          'flex-1 resize-none rounded-none border-none bg-transparent text-text leading-[22px] focus:outline-none overflow-y-auto px-3 py-[18px]',
+          'flex-1 resize-none rounded-none border-none bg-transparent text-text leading-[22px] focus:outline-none overflow-y-auto px-3 py-2.5 max-md:py-3.5',
         autocapitalize: 'sentences',
         autocorrect: 'on',
         spellcheck: 'true',

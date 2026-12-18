@@ -45,6 +45,7 @@ import {
   planAttachments,
   skippedNotices,
 } from '../../utils/fileDrop.ts';
+import { BAR_BUTTON, BAR_ICON_SIZE } from '../shared/barButton.ts';
 import { stripMarkdown } from '../shared/stripMarkdown.ts';
 import { ChannelAutocomplete } from './ChannelAutocomplete.tsx';
 import type { AutocompleteState } from './composer/ComposerEditor.tsx';
@@ -858,20 +859,24 @@ export function MessageComposer({
           onChange={handleFileChange}
         />
 
-        <div className="flex items-center min-h-[58px] rounded-lg border border-border/50 bg-bg-surface transition-colors">
+        <div className="flex items-center min-h-bar max-md:min-h-bar-touch rounded-lg border border-border/50 bg-bg-surface px-1.5 transition-colors">
           {/* Attachment button */}
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
             disabled={!canAttachMore}
-            className="flex-shrink-0 ml-5 text-text-muted hover:text-text transition-colors disabled:opacity-50"
+            className={`${BAR_BUTTON} text-text-muted hover:text-text disabled:opacity-50`}
             title={
               mayAttach
                 ? 'Attach files'
                 : 'You can’t attach files in this channel'
             }
           >
-            <PaperclipIcon weight="regular" size={22} aria-hidden="true" />
+            <PaperclipIcon
+              weight="regular"
+              size={BAR_ICON_SIZE}
+              aria-hidden="true"
+            />
           </button>
 
           {/* ProseMirror composer editor */}
@@ -879,12 +884,14 @@ export function MessageComposer({
           {/* biome-ignore lint/a11y/useKeyWithClickEvents: editor inside handles keyboard */}
           <div
             className="flex-1 overflow-y-auto"
-            style={{ maxHeight: isMobile ? '80px' : '150px' }}
+            // Two lines of text on mobile, ~5 on desktop, plus the editor's
+            // vertical padding (28px mobile, 20px desktop).
+            style={{ maxHeight: isMobile ? '72px' : '134px' }}
             onClick={mobileEmojiOpen ? onMobileEmojiClose : undefined}
           >
             <Suspense
               fallback={
-                <div className="px-3 py-4 text-text-subtle">
+                <div className="px-3 py-2.5 max-md:py-3.5 text-text-subtle">
                   {placeholderText}
                 </div>
               }
@@ -940,10 +947,10 @@ export function MessageComposer({
               onPointerDown={(e) => e.preventDefault()}
               onClick={() => editorRef.current?.send()}
               disabled={sending || disabled}
-              className="flex-shrink-0 mr-5 text-accent disabled:text-text-subtle transition-colors"
+              className={`${BAR_BUTTON} text-accent disabled:text-text-subtle`}
               aria-label="Send message"
             >
-              <PaperPlaneRightIcon size={22} aria-hidden="true" />
+              <PaperPlaneRightIcon size={BAR_ICON_SIZE} aria-hidden="true" />
             </button>
           )}
         </div>
