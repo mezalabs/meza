@@ -834,17 +834,24 @@ function ScreenShareGrid({ channelId }: { channelId: string }) {
   const setHideOwn = useLayoutPreferencesStore((s) => s.setHideOwnScreenShare);
   const hiddenRemote = useVoiceStore((s) => s.hiddenScreenShares);
   const setRemoteHidden = useVoiceStore((s) => s.setScreenShareHidden);
+  const [focusSid, setFocusSid] = useState<string | null>(null);
 
   const tracks = allTracks.filter(
     (t): t is TrackReference => t.publication !== undefined,
   );
   if (tracks.length === 0) return null;
 
-  // Your own share is a standing preference; anyone else's lasts the call.
-  const isHidden = ({ participant: p }: TrackReference) =>
-    p.isLocal ? hideOwn : hiddenRemote.includes(p.identity);
-  const setHidden = ({ participant: p }: TrackReference, hide: boolean) =>
-    p.isLocal ? setHideOwn(hide) : setRemoteHidden(p.identity, hide);
+  // Your own share is a standing preference; anyone else's lasts for that
+  // share (by track SID), so a restarted share starts visible.
+  const isHidden = ({ participant: p, publication }: TrackReference) =>
+    p.isLocal ? hideOwn : hiddenRemote.includes(publication.trackSid);
+  const setHidden = (t: TrackReference, hide: boolean) => {
+    // Hiding swaps the thumbnail for a chip (and Show swaps back), so move
+    // focus to the control that replaces the one just pressed.
+    setFocusSid(t.publication.trackSid);
+    if (t.participant.isLocal) setHideOwn(hide);
+    else setRemoteHidden(t.publication.trackSid, hide);
+  };
   const visible = tracks.filter((t) => !isHidden(t));
   const hidden = tracks.filter(isHidden);
 
@@ -893,6 +900,7 @@ function ScreenShareGrid({ channelId }: { channelId: string }) {
             <ScreenShareThumbnail
               key={trackRef.participant.identity}
               trackRef={trackRef}
+              focusHide={focusSid === trackRef.publication.trackSid}
               onPopOut={() => handlePopOut(trackRef)}
               onHide={() => setHidden(trackRef, true)}
             />
@@ -905,6 +913,7 @@ function ScreenShareGrid({ channelId }: { channelId: string }) {
             <HiddenScreenShareChip
               key={trackRef.participant.identity}
               trackRef={trackRef}
+              focusShow={focusSid === trackRef.publication.trackSid}
               onShow={() => setHidden(trackRef, false)}
             />
           ))}
@@ -916,14 +925,20 @@ function ScreenShareGrid({ channelId }: { channelId: string }) {
 
 function ScreenShareThumbnail({
   trackRef,
+  focusHide,
   onPopOut,
   onHide,
 }: {
   trackRef: TrackReference;
+  focusHide: boolean;
   onPopOut: () => void;
   onHide: () => void;
 }) {
   const { identity, isLocal } = trackRef.participant;
+  const hideRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (focusHide) hideRef.current?.focus();
+  }, [focusHide]);
   const displayName = useDisplayName(identity);
   const hideLabel = isLocal
     ? 'Hide your stream from your view'
@@ -953,6 +968,7 @@ function ScreenShareThumbnail({
         </span>
       </div>
       <button
+        ref={hideRef}
         type="button"
         onClick={onHide}
         className="absolute top-1 right-1 rounded bg-black/70 p-1 text-white transition-opacity hover:bg-black/90 pointer-fine:opacity-0 pointer-fine:group-hover:opacity-100 pointer-fine:focus-visible:opacity-100"
@@ -967,12 +983,18 @@ function ScreenShareThumbnail({
 
 function HiddenScreenShareChip({
   trackRef,
+  focusShow,
   onShow,
 }: {
   trackRef: TrackReference;
+  focusShow: boolean;
   onShow: () => void;
 }) {
   const { identity, isLocal } = trackRef.participant;
+  const showRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (focusShow) showRef.current?.focus();
+  }, [focusShow]);
   const displayName = useDisplayName(identity);
   const label = isLocal ? 'Your stream' : `${displayName}'s stream`;
 
@@ -982,6 +1004,7 @@ function HiddenScreenShareChip({
       <span className="truncate">{label} is hidden</span>
       <span aria-hidden="true">·</span>
       <button
+        ref={showRef}
         type="button"
         onClick={onShow}
         className="shrink-0 font-medium text-accent hover:underline"

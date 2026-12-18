@@ -80,26 +80,26 @@ describe('voice store', () => {
     expect(useVoiceStore.getState().error).toBeNull();
   });
 
-  it('hides and shows a screen share by identity, without duplicates', () => {
+  it('hides and shows a screen share by track SID, without duplicates', () => {
     const { setScreenShareHidden } = useVoiceStore.getState();
-    setScreenShareHidden('alice', true);
-    setScreenShareHidden('alice', true);
-    setScreenShareHidden('bob', true);
+    setScreenShareHidden('TR_alice', true);
+    setScreenShareHidden('TR_alice', true);
+    setScreenShareHidden('TR_bob', true);
     expect(useVoiceStore.getState().hiddenScreenShares).toEqual([
-      'alice',
-      'bob',
+      'TR_alice',
+      'TR_bob',
     ]);
-    setScreenShareHidden('alice', false);
-    setScreenShareHidden('carol', false);
-    expect(useVoiceStore.getState().hiddenScreenShares).toEqual(['bob']);
+    setScreenShareHidden('TR_alice', false);
+    setScreenShareHidden('TR_carol', false);
+    expect(useVoiceStore.getState().hiddenScreenShares).toEqual(['TR_bob']);
   });
 
   it('forgets hidden screen shares when a call ends or a new one starts', () => {
-    useVoiceStore.getState().setScreenShareHidden('alice', true);
+    useVoiceStore.getState().setScreenShareHidden('TR_alice', true);
     useVoiceStore.getState().disconnect();
     expect(useVoiceStore.getState().hiddenScreenShares).toEqual([]);
 
-    useVoiceStore.getState().setScreenShareHidden('alice', true);
+    useVoiceStore.getState().setScreenShareHidden('TR_alice', true);
     useVoiceStore.getState().setConnecting('ch2', 'Other');
     expect(useVoiceStore.getState().hiddenScreenShares).toEqual([]);
   });

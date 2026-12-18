@@ -19,7 +19,10 @@ export interface VoiceState {
   isDeafened: boolean;
   /** Mute state before deafening, so undeafen can restore it. */
   preDeafenMuteState: boolean;
-  /** Other participants' screen shares hidden for the current call. */
+  /**
+   * Track SIDs of other participants' screen shares hidden for the current
+   * call. A new share gets a new SID, so it starts visible.
+   */
   hiddenScreenShares: string[];
 }
 
@@ -31,7 +34,7 @@ export interface VoiceActions {
   setError: (error: string | null) => void;
   setDeafened: (deafened: boolean) => void;
   setPreDeafenMuteState: (muted: boolean) => void;
-  setScreenShareHidden: (identity: string, hidden: boolean) => void;
+  setScreenShareHidden: (trackSid: string, hidden: boolean) => void;
 }
 
 const initialState: VoiceState = {
@@ -98,10 +101,10 @@ export const useVoiceStore = create<VoiceState & VoiceActions>()(
       });
     },
 
-    setScreenShareHidden: (identity, hidden) => {
+    setScreenShareHidden: (trackSid, hidden) => {
       set((state) => {
-        const rest = state.hiddenScreenShares.filter((id) => id !== identity);
-        state.hiddenScreenShares = hidden ? [...rest, identity] : rest;
+        const rest = state.hiddenScreenShares.filter((sid) => sid !== trackSid);
+        state.hiddenScreenShares = hidden ? [...rest, trackSid] : rest;
       });
     },
   })),
