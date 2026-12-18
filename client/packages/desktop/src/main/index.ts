@@ -102,7 +102,7 @@ function createWindow(): BrowserWindow {
           trafficLightPosition: { x: 12, y: 10 },
         }
       : {}),
-    backgroundColor: '#101012',
+    backgroundColor: '#121212',
     show: false,
     webPreferences: {
       preload: path.join(import.meta.dirname, '../preload/index.js'),
