@@ -148,6 +148,7 @@ jobs:
 
       - if: steps.lookup.outputs.build == 'true'
         uses: actions/upload-artifact@v4
+        timeout-minutes: 10
         with:
           name: prebuild-mobile-${{ steps.key.outputs.key }}
           path: prebuild-key.txt
@@ -156,6 +157,7 @@ jobs:
       - name: Download the prebuild
         if: steps.lookup.outputs.run && env.PROMOTE == 'true'
         uses: actions/download-artifact@v4
+        timeout-minutes: 10
         with:
           run-id: ${{ steps.lookup.outputs.run }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
@@ -282,6 +284,7 @@ jobs:
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
+        timeout-minutes: 10
         with:
           name: android-release
           path: |
@@ -438,6 +441,7 @@ jobs:
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
+        timeout-minutes: 10
         with:
           name: ios-release
           path: ${{ runner.temp }}/export/*.ipa
@@ -467,6 +471,7 @@ jobs:
 
       - name: Download all artifacts
         uses: actions/download-artifact@v4
+        timeout-minutes: 10
         with:
           path: artifacts
           merge-multiple: true
@@ -510,6 +515,7 @@ jobs:
     steps:
       - name: Download Android artifacts
         uses: actions/download-artifact@v4
+        timeout-minutes: 10
         with:
           name: android-release
           path: artifacts
@@ -542,6 +548,7 @@ jobs:
     steps:
       - name: Download iOS artifacts
         uses: actions/download-artifact@v4
+        timeout-minutes: 10
         with:
           name: ios-release
           path: artifacts
