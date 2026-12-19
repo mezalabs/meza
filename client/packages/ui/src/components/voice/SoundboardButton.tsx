@@ -1,6 +1,8 @@
 import {
+  hasPermission,
   listServerSounds,
   listUserSounds,
+  Permissions,
   useAuthStore,
   useSoundStore,
   useVoiceStore,
@@ -8,6 +10,7 @@ import {
 import { MegaphoneSimpleIcon } from '@phosphor-icons/react';
 import * as Popover from '@radix-ui/react-popover';
 import { useEffect, useState } from 'react';
+import { useViewerStanding } from '../../hooks/useViewerStanding.ts';
 import { openServerSettingsPane } from '../../stores/tiling.ts';
 import {
   type PlayableSound,
@@ -81,6 +84,11 @@ function SoundGrid({
   const server = useSoundStore((s) =>
     serverId ? (s.byServer[serverId] ?? EMPTY) : EMPTY,
   );
+  const standing = useViewerStanding(serverId ?? '');
+  // Server sounds are added in its settings, by those who manage them.
+  const canManage =
+    !!standing &&
+    hasPermission(standing.permissions, Permissions.MANAGE_SOUNDBOARD);
   const playing = useSoundboardPlayback((s) => s.playing);
   const cooldownUntil = useSoundboardPlayback((s) => s.cooldownUntil);
   const coolingDown = useCoolingDown(cooldownUntil);
@@ -96,7 +104,7 @@ function SoundGrid({
     return (
       <div className="flex flex-col items-center gap-2 px-2 py-4 text-center text-sm text-text-muted">
         <p>No sounds yet.</p>
-        {serverId && (
+        {serverId && canManage && (
           <button
             type="button"
             className="text-accent hover:underline"
@@ -158,7 +166,8 @@ function useCoolingDown(until: number): boolean {
   useEffect(() => {
     const left = until - Date.now();
     if (left <= 0) return;
-    const timer = setTimeout(() => setNow(Date.now()), left);
+    // A millisecond late, so a timer that fires early still ends it.
+    const timer = setTimeout(() => setNow(Date.now()), left + 1);
     return () => clearTimeout(timer);
   }, [until]);
   return now < until;

@@ -33,6 +33,24 @@ function audioContext(): AudioContext {
   return ctx;
 }
 
+/**
+ * Play the user's own sound to them too, when they ask to hear it: at their
+ * soundboard volume, on their chosen output, and not while deafened.
+ */
+function hearLocally(audio: AudioContext, source: AudioNode) {
+  const settings = useAudioSettingsStore.getState();
+  if (!settings.hearOwnSoundboard || useVoiceStore.getState().isDeafened)
+    return;
+  const sink = (audio as { setSinkId?: (id: string) => Promise<void> })
+    .setSinkId;
+  if (settings.outputDeviceId && sink) {
+    sink.call(audio, settings.outputDeviceId).catch(() => {});
+  }
+  const gain = audio.createGain();
+  gain.gain.value = settings.soundboardVolume;
+  source.connect(gain).connect(audio.destination);
+}
+
 /** Decoded sounds by audio URL; a failed load is dropped so it can retry. */
 const buffers = new Map<string, Promise<AudioBuffer>>();
 
@@ -135,9 +153,7 @@ export async function playSoundboardSound(
     const source = audio.createBufferSource();
     source.buffer = buffer;
     source.connect(track.output);
-    if (useAudioSettingsStore.getState().hearOwnSoundboard) {
-      source.connect(audio.destination);
-    }
+    hearLocally(audio, source);
     for (const oldest of track.sources) {
       if (track.sources.size < MAX_OVERLAPPING_SOUNDS) break;
       oldest.stop(); // Its onended still clears its playing state.
