@@ -168,16 +168,9 @@ if [ "$RUN_POLICY_TESTS" = "1" ]; then
   run_check "policy-test" "$ROOT" node --test scripts/policy/policy.test.mjs &
 fi
 
-# Cached test results are reused unless a test points at a live database:
-# Go's test cache keys on the env var, not on the database's state.
-GO_TEST_ARGS=(-race -timeout=5m)
-if [ -n "${MEZA_TEST_POSTGRES_URL:-}${MEZA_TEST_SCYLLA_HOSTS:-}" ]; then
-  GO_TEST_ARGS+=(-count=1)
-fi
-
 if [ "$RUN_SERVER" = "1" ]; then
   run_check "server-vet"   "$ROOT/server" go vet ./... &
-  run_check "server-test"  "$ROOT/server" go test "${GO_TEST_ARGS[@]}" ./... &
+  run_check "server-test"  "$ROOT/server" go test -race -count=1 -timeout=5m ./... &
   run_check "server-build" "$ROOT/server" go build ./... &
   # govulncheck is advisory in CI (a warning and a PR comment), so it doesn't
   # block a push either. Run it by hand: go -C tools tool govulncheck -C ../server ./...
@@ -214,7 +207,7 @@ fi
 printf "${BOLD}Server${RESET}\n"
 if [ "$RUN_SERVER" = "1" ]; then
   report "server-vet"   "go vet ./..."
-  report "server-test"  "go test ${GO_TEST_ARGS[*]} ./..."
+  report "server-test"  "go test -race -count=1 -timeout=5m ./..."
   report "server-build" "go build ./..."
 else
   skip "skipped: no changes under server/, proto/ or tools/"
