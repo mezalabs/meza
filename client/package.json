@@ -9,11 +9,11 @@
     "build": "pnpm -r build",
     "test": "vitest run",
     "lint": "biome check --error-on-warnings .",
-    "check": "tsc --noEmit",
-    "check:e2e": "tsc -p e2e --noEmit",
-    "check:desktop": "tsc -p packages/desktop/tsconfig.main.json --noEmit && tsc -p packages/desktop/tsconfig.preload.json --noEmit",
+    "check": "tsc --noEmit --incremental --tsBuildInfoFile node_modules/.cache/tsc/root.tsbuildinfo",
+    "check:e2e": "tsc -p e2e --noEmit --incremental --tsBuildInfoFile node_modules/.cache/tsc/e2e.tsbuildinfo",
+    "check:desktop": "tsc -p packages/desktop/tsconfig.main.json --noEmit --incremental --tsBuildInfoFile node_modules/.cache/tsc/desktop-main.tsbuildinfo && tsc -p packages/desktop/tsconfig.preload.json --noEmit --incremental --tsBuildInfoFile node_modules/.cache/tsc/desktop-preload.tsbuildinfo",
     "check:landing": "pnpm --filter @meza/landing check",
-    "check:seed": "pnpm --dir ../scripts/seed exec tsc --noEmit",
+    "check:seed": "pnpm --dir ../scripts/seed exec tsc --noEmit --incremental --tsBuildInfoFile node_modules/.cache/tsc/seed.tsbuildinfo",
     "check:all": "pnpm check && pnpm check:e2e && pnpm check:desktop && pnpm check:landing && pnpm check:seed"
   },
   "devDependencies": {

@@ -30,6 +30,14 @@ export function createContext(root, { ref = null } = {}) {
       throw new Error(`--ref ${ref}: not a commit`);
     }
   }
+  let files = null;
+  let fileSet = null;
+  const listFiles = () => {
+    files ??= git(sha ? ['ls-tree', '-r', '-z', '--name-only', sha] : ['ls-files', '-z'], { encoding: 'utf8' })
+      .split('\0')
+      .filter(Boolean);
+    return files;
+  };
   const inRef = (rel) => {
     try {
       git(['cat-file', '-e', `${sha}:${rel}`]);
@@ -38,23 +46,45 @@ export function createContext(root, { ref = null } = {}) {
       return false;
     }
   };
-
-  let files = null;
+  const read = (rel) => {
+    if (!sha) {
+      const p = join(root, rel);
+      return existsSync(p) ? readFileSync(p, 'utf8') : null;
+    }
+    // One ls-tree answers "is it in the commit" for every path.
+    fileSet ??= new Set(listFiles());
+    return fileSet.has(rel) ? git(['cat-file', 'blob', `${sha}:${rel}`], { encoding: 'utf8' }) : null;
+  };
   return {
     root,
     ref: sha,
     source: sha ? sha.slice(0, 10) : 'working tree',
-    read(rel) {
-      if (sha) return inRef(rel) ? git(['show', `${sha}:${rel}`], { encoding: 'utf8' }) : null;
-      const p = join(root, rel);
-      return existsSync(p) ? readFileSync(p, 'utf8') : null;
+    read,
+    /**
+     * read() for many paths at once. From a commit, one `git cat-file --batch`
+     * serves them all: a process per file made a check over every client test
+     * file take seconds.
+     */
+    readMany(rels) {
+      if (!sha) return rels.map(read);
+      fileSet ??= new Set(listFiles());
+      const wanted = rels.filter((rel) => fileSet.has(rel));
+      const out = new Map();
+      if (wanted.length) {
+        const buf = git(['cat-file', '--batch'], {
+          stdio: ['pipe', 'pipe', 'pipe'],
+          input: wanted.map((rel) => `${sha}:${rel}\n`).join('') });
+        let at = 0;
+        for (const rel of wanted) {
+          const eol = buf.indexOf(10, at);
+          const size = Number(buf.toString('utf8', at, eol).split(' ')[2]);
+          out.set(rel, buf.toString('utf8', eol + 1, eol + 1 + size));
+          at = eol + 1 + size + 1;
+        }
+      }
+      return rels.map((rel) => out.get(rel) ?? null);
     },
-    listFiles() {
-      files ??= git(sha ? ['ls-tree', '-r', '-z', '--name-only', sha] : ['ls-files', '-z'], { encoding: 'utf8' })
-        .split('\0')
-        .filter(Boolean);
-      return files;
-    },
+    listFiles,
     /** Write `paths` (files or directories) from the source into `dest`. */
     exportTree(paths, dest) {
       if (sha) {

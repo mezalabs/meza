@@ -61,9 +61,30 @@ remote's default branch):
   cause you can't fix from the repo, such as no Go toolchain; CI runs the
   checks with `--strict`, where that fails too.
 
+Two things keep a typical push to a few seconds, and a re-push of something
+already checked under one:
+
+- **A result cache.** A check that passes is recorded under a hash of its
+  inputs: the git trees it reads, the hook and the toolchain (Node, or Go
+  with the cgo settings and libvips). A later push with the same inputs, from
+  any worktree, reports it as `(cached)` instead of running it. The checks
+  run on the working tree, so a check whose paths have uncommitted or
+  untracked changes always runs. Only passes are recorded, in
+  `.git/meza-prepush-cache/` of the main checkout.
+- **Affected-only runs.** A check that isn't cached runs on what changed
+  since the merge base: `go vet`, `go test` and `go build` on the packages
+  that are or import a changed package, and Vitest on the tests that import a
+  changed file (`vitest related`). A change that can reach everything (a
+  lockfile, a config, `go.mod`, a deleted file, a file outside a package)
+  runs the full check. The `check:all` type checks run side by side and
+  incrementally (`tsc --incremental`, build info in
+  `node_modules/.cache/tsc/`), and `astro check` only when the landing
+  package or the dependencies change.
+
 A change to the hook itself, or `MEZA_PREPUSH_ALL=1 git push`, runs every
-check. CI always runs everything. Expect a full run to take a few minutes.
-Don't bypass the hook with `--no-verify`.
+check in full; a cached pass still counts, since it is a pass of the same
+inputs. `MEZA_PREPUSH_NO_CACHE=1 git push` ignores the cache. CI always runs
+everything. Don't bypass the hook with `--no-verify`.
 
 The hook doesn't run `govulncheck`: in CI it is advisory (a warning and a PR
 comment, never a failing check). When you change server dependencies, run it
