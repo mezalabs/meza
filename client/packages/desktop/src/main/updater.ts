@@ -221,7 +221,7 @@ export function initAutoUpdater(win: BrowserWindow): void {
     // Without this, the new process sees the lock held by the dying old process
     // and immediately quits itself.
     app.releaseSingleInstanceLock();
-    // Install silently, then reopen the app. Only Windows reads these.
+    // Install silently, then reopen the app. macOS ignores these arguments.
     autoUpdater.quitAndInstall(true, true);
   });
 
