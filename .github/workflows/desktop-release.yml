@@ -1,14 +1,46 @@
 name: Desktop Release
 
+# Releases promote a build made ahead of time instead of building.
+#
+# - Every push to main that can change the desktop build prebuilds the next
+#   patch version: it makes Release Bump's version edits, hashes the result
+#   into a content key (scripts/release/content-key.sh) and builds, signs and
+#   notarizes it, unless a trusted run already built that key.
+# - Release Bump dispatches a prebuild of its release branch too, which
+#   covers minor and major bumps.
+# - On a desktop-v* tag, plan hashes the tagged tree. If a trusted run built
+#   that key (scripts/release/find-prebuild.sh), it waits for that run if
+#   needed and creates the draft release from its artifacts. Otherwise the
+#   tag run builds as before.
+# - A branch dispatch is a dry run: it prebuilds that branch, or with
+#   promote_dry_run, checks what a tag at this tree would promote, without
+#   creating a release.
 on:
   push:
     tags: ['desktop-v*']
+    # Path filters don't apply to tag pushes.
+    branches: [main]
+    paths:
+      - 'client/**'
+      - '!client/packages/mobile/**'
+      - '.github/workflows/desktop-release.yml'
+      - 'scripts/release/**'
   workflow_dispatch:
     inputs:
       tag:
         description: 'Tag to build (e.g. desktop-v0.1.0). Defaults to latest desktop-v* tag.'
         required: false
+      next_patch:
+        description: 'Prebuild the next patch version, as a push to main does'
+        type: boolean
+        default: false
+      promote_dry_run:
+        description: 'Look up and download the prebuild for this tree as a tag would, without releasing'
+        type: boolean
+        default: false
 
+# A running prebuild on main is never cancelled: it may be the one a release
+# is about to promote. A newer push replaces one still waiting.
 concurrency:
   group: desktop-release-${{ github.ref }}
   cancel-in-progress: false
@@ -17,8 +49,115 @@ permissions:
   contents: read
 
 jobs:
+  plan:
+    name: Plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: write
+      actions: read
+    outputs:
+      key: ${{ steps.key.outputs.key }}
+      version: ${{ steps.key.outputs.version }}
+      bump: ${{ steps.key.outputs.bump }}
+      build: ${{ steps.lookup.outputs.build }}
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      IS_TAG: ${{ startsWith(github.ref, 'refs/tags/desktop-v') }}
+      PROMOTE: ${{ startsWith(github.ref, 'refs/tags/desktop-v') || inputs.promote_dry_run == true }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Compute the content key
+        id: key
+        env:
+          NEXT_PATCH: ${{ !startsWith(github.ref, 'refs/tags/') && (github.ref == 'refs/heads/main' || inputs.next_patch == true) }}
+        run: |
+          if [ "$IS_TAG" = true ]; then
+            version=$(node -p "require('./client/packages/desktop/package.json').version")
+            if [ "${GITHUB_REF_NAME#desktop-v}" != "$version" ]; then
+              echo "::error::Tag $GITHUB_REF_NAME does not match package.json version $version"
+              exit 1
+            fi
+          fi
+          if [ "$NEXT_PATCH" = true ]; then
+            bump=$(node scripts/release/bump-versions.mjs --next-patch desktop)
+            node scripts/release/bump-versions.mjs --desktop "$bump"
+          fi
+          key=$(scripts/release/content-key.sh desktop)
+          version=$(node -p "require('./client/packages/desktop/package.json').version")
+          echo "Desktop $version, content key $key"
+          { echo "key=$key"; echo "version=$version"; echo "bump=${bump:-}"; } >> "$GITHUB_OUTPUT"
+
+      # A release waits for a run that is still building its key: that run
+      # started earlier, so it finishes sooner than a fresh build would.
+      - name: Look for a prebuild
+        id: lookup
+        env:
+          KEY: ${{ steps.key.outputs.key }}
+        run: |
+          deadline=$((SECONDS + 35 * 60))
+          while :; do
+            read -r state run < <(scripts/release/find-prebuild.sh desktop "$KEY")
+            echo "$state ${run:-}"
+            [ "$state" = pending ] && [ "$PROMOTE" = true ] && [ $SECONDS -lt $deadline ] || break
+            sleep 15
+          done
+          if [ "$state" = hit ]; then
+            echo "run=$run" >> "$GITHUB_OUTPUT"
+            echo "Promoting run $run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run" >> "$GITHUB_STEP_SUMMARY"
+            echo "build=false" >> "$GITHUB_OUTPUT"
+          elif [ "$state" = pending ] && [ "$PROMOTE" != true ]; then
+            echo "Run $run is already building this key" >> "$GITHUB_STEP_SUMMARY"
+            echo "build=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      # Marks this run as the builder of its key, so a release that needs the
+      # key finds this run while it is still building.
+      - name: Claim the key
+        if: steps.lookup.outputs.build == 'true'
+        env:
+          KEY: ${{ steps.key.outputs.key }}
+        run: echo "$KEY $GITHUB_SHA" > prebuild-key.txt
+
+      - if: steps.lookup.outputs.build == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: prebuild-desktop-${{ steps.key.outputs.key }}
+          path: prebuild-key.txt
+          retention-days: 30
+
+      - name: Download the prebuild
+        if: steps.lookup.outputs.run && env.PROMOTE == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          run-id: ${{ steps.lookup.outputs.run }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: artifacts
+          pattern: desktop-*
+          merge-multiple: true
+
+      - name: Collect release files
+        if: steps.lookup.outputs.run && env.PROMOTE == 'true'
+        run: scripts/release/desktop-files.sh artifacts release-files "${{ steps.key.outputs.version }}"
+
+      - name: Create GitHub release
+        if: steps.lookup.outputs.run && env.IS_TAG == 'true'
+        env:
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ steps.key.outputs.version }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" release-files/* \
+            --title "Desktop v${VERSION}" \
+            --draft \
+            --generate-notes
+
   validate:
     name: Validate
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -38,24 +177,17 @@ jobs:
         working-directory: client
         run: pnpm install --frozen-lockfile
 
-      - name: Check tag matches package.json
-        if: startsWith(github.ref, 'refs/tags/')
-        run: |
-          TAG_VERSION="${GITHUB_REF_NAME#desktop-v}"
-          PKG_VERSION=$(node -p "require('./client/packages/desktop/package.json').version")
-          if [ "$TAG_VERSION" != "$PKG_VERSION" ]; then
-            echo "::error::Tag version ($TAG_VERSION) does not match package.json version ($PKG_VERSION)"
-            exit 1
-          fi
-
       - name: Type check
         working-directory: client
         run: pnpm check
 
   # Builds start alongside validate rather than after it; release needs both,
-  # so a failed validate still stops the release.
+  # so a failed validate still stops the release, and a prebuild run whose
+  # validate failed is not a trusted source.
   build:
     name: Build (${{ matrix.platform }}${{ matrix.arch && format(' {0}', matrix.arch) || '' }})
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     env:
@@ -85,6 +217,18 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+
+      # Build the tree plan hashed: apply the prebuild's version edits, then
+      # check the key, so the artifacts are exactly what the key names.
+      - name: Apply the planned version
+        shell: bash
+        env:
+          BUMP: ${{ needs.plan.outputs.bump }}
+          KEY: ${{ needs.plan.outputs.key }}
+        run: |
+          if [ -n "$BUMP" ]; then node scripts/release/bump-versions.mjs --desktop "$BUMP"; fi
+          key=$(scripts/release/content-key.sh desktop)
+          [ "$key" = "$KEY" ] || { echo "::error::Content key $key, plan computed $KEY"; exit 1; }
 
       # The app icon is an Icon Composer asset (build/meza.icon), which
       # electron-builder compiles with the selected Xcode's actool.
@@ -373,7 +517,7 @@ jobs:
 
   release:
     name: Create Release
-    needs: [validate, build, mac-feed]
+    needs: [plan, validate, build, mac-feed]
     # A dispatch from a branch is a build-only dry run (e.g. to test macOS
     # signing); only a desktop-v* tag ref creates a release.
     if: startsWith(github.ref, 'refs/tags/desktop-v')
@@ -382,6 +526,10 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/release
+
       - name: Download all artifacts
         uses: actions/download-artifact@v4
         with:
@@ -389,29 +537,16 @@ jobs:
           pattern: desktop-*
           merge-multiple: true
 
+      - name: Collect release files
+        run: scripts/release/desktop-files.sh artifacts release-files "${{ needs.plan.outputs.version }}"
+
       - name: Create GitHub release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.plan.outputs.version }}
         run: |
-          TAG="${GITHUB_REF_NAME}"
-          VERSION="${TAG#desktop-v}"
-
-          # Collect release files (exclude debug/internal artifacts)
-          mkdir -p release-files
-          find artifacts -type f \( \
-            -name "*.dmg" -o -name "*.zip" -o -name "*.exe" \
-            -o -name "*.AppImage" -o -name "*.deb" \
-          \) ! -name "elevate.exe" ! -name "Meza.exe" -exec cp {} release-files/ \;
-          # Include auto-update manifests only
-          find artifacts -type f \( \
-            -name "latest*.yml" -o -name "latest*.yaml" \
-          \) -exec cp {} release-files/ \;
-
-          echo "Creating draft release for $TAG"
-          ls -lh release-files/
-
-          gh release create "$TAG" release-files/* \
+          gh release create "$GITHUB_REF_NAME" release-files/* \
             --title "Desktop v${VERSION}" \
             --draft \
             --generate-notes
