@@ -1,17 +1,14 @@
 import {
-  createSound,
   deleteSound,
   getMediaURL,
   listServerSounds,
   listUserSounds,
-  UploadPurpose,
   updateSound,
-  uploadFile,
   useAuthStore,
   useSoundStore,
 } from '@meza/core';
-import { useEffect, useRef, useState } from 'react';
-import { openFileDialog } from '../../utils/uiTiming.ts';
+import { useEffect, useState } from 'react';
+import { SoundEditorDialog } from '../soundboard/SoundEditorDialog.tsx';
 import { buttonStyles, SettingsPage } from './SettingsPrimitives.tsx';
 import { settingsErrorMessage } from './settingsErrors.ts';
 
@@ -29,15 +26,13 @@ export function SoundsSection({ serverId }: SoundsSectionProps) {
   const sounds = useSoundStore((s) =>
     serverId ? (s.byServer[serverId] ?? EMPTY_SOUNDS) : s.personal,
   );
-  const [isUploading, setIsUploading] = useState(false);
-  const [uploadError, setUploadError] = useState('');
+  const [adding, setAdding] = useState(false);
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editName, setEditName] = useState('');
   const [editError, setEditError] = useState('');
-  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const maxSounds = serverId ? MAX_SERVER_SOUNDS : MAX_PERSONAL_SOUNDS;
   const label = serverId ? 'Soundboard' : 'My Sounds';
@@ -50,36 +45,6 @@ export function SoundsSection({ serverId }: SoundsSectionProps) {
       listUserSounds().catch(() => {});
     }
   }, [serverId, isAuthenticated]);
-
-  async function handleUpload(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    if (fileInputRef.current) fileInputRef.current.value = '';
-
-    const baseName = file.name
-      .replace(/\.[^.]+$/, '')
-      .replace(/[^a-zA-Z0-9 _-]/g, '_')
-      .slice(0, 32);
-    if (!NAME_REGEX.test(baseName)) {
-      setUploadError(
-        'Invalid sound name. Use 2-32 letters, numbers, spaces, underscores, or hyphens.',
-      );
-      return;
-    }
-
-    setUploadError('');
-    setIsUploading(true);
-    try {
-      const { attachmentId } = await uploadFile(file, UploadPurpose.SOUNDBOARD);
-      await createSound(baseName, attachmentId, serverId);
-    } catch (err) {
-      setUploadError(
-        settingsErrorMessage(err, "Couldn't upload this sound. Try again."),
-      );
-    } finally {
-      setIsUploading(false);
-    }
-  }
 
   async function handleDelete(soundId: string) {
     setIsDeleting(true);
@@ -107,7 +72,7 @@ export function SoundsSection({ serverId }: SoundsSectionProps) {
     }
     setEditError('');
     try {
-      await updateSound(soundId, trimmed);
+      await updateSound(soundId, { name: trimmed });
       setEditingId(null);
     } catch (err) {
       setEditError(
@@ -124,8 +89,8 @@ export function SoundsSection({ serverId }: SoundsSectionProps) {
       wide
       description={
         <>
-          MP3, OGG, WAV or WebM. Each sound is named after its file; names are
-          2–32 letters, numbers, spaces, underscores or hyphens.{' '}
+          Trim any audio file to 5 seconds, then name it and give it an emoji
+          and a volume.{' '}
           <span className="tabular-nums">
             {sounds.length} of {maxSounds} used.
           </span>
@@ -133,32 +98,25 @@ export function SoundsSection({ serverId }: SoundsSectionProps) {
       }
       actions={
         <>
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept=".mp3,.ogg,.oga,.wav,.webm"
-            className="hidden"
-            onChange={handleUpload}
-            disabled={isUploading || atLimit}
-          />
           <button
             type="button"
-            onClick={() => openFileDialog(fileInputRef.current)}
-            disabled={isUploading || atLimit}
-            title={atLimit ? 'Delete one to upload another' : undefined}
+            onClick={() => setAdding(true)}
+            disabled={atLimit}
+            title={atLimit ? 'Delete one to add another' : undefined}
             className={buttonStyles.primary}
           >
-            {isUploading ? 'Uploading…' : 'Upload Sound'}
+            Add sound
           </button>
+          <SoundEditorDialog
+            open={adding}
+            onOpenChange={setAdding}
+            serverId={serverId}
+            canManageServer={!!serverId}
+          />
         </>
       }
     >
       <div>
-        {uploadError && (
-          <p role="alert" className="mb-3 text-xs text-error">
-            {uploadError}
-          </p>
-        )}
         {deleteError && (
           <p role="alert" className="mb-3 text-xs text-error">
             {deleteError}

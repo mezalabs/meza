@@ -232,6 +232,8 @@ message SoundboardSound {
   string name = 4;
   string audio_url = 5;
   google.protobuf.Timestamp created_at = 6;
+  string emoji = 7;   // a Unicode emoji or a custom emoji token (<:name:id>); empty for none
+  float volume = 8;   // playback volume, above 0 and at most 1
 }
 
 // Audit Log

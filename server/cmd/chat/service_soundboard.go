@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
@@ -26,6 +27,37 @@ const (
 
 var soundNameRe = regexp.MustCompile(`^[a-zA-Z0-9 _\-]{2,32}$`)
 
+// customEmojiRe matches a custom emoji token as the emoji picker writes it.
+var customEmojiRe = regexp.MustCompile(`^<a?:[A-Za-z0-9_]{1,32}:[0-9A-Za-z]{1,32}>$`)
+
+// validSoundEmoji accepts "" (none), a custom emoji token, or a short run of
+// characters with no markup: a Unicode emoji, including ZWJ sequences.
+func validSoundEmoji(emoji string) bool {
+	if emoji == "" || customEmojiRe.MatchString(emoji) {
+		return true
+	}
+	return utf8.ValidString(emoji) && utf8.RuneCountInString(emoji) <= 16 &&
+		!strings.ContainsAny(emoji, "<>:") && strings.TrimSpace(emoji) == emoji
+}
+
+func validSoundVolume(v float32) bool {
+	return v > 0 && v <= 1 // false for NaN; silence is deleting it
+}
+
+// validateSoundFields checks a sound's name, emoji and volume, skipping nil ones.
+func validateSoundFields(name, emoji *string, volume *float32) error {
+	if name != nil && !soundNameRe.MatchString(*name) {
+		return connect.NewError(connect.CodeInvalidArgument, errors.New("name must be 2-32 alphanumeric, space, underscore, or hyphen characters"))
+	}
+	if emoji != nil && !validSoundEmoji(*emoji) {
+		return connect.NewError(connect.CodeInvalidArgument, errors.New("emoji must be a single emoji"))
+	}
+	if volume != nil && !validSoundVolume(*volume) {
+		return connect.NewError(connect.CodeInvalidArgument, errors.New("volume must be above 0 and at most 1"))
+	}
+	return nil
+}
+
 func (s *chatService) CreateSound(ctx context.Context, req *connect.Request[v1.CreateSoundRequest]) (*connect.Response[v1.CreateSoundResponse], error) {
 	userID, ok := auth.UserIDFromContext(ctx)
 	if !ok {
@@ -34,8 +66,12 @@ func (s *chatService) CreateSound(ctx context.Context, req *connect.Request[v1.C
 	if req.Msg.Name == "" || req.Msg.AttachmentId == "" {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("name and attachment_id are required"))
 	}
-	if !soundNameRe.MatchString(req.Msg.Name) {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("name must be 2-32 alphanumeric, space, underscore, or hyphen characters"))
+	volume := float32(1)
+	if req.Msg.Volume != nil {
+		volume = *req.Msg.Volume
+	}
+	if err := validateSoundFields(&req.Msg.Name, &req.Msg.Emoji, &volume); err != nil {
+		return nil, err
 	}
 
 	isServerSound := req.Msg.ServerId != ""
@@ -59,6 +95,8 @@ func (s *chatService) CreateSound(ctx context.Context, req *connect.Request[v1.C
 		ServerID:     req.Msg.ServerId,
 		Name:         req.Msg.Name,
 		AttachmentID: req.Msg.AttachmentId,
+		Emoji:        req.Msg.Emoji,
+		Volume:       volume,
 		CreatedAt:    time.Now(),
 	}
 
@@ -163,11 +201,12 @@ func (s *chatService) UpdateSound(ctx context.Context, req *connect.Request[v1.U
 	if req.Msg.SoundId == "" {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("sound_id is required"))
 	}
-	if req.Msg.Name == nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("name is required"))
+	upd := models.SoundboardSoundUpdate{Name: req.Msg.Name, Emoji: req.Msg.Emoji, Volume: req.Msg.Volume}
+	if upd.Name == nil && upd.Emoji == nil && upd.Volume == nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("nothing to update"))
 	}
-	if !soundNameRe.MatchString(*req.Msg.Name) {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("name must be 2-32 alphanumeric, space, underscore, or hyphen characters"))
+	if err := validateSoundFields(upd.Name, upd.Emoji, upd.Volume); err != nil {
+		return nil, err
 	}
 
 	// Look up sound for IDOR prevention.
@@ -193,7 +232,7 @@ func (s *chatService) UpdateSound(ctx context.Context, req *connect.Request[v1.U
 		}
 	}
 
-	updated, err := s.soundboardStore.UpdateSound(ctx, req.Msg.SoundId, *req.Msg.Name)
+	updated, err := s.soundboardStore.UpdateSound(ctx, req.Msg.SoundId, upd)
 	if err != nil {
 		if strings.Contains(err.Error(), "duplicate key") || strings.Contains(err.Error(), "unique constraint") {
 			return nil, connect.NewError(connect.CodeAlreadyExists, errors.New("a sound with this name already exists"))
@@ -283,6 +322,7 @@ func soundToProto(snd *models.SoundboardSound) *v1.SoundboardSound {
 		Name:      snd.Name,
 		AudioUrl:  "/media/" + snd.AttachmentID,
 		CreatedAt: timestamppb.New(snd.CreatedAt),
+		Emoji:     snd.Emoji,
+		Volume:    snd.Volume,
 	}
 }
-

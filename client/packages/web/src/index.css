@@ -542,3 +542,19 @@ select:focus {
     animation-play-state: paused !important;
   }
 }
+
+/* Soundboard: a tile's ring empties as its sound plays (--ring is the
+   circle's circumference), and the cooldown bar drains. */
+@keyframes soundboard-ring {
+  to {
+    stroke-dashoffset: var(--ring);
+  }
+}
+@keyframes soundboard-cooldown {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}

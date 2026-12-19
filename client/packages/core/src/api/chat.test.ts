@@ -882,7 +882,7 @@ describe('sound API', () => {
       sound: { id: 'snd1', serverId: 's1', name: 'horn' },
     });
 
-    await updateSound('snd1', 'horn');
+    await updateSound('snd1', { name: 'horn' });
     expect(useSoundStore.getState().byServer.s1?.[0].name).toBe('horn');
   });
 

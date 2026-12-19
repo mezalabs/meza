@@ -7171,6 +7171,8 @@ type CreateSoundRequest struct {
 	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	AttachmentId  string                 `protobuf:"bytes,2,opt,name=attachment_id,json=attachmentId,proto3" json:"attachment_id,omitempty"`
 	ServerId      string                 `protobuf:"bytes,3,opt,name=server_id,json=serverId,proto3" json:"server_id,omitempty"` // empty for personal sounds
+	Emoji         string                 `protobuf:"bytes,4,opt,name=emoji,proto3" json:"emoji,omitempty"`                       // a Unicode emoji or a custom emoji token (<:name:id>); empty for none
+	Volume        *float32               `protobuf:"fixed32,5,opt,name=volume,proto3,oneof" json:"volume,omitempty"`             // above 0, at most 1; 1 when unset
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -7224,6 +7226,20 @@ func (x *CreateSoundRequest) GetServerId() string {
 		return x.ServerId
 	}
 	return ""
+}
+
+func (x *CreateSoundRequest) GetEmoji() string {
+	if x != nil {
+		return x.Emoji
+	}
+	return ""
+}
+
+func (x *CreateSoundRequest) GetVolume() float32 {
+	if x != nil && x.Volume != nil {
+		return *x.Volume
+	}
+	return 0
 }
 
 type CreateSoundResponse struct {
@@ -7350,10 +7366,13 @@ func (*DeleteSoundResponse) Descriptor() ([]byte, []int) {
 	return file_meza_v1_chat_proto_rawDescGZIP(), []int{114}
 }
 
+// Sets the fields given, at least one; the audio itself never changes.
 type UpdateSoundRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	SoundId       string                 `protobuf:"bytes,1,opt,name=sound_id,json=soundId,proto3" json:"sound_id,omitempty"`
 	Name          *string                `protobuf:"bytes,2,opt,name=name,proto3,oneof" json:"name,omitempty"`
+	Emoji         *string                `protobuf:"bytes,3,opt,name=emoji,proto3,oneof" json:"emoji,omitempty"`     // "" clears it
+	Volume        *float32               `protobuf:"fixed32,4,opt,name=volume,proto3,oneof" json:"volume,omitempty"` // above 0, at most 1
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -7400,6 +7419,20 @@ func (x *UpdateSoundRequest) GetName() string {
 		return *x.Name
 	}
 	return ""
+}
+
+func (x *UpdateSoundRequest) GetEmoji() string {
+	if x != nil && x.Emoji != nil {
+		return *x.Emoji
+	}
+	return ""
+}
+
+func (x *UpdateSoundRequest) GetVolume() float32 {
+	if x != nil && x.Volume != nil {
+		return *x.Volume
+	}
+	return 0
 }
 
 type UpdateSoundResponse struct {
@@ -16145,20 +16178,27 @@ const file_meza_v1_chat_proto_rawDesc = "" +
 	"\x05limit\x18\x03 \x01(\x05R\x05limit\"c\n" +
 	"\x14ListAuditLogResponse\x120\n" +
 	"\aentries\x18\x01 \x03(\v2\x16.meza.v1.AuditLogEntryR\aentries\x12\x19\n" +
-	"\bhas_more\x18\x02 \x01(\bR\ahasMore\"j\n" +
+	"\bhas_more\x18\x02 \x01(\bR\ahasMore\"\xa8\x01\n" +
 	"\x12CreateSoundRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12#\n" +
 	"\rattachment_id\x18\x02 \x01(\tR\fattachmentId\x12\x1b\n" +
-	"\tserver_id\x18\x03 \x01(\tR\bserverId\"E\n" +
+	"\tserver_id\x18\x03 \x01(\tR\bserverId\x12\x14\n" +
+	"\x05emoji\x18\x04 \x01(\tR\x05emoji\x12\x1b\n" +
+	"\x06volume\x18\x05 \x01(\x02H\x00R\x06volume\x88\x01\x01B\t\n" +
+	"\a_volume\"E\n" +
 	"\x13CreateSoundResponse\x12.\n" +
 	"\x05sound\x18\x01 \x01(\v2\x18.meza.v1.SoundboardSoundR\x05sound\"/\n" +
 	"\x12DeleteSoundRequest\x12\x19\n" +
 	"\bsound_id\x18\x01 \x01(\tR\asoundId\"\x15\n" +
-	"\x13DeleteSoundResponse\"Q\n" +
+	"\x13DeleteSoundResponse\"\x9e\x01\n" +
 	"\x12UpdateSoundRequest\x12\x19\n" +
 	"\bsound_id\x18\x01 \x01(\tR\asoundId\x12\x17\n" +
-	"\x04name\x18\x02 \x01(\tH\x00R\x04name\x88\x01\x01B\a\n" +
-	"\x05_name\"E\n" +
+	"\x04name\x18\x02 \x01(\tH\x00R\x04name\x88\x01\x01\x12\x19\n" +
+	"\x05emoji\x18\x03 \x01(\tH\x01R\x05emoji\x88\x01\x01\x12\x1b\n" +
+	"\x06volume\x18\x04 \x01(\x02H\x02R\x06volume\x88\x01\x01B\a\n" +
+	"\x05_nameB\b\n" +
+	"\x06_emojiB\t\n" +
+	"\a_volume\"E\n" +
 	"\x13UpdateSoundResponse\x12.\n" +
 	"\x05sound\x18\x01 \x01(\v2\x18.meza.v1.SoundboardSoundR\x05sound\"\x17\n" +
 	"\x15ListUserSoundsRequest\"J\n" +
@@ -17842,6 +17882,7 @@ func file_meza_v1_chat_proto_init() {
 	}
 	file_meza_v1_chat_proto_msgTypes[68].OneofWrappers = []any{}
 	file_meza_v1_chat_proto_msgTypes[95].OneofWrappers = []any{}
+	file_meza_v1_chat_proto_msgTypes[111].OneofWrappers = []any{}
 	file_meza_v1_chat_proto_msgTypes[115].OneofWrappers = []any{}
 	file_meza_v1_chat_proto_msgTypes[133].OneofWrappers = []any{}
 	file_meza_v1_chat_proto_msgTypes[137].OneofWrappers = []any{}

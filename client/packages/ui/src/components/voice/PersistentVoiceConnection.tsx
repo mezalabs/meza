@@ -128,12 +128,19 @@ function applyParticipantVolume(participant: RemoteParticipant) {
   }
 }
 
+/** The volume others' soundboard sounds play at here: 0 while muted. */
+function incomingSoundboardVolume(): number {
+  const { soundboardVolume, soundboardMuted } =
+    useAudioSettingsStore.getState();
+  return soundboardMuted ? 0 : soundboardVolume;
+}
+
 /** Applies soundboard volume to Unknown-source audio tracks on a remote participant. */
 function applySoundboardVolume(participant: RemoteParticipant) {
-  const { soundboardVolume } = useAudioSettingsStore.getState();
+  const volume = incomingSoundboardVolume();
   for (const pub of participant.trackPublications.values()) {
     if (pub.source === Track.Source.Unknown && pub.audioTrack) {
-      (pub.audioTrack as RemoteAudioTrack).setVolume(soundboardVolume);
+      (pub.audioTrack as RemoteAudioTrack).setVolume(volume);
     }
   }
 }
@@ -535,6 +542,7 @@ function AudioSettingsSync() {
   const perUserVolumes = useAudioSettingsStore((s) => s.perUserVolumes);
   const locallyMuted = useAudioSettingsStore((s) => s.locallyMuted);
   const soundboardVolume = useAudioSettingsStore((s) => s.soundboardVolume);
+  const soundboardMuted = useAudioSettingsStore((s) => s.soundboardMuted);
 
   // Derive browser-native noiseSuppression from the cancellation mode
   const noiseSuppression = noiseCancellationMode === 'standard';
@@ -667,16 +675,11 @@ function AudioSettingsSync() {
     }
   }, [room, outputVolume, perUserVolumes, locallyMuted]);
 
-  // Apply soundboard volume to Unknown-source tracks
+  // Apply soundboard volume (or mute) to Unknown-source tracks
+  // biome-ignore lint/correctness/useExhaustiveDependencies: both only trigger a reapply
   useEffect(() => {
-    for (const p of room.remoteParticipants.values()) {
-      for (const pub of p.trackPublications.values()) {
-        if (pub.source === Track.Source.Unknown && pub.audioTrack) {
-          (pub.audioTrack as RemoteAudioTrack).setVolume(soundboardVolume);
-        }
-      }
-    }
-  }, [room, soundboardVolume]);
+    for (const p of room.remoteParticipants.values()) applySoundboardVolume(p);
+  }, [room, soundboardVolume, soundboardMuted]);
 
   return null;
 }

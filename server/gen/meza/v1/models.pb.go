@@ -1890,6 +1890,8 @@ type SoundboardSound struct {
 	Name          string                 `protobuf:"bytes,4,opt,name=name,proto3" json:"name,omitempty"`
 	AudioUrl      string                 `protobuf:"bytes,5,opt,name=audio_url,json=audioUrl,proto3" json:"audio_url,omitempty"`
 	CreatedAt     *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	Emoji         string                 `protobuf:"bytes,7,opt,name=emoji,proto3" json:"emoji,omitempty"`     // a Unicode emoji or a custom emoji token (<:name:id>); empty for none
+	Volume        float32                `protobuf:"fixed32,8,opt,name=volume,proto3" json:"volume,omitempty"` // playback volume, above 0 and at most 1
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1964,6 +1966,20 @@ func (x *SoundboardSound) GetCreatedAt() *timestamppb.Timestamp {
 		return x.CreatedAt
 	}
 	return nil
+}
+
+func (x *SoundboardSound) GetEmoji() string {
+	if x != nil {
+		return x.Emoji
+	}
+	return ""
+}
+
+func (x *SoundboardSound) GetVolume() float32 {
+	if x != nil {
+		return x.Volume
+	}
+	return 0
 }
 
 type AuditLogEntry struct {
@@ -3283,7 +3299,7 @@ const file_meza_v1_models_proto_rawDesc = "" +
 	"creator_id\x18\x06 \x01(\tR\tcreatorId\x129\n" +
 	"\n" +
 	"created_at\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x12\x17\n" +
-	"\auser_id\x18\b \x01(\tR\x06userId\"\xc3\x01\n" +
+	"\auser_id\x18\b \x01(\tR\x06userId\"\xf1\x01\n" +
 	"\x0fSoundboardSound\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x17\n" +
 	"\auser_id\x18\x02 \x01(\tR\x06userId\x12\x1b\n" +
@@ -3291,7 +3307,9 @@ const file_meza_v1_models_proto_rawDesc = "" +
 	"\x04name\x18\x04 \x01(\tR\x04name\x12\x1b\n" +
 	"\taudio_url\x18\x05 \x01(\tR\baudioUrl\x129\n" +
 	"\n" +
-	"created_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\"\x84\x02\n" +
+	"created_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x12\x14\n" +
+	"\x05emoji\x18\a \x01(\tR\x05emoji\x12\x16\n" +
+	"\x06volume\x18\b \x01(\x02R\x06volume\"\x84\x02\n" +
 	"\rAuditLogEntry\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1b\n" +
 	"\tserver_id\x18\x02 \x01(\tR\bserverId\x12\x16\n" +

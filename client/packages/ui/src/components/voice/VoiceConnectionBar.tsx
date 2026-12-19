@@ -22,6 +22,7 @@ import { useTilingStore } from '../../stores/tiling.ts';
 import { BAR_BUTTON, BAR_ICON_SIZE } from '../shared/barButton.ts';
 import { CornerBadge } from '../shell/sidebarPrimitives.tsx';
 import { ScreenPickerDialog } from './ScreenPickerDialog.tsx';
+import { SoundboardButton } from './SoundboardButton.tsx';
 
 /**
  * The voice bar's frame, shared by desktop and mobile. Its insets put the
@@ -227,6 +228,7 @@ function VoiceBarConnectedControls({
 
   return (
     <div className="flex items-center gap-1">
+      <SoundboardButton className={VOICE_BAR_BUTTON} iconSize={BAR_ICON_SIZE} />
       {/* Screen share toggle */}
       {showScreenShare && (
         <>

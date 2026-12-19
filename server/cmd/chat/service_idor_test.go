@@ -295,14 +295,22 @@ func (s *idorMockSoundboardStore) ListSoundsByServer(_ context.Context, serverID
 	return result, nil
 }
 
-func (s *idorMockSoundboardStore) UpdateSound(_ context.Context, soundID, name string) (*models.SoundboardSound, error) {
+func (s *idorMockSoundboardStore) UpdateSound(_ context.Context, soundID string, upd models.SoundboardSoundUpdate) (*models.SoundboardSound, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	snd, ok := s.sounds[soundID]
 	if !ok {
 		return nil, fmt.Errorf("not found")
 	}
-	snd.Name = name
+	if upd.Name != nil {
+		snd.Name = *upd.Name
+	}
+	if upd.Emoji != nil {
+		snd.Emoji = *upd.Emoji
+	}
+	if upd.Volume != nil {
+		snd.Volume = *upd.Volume
+	}
 	return snd, nil
 }
 

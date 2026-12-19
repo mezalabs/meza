@@ -818,6 +818,8 @@ message CreateSoundRequest {
   string name = 1;
   string attachment_id = 2;
   string server_id = 3;     // empty for personal sounds
+  string emoji = 4;         // a Unicode emoji or a custom emoji token (<:name:id>); empty for none
+  optional float volume = 5; // above 0, at most 1; 1 when unset
 }
 
 message CreateSoundResponse {
@@ -830,9 +832,12 @@ message DeleteSoundRequest {
 
 message DeleteSoundResponse {}
 
+// Sets the fields given, at least one; the audio itself never changes.
 message UpdateSoundRequest {
   string sound_id = 1;
   optional string name = 2;
+  optional string emoji = 3;  // "" clears it
+  optional float volume = 4;  // above 0, at most 1
 }
 
 message UpdateSoundResponse {
