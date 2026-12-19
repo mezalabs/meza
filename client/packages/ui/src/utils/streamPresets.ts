@@ -141,6 +141,27 @@ export function buildCaptureOptions(
   };
 }
 
+/**
+ * How a screen share's audio is encoded. setScreenShareEnabled hands one set
+ * of publish options to both of the share's tracks; LiveKit applies these
+ * to the audio one only.
+ *
+ * Without them the share got the room defaults, which suit a microphone:
+ * 48 kbps (AudioPresets.music) with Opus DTX, and mono whenever the capture
+ * doesn't report two channels. Measured end to end with a 31-tone test
+ * signal (music-like), the coding noise between the tones was -31 dB at
+ * 48 kbps, -38 dB at 128 kbps, -40 dB at 160 kbps and -41 dB at 192 kbps.
+ * DTX stops sending in quiet passages, which music and games have. RED
+ * stays off: LiveKit drops it under E2EE anyway, and Opus in-band FEC still
+ * covers loss.
+ */
+const SCREEN_SHARE_AUDIO_PUBLISH = {
+  audioPreset: { maxBitrate: 160_000 },
+  dtx: false,
+  red: false,
+  forceStereo: true,
+} satisfies TrackPublishOptions;
+
 /** Build TrackPublishOptions from store state. */
 export function buildPublishOptions(
   state: StreamSettingsState,
@@ -151,6 +172,7 @@ export function buildPublishOptions(
   const videoCodec = codecOverride() ?? preferredScreenShareCodec(ua, h264);
 
   return {
+    ...SCREEN_SHARE_AUDIO_PUBLISH,
     screenShareEncoding: preset.encoding,
     degradationPreference: degradationPreferenceFor(
       initialTrackHint(state.contentHint),

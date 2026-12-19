@@ -14,6 +14,8 @@ export interface AudioSettingsState {
   inputGain: number; // 0.0–2.0, default 1.0 (100%)
   outputVolume: number; // 0.0–1.0, default 1.0 (100%)
   perUserVolumes: Record<string, number>; // userId -> 0.0–2.0
+  /** A screen share's volume on this device, by the sharer's userId: 0.0–1.0. */
+  streamVolumes: Record<string, number>;
   /** Users this device doesn't play, whatever their volume ("Mute for me"). */
   locallyMuted: Record<string, true>;
   soundboardVolume: number; // 0.0–2.0, default 1.0 (incoming soundboard volume)
@@ -35,6 +37,7 @@ export interface AudioSettingsActions {
   setInputGain: (gain: number) => void;
   setOutputVolume: (volume: number) => void;
   setPerUserVolume: (userId: string, volume: number) => void;
+  setStreamVolume: (userId: string, volume: number) => void;
   setLocallyMuted: (userId: string, muted: boolean) => void;
   setSoundboardVolume: (volume: number) => void;
   setHearOwnSoundboard: (enabled: boolean) => void;
@@ -64,6 +67,7 @@ const initialState: AudioSettingsState = {
   inputGain: 1.0,
   outputVolume: 1.0,
   perUserVolumes: {},
+  streamVolumes: {},
   locallyMuted: {},
   soundboardVolume: 1.0,
   hearOwnSoundboard: true,
@@ -100,6 +104,18 @@ function loadFromStorage(): Partial<AudioSettingsState> {
       !Array.isArray(parsed.perUserVolumes)
     )
       result.perUserVolumes = parsed.perUserVolumes;
+    if (
+      typeof parsed.streamVolumes === 'object' &&
+      parsed.streamVolumes !== null &&
+      !Array.isArray(parsed.streamVolumes)
+    ) {
+      const volumes: Record<string, number> = {};
+      for (const [id, v] of Object.entries(parsed.streamVolumes)) {
+        if (typeof v === 'number' && Number.isFinite(v))
+          volumes[id] = Math.max(0, Math.min(1, v));
+      }
+      result.streamVolumes = volumes;
+    }
     if (
       typeof parsed.locallyMuted === 'object' &&
       parsed.locallyMuted !== null &&
@@ -218,6 +234,13 @@ export const useAudioSettingsStore = create<
     setPerUserVolume: (userId, volume) => {
       set((s) => {
         s.perUserVolumes[userId] = Math.max(0, Math.min(2, volume));
+      });
+      debouncedSave(get);
+    },
+
+    setStreamVolume: (userId, volume) => {
+      set((s) => {
+        s.streamVolumes[userId] = Math.max(0, Math.min(1, volume));
       });
       debouncedSave(get);
     },

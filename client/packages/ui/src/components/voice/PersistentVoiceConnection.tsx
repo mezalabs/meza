@@ -489,6 +489,7 @@ function AudioSettingsSync() {
   const autoGainControl = useAudioSettingsStore((s) => s.autoGainControl);
   const outputVolume = useAudioSettingsStore((s) => s.outputVolume);
   const perUserVolumes = useAudioSettingsStore((s) => s.perUserVolumes);
+  const streamVolumes = useAudioSettingsStore((s) => s.streamVolumes);
   const locallyMuted = useAudioSettingsStore((s) => s.locallyMuted);
   const soundboardVolume = useAudioSettingsStore((s) => s.soundboardVolume);
 
@@ -611,17 +612,18 @@ function AudioSettingsSync() {
     };
   }, []);
 
-  // Apply output, per-user and mute-for-me volumes to all remote
+  // Apply output, per-user, stream and mute-for-me volumes to all remote
   // participants whenever any of them changes, from whichever menu or panel.
   useEffect(() => {
     void outputVolume;
     void perUserVolumes;
+    void streamVolumes;
     void locallyMuted;
     for (const p of room.remoteParticipants.values()) {
       applyParticipantVolume(p);
       applyScreenShareAudioVolume(p);
     }
-  }, [room, outputVolume, perUserVolumes, locallyMuted]);
+  }, [room, outputVolume, perUserVolumes, streamVolumes, locallyMuted]);
 
   // Apply soundboard volume to Unknown-source tracks
   useEffect(() => {

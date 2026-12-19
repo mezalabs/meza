@@ -32,23 +32,27 @@ export const STREAM_SILENT_GAIN = 0.0001;
 
 /**
  * The gain a screen share's audio plays at: silent unless the viewer
- * unmuted it, and while deafened; otherwise the output volume.
+ * unmuted it, and while deafened; otherwise the output volume times the
+ * stream's own.
  */
 export function screenShareGain(opts: {
   listening: boolean;
   deafened: boolean;
   outputVolume: number;
+  streamVolume: number;
 }): number {
   if (!opts.listening || opts.deafened) return STREAM_SILENT_GAIN;
-  return Math.max(opts.outputVolume, STREAM_SILENT_GAIN);
+  return Math.max(opts.outputVolume * opts.streamVolume, STREAM_SILENT_GAIN);
 }
 
 /** Apply a remote participant's screen share audio gain from the stores. */
 export function applyScreenShareAudioVolume(participant: RemoteParticipant) {
+  const { outputVolume, streamVolumes } = useAudioSettingsStore.getState();
   const gain = screenShareGain({
     listening: !!useStreamAudioStore.getState().listening[participant.identity],
     deafened: useVoiceStore.getState().isDeafened,
-    outputVolume: useAudioSettingsStore.getState().outputVolume,
+    outputVolume,
+    streamVolume: streamVolumes[participant.identity] ?? 1,
   });
   try {
     participant.setVolume(gain, Track.Source.ScreenShareAudio);

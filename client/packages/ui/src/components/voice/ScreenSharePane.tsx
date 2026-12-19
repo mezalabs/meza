@@ -5,7 +5,11 @@ import {
   VideoTrack,
 } from '@livekit/components-react';
 import type { PaneId, ViewerQuality } from '@meza/core';
-import { useChannelStore, useStreamSettingsStore } from '@meza/core';
+import {
+  useAudioSettingsStore,
+  useChannelStore,
+  useStreamSettingsStore,
+} from '@meza/core';
 import {
   MonitorIcon,
   SpeakerHighIcon,
@@ -156,7 +160,10 @@ export function ScreenSharePane({
               : 'pointer-events-none opacity-0'
         }`}
       >
-        <StreamAudioToggle participant={participant} />
+        <StreamAudioControl
+          participant={participant}
+          displayName={displayName}
+        />
         <StreamQualitySelector participant={participant} />
         <span className="ml-auto text-xs text-white/60">{displayName}</span>
       </div>
@@ -164,14 +171,24 @@ export function ScreenSharePane({
   );
 }
 
-function StreamAudioToggle({
+/**
+ * Mute and volume for the stream's audio on this device. The volume is kept
+ * per sharer, as per-user voice volumes are; muting stays per viewing, so a
+ * stream starts silent until unmuted.
+ */
+function StreamAudioControl({
   participant,
+  displayName,
 }: {
   participant: RemoteParticipant | undefined;
+  displayName: string;
 }) {
   const identity = participant?.identity;
-  const isMuted = useStreamAudioStore(
-    (s) => !identity || !s.listening[identity],
+  const listening = useStreamAudioStore(
+    (s) => !!identity && !!s.listening[identity],
+  );
+  const volume = useAudioSettingsStore((s) =>
+    identity ? (s.streamVolumes[identity] ?? 1) : 1,
   );
 
   // Closing the stream stops listening, so a later share from the same
@@ -186,29 +203,56 @@ function StreamAudioToggle({
 
   if (!participant) return null;
 
-  const toggle = () => {
-    useStreamAudioStore.getState().setListening(participant.identity, isMuted);
+  // PersistentVoiceConnection applies volume changes; listening is ours.
+  const setListening = (on: boolean) => {
+    useStreamAudioStore.getState().setListening(participant.identity, on);
     applyScreenShareAudioVolume(participant);
+  };
+  const setVolume = (v: number) =>
+    useAudioSettingsStore.getState().setStreamVolume(participant.identity, v);
+
+  const percent = listening ? Math.round(volume * 100) : 0;
+  const silent = percent === 0;
+
+  const toggle = () => {
+    // Unmuting a stream left at 0% would still be silent.
+    if (!listening && volume === 0) setVolume(1);
+    setListening(!listening);
   };
 
   return (
-    <button
-      type="button"
-      onClick={toggle}
-      className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-sm transition-colors ${
-        isMuted
-          ? 'bg-white/20 text-white hover:bg-white/30'
-          : 'bg-accent/80 text-black hover:bg-accent'
-      }`}
-      title={isMuted ? 'Unmute stream audio' : 'Mute stream audio'}
-    >
-      {isMuted ? (
-        <SpeakerSlashIcon size={16} aria-hidden="true" />
-      ) : (
-        <SpeakerHighIcon size={16} aria-hidden="true" />
-      )}
-      <span>{isMuted ? 'Unmute' : 'Mute'}</span>
-    </button>
+    <div className="flex items-center gap-1.5">
+      <button
+        type="button"
+        onClick={toggle}
+        aria-label={listening ? 'Mute stream audio' : 'Unmute stream audio'}
+        title={listening ? 'Mute stream audio' : 'Unmute stream audio'}
+        className="flex size-hit max-md:size-hit-touch items-center justify-center rounded-sm text-white/80 transition-colors hover:bg-white/10 hover:text-white"
+      >
+        {silent ? (
+          <SpeakerSlashIcon size={16} aria-hidden="true" />
+        ) : (
+          <SpeakerHighIcon size={16} aria-hidden="true" />
+        )}
+      </button>
+      <input
+        type="range"
+        min={0}
+        max={100}
+        step={1}
+        value={percent}
+        onChange={(e) => {
+          const v = Number(e.target.value) / 100;
+          setVolume(v);
+          // Turning a muted stream up unmutes it.
+          if (!listening && v > 0) setListening(true);
+        }}
+        aria-label={`Stream volume for ${displayName}`}
+        aria-valuetext={listening ? `${percent}%` : 'Muted'}
+        className="w-24 accent-accent"
+      />
+      <span className="w-9 text-xs tabular-nums text-white/60">{percent}%</span>
+    </div>
   );
 }
 
