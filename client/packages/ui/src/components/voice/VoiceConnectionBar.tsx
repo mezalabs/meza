@@ -9,7 +9,10 @@ import {
 } from '@phosphor-icons/react';
 import type { ReactNode } from 'react';
 import { useScreenShareToggle } from '../../hooks/useScreenShareToggle.ts';
-import { useVoiceConnection } from '../../hooks/useVoiceConnection.ts';
+import {
+  useVoiceConnection,
+  voiceDisconnect,
+} from '../../hooks/useVoiceConnection.ts';
 import {
   forgetVoiceRejoin,
   useVoiceRejoinStore,
@@ -75,7 +78,11 @@ export function VoiceBar({
       />
       <button
         type="button"
-        onClick={forgetVoiceRejoin}
+        onClick={() => {
+          // A join already on its way is hung up; otherwise just stop.
+          if (useVoiceStore.getState().status === 'idle') forgetVoiceRejoin();
+          else voiceDisconnect();
+        }}
         className={VOICE_BAR_BUTTON}
         aria-label="Cancel rejoining"
         title="Cancel"

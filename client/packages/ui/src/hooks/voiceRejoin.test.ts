@@ -67,6 +67,7 @@ beforeEach(() => {
     useVoiceStore.getState().setConnected('wss://lk', 'tok', false);
     // The room comes up a moment later.
     setTimeout(onVoiceRoomConnected, 100);
+    return true;
   });
   channelState.mockReset().mockResolvedValue({ participants: [] } as never);
   useGatewayStore.setState({ status: 'connected' });
@@ -156,6 +157,7 @@ describe('after a restart', () => {
         useVoiceStore.getState().disconnect();
         onVoiceRoomDisconnected(DisconnectReason.JOIN_FAILURE);
       }, 100);
+      return true;
     });
     saveVoiceRejoin('alice', record());
     stop = initVoiceRejoin();
@@ -246,6 +248,7 @@ describe('in a call', () => {
     join.mockImplementation(async (channelId, channelName) => {
       useVoiceStore.getState().setConnecting(channelId, channelName);
       useVoiceStore.getState().setConnected('wss://lk', 'tok', false);
+      return true;
     });
     await inCall();
     useVoiceStore.getState().disconnect();
@@ -255,6 +258,36 @@ describe('in a call', () => {
     onVoiceRoomDisconnected(DisconnectReason.SIGNAL_CLOSE);
     await settle();
     expect(join).toHaveBeenCalledOnce();
+  });
+
+  it('stops rejoining a call the server keeps dropping', async () => {
+    await inCall();
+    // Up long enough that the first drop is not a quick one.
+    await vi.advanceTimersByTimeAsync(61_000);
+    for (let i = 0; i < 5; i++) {
+      useVoiceStore.getState().disconnect();
+      onVoiceRoomDisconnected(DisconnectReason.SERVER_SHUTDOWN);
+      await vi.advanceTimersByTimeAsync(1_000);
+    }
+    // Back after the first drop and two quick ones; the third stops it.
+    expect(join).toHaveBeenCalledTimes(3);
+    expect(loadVoiceRejoin('alice')).toBeNull();
+  });
+
+  it('stands down when the join it started is cancelled', async () => {
+    join.mockImplementation(async (channelId, channelName) => {
+      useVoiceStore.getState().setConnecting(channelId, channelName);
+      // Cancel hangs up while the join is on its way.
+      forgetVoiceRejoin();
+      useVoiceStore.getState().disconnect();
+      return false;
+    });
+    saveVoiceRejoin('alice', record());
+    stop = initVoiceRejoin();
+    await settle();
+    expect(join).toHaveBeenCalledOnce();
+    expect(useVoiceStore.getState().status).toBe('idle');
+    expect(useVoiceRejoinStore.getState().pending).toBeNull();
   });
 
   it('forgets the call when removed or taken over', async () => {

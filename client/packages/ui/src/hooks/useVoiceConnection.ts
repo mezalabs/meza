@@ -72,7 +72,8 @@ export async function joinVoice(
   channelId: string,
   channelName: string,
   restore: VoiceRestore | null = null,
-) {
+): Promise<boolean> {
+  const seq = ++joinSeq;
   const state = useVoiceStore.getState();
 
   // Mark the switch before leaving, so the old room's disconnect reads as a
@@ -123,10 +124,14 @@ export async function joinVoice(
     // Defensive copy — never share the backing ArrayBuffer with the channel key cache.
     await voiceKey.set(new Uint8Array(derivedKey).buffer as ArrayBuffer);
 
+    // Hung up, or another join started, while this one was on its way.
+    if (seq !== joinSeq) return false;
     useVoiceStore
       .getState()
       .setConnected(res.livekitUrl, res.livekitToken, res.canScreenShare);
-    playSound('call-connect');
+    // A rejoin sounds once its room is up, not for every attempt.
+    if (!restore) playSound('call-connect');
+    return true;
   } catch (err) {
     // Rollback optimistic add on failure
     if (userId) {
@@ -136,7 +141,11 @@ export async function joinVoice(
   }
 }
 
+/** Bumped by every join and hang-up, so a join can tell it was superseded. */
+let joinSeq = 0;
+
 export function voiceDisconnect() {
+  joinSeq++;
   // Hanging up is on purpose: nothing to put back after a restart.
   forgetVoiceRejoin();
   const state = useVoiceStore.getState();

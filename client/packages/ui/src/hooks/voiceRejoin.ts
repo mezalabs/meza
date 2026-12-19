@@ -5,6 +5,7 @@ import {
   isSessionReady,
   isVoiceRejoinFresh,
   loadVoiceRejoin,
+  playSound,
   saveVoiceRejoin,
   useAuthStore,
   useChannelStore,
@@ -50,6 +51,14 @@ let releaseLock: (() => void) | null = null;
 let roomWasUp = false;
 /** When this window last saved the record, to tell it from another's. */
 let savedAt = 0;
+/** When the room last connected, and how many rejoins in a row ended soon after. */
+let connectedAt = 0;
+let quickDrops = 0;
+
+/** A room that stays up this long resets the count of quick drops. */
+const STABLE_MS = 60_000;
+/** Rejoins in a row, each dropped again soon after, before giving up. */
+const MAX_QUICK_DROPS = 3;
 
 const lockName = (userId: string) => `meza:voice:${userId}`;
 
@@ -144,8 +153,20 @@ export function saveVoiceSession(unloading = false) {
 
 /** The room connected: record the call, so losing it from now on rejoins. */
 export function onVoiceRoomConnected() {
+  if (useVoiceRejoinStore.getState().pending && !roomWasUp) {
+    playSound('call-connect');
+  }
   roomWasUp = true;
+  connectedAt = Date.now();
   saveVoiceSession();
+}
+
+/**
+ * Whether a rejoin's room is still trying to connect, so its failing is one
+ * more quiet attempt rather than a dropped call.
+ */
+export function isRejoinConnecting(): boolean {
+  return !!useVoiceRejoinStore.getState().pending && !roomWasUp;
 }
 
 /**
@@ -169,6 +190,13 @@ export function onVoiceRoomDisconnected(reason: DisconnectReason | undefined) {
     // Taken over by another window, which may have saved its own already.
     if (loadVoiceRejoin(userId)?.at === savedAt) clearVoiceRejoin(userId);
   } else if (next === 'rejoin' && roomWasUp) {
+    quickDrops = Date.now() - connectedAt < STABLE_MS ? quickDrops + 1 : 0;
+    // The server keeps dropping the call: stop putting it back.
+    if (quickDrops >= MAX_QUICK_DROPS) {
+      quickDrops = 0;
+      clearVoiceRejoin(userId);
+      return;
+    }
     rejoinIfFresh(userId);
   }
 }
@@ -196,6 +224,7 @@ async function attemptRejoin(
   userId: string,
   record: VoiceRejoinRecord,
   live: () => boolean,
+  current: () => boolean,
 ): Promise<Attempt> {
   // Another window of this browser is in voice, or is rejoining.
   if (!(await holdVoiceLock(userId, false))) return 'taken';
@@ -226,22 +255,35 @@ async function attemptRejoin(
     if (presence === 'here') return 'retry';
     if (!live()) return 'retry';
 
-    await joinVoice(record.channelId, channel?.name || record.channelName, {
-      muted: record.muted,
-      deafened: record.deafened,
-    });
+    const joined = await joinVoice(
+      record.channelId,
+      channel?.name || record.channelName,
+      { muted: record.muted, deafened: record.deafened },
+    );
+    // Cancelled, hung up or replaced by a join by hand on the way.
+    if (!joined) return 'taken';
     // Joined once the room is up. LiveKit itself still unreachable ends the
     // room straight away, and that is one more failed attempt.
     await sleepUntil(
       () => roomWasUp || useVoiceStore.getState().status === 'idle',
       ROOM_CONNECT_TIMEOUT_MS,
     );
-    return roomWasUp || useVoiceStore.getState().status !== 'idle'
-      ? 'joined'
-      : 'retry';
+    if (roomWasUp || useVoiceStore.getState().status !== 'idle') {
+      return 'joined';
+    }
+    useVoiceParticipantsStore
+      .getState()
+      .removeParticipant(record.channelId, userId);
+    return 'retry';
   } catch (err) {
-    if (useVoiceStore.getState().status === 'connecting') {
-      useVoiceStore.getState().disconnect();
+    // Only undo this attempt's own join, never one started by hand since.
+    const v = useVoiceStore.getState();
+    if (
+      current() &&
+      v.status === 'connecting' &&
+      v.channelId === record.channelId
+    ) {
+      v.disconnect();
     }
     return classifyVoiceRejoinError(err);
   }
@@ -264,16 +306,30 @@ function startRejoin(userId: string, record: VoiceRejoinRecord) {
     for (let attempt = 0; ; attempt++) {
       const ready = isReady();
       if (ready) {
-        outcome = await attemptRejoin(userId, record, live);
+        outcome = await attemptRejoin(
+          userId,
+          record,
+          live,
+          () => run === generation,
+        );
         if (outcome !== 'retry' || run !== generation) break;
       }
       const delay = voiceRejoinDelay(attempt);
       if (delay === null || !isVoiceRejoinFresh(record, Date.now())) break;
       // Not ready yet: go as soon as it is.
       await sleepUntil(() => !live() || (!ready && isReady()), delay);
-      if (!live()) return;
+      if (!live()) break;
     }
-    if (run !== generation) return;
+    if (run !== generation || !live()) {
+      // Superseded: keep no lock an idle window doesn't need.
+      if (
+        useVoiceStore.getState().status === 'idle' &&
+        !useVoiceRejoinStore.getState().pending
+      ) {
+        dropVoiceLock();
+      }
+      if (run !== generation) return;
+    }
     useVoiceRejoinStore.setState({ pending: null });
     if (outcome !== 'joined' && useVoiceStore.getState().status === 'idle') {
       dropVoiceLock();

@@ -50,6 +50,7 @@ import {
 } from '../../audio/rnnoise-processor.ts';
 import {
   initVoiceRejoin,
+  isRejoinConnecting,
   onVoiceRoomConnected,
   onVoiceRoomDisconnected,
   saveVoiceSession,
@@ -815,7 +816,7 @@ export function PersistentVoiceConnection({
         // Don't reset state if we're mid-switch (connecting to a new channel).
         // The old room's disconnect event would otherwise nuke the new connection.
         const { status } = useVoiceStore.getState();
-        playSound(roomDisconnectedSound(status));
+        if (!isRejoinConnecting()) playSound(roomDisconnectedSound(status));
         if (status !== 'connecting') {
           useVoiceStore.getState().disconnect();
           onVoiceRoomDisconnected(reason);
