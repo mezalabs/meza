@@ -4,6 +4,7 @@ import { getMediaURL, useAuthStore } from '@meza/core';
 import {
   ChatIcon,
   GearIcon,
+  IconContext,
   PushPinIcon,
   UsersThreeIcon,
   XIcon,
@@ -19,16 +20,30 @@ import {
 // Overlay tones are white for any content; the plain header uses the theme.
 const OVERLAY_TONE = {
   server: 'text-white/85 hover:text-white',
-  subtle: 'text-white/70',
+  separator: 'text-white/70',
   label: 'text-white',
   button: 'text-white/85 hover:bg-white/15 hover:text-white',
 };
-const PLAIN_TONE = {
-  server: 'text-text-subtle hover:text-accent',
-  subtle: 'text-text-subtle',
-  label: 'text-text-muted',
-  button: 'text-text-subtle hover:bg-bg-elevated hover:text-text',
+// The plain header's text steps down one level on an unfocused pane: the
+// label from primary to secondary, the server from secondary to tertiary.
+// Toolbar icons stay in the faint tone, so the chrome recedes behind the
+// content, and brighten on hover over a 5% wash (8% pressed).
+export const PANE_TOOLBAR_BUTTON =
+  'text-text-faint hover:bg-white/5 hover:text-text active:bg-white/8';
+const FOCUSED_TONE = {
+  server: 'text-text-muted hover:text-text',
+  separator: 'text-text-faint',
+  label: 'text-text',
+  button: PANE_TOOLBAR_BUTTON,
 };
+const UNFOCUSED_TONE = {
+  server: 'text-text-subtle hover:text-text',
+  separator: 'text-text-faint',
+  label: 'text-text-muted',
+  button: PANE_TOOLBAR_BUTTON,
+};
+// Line icons, as in the sidebar.
+const HEADER_ICONS = { weight: 'regular' } as const;
 
 interface PaneProps {
   label?: string;
@@ -107,16 +122,20 @@ export function Pane({
     [overlayHeader, shown, setPinned],
   );
   const hidden = overlayHeader && !shown;
-  const tone = overlayHeader ? OVERLAY_TONE : PLAIN_TONE;
+  const tone = overlayHeader
+    ? OVERLAY_TONE
+    : focused
+      ? FOCUSED_TONE
+      : UNFOCUSED_TONE;
   const fade = `transition-opacity duration-200 motion-reduce:transition-none ${
     hidden ? 'pointer-events-none opacity-0' : 'opacity-100'
   }`;
 
   return (
     <section
-      className={`relative flex flex-1 min-h-0 min-w-0 flex-col overflow-hidden rounded-pane border border-border/40 shadow-md ${
-        isDragSource ? 'opacity-40' : ''
-      } ${hidden ? 'cursor-none' : ''}`}
+      className={`group/pane relative flex flex-1 min-h-0 min-w-0 flex-col overflow-hidden rounded-pane border transition-colors ${
+        focused ? 'border-border-pane-focus' : 'border-border-pane'
+      } ${isDragSource ? 'opacity-40' : ''} ${hidden ? 'cursor-none' : ''}`}
       aria-label={label}
       {...chrome.handlers}
       onPointerDown={(e) => {
@@ -139,117 +158,129 @@ export function Pane({
         ref={setDragRef}
         {...dragListeners}
         {...(overlayHeader && { [CHROME_ATTR]: '' })}
-        className={`flex h-9 flex-shrink-0 items-center gap-2 px-3 text-xs ${
+        className={`flex h-9 flex-shrink-0 items-center gap-1.5 pr-1.5 pl-3 text-sm ${
           overlayHeader
             ? `absolute inset-x-0 top-0 z-[5] [text-shadow:0_1px_2px_rgb(0_0_0/0.6)] [&_svg]:drop-shadow-[0_1px_1px_rgb(0_0_0/0.5)] ${fade}`
-            : 'bg-bg-base border-b border-transparent transition-colors'
-        } ${dragDisabled ? '' : isDragging ? 'cursor-grabbing' : `cursor-grab ${overlayHeader ? '' : 'hover:border-border/40'}`}`}
+            : 'bg-bg-base'
+        } ${dragDisabled ? '' : isDragging ? 'cursor-grabbing' : 'cursor-grab'}`}
       >
-        {serverName && (
-          <>
-            <button
-              type="button"
-              className={`flex items-center gap-2 truncate transition-colors ${tone.server}`}
-              onMouseEnter={() => setIconHovered(true)}
-              onMouseLeave={() => setIconHovered(false)}
-              onPointerDown={(e) => e.stopPropagation()}
-              onClick={(e) => {
-                e.stopPropagation();
-                onServerClick?.();
-              }}
-            >
-              {iconSrc ? (
-                <img
-                  src={iconSrc}
-                  alt={serverName}
-                  className="h-4 w-4 rounded-xs object-cover flex-shrink-0"
-                />
-              ) : (
-                <span className="flex h-4 w-4 items-center justify-center rounded-xs bg-bg-tertiary text-[9px] font-bold text-text flex-shrink-0">
-                  {serverName.charAt(0).toUpperCase()}
-                </span>
-              )}
-              {serverName}
-            </button>
-            <span className={tone.subtle}>/</span>
-          </>
-        )}
-        <span className={tone.subtle}>{icon}</span>
-        <span className={`flex-1 truncate font-medium ${tone.label}`}>
-          {label}
-        </span>
-        {/* Sizes every toolbar button, extraToolbar's included: 16px icons in 28px targets. */}
-        <div
-          className="flex items-center [&_button]:p-1.5 [&_svg]:size-4"
-          role="toolbar"
-        >
-          {onOpenChannelSettings && (
-            <button
-              type="button"
-              className={`rounded-md transition-colors ${tone.button}`}
-              onPointerDown={(e) => e.stopPropagation()}
-              onClick={(e) => {
-                e.stopPropagation();
-                onOpenChannelSettings();
-              }}
-              aria-label="Channel settings"
-              title="Channel settings"
-            >
-              <GearIcon aria-hidden="true" />
-            </button>
+        <IconContext.Provider value={HEADER_ICONS}>
+          {serverName && (
+            <>
+              <button
+                type="button"
+                className={`flex items-center gap-1.5 truncate transition-colors ${tone.server}`}
+                onMouseEnter={() => setIconHovered(true)}
+                onMouseLeave={() => setIconHovered(false)}
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onServerClick?.();
+                }}
+              >
+                {iconSrc ? (
+                  <img
+                    src={iconSrc}
+                    alt={serverName}
+                    className="h-4 w-4 rounded-xs object-cover flex-shrink-0"
+                  />
+                ) : (
+                  <span className="flex h-4 w-4 items-center justify-center rounded-xs bg-bg-tertiary text-[9px] font-bold text-text flex-shrink-0">
+                    {serverName.charAt(0).toUpperCase()}
+                  </span>
+                )}
+                {serverName}
+              </button>
+              <span className={tone.separator}>/</span>
+            </>
           )}
-          {onTogglePins && (
-            <button
-              type="button"
-              className={`rounded-md transition-colors ${
-                showPins ? 'text-accent hover:text-accent-hover' : tone.button
-              }`}
-              onPointerDown={(e) => e.stopPropagation()}
-              onClick={(e) => {
-                e.stopPropagation();
-                onTogglePins();
-              }}
-              aria-label={
-                showPins ? 'Hide pinned messages' : 'Show pinned messages'
-              }
-            >
-              <PushPinIcon aria-hidden="true" />
-            </button>
-          )}
-          {onToggleMembers && (
-            <button
-              type="button"
-              className={`rounded-md transition-colors ${
-                showMembers
-                  ? 'text-accent hover:text-accent-hover'
-                  : tone.button
-              }`}
-              onPointerDown={(e) => e.stopPropagation()}
-              onClick={(e) => {
-                e.stopPropagation();
-                onToggleMembers();
-              }}
-              aria-label={showMembers ? 'Hide members' : 'Show members'}
-            >
-              <UsersThreeIcon aria-hidden="true" />
-            </button>
-          )}
-          {extraToolbar}
-          {showClose && (
-            <button
-              type="button"
-              className={`rounded-md ${tone.button}`}
-              onPointerDown={(e) => e.stopPropagation()}
-              onClick={(e) => {
-                e.stopPropagation();
-                onClose?.();
-              }}
-              aria-label={`Close ${label}`}
-            >
-              <XIcon weight="regular" aria-hidden="true" />
-            </button>
-          )}
-        </div>
+          <span className={`transition-colors ${tone.label}`}>{icon}</span>
+          <span
+            className={`flex-1 truncate font-medium transition-colors ${tone.label}`}
+          >
+            {label}
+          </span>
+          {/* Sizes every toolbar button, extraToolbar's included: 16px line
+            icons on a 24px pitch. An unfocused pane's toolbar is hidden until
+            the pointer or keyboard reaches the pane. */}
+          <div
+            className={`flex items-center transition-opacity [&_button]:rounded-sm [&_button]:p-1 [&_svg]:size-4 ${
+              focused
+                ? ''
+                : // Hidden buttons take no taps: without hover (touch), a tap
+                  // lands on the header and focuses the pane instead.
+                  'pointer-events-none opacity-0 group-hover/pane:pointer-events-auto group-hover/pane:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100'
+            }`}
+            role="toolbar"
+          >
+            {onOpenChannelSettings && (
+              <button
+                type="button"
+                className={`transition-colors ${tone.button}`}
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onOpenChannelSettings();
+                }}
+                aria-label="Channel settings"
+                title="Channel settings"
+              >
+                <GearIcon aria-hidden="true" />
+              </button>
+            )}
+            {onTogglePins && (
+              <button
+                type="button"
+                className={`transition-colors ${
+                  showPins ? 'text-accent hover:text-accent-hover' : tone.button
+                }`}
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onTogglePins();
+                }}
+                aria-label={
+                  showPins ? 'Hide pinned messages' : 'Show pinned messages'
+                }
+              >
+                <PushPinIcon aria-hidden="true" />
+              </button>
+            )}
+            {onToggleMembers && (
+              <button
+                type="button"
+                className={`transition-colors ${
+                  showMembers
+                    ? 'text-accent hover:text-accent-hover'
+                    : tone.button
+                }`}
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onToggleMembers();
+                }}
+                aria-label={showMembers ? 'Hide members' : 'Show members'}
+              >
+                <UsersThreeIcon aria-hidden="true" />
+              </button>
+            )}
+            {extraToolbar}
+            {showClose && (
+              <button
+                type="button"
+                className={`transition-colors ${tone.button}`}
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onClose?.();
+                }}
+                aria-label={`Close ${label}`}
+              >
+                <XIcon aria-hidden="true" />
+              </button>
+            )}
+          </div>
+        </IconContext.Provider>
       </div>
 
       {/* Content */}

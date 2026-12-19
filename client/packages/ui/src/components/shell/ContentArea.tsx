@@ -57,7 +57,7 @@ import { ScreenSharePane } from '../voice/ScreenSharePane.tsx';
 import { VoicePanel } from '../voice/VoicePanel.tsx';
 import { AppUpdateBanner } from './AppUpdateBanner.tsx';
 import { GatewayConnectionBanner } from './GatewayConnectionBanner.tsx';
-import { Pane } from './Pane.tsx';
+import { PANE_TOOLBAR_BUTTON, Pane } from './Pane.tsx';
 import { PaneSlot } from './PaneSlot.tsx';
 import { TilingRenderer } from './TilingRenderer.tsx';
 
@@ -511,7 +511,10 @@ export function ContentArea({
               dmOtherUserId ? (
                 <VerificationBadge userId={dmOtherUserId} />
               ) : content.type === 'channel' ? (
-                <OpenSpaceButton channelId={content.channelId} />
+                <OpenSpaceButton
+                  channelId={content.channelId}
+                  className={`transition-colors ${PANE_TOOLBAR_BUTTON}`}
+                />
               ) : undefined
             }
           >
@@ -579,7 +582,7 @@ export function ContentArea({
       {resizeHandle}
       <GatewayConnectionBanner />
       <AppUpdateBanner />
-      <div className="flex flex-1 min-h-0 min-w-0 p-1.5">
+      <div className="flex flex-1 min-h-0 min-w-0 p-gutter">
         <TilingRenderer node={root} renderPane={renderPane} />
       </div>
       <DragOverlay dropAnimation={null}>
@@ -633,11 +636,12 @@ function OverlayPane({
   const children = renderPaneContent(content, { paneId: OVERLAY_PANE_ID });
 
   return (
-    <div className="absolute inset-0 z-10 flex flex-col m-1.5">
+    <div className="absolute inset-0 z-10 flex flex-col m-gutter">
       <Pane
         paneId={OVERLAY_PANE_ID}
         label={meta.label}
         icon={paneIcon(content)}
+        focused
         showClose
         onClose={onClose}
         dragDisabled
