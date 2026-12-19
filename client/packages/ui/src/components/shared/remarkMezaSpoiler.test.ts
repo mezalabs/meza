@@ -353,6 +353,58 @@ describe('remarkMezaSpoiler over several blocks', () => {
     expect(outline('||a\n\n||b\n\nc||')).toBe('<SPOILER <p a><p ||b><p c>>');
   });
 
+  it.each([
+    // An operator in a spoiler.
+    '||The check is:\nif (S || S) return;\nso S||',
+    '||S || S || S\nS||',
+    '||see https://x.test/S||S\nS||',
+    // A table takes in the line after it.
+    '||\n| S |\n|---|\n| S |\n||\n\nP\n\n||\n| S |\n|---|\n| S |\n||',
+    // A stray marker before a spoiler.
+    'P ||\n\nP:||"S"||\n\nP',
+    'P ||\n\nP:||`S`|| P',
+    'P || P. ||S\nS|| P',
+    'P || P ||```\nS\n```||\n\nP',
+    'P ||\n||S:\n```\nS\n```||\nP',
+    'P ||\nP:\n||\nS\n||\n\nP',
+    '<!-- || -->\n\n||\nS\n||\n\nP',
+    // Code in a list is indented.
+    '- P\n  - P\n\n    ||```\n    S\n    ```||\n\nP',
+    '10. P\n\n    ||```\n    S\n    ```||\n\nP',
+    // A link reference took in the marker.
+    '||S\n\n[1]: https://x.test/S||\n\nP',
+  ])('hides all of the secret, and nothing else, in %j', (input) => {
+    const shown: string[] = [];
+    const hidden: string[] = [];
+    const read = (node: TestNode, isHidden: boolean) => {
+      const inSpoiler = isHidden || node.type === 'mezaSpoiler';
+      if (node.value) (inSpoiler ? hidden : shown).push(node.value);
+      for (const child of node.children ?? []) read(child, inSpoiler);
+    };
+    const processor = remark().use(remarkGfm).use(remarkMezaSpoiler);
+    read(
+      processor.runSync(processor.parse(input), input) as TestNode as never,
+      false,
+    );
+    expect(shown.join(' ')).not.toContain('S');
+    expect(hidden.join(' ')).not.toContain('P');
+    expect(hidden.join(' ')).toContain('S');
+  });
+
+  it('shows operators as written', () => {
+    for (const text of ['a || b\n\nc || d', 'a||b\nc||d', '||a|| b\nc||'])
+      expect(outline(text)).not.toMatch(/SPOILER [^a]/);
+  });
+
+  it('keeps the marker out of addresses before and after a URL', () => {
+    expect(outline('[a](https://www.x.test/p) ||see (www.x.test/q||')).toBe(
+      '<p <link=https://www.x.test/p a> <SPOILER see (<link=http://www.x.test/q www.x.test/q>>>',
+    );
+    const tree = outline('||a [b][1]\n\n[1]: https://x.test||');
+    expect(tree).toContain('SPOILER');
+    expect(tree).not.toContain('x.test||');
+  });
+
   it('finds the code block of a spoiler', () => {
     const hidden = (code: string) => `<SPOILER <code ${code}>>`;
     expect(outline('a || b\n||```js\nc\n```||\nd')).toBe(

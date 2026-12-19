@@ -1,5 +1,6 @@
 import type {
   Code,
+  Definition,
   FootnoteDefinition,
   Image,
   Link,
@@ -27,9 +28,6 @@ export interface MezaSpoilerNode {
   };
   children: RootContent[];
 }
-
-/** In one line, around at least one character. */
-const SPOILER_REGEX = /\|\|[^\n]+?\|\|/g;
 
 /** Stands in for a node without text to search, such as a code span. */
 const OPAQUE = '\uFFFC';
@@ -97,8 +95,8 @@ function isParent(node: Node): node is Parent {
 /** Where something starts and ends in a message's text. */
 type Range = [start: number, end: number];
 
-/** A line of text, or a block that has none to search. */
-interface Line {
+/** A block that holds text, or that has none to search. */
+interface Block {
   node: Node;
   range: Range;
   /** The nodes around it that are hidden as a whole, if at all. */
@@ -108,7 +106,7 @@ interface Line {
 
 interface MessageText {
   value: string;
-  lines: Line[];
+  blocks: Block[];
   /**
    * Links that GFM made from a URL in the text, in order, and an offset in the
    * source that they come after.
@@ -124,7 +122,7 @@ interface MessageText {
 function readText(tree: Root): MessageText {
   const ranges = new Map<Node, Range>();
   const values: string[] = [];
-  const blocks: Line[] = [];
+  const blocks: Block[] = [];
   const urls: MessageText['urls'] = [];
   const deep: Range[] = [];
   let length = 0;
@@ -166,10 +164,10 @@ function readText(tree: Root): MessageText {
             : OPAQUE;
       values.push(value);
       length += value.length;
-      after = node.position?.end.offset ?? after;
     }
     const range: Range = [start, length];
     ranges.set(node, range);
+    after = Math.max(after, node.position?.end.offset ?? 0);
     if (isBlock) blocks.push({ node, range, table, footnote });
   }
   for (const child of tree.children) {
@@ -178,21 +176,9 @@ function readText(tree: Root): MessageText {
     if (maxDepth > MAX_DEPTH) deep.push(ranges.get(child) as Range);
   }
 
-  const value = values.join('');
-  const lines = blocks.flatMap((block) => {
-    let [start] = block.range;
-    return value
-      .slice(...block.range)
-      .split('\n')
-      .map((line): Line => {
-        const range: Range = [start, start + line.length];
-        start = range[1] + 1;
-        return { ...block, range };
-      });
-  });
   return {
-    value,
-    lines,
+    value: values.join(''),
+    blocks,
     urls,
     deep,
     rangeOf: (node) => ranges.get(node) as Range,
@@ -234,26 +220,17 @@ function separateFences(source: string): string {
   const input = source.split(/\r?\n/);
   const lines: string[] = [];
   let start: FenceStart | undefined;
-  // Whether a spoiler is open before the code.
-  let open = false;
-  // Whether there is a marker before it that may be an operator.
-  let maybeOpen = false;
+  let hasMarker = false;
+  let inList = false;
   let changed = false;
 
   function startLine(line: string) {
-    const isIndented = /^( {4}|\t)/.test(line) && !lines.at(-1)?.trim();
+    const isIndented =
+      /^( {4}|\t)/.test(line) && !inList && !lines.at(-1)?.trim();
     start = isIndented ? undefined : fenceStart(line, lines.length);
-    if (start?.isAfterMarker) {
-      open = true;
-    } else {
-      const text = withoutCode(start ? start.before : line);
-      const stray = strayMarker(text);
-      const before = text[stray - 1] ?? '\n';
-      if (stray >= 0) {
-        if (isWeak([before, text[stray + 2] ?? '\n'])) maybeOpen = true;
-        else open = !open;
-      }
-    }
+    hasMarker ||= (start ? start.before : line).includes('||');
+    if (/^[ \t>]*([-*+]|\d{1,9}[.)])[ \t]/.test(line)) inList = true;
+    else if (/^\S/.test(line)) inList = false;
     lines.push(line);
   }
 
@@ -263,9 +240,11 @@ function separateFences(source: string): string {
       continue;
     }
     const [, indent, fence, rest] = line.match(FENCE_END_REGEX) ?? [];
-    const closes = open || (maybeOpen && /(`|~)\|\|(?!\w)/.test(line));
-    // Without an open spoiler, it is code that looks like this.
-    if (!fence?.startsWith(start.fence) || (rest && !closes)) {
+    // Otherwise, it is code that looks like this.
+    const isMarker =
+      start.isAfterMarker ||
+      (hasMarker && /(`|~)(\|\|(?!\w)|[ \t]*\|\|$)/.test(line.trimEnd()));
+    if (!fence?.startsWith(start.fence) || (rest && !isMarker)) {
       lines.push(line);
       continue;
     }
@@ -285,8 +264,6 @@ function separateFences(source: string): string {
     start = undefined;
     if (rest) {
       lines.push(`${indent}${fence}`, `${indent}||`, indent);
-      open = false;
-      maybeOpen = false;
       // What comes after the marker may start another one.
       const next = rest.slice(2).trimStart();
       if (next) startLine(`${indent}${next}`);
@@ -323,12 +300,10 @@ function fenceStart(text: string, line: number): FenceStart | undefined {
   const code = text.slice(at);
   const fence = code.match(/^(?:`+|~+)/)?.[0] ?? '';
   if (code.includes('`', fence.length)) return undefined;
-  if (!isAtStart && strayMarker(withoutCode(before)) < 0) return undefined;
+  const isInSpoiler =
+    before.trimEnd().endsWith('||') || before.split('||').length % 2 === 0;
+  if (!isAtStart && !isInSpoiler) return undefined;
   return { line, container, before, isAfterMarker: !isAtStart, fence, code };
-}
-
-function withoutCode(line: string): string {
-  return line.replace(/`[^`]*`/g, (code) => 'x'.repeat(code.length));
 }
 
 /** A spoiler in a message's text: with its markers, and without. */
@@ -338,184 +313,224 @@ interface Spoiler {
 }
 
 /**
- * Pairs the markers up. Those in one line go together first. One that is left
- * over there pairs with one left over in a later line, and everything in
- * between is hidden, whatever it is. So a stray `||` doesn't turn the spoilers
- * after it inside out, and one that is never closed stays as written.
- *
- * Where a line could be read both ways, more is hidden rather than less.
+ * A `||`, with what it costs to read it as each thing it could be. What is
+ * next to it tells: `||a` opens a spoiler, `a||` closes one, and `a || b` is
+ * more likely an operator.
  */
-function findSpoilers(text: MessageText, source: string): Spoiler[] {
-  const spoilers: Spoiler[] = [];
-  let open: { line: Line; outer: number; inner: number } | undefined;
-  // Where the open spoiler ends if no marker is left over to close it.
-  let lastResort: { marker: Range; line: Line } | undefined;
-  let lastTable: Node | undefined;
-  // The end of the last spoiler over several lines.
-  let done = 0;
-
-  /** Closes the open spoiler at a marker, or at the end of what it's in. */
-  function close(marker: Range, line: Line) {
-    if (!open) return;
-    const opened = open.line;
-    const start: Range = [open.outer, open.inner];
-    const end: Range = [...marker];
-    // Neither can be split: half a table makes no sense, and of two footnotes
-    // with the same name only one shows.
-    if (opened.footnote !== line.footnote) {
-      if (opened.footnote) start.fill(text.rangeOf(opened.footnote)[0]);
-      if (line.footnote) end.fill(text.rangeOf(line.footnote)[1]);
-    }
-    if (start[0] === open.outer && opened.table)
-      start.fill(text.rangeOf(opened.table)[0]);
-    if (end[1] === marker[1] && line.table)
-      end.fill(text.rangeOf(line.table)[1]);
-
-    if (text.value.slice(start[1], end[0]).trim() === '') {
-      // Nothing in between: the second marker may be the one that opens it.
-      open = { line, outer: marker[0], inner: marker[1] };
-      return;
-    }
-    // It takes in the spoilers inside it. Others may come after it.
-    let from = spoilers.length;
-    while (from > 0 && spoilers[from - 1].outer[0] >= start[0]) from--;
-    let to = from;
-    while (to < spoilers.length && spoilers[to].outer[0] < end[1]) to++;
-    spoilers.splice(from, to - from, {
-      outer: [start[0], end[1]],
-      inner: [start[1], end[0]],
-    });
-    open = undefined;
-    lastResort = undefined;
-    done = Math.max(done, end[1]);
-  }
-
-  const isOddLine = ({ node, range }: Line) =>
-    strayMarker(
-      node.type === 'html' ? (node as Text).value : text.value.slice(...range),
-    ) >= 0;
-  const oddLines = text.lines.map(isOddLine);
-  // How many lines from here on have a marker left over.
-  let oddLeft = oddLines.filter(Boolean).length;
-
-  for (const [i, line] of text.lines.entries()) {
-    if (oddLines[i - 1]) oddLeft--;
-    const { node, table } = line;
-    let [start] = line.range;
-    const [, end] = line.range;
-    if (start < done) continue;
-    // Spaces on both sides, in a line: more likely an operator than a spoiler.
-    // Whether a guess is enough to close it.
-    const isSpoiler = open && !isWeak(sides(open.outer, open.line.range));
-
-    // Code and HTML have no markers in them, unless the block took in one
-    // that was meant to follow it.
-    if (node.type === 'code') {
-      if (isSpoiler && tookInMarker(node as Code, source))
-        lastResort = { marker: [end, end], line };
-      continue;
-    }
-    if (node.type === 'html') {
-      if (!oddLines[i]) continue;
-      if (open) close([end, end], line);
-      else open = { line, outer: start, inner: start };
-      continue;
-    }
-    if (
-      isSpoiler &&
-      table &&
-      table !== open?.line.table &&
-      table !== lastTable
-    ) {
-      lastTable = table;
-      if (hasMarkerInRow(table, source))
-        lastResort = { marker: [end, end], line };
-    }
-
-    let value = text.value.slice(start, end);
-    const first = start + value.indexOf('||');
-    let isOdd = oddLines[i];
-    let staysOpen = false;
-    if (open && first >= start) {
-      const marker = sides(first, line.range);
-      if (isOdd && !isSpoiler && (isOpener(marker) || oddLeft % 2 === 0)) {
-        // The open one is the one without a partner.
-        open = undefined;
-      } else if (isOdd && isOpener(marker)) {
-        // One spoiler opens inside another.
-        lastResort = { marker: [first, first + 2], line };
-        staysOpen = true;
-      } else if (isOdd || (isSpoiler && canClose(marker))) {
-        close([first, first + 2], line);
-        start = first + 2;
-        // The rest of a table is hidden with it.
-        if (start < done) continue;
-        value = text.value.slice(start, end);
-        isOdd = strayMarker(value) >= 0;
-      } else if (isSpoiler && !isOpener(marker)) {
-        const last = start + value.lastIndexOf('||');
-        lastResort = { marker: [last, last + 2], line };
-      }
-    }
-
-    for (let at = value.indexOf('||'); at >= 0; ) {
-      const outer = start + at;
-      const next = value.indexOf('||', at + 2);
-      if (
-        isOdd &&
-        next >= 0 &&
-        isWeak(sides(outer, line.range)) &&
-        isOpener(sides(start + next, line.range))
-      ) {
-        // This is the one without a partner.
-        isOdd = false;
-        at = next;
-        continue;
-      }
-      const end = value.indexOf('||', at + 3);
-      if (end < 0) {
-        if (!staysOpen) open = { line, outer, inner: outer + 2 };
-        break;
-      }
-      spoilers.push({
-        outer: [outer, start + end + 2],
-        inner: [outer + 2, start + end],
-      });
-      at = value.indexOf('||', end + 2);
-    }
-  }
-  if (lastResort) close(lastResort.marker, lastResort.line);
-  return hideDeepNodes(spoilers, text.deep);
-
-  function sides(marker: number, [start, end]: Range): Sides {
-    return [
-      marker > start ? text.value[marker - 1] : '\n',
-      marker + 2 < end ? text.value[marker + 2] : '\n',
-    ];
-  }
+interface Marker {
+  range: Range;
+  block: Block;
+  line: number;
+  open: number;
+  close: number;
+  /** As written, outside of a spoiler. */
+  literal: number;
+  /** As written, inside of one: over several lines, or on one. */
+  inside: number;
+  insideLine: number;
+  /** Where the first thing after it starts that isn't a space. */
+  next: number;
 }
 
-/** The characters around a marker; a line break where its line ends. */
-type Sides = [before: string, after: string];
+const LIKELY = 0;
+const POSSIBLE = 1;
+/** Beside punctuation, or at the end of a line that it isn't alone on. */
+const LESS_LIKELY = 4;
+const UNLIKELY = 5;
+/** Not a marker in the text, but one may have been taken into the block. */
+const GUESS = 3;
+const WRONG_SIDE = 13;
+/** To leave a marker as written. */
+const LITERAL = 11;
+/** In a spoiler over several lines: when in doubt, more is hidden. */
+const INSIDE = 9;
+/** In a spoiler on one line, where the nearest marker ends it. */
+const INSIDE_LINE = 12;
+/** The same for an operator, which is most likely just that. */
+const LITERAL_OPERATOR = 6;
+const INSIDE_OPERATOR = 3;
+/** The same without spaces: in `||a||b||c||`, two spoilers are more likely. */
+const INSIDE_LINE_GLUED = 6;
+/** For a spoiler over several lines. */
+const NEW_LINE = 3;
 
-const isWord = (char: string) => /[\p{L}\p{N}]/u.test(char);
-const isSpace = (char: string) => /\s/.test(char);
+/** What it costs to open a spoiler with these next to the marker, or close. */
+function sideCosts(before: string, after: string): [number, number] {
+  const starts = before === '\n';
+  const ends = after === '\n';
+  if (starts && ends) return [POSSIBLE, POSSIBLE];
+  const isWord = (char: string) => /[\p{L}\p{N}]/u.test(char);
+  const spaceBefore = /\s/.test(before);
+  const spaceAfter = /\s/.test(after);
+  if (spaceBefore && spaceAfter) {
+    if (starts) return [POSSIBLE, POSSIBLE];
+    return ends ? [LESS_LIKELY, POSSIBLE] : [UNLIKELY, UNLIKELY];
+  }
+  if (spaceAfter) return [WRONG_SIDE, LIKELY];
+  if (spaceBefore) {
+    return /[,.;:!?)\]]/.test(after)
+      ? [LESS_LIKELY, starts ? POSSIBLE : LESS_LIKELY]
+      : [LIKELY, WRONG_SIDE];
+  }
+  if (isWord(before)) return [UNLIKELY, isWord(after) ? UNLIKELY : LIKELY];
+  return isWord(after) ? [LIKELY, UNLIKELY] : [POSSIBLE, POSSIBLE];
+}
 
-const canClose = ([before, after]: Sides) => !isSpace(before) && !isWord(after);
+function findMarkers(text: MessageText, source: string): Marker[] {
+  const markers: Marker[] = [];
+  let line = 0;
 
-/** `||a`, but not `a||b`, `a||` or `||, a`. */
-const isOpener = (sides: Sides) =>
-  !/[\s,.;:!?)\]|]/.test(sides[1]) && !isWord(sides[0]) && !canClose(sides);
+  text.blocks.forEach((block, i) => {
+    const { node, range } = block;
+    const [start, end] = range;
+    /** For a marker that the source has at the end of the block. */
+    const addAtEnd = (close: number | undefined, open = Infinity) => {
+      if (close === undefined) return;
+      const isSure = close !== GUESS;
+      markers.push({
+        range: [end, end],
+        block,
+        line,
+        open,
+        close,
+        literal: isSure ? LITERAL : 0,
+        inside: isSure ? INSIDE : 0,
+        insideLine: isSure ? INSIDE_LINE : 0,
+        next: end,
+      });
+    };
+    line++;
+    addAtEnd(
+      closingCost(node, source),
+      node.type === 'html' ? GUESS : undefined,
+    );
 
-/** `a || b` or `a||b`: an operator or part of a URL, unless it has a partner. */
-const isWeak = ([before, after]: Sides) =>
-  after !== '\n' &&
-  before !== '\n' &&
-  ((isSpace(before) && isSpace(after)) || (isWord(before) && isWord(after)));
+    const value = text.value.slice(start, end);
+    let read = 0;
+    for (const { index } of value.matchAll(/\|\|/g)) {
+      line += value.slice(read, index).split('\n').length - 1;
+      read = index;
+      const [open, close] = sideCosts(
+        value[index - 1] ?? '\n',
+        value[index + 2] ?? '\n',
+      );
+      const isOperator = open === UNLIKELY && close === UNLIKELY;
+      const isSpaced = /\s/.test(value[index + 2] ?? '');
+      let next = index + 2;
+      while (next < value.length && /\s/.test(value[next])) next++;
+      markers.push({
+        range: [start + index, start + index + 2],
+        block,
+        line,
+        open,
+        close,
+        literal: isOperator ? LITERAL_OPERATOR : LITERAL,
+        inside: isOperator ? INSIDE_OPERATOR : INSIDE,
+        insideLine: !isOperator
+          ? INSIDE_LINE
+          : isSpaced
+            ? INSIDE_OPERATOR
+            : INSIDE_LINE_GLUED,
+        next: start + next,
+      });
+    }
+    line += value.slice(read).split('\n').length - 1;
 
-/** Hides a whole node that is nested too deep, if a spoiler is in it. */
-function hideDeepNodes(spoilers: Spoiler[], deep: Range[]): Spoiler[] {
-  if (deep.length === 0) return spoilers;
+    // After the last cell of a table.
+    const { table } = block;
+    if (table && text.blocks[i + 1]?.table !== table) {
+      line++;
+      addAtEnd(closingCost(table, source));
+    }
+  });
+  return markers;
+}
+
+/**
+ * Pairs the markers up, in the cheapest way to read the message. A spoiler can
+ * run over several lines or blocks, and everything in between is hidden. One
+ * that is never closed stays as written.
+ */
+function findSpoilers(text: MessageText, source: string): Spoiler[] {
+  interface Pairs {
+    last: [Marker, Marker];
+    before?: Pairs;
+  }
+  interface Reading {
+    cost: number;
+    pairs?: Pairs;
+  }
+  type OpenReading = Reading & { marker: Marker };
+  const cheapest = <T extends Reading>(a: T | undefined, b: T): T =>
+    a && a.cost <= b.cost ? a : b;
+
+  // The cheapest way to read what came before a marker, for each state.
+  let closed: Reading = { cost: 0 };
+  let inLine: OpenReading | undefined;
+  let overLines: OpenReading | undefined;
+  for (const marker of findMarkers(text, source)) {
+    if (inLine && inLine.marker.line !== marker.line) {
+      const cost = inLine.cost + NEW_LINE;
+      overLines = cheapest(overLines, { ...inLine, cost });
+      inLine = undefined;
+    }
+    let next: Reading = { ...closed, cost: closed.cost + marker.literal };
+    for (const open of [inLine, overLines]) {
+      if (!open) continue;
+      const [start, end] = open.marker.range;
+      // Not around nothing, unless what it opens in has no text to search.
+      if (start !== end && open.marker.next >= marker.range[0]) continue;
+      next = cheapest(
+        {
+          cost: open.cost + marker.close,
+          pairs: { last: [open.marker, marker], before: open.pairs },
+        },
+        next,
+      );
+    }
+    if (overLines)
+      overLines = { ...overLines, cost: overLines.cost + marker.inside };
+    if (inLine) inLine = { ...inLine, cost: inLine.cost + marker.insideLine };
+    inLine = cheapest(inLine, {
+      ...closed,
+      cost: closed.cost + marker.open,
+      marker,
+    });
+    closed = next;
+  }
+
+  const spoilers: Spoiler[] = [];
+  for (let { pairs } = closed; pairs; pairs = pairs.before)
+    spoilers.push(spoilerBetween(text, ...pairs.last));
+  return mergeSpoilers(spoilers.reverse(), text.deep);
+}
+
+function spoilerBetween(
+  { rangeOf }: MessageText,
+  opening: Marker,
+  closing: Marker,
+): Spoiler {
+  const start: Range = [...opening.range];
+  const end: Range = [...closing.range];
+  const [from, to] = [opening.block, closing.block];
+  // Neither can be split: half a table makes no sense, and of two footnotes
+  // with the same name only one shows.
+  if (from !== to) {
+    const outerFrom = from.footnote !== to.footnote ? from.footnote : undefined;
+    const outerTo = from.footnote !== to.footnote ? to.footnote : undefined;
+    const first = outerFrom ?? from.table;
+    const last = outerTo ?? to.table;
+    if (first) start.fill(rangeOf(first)[0]);
+    if (last) end.fill(rangeOf(last)[1]);
+  }
+  return { outer: [start[0], end[1]], inner: [start[1], end[0]] };
+}
+
+/**
+ * Makes one of spoilers that overlap, as ones around a table can. Of a node
+ * that is nested too deep to split, all is hidden.
+ */
+function mergeSpoilers(spoilers: Spoiler[], deep: Range[]): Spoiler[] {
   const result: Spoiler[] = [];
   let next = 0;
   for (const spoiler of spoilers) {
@@ -541,33 +556,40 @@ function hideDeepNodes(spoilers: Spoiler[], deep: Range[]): Spoiler[] {
 }
 
 /**
- * Whether code holds a marker that may have been meant to come after it: at its
- * end, in text that is only indented, or after a fence that nothing closes,
- * which makes code of the rest of the message.
+ * What it costs to close a spoiler at the end of a block that has no text to
+ * search, or of a table, if it may have taken in the marker after it.
  */
-function tookInMarker(code: Code, source: string): boolean {
-  if (code.value.trimEnd().endsWith('||')) return true;
-  const { start, end } = code.position ?? {};
-  const lines = source.slice(start?.offset, end?.offset).split('\n');
-  const isClosed =
-    lines.length > 1 && /^[ \t>]*(```|~~~)[`~\s]*$/.test(lines.at(-1) ?? '');
-  return !isClosed && lines.join('\n').includes('||');
-}
-
-/** Where a block's text has a marker without a partner in it, or -1. */
-function strayMarker(text: string): number {
-  return text
-    .replace(SPOILER_REGEX, (spoiler) => ' '.repeat(spoiler.length))
-    .indexOf('||');
-}
-
-/**
- * Whether a table's source has a `||`. That is an empty cell, or the marker of
- * a spoiler around the table: a line right after a table is another row.
- */
-function hasMarkerInRow(table: Node, source: string): boolean {
-  const { start, end } = table.position ?? {};
-  return source.slice(start?.offset, end?.offset).includes('||');
+function closingCost(node: Node, source: string): number | undefined {
+  const { start, end } = node.position ?? {};
+  const read = () => source.slice(start?.offset, end?.offset).trimEnd();
+  switch (node.type) {
+    case 'html': {
+      const { value } = node as Text;
+      if (value.trimEnd().endsWith('||')) return POSSIBLE;
+      return value.includes('||') ? GUESS : undefined;
+    }
+    case 'definition':
+      return read().endsWith('||') ? POSSIBLE : undefined;
+    case 'table': {
+      // A line right after a table is another row. A `||` can also be an empty
+      // cell.
+      const value = read();
+      if (/(\n[ \t>]*|\|)\|\|$/.test(value)) return POSSIBLE;
+      return value.includes('||') ? GUESS : undefined;
+    }
+    case 'code': {
+      const value = read();
+      if (!value.includes('||')) return undefined;
+      if ((node as Code).value.trimEnd().endsWith('||')) return POSSIBLE;
+      // After a fence that nothing closes, the rest of the message is code.
+      const isFenced = /^[ \t>]*(```|~~~)/.test(value);
+      const isClosed = /\n[ \t>]*(```|~~~)[`~]*$/.test(value);
+      if (isFenced && isClosed) return undefined;
+      return /\n[ \t>]*(```|~~~)[`~]*[ \t]*\|\|/.test(value) ? POSSIBLE : GUESS;
+    }
+    default:
+      return undefined;
+  }
 }
 
 /**
@@ -753,8 +775,13 @@ function spoilerNode(children: Node[], block: boolean): MezaSpoilerNode {
     data: { hName: 'meza-spoiler', hProperties: { block } },
     children: children as RootContent[],
   };
-  // Footnotes show at the end of the message, so outside of the spoiler.
   if (block) {
+    // A closing marker right after an address is not part of it.
+    visit(spoiler as Node, 'definition', (node) => {
+      const definition = node as Definition;
+      definition.url = definition.url.replace(/\|\|$/, '');
+    });
+    // Footnotes show at the end of the message, so outside of the spoiler.
     visit(spoiler as Node, 'footnoteDefinition', (node) => {
       const footnote = node as FootnoteDefinition;
       footnote.children = [
