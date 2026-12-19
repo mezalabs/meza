@@ -1,28 +1,31 @@
 import { describe, expect, it } from 'vitest';
 import { STREAM_SILENT_GAIN, screenShareGain } from './streamAudio.ts';
 
-describe('screenShareGain', () => {
-  it('is silent until the viewer unmutes the stream', () => {
-    expect(
-      screenShareGain({ listening: false, deafened: false, outputVolume: 1 }),
-    ).toBe(STREAM_SILENT_GAIN);
+const gain = (o: Partial<Parameters<typeof screenShareGain>[0]>) =>
+  screenShareGain({
+    listening: true,
+    deafened: false,
+    outputVolume: 1,
+    streamVolume: 1,
+    ...o,
   });
 
-  it('plays at the output volume once unmuted', () => {
-    expect(
-      screenShareGain({ listening: true, deafened: false, outputVolume: 0.6 }),
-    ).toBe(0.6);
+describe('screenShareGain', () => {
+  it('is silent until the viewer unmutes the stream', () => {
+    expect(gain({ listening: false })).toBe(STREAM_SILENT_GAIN);
+  });
+
+  it('plays at the output volume times the stream volume', () => {
+    expect(gain({ outputVolume: 0.6 })).toBe(0.6);
+    expect(gain({ outputVolume: 0.5, streamVolume: 0.5 })).toBe(0.25);
   });
 
   it('is silent while deafened', () => {
-    expect(
-      screenShareGain({ listening: true, deafened: true, outputVolume: 1 }),
-    ).toBe(STREAM_SILENT_GAIN);
+    expect(gain({ deafened: true })).toBe(STREAM_SILENT_GAIN);
   });
 
   it('never returns 0, which LiveKit would drop before the track attaches', () => {
-    expect(
-      screenShareGain({ listening: true, deafened: false, outputVolume: 0 }),
-    ).toBe(STREAM_SILENT_GAIN);
+    expect(gain({ outputVolume: 0 })).toBe(STREAM_SILENT_GAIN);
+    expect(gain({ streamVolume: 0 })).toBe(STREAM_SILENT_GAIN);
   });
 });

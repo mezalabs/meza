@@ -87,6 +87,14 @@ describe('buildPublishOptions', () => {
     expect(opts.degradationPreference).toBe('maintain-resolution');
   });
 
+  it('publishes the audio for music: 160 kbps stereo, no DTX', () => {
+    const opts = buildPublishOptions(state(), LINUX_ELECTRON, true);
+    expect(opts.audioPreset?.maxBitrate).toBe(160_000);
+    expect(opts.forceStereo).toBe(true);
+    expect(opts.dtx).toBe(false);
+    expect(opts.red).toBe(false);
+  });
+
   it('adds simulcast layers only when enabled', () => {
     const opts = buildPublishOptions(
       state({ preset: 'h1080fps60', simulcast: true }),

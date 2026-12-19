@@ -243,6 +243,33 @@ describe('audioSettings store', () => {
     });
   });
 
+  describe('stream volume', () => {
+    it('sets and clamps one sharer’s stream volume', () => {
+      const { setStreamVolume } = useAudioSettingsStore.getState();
+      setStreamVolume('u1', 0.4);
+      setStreamVolume('u2', 3);
+      setStreamVolume('u3', -1);
+      expect(useAudioSettingsStore.getState().streamVolumes).toEqual({
+        u1: 0.4,
+        u2: 1,
+        u3: 0,
+      });
+    });
+
+    it('loads only numeric entries from localStorage, clamped', async () => {
+      storage.setItem(
+        STORAGE_KEY,
+        JSON.stringify({ streamVolumes: { u1: 0.3, u2: 'loud', u3: 7 } }),
+      );
+      vi.resetModules();
+      const mod = await import('../audioSettings.ts');
+      expect(mod.useAudioSettingsStore.getState().streamVolumes).toEqual({
+        u1: 0.3,
+        u3: 1,
+      });
+    });
+  });
+
   describe('reset', () => {
     it('resets to initial state', () => {
       useAudioSettingsStore.getState().setNoiseCancellationMode('off');
