@@ -1,19 +1,49 @@
-import type { UpdateStatus } from '@meza/core';
+import type { UpdateCheckResult, UpdateStatus } from '@meza/core';
 import { create } from 'zustand';
+
+/**
+ * The check the user last started, which the status alone can't describe: it
+ * stays `idle` both when there is nothing new and when the network is down.
+ *
+ * `unknown`: no update turned up, but this desktop version is too old to say
+ * whether the check worked.
+ */
+export type UserCheck = 'none' | 'pending' | UpdateCheckResult | 'unknown';
 
 interface UpdateState {
   status: UpdateStatus;
   lastMajorVersion: string | null;
+  userCheck: UserCheck;
+  /** The About page is open. It shows the update, so the banner doesn't. */
+  aboutOpen: boolean;
 }
 
 interface UpdateActions {
   setStatus: (status: UpdateStatus) => void;
+  /** Look for an update because the user asked. Never rejects. */
+  checkForUpdates: () => Promise<void>;
+  setAboutOpen: (open: boolean) => void;
+}
+
+/** The result of a check by a desktop version that doesn't report one. */
+function guessResult(status: UpdateStatus): UserCheck {
+  if (
+    status.state === 'available' ||
+    status.state === 'downloading' ||
+    status.state === 'ready'
+  ) {
+    return 'available';
+  }
+  if (status.state === 'error') return 'failed';
+  return navigator.onLine === false ? 'failed' : 'unknown';
 }
 
 export const useUpdateStore = create<UpdateState & UpdateActions>(
   (set, get) => ({
     status: { state: 'idle' },
     lastMajorVersion: null,
+    userCheck: 'none',
+    aboutOpen: false,
 
     setStatus: (status) => {
       let lastMajorVersion = get().lastMajorVersion;
@@ -29,7 +59,35 @@ export const useUpdateStore = create<UpdateState & UpdateActions>(
         lastMajorVersion = null;
       }
 
-      set({ status, lastMajorVersion });
+      // A background check started, so the user's last result is out of date.
+      const stale =
+        status.state === 'checking' && get().userCheck !== 'pending';
+      set({
+        status,
+        lastMajorVersion,
+        userCheck: stale ? 'none' : get().userCheck,
+      });
+    },
+
+    checkForUpdates: async () => {
+      if (get().userCheck === 'pending') return;
+      set({ userCheck: 'pending' });
+      let userCheck: UserCheck = 'failed';
+      try {
+        const result = await window.electronAPI?.updates.check();
+        userCheck = result ?? guessResult(get().status);
+      } catch {
+        // Development builds have no updater to answer.
+      }
+      set({ userCheck });
+    },
+
+    setAboutOpen: (aboutOpen) => {
+      // A finished result is for the page it was shown on. One still running
+      // is kept, so coming back shows how it went.
+      const { userCheck } = get();
+      const done = !aboutOpen && userCheck !== 'pending';
+      set({ aboutOpen, userCheck: done ? 'none' : userCheck });
     },
   }),
 );

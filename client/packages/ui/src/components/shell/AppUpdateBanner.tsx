@@ -8,6 +8,10 @@ const PLATFORM =
 
 export function AppUpdateBanner() {
   const status = useUpdateStore((s) => s.status);
+  const aboutOpen = useUpdateStore((s) => s.aboutOpen);
+
+  // The About page shows the same update, with the same action.
+  if (aboutOpen) return null;
 
   if (status.state === 'idle' || status.state === 'checking') {
     return null;

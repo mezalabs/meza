@@ -54,7 +54,7 @@ interface SettingsShellProps<T extends SettingsSectionDef> {
   /** Section to open first on desktop. */
   initialSection?: string;
   renderSection: (section: T) => ReactNode;
-  /** Version, Log Out and the like, under the nav. */
+  /** Version, Log Out and the like, under the nav. Can `useSettingsNavigate`. */
   footer?: ReactNode;
   searchable?: boolean;
   /** Shown instead of the layout when no section is visible. */
@@ -133,7 +133,7 @@ export function SettingsShell<T extends SettingsSectionDef>({
   );
 
   const visible = useMemo(
-    () => (searchable ? filterSections(sections, query) : [...sections]),
+    () => filterSections(sections, searchable ? query : ''),
     [sections, searchable, query],
   );
 
@@ -176,7 +176,7 @@ export function SettingsShell<T extends SettingsSectionDef>({
       navLabel={navLabel}
       title={title}
       sections={visible}
-      activeId={isMobile ? undefined : active?.id}
+      activeId={isMobile || active?.unlisted ? undefined : active?.id}
       onSelect={go}
       mobile={isMobile}
       search={
@@ -191,7 +191,13 @@ export function SettingsShell<T extends SettingsSectionDef>({
         ) : null
       }
       noResults={searchable && query.trim() !== '' && visible.length === 0}
-      footer={footer}
+      footer={
+        footer && (
+          <SettingsNavigateContext.Provider value={go}>
+            {footer}
+          </SettingsNavigateContext.Provider>
+        )
+      }
     />
   );
 

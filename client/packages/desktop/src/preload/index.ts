@@ -23,7 +23,7 @@ type UpdateStatus =
       version: string;
       urgency: UpdateUrgency;
     }
-  | { state: 'error'; message: string };
+  | { state: 'error'; message: string; during?: 'check' };
 
 // Inject the API base URL so Connect-RPC requests target the server.
 // In dev mode (empty serverUrl), leave it empty so the web app uses same-origin

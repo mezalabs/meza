@@ -20,7 +20,18 @@ export type UpdateStatus =
       version: string;
       urgency: UpdateUrgency;
     }
-  | { state: 'error'; message: string };
+  | {
+      state: 'error';
+      message: string;
+      /** Set when looking for an update failed, not downloading or installing. */
+      during?: 'check';
+    };
+
+/**
+ * How a check ended. `available` covers an update that is already downloading
+ * or waiting to be installed. Unlike the status, this reports network errors.
+ */
+export type UpdateCheckResult = 'current' | 'available' | 'failed';
 
 export interface ScreenSource {
   id: string;
@@ -49,7 +60,8 @@ export interface ElectronAPI {
     setOverlayIcon?: (count: number) => void;
   };
   updates: {
-    check: () => Promise<void>;
+    /** Resolves to undefined in desktop versions that don't report a result. */
+    check: () => Promise<UpdateCheckResult | undefined>;
     install: () => Promise<void>;
     /** Opens the GitHub release page for the update in the browser. */
     openRelease: () => Promise<void>;

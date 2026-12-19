@@ -2,6 +2,7 @@ import { isCapacitor, isElectron } from '@meza/core';
 import { IconContext } from '@phosphor-icons/react';
 import { useState } from 'react';
 import { useAppVersion } from '../../hooks/useAppVersion.ts';
+import { PRIVACY_URL } from '../../utils/projectLinks.ts';
 import { DownloadButton } from './DownloadButton.tsx';
 import { LandingPage } from './LandingPage.tsx';
 import { MezaLogo } from './MezaLogo.tsx';
@@ -45,7 +46,7 @@ export function WebLandingPage() {
           {/* Footer */}
           <div className="flex flex-col items-center gap-2">
             <a
-              href="https://meza.chat/privacy"
+              href={PRIVACY_URL}
               target="_blank"
               rel="noopener noreferrer"
               className="text-xs text-text-muted transition-colors hover:text-text"

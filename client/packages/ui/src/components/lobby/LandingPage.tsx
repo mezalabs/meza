@@ -1,5 +1,6 @@
 import { IconContext } from '@phosphor-icons/react';
 import { useAppVersion } from '../../hooks/useAppVersion.ts';
+import { PRIVACY_URL, RELEASES_URL } from '../../utils/projectLinks.ts';
 import { AuthForm } from './AuthForm.tsx';
 import { MezaLogo } from './MezaLogo.tsx';
 
@@ -29,7 +30,7 @@ export function LandingPage({
           <div className="flex flex-col items-center gap-2">
             {showDownloads && (
               <a
-                href="https://github.com/mezalabs/meza/releases"
+                href={RELEASES_URL}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="text-xs text-text-muted transition-colors hover:text-text"
@@ -38,7 +39,7 @@ export function LandingPage({
               </a>
             )}
             <a
-              href="https://meza.chat/privacy"
+              href={PRIVACY_URL}
               target="_blank"
               rel="noopener noreferrer"
               className="text-xs text-text-muted transition-colors hover:text-text"
