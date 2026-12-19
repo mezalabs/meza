@@ -200,14 +200,9 @@ jobs:
         run: |
           set -euo pipefail
           version=$(node -p "require('./package.json').version")
-          if [ "$(uname -m)" != "$ARCH" ] && ! { [ "$ARCH" = x64 ] && [ "$(uname -m)" = x86_64 ]; }; then
-            echo "Skipping: a $ARCH build on a $(uname -m) runner"
-            exit 0
-          fi
-          case "$ARCH" in
-            arm64) dir=mac-arm64 ;;
-            *) dir=mac ;;
-          esac
+          host=$(uname -m); [ "$host" = x86_64 ] && host=x64
+          [ "$host" = "$ARCH" ] || { echo "Skipping: a $ARCH build on a $host runner"; exit 0; }
+          dir=mac; [ "$ARCH" = arm64 ] && dir=mac-arm64
           scripts/smoke-packaged.sh "release/$version/$dir/Meza.app/Contents/MacOS/Meza" 20
 
       - name: Notarize macOS builds
