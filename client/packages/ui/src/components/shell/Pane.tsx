@@ -207,7 +207,9 @@ export function Pane({
             className={`flex items-center transition-opacity [&_button]:rounded-sm [&_button]:p-1 [&_svg]:size-4 ${
               focused
                 ? ''
-                : 'opacity-0 group-hover/pane:opacity-100 focus-within:opacity-100'
+                : // Hidden buttons take no taps: without hover (touch), a tap
+                  // lands on the header and focuses the pane instead.
+                  'pointer-events-none opacity-0 group-hover/pane:pointer-events-auto group-hover/pane:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100'
             }`}
             role="toolbar"
           >
