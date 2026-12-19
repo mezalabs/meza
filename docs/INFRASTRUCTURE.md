@@ -260,11 +260,11 @@ Intended approach:
 
 ## Observability Stack
 
-> **[Planned]** Full observability (Prometheus, Grafana, OpenTelemetry, Jaeger) is not yet implemented. Only structured JSON logging (slog) is in place.
+> **[Planned]** Full observability (Prometheus, Grafana, OpenTelemetry, Jaeger) is not yet implemented. The services log structured JSON (slog) and export the metrics listed in [SERVER.md](SERVER.md#observability).
 
 ### Planned Metrics
 
-Key custom metrics: `meza_gateway_connections`, `meza_gateway_messages_total`, `meza_chat_messages_total`, `meza_chat_latency_seconds`, `meza_presence_online_users`, `meza_auth_logins_total`, `meza_media_uploads_total`, `meza_voice_active_rooms`, `meza_voice_participants`.
+Key custom metrics: `meza_gateway_messages_total`, `meza_chat_messages_total`, `meza_chat_latency_seconds`, `meza_presence_online_users`, `meza_auth_logins_total`, `meza_media_uploads_total`, `meza_voice_active_rooms`, `meza_voice_participants`.
 
 ### Logging
 
