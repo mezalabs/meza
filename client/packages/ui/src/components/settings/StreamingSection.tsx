@@ -123,7 +123,7 @@ export function StreamingSection() {
         </SelectField>
         <SelectField
           label="Optimize for"
-          hint="When your computer can’t keep up, sharper drops frames to keep text crisp, and smoother lowers the resolution to keep the frame rate. Auto starts sharp and switches to smooth while your computer is struggling, such as when a game is running. Changes here apply right away, even while you share."
+          hint="When your computer can’t keep up, sharper drops frames to keep text crisp, and smoother lowers the resolution to keep the frame rate. Auto starts sharp and switches to smooth while what you share keeps moving, such as a game or a video. Changes here apply right away, even while you share."
           value={contentHint}
           onChange={(v) => {
             store().setContentHint(v as ContentHint);
@@ -138,7 +138,7 @@ export function StreamingSection() {
         <SwitchRow
           id="simulcast-toggle"
           label="Multi-quality broadcasting"
-          description="Send several quality levels so viewers on slow connections can pick a lower one. Encodes your share several times, so it uses more CPU or GPU and more upload bandwidth."
+          description="Always send several quality levels so viewers can pick a lower one. When off, a lower one is sent only while your computer and upload have room for it. Encodes your share several times, so it uses more CPU or GPU and more upload bandwidth."
           checked={simulcast}
           onChange={(next) => {
             store().setSimulcast(next);
@@ -196,9 +196,8 @@ function ShareAudioRow() {
 }
 
 const REASON_TEXT: Record<AutoReason, string> = {
-  cpu: 'your computer was too busy to keep up',
-  'frame-shortfall': 'frames were being dropped',
-  recovered: 'your computer caught up',
+  motion: 'your screen was moving',
+  still: 'your screen stopped moving or shows text',
 };
 
 /** What the live share is doing now, and Auto's last switch. */
@@ -250,10 +249,11 @@ function StreamDiagnostics() {
         { preset, contentHint, simulcast, defaultQuality },
         MEASURE_MS,
       );
-      const { effective, auto, switches } = useScreenShareModeStore.getState();
+      const { effective, auto, switches, start } =
+        useScreenShareModeStore.getState();
       setReport(
         JSON.stringify(
-          { ...result, screenShareMode: { effective, auto, switches } },
+          { ...result, screenShareMode: { effective, auto, switches, start } },
           null,
           2,
         ),

@@ -71,7 +71,7 @@ export function degradationPreferenceFor(
 
 /**
  * The hint a share starts with. Auto starts as "Text & images" and
- * screenShareAutoController moves it from there.
+ * screenShareController moves it from there.
  */
 export function initialTrackHint(mode: ContentHint): TrackContentHint {
   return mode === 'auto' ? 'detail' : mode;
@@ -178,6 +178,11 @@ export function buildPublishOptions(
       initialTrackHint(state.contentHint),
     ),
     ...(videoCodec ? { videoCodec } : {}),
+    // Always on: LiveKit can't add a layer to a live share. Without
+    // "Multi-quality broadcasting" this publishes LiveKit's default pair,
+    // the share plus a half-size fallback, and screenShareController sends
+    // the fallback only while the streamer has CPU and upload to spare.
+    simulcast: true,
     ...(state.simulcast
       ? { screenShareSimulcastLayers: getSimulcastLayers(state.preset) }
       : {}),

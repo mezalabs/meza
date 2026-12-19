@@ -1,23 +1,24 @@
 /**
  * Auto stream mode: the decision logic. Pure (stats intervals in, priority
- * out) so it can be tested without WebRTC; screenShareAutoController.ts
- * samples the sender and applies the result.
+ * out) so it can be tested without WebRTC; screenShareController.ts samples
+ * the sender and applies the result.
  *
  * Auto starts like "Text & images" (maintain-resolution, contentHint
- * 'detail'). It moves the live sender to "Games & video"
- * (maintain-framerate, 'motion') only when the *encoder* is struggling, and
- * comes back after a sustained recovery.
+ * 'detail') and moves to "Games & video" (maintain-framerate, 'motion') as
+ * soon as the screen has kept moving for a moment. It comes back when the
+ * movement stops, not when the encoder recovers: a game that runs well is
+ * still a game.
  *
- * - Struggling means CPU-limited for most of a few seconds, or encoding far
- *   fewer frames than the capturer delivers while the screen is moving. A
- *   static text screen delivers few frames and encodes all of them, so it
- *   never counts.
- * - Bandwidth limits never switch it: with too little bandwidth, keeping
- *   resolution and dropping frames is still the right call for text, and
- *   Auto can't tell a game from text by bandwidth alone.
- * - Entry and exit use different thresholds (cpu >= 60% vs <= 10%), entry
- *   needs a few seconds of struggle, and exit needs a minimum dwell plus a
- *   recovery window that doubles each time it comes back, so it can't flap.
+ * - Moving means the capturer delivers frames steadily *and* encoding them
+ *   all would use up the bitrate. Desktop capture only delivers a frame when
+ *   something changed, so static text delivers almost none, typing a few,
+ *   and moving the mouse many that cost next to nothing. A game so simple
+ *   that it costs little needs no help either.
+ * - The picture must not be mostly one colour (flatShare.ts). Scrolling text
+ *   looks like a game in the stats, but it keeps its background.
+ * - The run of movement must be unbroken for a moment.
+ * - Each return makes the next one wait longer, so a game with menus and
+ *   loading screens can't make it flap.
  */
 import type { OutboundSummary } from './streamStats.ts';
 
@@ -29,15 +30,17 @@ export interface AutoInterval {
   seconds: number;
   /** Frames per second the capturer delivered. */
   captureFps?: number;
-  /** Frames per second the encoder produced (top layer). */
-  encodedFps?: number;
-  /** Seconds of this interval the encoder reported as cpu-limited. */
-  cpuSeconds: number;
-  /** Seconds of this interval the encoder reported as bandwidth-limited. */
-  bandwidthSeconds: number;
+  /**
+   * Bitrate that encoding every captured frame like the ones encoded would
+   * take, as a share of the encoder's target (top layer). Above 1 when
+   * frames are being dropped.
+   */
+  demand?: number;
+  /** Share of the picture in its most common colour, where it was sampled. */
+  flatShare?: number;
 }
 
-export type AutoReason = 'cpu' | 'frame-shortfall' | 'recovered';
+export type AutoReason = 'motion' | 'still';
 
 export interface AutoSwitch {
   /** Milliseconds since Auto started for this share. */
@@ -54,37 +57,42 @@ export interface AutoState {
   clockMs: number;
   /** When the priority last changed (0 = start). */
   sinceMs: number;
-  /** How long the current run of struggling intervals has lasted. */
-  struggleMs: number;
-  /** How long the current run of healthy intervals has lasted. */
-  healthyMs: number;
-  /** Returns to sharpness so far; each one lengthens the next recovery. */
+  /** How long the current unbroken run of movement has lasted. */
+  movingMs: number;
+  /** How long the current unbroken run of stillness has lasted. */
+  stillMs: number;
+  /** Returns to sharpness so far; each one lengthens the next. */
   returns: number;
 }
 
 export const AUTO = {
-  /** cpu-limited share of an interval that counts as struggling. */
-  cpuStruggle: 0.6,
-  /** cpu-limited share at or below which an interval can count as healthy. */
-  cpuHealthy: 0.1,
-  /** Encoded/captured ratio below which frames are being dropped. */
-  shortfallRatio: 0.6,
-  /** Encoded/captured ratio at or above which nothing is being dropped. */
-  healthyRatio: 0.85,
-  /** Capture rate (share of target, with a floor) that means real motion. */
+  /**
+   * Capture rate that counts as movement: half the target, within these
+   * bounds. The lower one is above fast typing; the upper one is below a
+   * game that only manages a low frame rate.
+   */
   motionShare: 0.5,
-  motionFloorFps: 8,
-  /** Bandwidth-limited share above which a frame shortfall is the network's. */
-  bandwidthShare: 0.5,
-  /** Sustained struggle before switching to smoothness. */
-  enterMs: 4_000,
-  /** No switch to smoothness this soon after a start or a switch. */
-  cooldownMs: 10_000,
-  /** Minimum time in smoothness before coming back. */
-  minDwellMs: 20_000,
-  /** Healthy time needed to come back; doubles per return, up to the cap. */
-  recoveryMs: 15_000,
-  recoveryCapMs: 120_000,
+  motionMinFps: 10,
+  motionMaxFps: 12,
+  /** Demand: a game measured 0.9 and up, a mouse over text 0.1-0.2. */
+  movingDemand: 0.5,
+  stillDemand: 0.3,
+  /**
+   * Flat share from which the picture is a document. Text pages and editors
+   * are well above it, and the black bars of a wide film well below.
+   */
+  documentFlatShare: 0.4,
+  /** Unbroken movement before switching to smoothness. */
+  enterMs: 1_900,
+  /**
+   * The same within `startMs` of the share starting. People start a share
+   * with the game already running, and rarely while scrolling.
+   */
+  startEnterMs: 900,
+  startMs: 3_000,
+  /** Stillness before coming back; doubles per return, up to the cap. */
+  exitMs: 4_000,
+  exitCapMs: 32_000,
   /** Time in sharpness after which earlier returns are forgotten. */
   forgetReturnsMs: 300_000,
 } as const;
@@ -94,67 +102,38 @@ export function initialAutoState(): AutoState {
     priority: 'sharpness',
     clockMs: 0,
     sinceMs: 0,
-    struggleMs: 0,
-    healthyMs: 0,
+    movingMs: 0,
+    stillMs: 0,
     returns: 0,
   };
 }
 
-export type IntervalVerdict =
-  | { kind: 'struggling'; reason: 'cpu' | 'frame-shortfall'; detail: string }
-  | { kind: 'healthy' }
-  | { kind: 'neutral' };
+export type IntervalVerdict = 'moving' | 'still' | 'neutral';
 
-const pct = (v: number) => `${Math.round(v * 100)}%`;
+/** Capture rate at which a share counts as moving. */
+export function motionFpsFor(targetFps: number): number {
+  return Math.min(
+    AUTO.motionMaxFps,
+    Math.max(AUTO.motionMinFps, targetFps * AUTO.motionShare),
+  );
+}
 
 /** Classify one interval. Exported for tests and logs. */
 export function classifyInterval(
   i: AutoInterval,
   targetFps: number,
 ): IntervalVerdict {
-  if (!(i.seconds > 0)) return { kind: 'neutral' };
-  const cpu = Math.min(1, i.cpuSeconds / i.seconds);
-  const bandwidth = Math.min(1, i.bandwidthSeconds / i.seconds);
-
-  if (cpu >= AUTO.cpuStruggle) {
-    return {
-      kind: 'struggling',
-      reason: 'cpu',
-      detail: `encoder cpu-limited ${pct(cpu)} of the time`,
-    };
-  }
-
-  const motionFps = Math.max(AUTO.motionFloorFps, targetFps * AUTO.motionShare);
-  const hasFrames = i.captureFps !== undefined && i.encodedFps !== undefined;
-  const moving = hasFrames && (i.captureFps as number) >= motionFps;
-  const ratio =
-    hasFrames && (i.captureFps as number) > 0
-      ? (i.encodedFps as number) / (i.captureFps as number)
-      : 1;
-
-  if (
-    moving &&
-    ratio < AUTO.shortfallRatio &&
-    (i.encodedFps as number) < targetFps * AUTO.shortfallRatio &&
-    bandwidth < AUTO.bandwidthShare
-  ) {
-    return {
-      kind: 'struggling',
-      reason: 'frame-shortfall',
-      detail: `encoded ${Math.round(i.encodedFps as number)} of ${Math.round(
-        i.captureFps as number,
-      )} captured fps (target ${targetFps})`,
-    };
-  }
-
-  if (cpu <= AUTO.cpuHealthy && (!moving || ratio >= AUTO.healthyRatio)) {
-    return { kind: 'healthy' };
-  }
-  return { kind: 'neutral' };
+  if (!(i.seconds > 0) || i.captureFps === undefined) return 'neutral';
+  if (i.captureFps < motionFpsFor(targetFps)) return 'still';
+  if ((i.flatShare ?? 0) >= AUTO.documentFlatShare) return 'still';
+  // Frames were captured but none encoded: nothing to judge them by.
+  if (i.demand === undefined) return 'neutral';
+  if (i.demand >= AUTO.movingDemand) return 'moving';
+  return i.demand <= AUTO.stillDemand ? 'still' : 'neutral';
 }
 
-function recoveryNeededMs(returns: number): number {
-  return Math.min(AUTO.recoveryMs * 2 ** returns, AUTO.recoveryCapMs);
+function exitNeededMs(returns: number): number {
+  return Math.min(AUTO.exitMs * 2 ** returns, AUTO.exitCapMs);
 }
 
 /** Advance Auto by one interval. */
@@ -169,59 +148,41 @@ export function stepAuto(
   const next: AutoState = {
     ...state,
     clockMs,
-    struggleMs: verdict.kind === 'struggling' ? state.struggleMs + ms : 0,
-    healthyMs: verdict.kind === 'healthy' ? state.healthyMs + ms : 0,
+    movingMs: verdict === 'moving' ? state.movingMs + ms : 0,
+    stillMs: verdict === 'still' ? state.stillMs + ms : 0,
   };
-  const inMode = clockMs - state.sinceMs;
 
-  if (state.priority === 'sharpness') {
-    if (inMode >= AUTO.forgetReturnsMs) next.returns = 0;
-    if (
-      verdict.kind === 'struggling' &&
-      next.struggleMs >= AUTO.enterMs &&
-      inMode >= AUTO.cooldownMs
-    ) {
-      return {
-        state: {
-          ...next,
-          priority: 'smoothness',
-          sinceMs: clockMs,
-          struggleMs: 0,
-          healthyMs: 0,
-        },
-        switched: {
-          atMs: clockMs,
-          from: 'sharpness',
-          to: 'smoothness',
-          reason: verdict.reason,
-          detail: `${verdict.detail} for ${Math.round(next.struggleMs / 1000)} s`,
-        },
-      };
-    }
-    return { state: next };
+  const toSmooth = state.priority === 'sharpness';
+  if (toSmooth && clockMs - state.sinceMs >= AUTO.forgetReturnsMs) {
+    next.returns = 0;
   }
+  const due = toSmooth
+    ? next.movingMs >=
+      (clockMs <= AUTO.startMs ? AUTO.startEnterMs : AUTO.enterMs)
+    : next.stillMs >= exitNeededMs(next.returns);
+  if (!due) return { state: next };
 
-  const needed = recoveryNeededMs(state.returns);
-  if (next.healthyMs >= needed && inMode >= AUTO.minDwellMs) {
-    return {
-      state: {
-        ...next,
-        priority: 'sharpness',
-        sinceMs: clockMs,
-        struggleMs: 0,
-        healthyMs: 0,
-        returns: state.returns + 1,
-      },
-      switched: {
-        atMs: clockMs,
-        from: 'smoothness',
-        to: 'sharpness',
-        reason: 'recovered',
-        detail: `encoder healthy for ${Math.round(next.healthyMs / 1000)} s`,
-      },
-    };
-  }
-  return { state: next };
+  const to: AutoPriority = toSmooth ? 'smoothness' : 'sharpness';
+  const seconds = ((toSmooth ? next.movingMs : next.stillMs) / 1000).toFixed(1);
+  return {
+    state: {
+      ...next,
+      priority: to,
+      sinceMs: clockMs,
+      movingMs: 0,
+      stillMs: 0,
+      returns: toSmooth ? next.returns : next.returns + 1,
+    },
+    switched: {
+      atMs: clockMs,
+      from: state.priority,
+      to,
+      reason: toSmooth ? 'motion' : 'still',
+      detail: toSmooth
+        ? `screen moving at ${Math.round(interval.captureFps as number)} fps for ${seconds} s`
+        : `screen still, or showing text, for ${seconds} s`,
+    },
+  };
 }
 
 /** Reduce an outbound stats summary to an Auto interval. */
@@ -231,12 +192,15 @@ export function intervalFromSummary(
 ): AutoInterval {
   // Layers are sorted highest first; the top one is what viewers see.
   const top = summary.layers[0];
-  const window = top?.qualityLimitationWindow ?? {};
+  const target = top?.targetBitrateKbps;
   return {
     seconds,
     captureFps: summary.captureFps,
-    encodedFps: top?.encodedFps,
-    cpuSeconds: window.cpu ?? 0,
-    bandwidthSeconds: window.bandwidth ?? 0,
+    demand:
+      top?.avgFrameBytes !== undefined &&
+      summary.captureFps !== undefined &&
+      target
+        ? (top.avgFrameBytes * 8 * summary.captureFps) / (target * 1000)
+        : undefined,
   };
 }

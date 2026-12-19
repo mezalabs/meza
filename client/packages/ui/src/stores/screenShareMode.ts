@@ -7,6 +7,27 @@ export interface LoggedAutoSwitch extends AutoSwitch {
   at: string;
 }
 
+/** One line of the share's history, for the Measure-stream report. */
+export interface ShareSample {
+  /** Seconds since the share started. */
+  t: number;
+  hint: TrackContentHint;
+  captureFps?: number;
+  encodedFps?: number;
+  height?: number;
+  kbps?: number;
+  targetKbps?: number;
+  availableKbps?: number;
+  qp?: number;
+  encodeMs?: number;
+  /** What the app chose: scaleResolutionDownBy and the fallback layer. */
+  scale: number;
+  fallback: boolean;
+  /** See flatShare.ts: high means the screen looks like a document. */
+  flatShare?: number;
+  limit?: string;
+}
+
 const MAX_SWITCHES = 50;
 
 interface ScreenShareModeState {
@@ -16,10 +37,13 @@ interface ScreenShareModeState {
   auto: boolean;
   /** Auto's switches during this share, oldest first. */
   switches: LoggedAutoSwitch[];
+  /** The share's first seconds, kept for reports made later. */
+  start: ShareSample[];
   setEffective: (effective: TrackContentHint | null, auto: boolean) => void;
   logSwitch: (s: LoggedAutoSwitch) => void;
+  logStart: (s: ShareSample) => void;
   /** Start a new share's log. */
-  clearSwitches: () => void;
+  clearLog: () => void;
 }
 
 /** Runtime state of the local screen share's mode. Not persisted. */
@@ -28,10 +52,12 @@ export const useScreenShareModeStore = create<ScreenShareModeState>()(
     effective: null,
     auto: false,
     switches: [],
+    start: [],
     setEffective: (effective, auto) => set({ effective, auto }),
     logSwitch: (s) =>
       set((st) => ({ switches: [...st.switches, s].slice(-MAX_SWITCHES) })),
-    clearSwitches: () => set({ switches: [] }),
+    logStart: (s) => set((st) => ({ start: [...st.start, s] })),
+    clearLog: () => set({ switches: [], start: [] }),
   }),
 );
 
