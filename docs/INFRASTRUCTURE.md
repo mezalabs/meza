@@ -19,7 +19,7 @@ Infrastructure services managed via `deploy/docker/docker-compose.yml`:
 | Redis | `redis:8.12.2-alpine` | 6379 |
 | NATS | `nats:2.15.3-alpine` | 4222, 8222 |
 | SeaweedFS (S3) | `chrislusf/seaweedfs:4.56` (see [below](#object-storage-seaweedfs)) | 9000 |
-| LiveKit | `livekit/livekit-server:v1.13.11` | 7880, 7881, 7882/udp |
+| LiveKit | `livekit/livekit-server:v1.14.1` | 7880, 7881, 7882/udp |
 
 All services have health checks configured. The `notification` service (port 8086) requires `MEZA_VAPID_PUBLIC_KEY` and `MEZA_VAPID_PRIVATE_KEY` for Web Push.
 
