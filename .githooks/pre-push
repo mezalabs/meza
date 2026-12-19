@@ -11,10 +11,21 @@
 # remote's default branch. CI scopes pull requests by area the same way
 # and runs everything on main.
 #
-# MEZA_PREPUSH_ALL=1 git push   runs every check regardless of what changed.
+# Two things keep a typical push to a second or two (details further down):
+#   - a content-addressed result cache: a check whose inputs (git trees, this
+#     hook, the toolchain) already passed, in any worktree, isn't run again;
+#   - affected-only runs: Go checks only the packages a change reaches, and
+#     Vitest only the tests that import a changed file.
+#
+# MEZA_PREPUSH_ALL=1 git push        runs every check in full regardless of
+#                                    what changed (a cached pass of a full run
+#                                    still counts: it is a pass of the same
+#                                    inputs).
+# MEZA_PREPUSH_NO_CACHE=1 git push   ignores cached passes.
 set -euo pipefail
 
 ROOT="$(git rev-parse --show-toplevel)"
+cd "$ROOT"
 REMOTE="${1:-origin}"
 ZERO=0000000000000000000000000000000000000000
 
@@ -119,14 +130,196 @@ fi
 
 FAILED=0
 
+# ─── Result cache ───────────────────────────────────────────────────────────
+# A check that passed is recorded under a key: a hash of everything it reads
+# (the git tree of each input path, this hook, the toolchain). The next push
+# with the same key reports it as cached instead of running it, so re-pushing
+# a rebased branch, or a push that leaves an area untouched, costs nothing.
+# The checks run on the working tree, so a key exists only when the working
+# tree matches HEAD under its paths (no uncommitted or untracked changes
+# there). Only passes are recorded. The cache lives in the common git dir, so
+# every worktree shares it. MEZA_PREPUSH_NO_CACHE=1 runs every selected check
+# even when it is cached (it still records the passes).
+# A pass of an affected-only run (below) is recorded as <key>.<merge base>:
+# it stands in for a run with the same inputs and base, which selects the
+# same tests, but never for a full run.
+CACHE_DIR="$(git rev-parse --path-format=absolute --git-common-dir)/meza-prepush-cache"
+mkdir -p "$CACHE_DIR"
+HOOK_ID=$(git hash-object "${BASH_SOURCE[0]}")
+NO_CACHE="${MEZA_PREPUSH_NO_CACHE:-0}"
+HEAD_SHA=$(git rev-parse HEAD)
+
+# The probes the keys need, side by side: what differs from HEAD in the
+# working tree (untracked paths included) and the toolchains.
+DIRTY="$LOG_DIR/dirty-paths"
+: > "$LOG_DIR/go-env"
+git diff --name-only --no-renames HEAD > "$DIRTY.tracked" &
+git ls-files --others --exclude-standard --directory > "$DIRTY.untracked" &
+node -v > "$LOG_DIR/node-version" 2>/dev/null &
+if [ "$RUN_SERVER" = "1" ]; then
+  # cgo links libvips into the media service, so its version is an input too.
+  (cd "$ROOT/server" && go env GOVERSION GOOS GOARCH CGO_ENABLED CC CGO_CFLAGS CGO_CPPFLAGS CGO_LDFLAGS GOFLAGS GOEXPERIMENT \
+    && pkg-config --modversion vips) > "$LOG_DIR/go-env" 2>/dev/null &
+fi
+find "$CACHE_DIR" -type f -mtime +30 -delete 2>/dev/null &
+wait
+cat "$DIRTY.tracked" "$DIRTY.untracked" > "$DIRTY"
+NODE_ID="node $(tr '\n' ' ' < "$LOG_DIR/node-version")"
+GO_ID="go $(tr '\n' ' ' < "$LOG_DIR/go-env")"
+export NODE_ID GO_ID
+
+# want_key <name> <toolchain var> <path...> declares a check's inputs; then
+# compute_keys sets KEY_<name> for each, with one git ls-tree and one git
+# hash-object for all of them. A check with a path that has working-tree
+# changes gets no key: the commit's trees don't describe what it would check.
+KEYS="$LOG_DIR/keys"
+: > "$KEYS"
+want_key() {
+  local name="$1" toolchain="$2"; shift 2
+  printf '%s\t%s\t%s\n' "$name" "$toolchain" "$*" >> "$KEYS"
+}
+compute_keys() {
+  [ -s "$KEYS" ] || return 0
+  local name hash
+  # The object id of each input path at HEAD ("<path> missing" if absent).
+  cut -f3 "$KEYS" | tr ' ' '\n' | sort -u | awk '{ print "HEAD:" ($0 == "." ? "" : $0) " " $0 }' | git cat-file --batch-check='%(rest) %(objectname)' \
+    > "$LOG_DIR/trees"
+  awk -F'\t' -v dir="$LOG_DIR" -v hook="$HOOK_ID" '
+    FILENAME ~ /trees$/ { if ($0 !~ / missing$/) { split($0, f, " "); id[f[1]] = f[2] } ; next }
+    FILENAME ~ /dirty-paths$/ { dirty[++nd] = $0; next }
+    {
+      n = split($3, p, " "); skip = 0
+      for (i = 1; i <= n; i++) for (j = 1; j <= nd; j++) {
+        d = dirty[j]
+        if (p[i] == "." || d == p[i] || index(d, p[i] "/") == 1 || (d ~ /\/$/ && index(p[i], d) == 1)) skip = 1
+      }
+      if (skip) next
+      out = dir "/key-" $1
+      printf "meza-prepush v1 %s\n%s\n%s\n", $1, hook, ENVIRON[$2] > out
+      for (i = 1; i <= n; i++) printf "%s %s\n", p[i], (p[i] in id ? id[p[i]] : "absent") > out
+      close(out)
+      print $1
+    }' "$LOG_DIR/trees" "$DIRTY" "$KEYS" > "$LOG_DIR/keyed"
+  [ -s "$LOG_DIR/keyed" ] || return 0
+  # shellcheck disable=SC2046
+  git hash-object $(sed "s|^|$LOG_DIR/key-|" "$LOG_DIR/keyed") > "$LOG_DIR/hashes"
+  while IFS= read -r name && IFS= read -r hash <&3; do
+    eval "KEY_${name//[^a-zA-Z0-9]/_}=$hash"
+  done < "$LOG_DIR/keyed" 3< "$LOG_DIR/hashes"
+}
+# key_of <name>: sets KEY to the check's key, or empty when it has none.
+key_of() { local v="${1//[^a-zA-Z0-9]/_}"; eval "KEY=\${KEY_$v:-}"; }
+cached() {
+  [ "$NO_CACHE" != "1" ] && [ -n "$1" ] || return 1
+  [ -e "$CACHE_DIR/$1" ] || { [ -n "$AFFECTED_BASE" ] && [ -e "$CACHE_DIR/$1.$AFFECTED_BASE" ]; }
+}
+is_cached() { local KEY; key_of "$1"; cached "$KEY"; }
+
+# ─── Affected-only runs ─────────────────────────────────────────────────────
+# A check that isn't cached runs only on what the working tree changed since
+# the merge base with the remote's default branch, which CI already checked in
+# full: Go checks on the packages that are or import a changed package, Vitest
+# on the tests that import a changed file. Anything that can reach every test
+# (a lockfile, a config, a deleted file, a file outside a package) runs the
+# full check, as does every run that checks everything (MEZA_PREPUSH_ALL=1, a
+# hook change), and every push that doesn't include HEAD (the working tree
+# isn't what is pushed, so a diff of it means nothing).
+AFFECTED_BASE=""
+if [ "$SCOPE_ALL" = "0" ] && [ -n "${BASE_REF:-}" ]; then
+  case " ${REFS[*]} " in
+    *" $HEAD_SHA "*) AFFECTED_BASE=$(git merge-base HEAD "$BASE_REF" 2>/dev/null || true) ;;
+  esac
+fi
+
+# Working-tree paths under $1 that differ from the merge base.
+changed_since_base() {
+  { git diff --name-only --no-renames "$AFFECTED_BASE" -- "$1"; git ls-files --others --exclude-standard -- "$1"; } | sort -u
+}
+
+# Prints the Go packages to check: ./..., the affected import paths, or
+# nothing when no package changed.
+go_packages() {
+  if [ -z "$AFFECTED_BASE" ]; then echo ./...; return; fi
+  changed_since_base server > "$LOG_DIR/go-changed"
+  [ -s "$LOG_DIR/go-changed" ] || return 0
+  (cd "$ROOT/server" && go list -test -f '{{.Dir}}	{{.ImportPath}}	{{join .Deps ","}}' ./...) > "$LOG_DIR/go-list" 2>/dev/null \
+    || { echo ./...; return; }
+  # The changed paths come in as a file: macOS awk rejects a -v value with a
+  # newline in it. If awk fails anyway, check everything.
+  awk -F'\t' -v root="$ROOT" '
+    function base(p) { sub(/ \[.*\]$/, "", p); sub(/\.test$/, "", p); sub(/_test$/, "", p); return p }
+    FILENAME ~ /go-changed$/ { c[++n] = $0; next }
+    { pkgs[++rows] = $2; deps[rows] = $3; if ($2 !~ / |\.test$/) pkg_of[$1] = $2 }
+    END {
+      for (i = 1; i <= n; i++) {
+        f = c[i]; d = f; sub(/\/[^\/]*$/, "", d)
+        if (f ~ /^server\/go\.(mod|sum)$/ || !((root "/" d) in pkg_of)) { print "./..."; exit }
+        hit[pkg_of[root "/" d]] = 1
+      }
+      for (r = 1; r <= rows; r++) {
+        p = base(pkgs[r]); affected = (p in hit)
+        m = split(deps[r], ds, ",")
+        for (j = 1; j <= m && !affected; j++) if (base(ds[j]) in hit) affected = 1
+        if (affected && !(p in done)) { done[p] = 1; print p }
+      }
+    }' "$LOG_DIR/go-changed" "$LOG_DIR/go-list" > "$LOG_DIR/go-pkgs" || { echo ./...; return; }
+  cat "$LOG_DIR/go-pkgs"
+}
+
+# Narrows CLIENT_TEST (the Vitest command) and CLIENT_TEST_LABEL to the
+# tests the change can reach, or leaves the full suite.
+client_test_cmd() {
+  [ -n "$AFFECTED_BASE" ] || return 0
+  local f files=()
+  while IFS= read -r f; do
+    case "$f" in
+      client/e2e/*|client/biome.json|*.md) continue ;;
+    esac
+    [ -e "$ROOT/$f" ] || return 0   # deleted: its importers can't be traced
+    case "${f##*/}" in
+      package.json|pnpm-lock.yaml|pnpm-workspace.yaml|.npmrc|tsconfig*.json|vite.config.*|vitest.config.*|vitest.workspace.*|*setup*) return 0 ;;
+    esac
+    # vitest related follows imports, so only a module can narrow the run. A
+    # test can still read any other file (sounds.test.ts globs web/public).
+    case "$f" in
+      client/packages/*.[jt]s|client/packages/*.[jt]sx|client/packages/*.[mc][jt]s|\
+      client/gen/*.[jt]s|client/gen/*.[mc][jt]s) files+=("${f#client/}") ;;
+      *) return 0 ;;
+    esac
+  done < <(changed_since_base client)
+  if [ "${#files[@]}" -eq 0 ]; then
+    CLIENT_TEST=(true)
+    CLIENT_TEST_LABEL="pnpm test (no package source changed)"
+  else
+    CLIENT_TEST=(pnpm exec vitest related --run --passWithNoTests "${files[@]}")
+    CLIENT_TEST_LABEL="vitest related (tests that import the ${#files[@]} changed file(s))"
+  fi
+}
+
 # ─── Run a single check ─────────────────────────────────────────────────────
-# Usage: run_check <name> <dir> <cmd...>
-# Writes exit code to $LOG_DIR/<name>.exit, output to $LOG_DIR/<name>.log
-run_check() {
-  local name="$1" dir="$2"; shift 2
-  (cd "$dir" && "$@" > "$LOG_DIR/$name.log" 2>&1) \
-    && echo 0 > "$LOG_DIR/$name.exit" \
-    || echo 1 > "$LOG_DIR/$name.exit"
+# Usage: start_check <name> <dir> <cmd...>
+# A check whose key (KEY_<name>) is cached passes without running. Otherwise
+# it runs in the background, writing its exit code to $LOG_DIR/<name>.exit and
+# its output to $LOG_DIR/<name>.log. A pass records the key, unless the output
+# says part of it could not run (NOT RUN), with CACHE_SUFFIX appended
+# (".<merge base>" for an affected-only run).
+CACHE_SUFFIX=""
+start_check() {
+  local name="$1" dir="$2" KEY; shift 2
+  key_of "$name"
+  if cached "$KEY"; then
+    touch -c "$CACHE_DIR/$KEY" "$CACHE_DIR/$KEY.$AFFECTED_BASE"
+    echo cached > "$LOG_DIR/$name.exit"
+    return
+  fi
+  {
+    if (cd "$dir" && "$@") > "$LOG_DIR/$name.log" 2>&1; then
+      echo 0 > "$LOG_DIR/$name.exit"
+      if [ -n "$KEY" ] && ! grep -q 'NOT RUN' "$LOG_DIR/$name.log"; then touch "$CACHE_DIR/$KEY$CACHE_SUFFIX"; fi
+    else
+      echo 1 > "$LOG_DIR/$name.exit"
+    fi
+  } &
 }
 
 printf "${BOLD}Running pre-push checks (mirroring CI)...${RESET}\n"
@@ -139,56 +332,126 @@ echo ""
 # Each run reads the pushed commit (--ref), so an uncommitted fix can't make a
 # push pass and `git push origin other-branch` checks that branch. Each check
 # is skipped when that commit doesn't touch its files. Run by hand (no ref
-# list), it checks the working tree.
-run_policy() {
-  local label="$1"; shift
-  printf "${BOLD}Policy${RESET} (scripts/policy/check.mjs, %s)\n" "$label"
-  if (cd "$ROOT" && node scripts/policy/check.mjs "$@") > "$LOG_DIR/policy.log" 2>&1; then
-    sed 's/^/  /' "$LOG_DIR/policy.log"
-  else
-    sed 's/^/  /' "$LOG_DIR/policy.log"
-    fail "policy checks ($label)"
-    FAILED=1
-  fi
-  echo ""
-}
+# list), it checks the working tree. A run reads its commit with the working
+# tree's scripts/policy (and Go, for codegen), so its key is the commit's
+# tree, the changed-path list, HEAD's scripts/policy and the toolchains; with
+# scripts/policy changed in the working tree it gets no key.
+POLICY_LABELS=()
+POLICY_SRC=""
+if ! grep -qE '^scripts/(policy/|$)' "$DIRTY"; then POLICY_SRC=$(git rev-parse HEAD:scripts/policy); fi
 if [ "${#REFS[@]}" -eq 0 ]; then
-  run_policy "working tree"
+  POLICY_LABELS+=("working tree")
+  want_key policy-0 NODE_ID .
 else
   for i in "${!REFS[@]}"; do
-    if [ "$SCOPE_ALL" = "0" ]; then
-      run_policy "${REFS[$i]:0:10}" --ref "${REFS[$i]}" --changed "$LOG_DIR/changed-$i"
-    else
-      run_policy "${REFS[$i]:0:10}" --ref "${REFS[$i]}"
-    fi
+    POLICY_LABELS+=("${REFS[$i]:0:10}")
+    scope=all
+    if [ "$SCOPE_ALL" = "0" ]; then scope=$(tr '\n' ' ' < "$LOG_DIR/changed-$i"); fi
+    [ -n "$POLICY_SRC" ] || continue
+    eval "KEY_policy_$i=$(printf 'meza-prepush v1 policy\n%s\n%s\n%s\n%s\n%s\n%s\n' "$HOOK_ID" "$NODE_ID" "$GO_ID" \
+      "$POLICY_SRC" "$(git rev-parse "${REFS[$i]}^{tree}")" "$scope" | git hash-object --stdin)"
   done
 fi
 
-# ─── Launch the selected checks in parallel ─────────────────────────────────
-if [ "$RUN_POLICY_TESTS" = "1" ]; then
-  run_check "policy-test" "$ROOT" node --test scripts/policy/policy.test.mjs &
+# ─── The other checks' inputs ───────────────────────────────────────────────
+# check:all runs its type checks one after another; the hook runs them side
+# by side, each with its own key (astro check reads only the landing package),
+# as long as check:all is still the list below.
+CHECK_ALL='pnpm check && pnpm check:e2e && pnpm check:desktop && pnpm check:landing && pnpm check:seed'
+CLIENT_CHECKS="check:all"
+if grep -qF "\"check:all\": \"$CHECK_ALL\"" "$ROOT/client/package.json"; then
+  CLIENT_CHECKS="check check:e2e check:desktop check:landing check:seed"
 fi
 
-# Cached test results are reused unless a MEZA_TEST_* variable points the
-# tests at a live database or container: Go's test cache keys on the
-# variable, not on the state of what it names.
+# Go's test cache, and this hook's, key on a MEZA_TEST_* variable, not on the
+# state of the live database or container it names, so with one set every
+# test runs.
 GO_TEST_ARGS=(-race -timeout=5m)
+LIVE_TESTS=0
 if env | grep -q '^MEZA_TEST_'; then
   GO_TEST_ARGS+=(-count=1)
+  LIVE_TESTS=1
+fi
+
+# The policy tests also run the checks on this checkout, so they read all of it.
+if [ "$RUN_POLICY_TESTS" = "1" ]; then want_key policy-test NODE_ID .; fi
+if [ "$RUN_SERVER" = "1" ]; then
+  want_key server-vet GO_ID server
+  want_key server-build GO_ID server
+  if [ "$LIVE_TESTS" = "0" ]; then want_key server-test GO_ID server; fi
+fi
+if [ "$RUN_CLIENT" = "1" ]; then
+  want_key client-test NODE_ID client
+  want_key client-lint NODE_ID client
+  for c in $CLIENT_CHECKS; do
+    case "$c" in
+      check:landing) want_key "client-$c" NODE_ID client/packages/landing \
+                       client/package.json client/pnpm-lock.yaml client/pnpm-workspace.yaml client/.npmrc ;;
+      check:seed|check:all) want_key "client-$c" NODE_ID client scripts/seed ;;
+      *)             want_key "client-$c" NODE_ID client ;;
+    esac
+  done
+fi
+compute_keys
+
+# ─── Launch the selected checks in parallel ─────────────────────────────────
+for i in "${!POLICY_LABELS[@]}"; do
+  if [ "${#REFS[@]}" -eq 0 ]; then
+    set --
+  elif [ "$SCOPE_ALL" = "0" ]; then
+    set -- --ref "${REFS[$i]}" --changed "$LOG_DIR/changed-$i"
+  else
+    set -- --ref "${REFS[$i]}"
+  fi
+  start_check "policy-$i" "$ROOT" node scripts/policy/check.mjs "$@"
+done
+
+if [ "$RUN_POLICY_TESTS" = "1" ]; then
+  start_check "policy-test" "$ROOT" node --test scripts/policy/policy.test.mjs
+fi
+
+# The client checks start first: go_packages below runs go list in the
+# foreground, and tsc is the longest check.
+if [ "$RUN_CLIENT" = "1" ]; then
+  CLIENT_TEST=(pnpm test)
+  CLIENT_TEST_LABEL="pnpm test"
+  if ! is_cached client-test; then client_test_cmd; fi
+  if [ "$CLIENT_TEST_LABEL" != "pnpm test" ]; then CACHE_SUFFIX=".$AFFECTED_BASE"; fi
+  start_check "client-test" "$ROOT/client" "${CLIENT_TEST[@]}"
+  CACHE_SUFFIX=""
+  for c in $CLIENT_CHECKS; do
+    start_check "client-$c" "$ROOT/client" pnpm "$c"
+  done
+  start_check "client-lint" "$ROOT/client" pnpm lint
 fi
 
 if [ "$RUN_SERVER" = "1" ]; then
-  run_check "server-vet"   "$ROOT/server" go vet ./... &
-  run_check "server-test"  "$ROOT/server" go test "${GO_TEST_ARGS[@]}" ./... &
-  run_check "server-build" "$ROOT/server" go build ./... &
+  GO_PKGS=()
+  GO_SCOPE="./..."
+  if [ "$LIVE_TESTS" = "1" ]; then
+    GO_PKGS=(./...)   # a live database or container can change any result
+  elif ! is_cached server-vet || ! is_cached server-test || ! is_cached server-build; then
+    while IFS= read -r pkg; do GO_PKGS+=("$pkg"); done < <(go_packages)
+    if [ "${#GO_PKGS[@]}" -eq 0 ]; then
+      GO_SCOPE="no Go package changed"
+    elif [ "${GO_PKGS[0]}" != "./..." ]; then
+      GO_SCOPE="${#GO_PKGS[@]} affected package(s)"
+    fi
+  fi
+  if [ "$GO_SCOPE" != "./..." ]; then CACHE_SUFFIX=".$AFFECTED_BASE"; fi
+  if [ "${#GO_PKGS[@]}" -eq 0 ]; then
+    start_check "server-vet"   "$ROOT/server" true
+    start_check "server-test"  "$ROOT/server" true
+    start_check "server-build" "$ROOT/server" true
+  else
+    start_check "server-vet"   "$ROOT/server" go vet "${GO_PKGS[@]}"
+    start_check "server-test"  "$ROOT/server" go test "${GO_TEST_ARGS[@]}" "${GO_PKGS[@]}"
+    # -o /dev/null: a single main package would otherwise leave a binary.
+    start_check "server-build" "$ROOT/server" go build -o /dev/null "${GO_PKGS[@]}"
+  fi
+  CACHE_SUFFIX=""
   # govulncheck is advisory in CI (a warning and a PR comment), so it doesn't
   # block a push either. Run it by hand: go -C tools tool govulncheck -C ../server ./...
-fi
-
-if [ "$RUN_CLIENT" = "1" ]; then
-  run_check "client-test"  "$ROOT/client" pnpm test &
-  run_check "client-check" "$ROOT/client" pnpm check:all &
-  run_check "client-lint"  "$ROOT/client" pnpm lint &
 fi
 
 wait
@@ -198,7 +461,9 @@ report() {
   local name="$1" label="$2"
   local exit_code
   exit_code=$(cat "$LOG_DIR/$name.exit" 2>/dev/null || echo 1)
-  if [ "$exit_code" = "0" ]; then
+  if [ "$exit_code" = "cached" ]; then
+    pass "$label ${DIM}(cached)${RESET}"
+  elif [ "$exit_code" = "0" ]; then
     pass "$label"
   else
     fail "$label"
@@ -208,6 +473,17 @@ report() {
   fi
 }
 
+for i in "${!POLICY_LABELS[@]}"; do
+  label="${POLICY_LABELS[$i]}"
+  printf "${BOLD}Policy${RESET} (scripts/policy/check.mjs, %s)\n" "$label"
+  case "$(cat "$LOG_DIR/policy-$i.exit" 2>/dev/null)" in
+    cached) pass "policy checks ${DIM}(cached)${RESET}" ;;
+    0)      sed 's/^/  /' "$LOG_DIR/policy-$i.log" ;;
+    *)      sed 's/^/  /' "$LOG_DIR/policy-$i.log"; fail "policy checks ($label)"; FAILED=1 ;;
+  esac
+  echo ""
+done
+
 if [ "$RUN_POLICY_TESTS" = "1" ]; then
   report "policy-test" "node --test scripts/policy/policy.test.mjs"
   echo ""
@@ -215,17 +491,19 @@ fi
 
 printf "${BOLD}Server${RESET}\n"
 if [ "$RUN_SERVER" = "1" ]; then
-  report "server-vet"   "go vet ./..."
-  report "server-test"  "go test ${GO_TEST_ARGS[*]} ./..."
-  report "server-build" "go build ./..."
+  report "server-vet"   "go vet ($GO_SCOPE)"
+  report "server-test"  "go test ${GO_TEST_ARGS[*]} ($GO_SCOPE)"
+  report "server-build" "go build ($GO_SCOPE)"
 else
   skip "skipped: no changes under server/, proto/ or tools/"
 fi
 
 printf "\n${BOLD}Client${RESET}\n"
 if [ "$RUN_CLIENT" = "1" ]; then
-  report "client-test"  "pnpm test"
-  report "client-check" "pnpm check:all (tsc, e2e, desktop, astro, seed)"
+  report "client-test" "$CLIENT_TEST_LABEL"
+  for c in $CLIENT_CHECKS; do
+    report "client-$c" "pnpm $c"
+  done
   report "client-lint"  "pnpm lint (biome check)"
 else
   skip "skipped: no changes under client/, scripts/seed/ or proto/"

@@ -337,12 +337,13 @@ const vitestNodeOnly = {
       }
     }
     const files = ctx.listFiles().filter((f) => f.startsWith('client/') && /\.(m?[jt]sx?)$/.test(f));
-    for (const rel of files) {
-      const isConfig = /(^|\/)vite(st)?\.config\.[mc]?[jt]s$|(^|\/)vitest\.workspace\.[mc]?[jt]s$/.test(rel);
-      const isTest = /\.(test|spec)\.[mc]?[jt]sx?$/.test(rel) && !rel.startsWith('client/e2e/');
-      if (!isConfig && !isTest) continue;
-      const text = ctx.read(rel) ?? '';
-      if (isConfig) {
+    const isConfig = (rel) => /(^|\/)vite(st)?\.config\.[mc]?[jt]s$|(^|\/)vitest\.workspace\.[mc]?[jt]s$/.test(rel);
+    const isTest = (rel) => /\.(test|spec)\.[mc]?[jt]sx?$/.test(rel) && !rel.startsWith('client/e2e/');
+    const wanted = files.filter((rel) => isConfig(rel) || isTest(rel));
+    const texts = ctx.readMany(wanted);
+    for (const [i, rel] of wanted.entries()) {
+      const text = texts[i] ?? '';
+      if (isConfig(rel)) {
         for (const m of text.matchAll(/environment\s*:\s*['"]([^'"]+)['"]/g)) {
           if (m[1] !== 'node') problems.push(`${rel}: test environment '${m[1]}'.`);
         }

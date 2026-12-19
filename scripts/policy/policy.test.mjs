@@ -4,7 +4,7 @@
 // temp dir) that passes, and against variants that each break one rule.
 
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
   chmodSync,
@@ -246,39 +246,58 @@ function snapshot(dir) {
 
 const IN_DECOY_RUN = process.env.POLICY_TEST_DECOY_CHILD === '1';
 
+/**
+ * Run this whole file again in a child whose GIT_DIR (and GIT_INDEX_FILE, and
+ * optionally GIT_WORK_TREE) point at a fresh decoy repository. Each child
+ * takes as long as the suite itself, so both start when the file loads and
+ * run alongside the other tests; the tests below wait for them.
+ */
+function decoyRun(withWorkTree) {
+  const decoy = mkdtempSync(join(tmpdir(), 'policy-decoy-'));
+  tmpRoots.push(decoy);
+  git(decoy, 'init', '-q');
+  write(decoy, { 'README.md': 'decoy\n' });
+  git(decoy, 'add', '-A');
+  git(decoy, 'commit', '-q', '-m', 'decoy');
+  git(decoy, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+  const gitDir = join(decoy, '.git');
+  const bare = git(decoy, 'config', '--bool', 'core.bare').trim();
+  const before = snapshot(gitDir);
+
+  // NODE_TEST_CONTEXT would make the child report to this runner over its
+  // internal protocol instead of printing TAP.
+  const { NODE_TEST_CONTEXT: _, ...outer } = gitFreeEnv();
+  const env = {
+    ...outer,
+    POLICY_TEST_DECOY_CHILD: '1',
+    GIT_DIR: gitDir,
+    GIT_INDEX_FILE: join(gitDir, 'index'),
+    ...(withWorkTree ? { GIT_WORK_TREE: decoy } : {}),
+  };
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, ['--test', '--test-reporter=tap', fileURLToPath(import.meta.url)], {
+      cwd: REPO,
+      env,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', (d) => (stdout += d));
+    child.stderr.on('data', (d) => (stderr += d));
+    child.on('error', reject);
+    child.on('close', (status) => resolve({ gitDir, bare, before, status, stdout, stderr }));
+  });
+}
+
 describe('the suite leaves the repository it runs in alone', { skip: IN_DECOY_RUN && 'already inside the decoy run' }, () => {
   for (const withWorkTree of [false, true]) {
-    test(`GIT_DIR and GIT_INDEX_FILE${withWorkTree ? ' and GIT_WORK_TREE' : ''} point at a decoy`, () => {
-      const decoy = mkdtempSync(join(tmpdir(), 'policy-decoy-'));
-      tmpRoots.push(decoy);
-      git(decoy, 'init', '-q');
-      write(decoy, { 'README.md': 'decoy\n' });
-      git(decoy, 'add', '-A');
-      git(decoy, 'commit', '-q', '-m', 'decoy');
-      git(decoy, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
-      const gitDir = join(decoy, '.git');
-      assert.equal(git(decoy, 'config', '--bool', 'core.bare').trim(), 'false');
-      const before = snapshot(gitDir);
-      assert.ok(before['/index'] && before['/config'], 'decoy has an index and a config');
-
-      // NODE_TEST_CONTEXT would make the child report to this runner over its
-      // internal protocol instead of printing TAP.
-      const { NODE_TEST_CONTEXT: _, ...outer } = gitFreeEnv();
-      const env = {
-        ...outer,
-        POLICY_TEST_DECOY_CHILD: '1',
-        GIT_DIR: gitDir,
-        GIT_INDEX_FILE: join(gitDir, 'index'),
-        ...(withWorkTree ? { GIT_WORK_TREE: decoy } : {}),
-      };
-      const r = spawnSync(process.execPath, ['--test', '--test-reporter=tap', fileURLToPath(import.meta.url)], {
-        cwd: REPO,
-        env,
-        encoding: 'utf8',
-      });
-
-      assert.equal(readFileSync(join(gitDir, 'config'), 'utf8').match(/bare = (\w+)/)?.[1], 'false', 'core.bare changed');
-      assert.deepEqual(snapshot(gitDir), before, "the decoy's .git changed (config, refs, index or objects)");
+    const run = IN_DECOY_RUN ? null : decoyRun(withWorkTree);
+    test(`GIT_DIR and GIT_INDEX_FILE${withWorkTree ? ' and GIT_WORK_TREE' : ''} point at a decoy`, async () => {
+      const r = await run;
+      assert.equal(r.bare, 'false');
+      assert.ok(r.before['/index'] && r.before['/config'], 'decoy has an index and a config');
+      assert.equal(readFileSync(join(r.gitDir, 'config'), 'utf8').match(/bare = (\w+)/)?.[1], 'false', 'core.bare changed');
+      assert.deepEqual(snapshot(r.gitDir), r.before, "the decoy's .git changed (config, refs, index or objects)");
       assert.equal(r.status, 0, `the suite failed under a decoy GIT_DIR:\n${r.stdout}\n${r.stderr}`);
       assert.match(r.stdout, /# pass [1-9]/, 'the child run ran tests');
     });

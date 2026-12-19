@@ -127,8 +127,8 @@ These splits are intentional:
 
 ### Type checking
 
-`pnpm check:all` (from `client/`) is what CI and the pre-push hook run. It
-chains:
+`pnpm check:all` (from `client/`) is what CI runs; the pre-push hook runs the
+same scripts side by side. It chains:
 
 | Script | Covers |
 |--------|--------|
@@ -137,6 +137,10 @@ chains:
 | `pnpm check:desktop` | desktop main and preload (their own tsconfigs) |
 | `pnpm check:landing` | `astro check`, failing on hints as well as errors |
 | `pnpm check:seed` | `scripts/seed` (needs its own `pnpm install`) |
+
+The `tsc` scripts are incremental: they keep their build info in
+`node_modules/.cache/tsc/` and re-check only what changed since the last run.
+Delete that directory to start from scratch.
 
 `pnpm lint` runs Biome with `--error-on-warnings`. All of these are at zero
 diagnostics on `main`; keep them there.
