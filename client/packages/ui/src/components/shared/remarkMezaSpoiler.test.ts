@@ -335,6 +335,42 @@ describe('remarkMezaSpoiler over several blocks', () => {
     expect(outline('||a\n\nb||c||d')).toBe('<SPOILER <p a><p b||c>><p d>');
   });
 
+  it('goes by the side a marker is on when one has no partner', () => {
+    expect(outline('a || b\n\n||c\n\nd||')).toBe(
+      '<p a || b><SPOILER <p c><p d>>',
+    );
+    expect(outline('a || b\n\n||\nc\n||')).toMatch(/^<p a \|\| b><p <SPOILER/);
+    expect(outline('a ||  b\n\n||, c')).toBe('<p a ><SPOILER <p   b>><p , c>');
+    expect(outline('a||b?\n||c\nd||')).toBe(
+      '<p a||b?<break ><SPOILER c<break >d>>',
+    );
+    expect(outline('a || b ||c||')).toBe('<p a || b <SPOILER c>>');
+    const [x, y] = ['https://x.test/a||b', 'https://y.test'];
+    expect(outline(`${x} and ||${y}||`)).toBe(
+      `<p <link=${x} ${x}> and <SPOILER <link=${y} ${y}>>>`,
+    );
+    // Either could be the stray one: all is hidden.
+    expect(outline('||a\n\n||b\n\nc||')).toBe('<SPOILER <p a><p ||b><p c>>');
+  });
+
+  it('finds the code block of a spoiler', () => {
+    const hidden = (code: string) => `<SPOILER <code ${code}>>`;
+    expect(outline('a || b\n||```js\nc\n```||\nd')).toBe(
+      `<p a || b<break >>${hidden('c')}<p d>`,
+    );
+    expect(outline('Use `||`:\n||```\na || b\n```||\nc')).toBe(
+      `<p Use <inlineCode ||>:<break >>${hidden('a || b')}<p c>`,
+    );
+    expect(outline('||Answer: ```js\na || b\n```||\nc')).toBe(
+      '<SPOILER <p Answer:><code a || b>><p c>',
+    );
+    expect(outline('||```a b\nc\n```||')).toBe(hidden('a b\nc'));
+    expect(outline('||```js\na||\n```\nb')).toBe(`${hidden('a||')}<p b>`);
+    expect(outline('1. ||```\na\n```||\n2. b')).toBe(
+      `${hidden('a')}<list=2 <listItem <p b>>>`,
+    );
+  });
+
   it('keeps a spoiler after one that code or a table ends', () => {
     for (const block of ['    x||', '| a |\n|---|\n| b |||'])
       expect(outline(`||a\n\n${block}\n\n||c||`)).toMatch(

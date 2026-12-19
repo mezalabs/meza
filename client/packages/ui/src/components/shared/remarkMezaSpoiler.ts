@@ -230,19 +230,30 @@ function isBareUrl(node: Node): boolean {
  * or part of the code. Puts such markers on their own lines.
  */
 function separateFences(source: string): string {
-  if (!/\|\|[ \t]*(```|~~~)|(```|~~~)[ \t]*\|\|/.test(source)) return source;
+  if (!source.includes('||') || !/```|~~~/.test(source)) return source;
   const input = source.split(/\r?\n/);
   const lines: string[] = [];
   let start: FenceStart | undefined;
   // Whether a spoiler is open before the code.
   let open = false;
+  // Whether there is a marker before it that may be an operator.
+  let maybeOpen = false;
   let changed = false;
 
   function startLine(line: string) {
     const isIndented = /^( {4}|\t)/.test(line) && !lines.at(-1)?.trim();
     start = isIndented ? undefined : fenceStart(line, lines.length);
-    const text = start ? start.before : line;
-    if (strayMarker(text) >= 0) open = !open;
+    if (start?.isAfterMarker) {
+      open = true;
+    } else {
+      const text = withoutCode(start ? start.before : line);
+      const stray = strayMarker(text);
+      const before = text[stray - 1] ?? '\n';
+      if (stray >= 0) {
+        if (isWeak([before, text[stray + 2] ?? '\n'])) maybeOpen = true;
+        else open = !open;
+      }
+    }
     lines.push(line);
   }
 
@@ -252,27 +263,33 @@ function separateFences(source: string): string {
       continue;
     }
     const [, indent, fence, rest] = line.match(FENCE_END_REGEX) ?? [];
+    const closes = open || (maybeOpen && /(`|~)\|\|(?!\w)/.test(line));
     // Without an open spoiler, it is code that looks like this.
-    if (!fence?.startsWith(start.fence) || (rest && !open)) {
+    if (!fence?.startsWith(start.fence) || (rest && !closes)) {
       lines.push(line);
       continue;
     }
-    if (start.before !== start.container) {
-      // In a list, the lines after the first are indented.
+    if (start.isAfterMarker) {
+      // In a list, the lines after the first are indented. If these aren't,
+      // the code is not in the list.
       const next = start.container.replace(/[^>\s]/g, ' ');
-      lines[start.line] = `${start.before}\n${next}${start.code}`;
+      const level = line.startsWith(next) ? next : indent;
+      const info = start.code.slice(start.fence.length);
+      // What isn't a language would be dropped, so it goes into the code.
+      const code = /^[\w+#.-]*\s*$/.test(info)
+        ? start.code
+        : `${start.fence}\n${level}${info}`;
+      lines[start.line] = `${start.before}\n${level}${code}`;
       changed = true;
     }
     start = undefined;
     if (rest) {
-      lines.push(`${indent}${fence}`, `${indent}||`);
+      lines.push(`${indent}${fence}`, `${indent}||`, indent);
       open = false;
+      maybeOpen = false;
       // What comes after the marker may start another one.
       const next = rest.slice(2).trimStart();
-      if (next) {
-        lines.push(indent);
-        startLine(`${indent}${next}`);
-      }
+      if (next) startLine(`${indent}${next}`);
       changed = true;
     } else {
       lines.push(line);
@@ -281,29 +298,37 @@ function separateFences(source: string): string {
   return changed ? lines.join('\n') : source;
 }
 
-/** A line that starts a fenced code block, maybe after a marker. */
+/** A line that starts a fenced code block, maybe in a spoiler it opens. */
 interface FenceStart {
   line: number;
   /** What quotes and lists put before the line. */
   container: string;
   /** All that is before the fence. */
   before: string;
+  isAfterMarker: boolean;
   fence: string;
   code: string;
 }
 
 function fenceStart(text: string, line: number): FenceStart | undefined {
   const [container] = text.match(CONTAINER_REGEX) as RegExpMatchArray;
-  const marker = text.lastIndexOf('||');
-  let at = marker < 0 ? container.length : marker + 2;
-  while (marker >= 0 && /[ \t]/.test(text.charAt(at))) at++;
+  let at = container.length;
+  const isAtStart = /^(```|~~~)/.test(text.slice(at, at + 3));
+  if (!isAtStart) {
+    at = Math.max(text.lastIndexOf('```'), text.lastIndexOf('~~~'));
+    if (at < 0) return undefined;
+    while (text[at - 1] === text[at]) at--;
+  }
   const before = text.slice(0, at);
   const code = text.slice(at);
   const fence = code.match(/^(?:`+|~+)/)?.[0] ?? '';
-  if (fence.length < 3 || code.includes('`', fence.length)) return undefined;
-  // It could become the start of a block itself.
-  if (/^(```|~~~)/.test(before.slice(container.length))) return undefined;
-  return { line, container, before, fence, code };
+  if (code.includes('`', fence.length)) return undefined;
+  if (!isAtStart && strayMarker(withoutCode(before)) < 0) return undefined;
+  return { line, container, before, isAfterMarker: !isAtStart, fence, code };
+}
+
+function withoutCode(line: string): string {
+  return line.replace(/`[^`]*`/g, (code) => 'x'.repeat(code.length));
 }
 
 /** A spoiler in a message's text: with its markers, and without. */
@@ -365,14 +390,23 @@ function findSpoilers(text: MessageText, source: string): Spoiler[] {
     done = Math.max(done, end[1]);
   }
 
-  for (const line of text.lines) {
+  const isOddLine = ({ node, range }: Line) =>
+    strayMarker(
+      node.type === 'html' ? (node as Text).value : text.value.slice(...range),
+    ) >= 0;
+  const oddLines = text.lines.map(isOddLine);
+  // How many lines from here on have a marker left over.
+  let oddLeft = oddLines.filter(Boolean).length;
+
+  for (const [i, line] of text.lines.entries()) {
+    if (oddLines[i - 1]) oddLeft--;
     const { node, table } = line;
     let [start] = line.range;
     const [, end] = line.range;
     if (start < done) continue;
     // Spaces on both sides, in a line: more likely an operator than a spoiler.
-    const isSpoiler =
-      open && !/^[ \t]\|\|[ \t]/.test(around(open.outer, open.line.range));
+    // Whether a guess is enough to close it.
+    const isSpoiler = open && !isWeak(sides(open.outer, open.line.range));
 
     // Code and HTML have no markers in them, unless the block took in one
     // that was meant to follow it.
@@ -382,7 +416,7 @@ function findSpoilers(text: MessageText, source: string): Spoiler[] {
       continue;
     }
     if (node.type === 'html') {
-      if (strayMarker((node as Text).value) < 0) continue;
+      if (!oddLines[i]) continue;
       if (open) close([end, end], line);
       else open = { line, outer: start, inner: start };
       continue;
@@ -400,41 +434,84 @@ function findSpoilers(text: MessageText, source: string): Spoiler[] {
 
     let value = text.value.slice(start, end);
     const first = start + value.indexOf('||');
+    let isOdd = oddLines[i];
+    let staysOpen = false;
     if (open && first >= start) {
-      const marker = around(first, line.range);
-      const isEnd = isSpoiler && /^\S\|\|(?![\p{L}\p{N}])/u.test(marker);
-      if (isEnd || strayMarker(value) >= 0) {
+      const marker = sides(first, line.range);
+      if (isOdd && !isSpoiler && (isOpener(marker) || oddLeft % 2 === 0)) {
+        // The open one is the one without a partner.
+        open = undefined;
+      } else if (isOdd && isOpener(marker)) {
+        // One spoiler opens inside another.
+        lastResort = { marker: [first, first + 2], line };
+        staysOpen = true;
+      } else if (isOdd || (isSpoiler && canClose(marker))) {
         close([first, first + 2], line);
         start = first + 2;
         // The rest of a table is hidden with it.
         if (start < done) continue;
         value = text.value.slice(start, end);
-      } else if (isSpoiler && !/^\s\|\|\S/.test(marker)) {
+        isOdd = strayMarker(value) >= 0;
+      } else if (isSpoiler && !isOpener(marker)) {
         const last = start + value.lastIndexOf('||');
         lastResort = { marker: [last, last + 2], line };
       }
     }
-    for (const match of value.matchAll(SPOILER_REGEX)) {
-      const from = start + match.index;
-      const to = from + match[0].length;
-      spoilers.push({ outer: [from, to], inner: [from + 2, to - 2] });
-    }
-    const stray = strayMarker(value);
-    if (stray >= 0) {
-      const outer = start + stray;
-      open = { line, outer, inner: outer + 2 };
+
+    for (let at = value.indexOf('||'); at >= 0; ) {
+      const outer = start + at;
+      const next = value.indexOf('||', at + 2);
+      if (
+        isOdd &&
+        next >= 0 &&
+        isWeak(sides(outer, line.range)) &&
+        isOpener(sides(start + next, line.range))
+      ) {
+        // This is the one without a partner.
+        isOdd = false;
+        at = next;
+        continue;
+      }
+      const end = value.indexOf('||', at + 3);
+      if (end < 0) {
+        if (!staysOpen) open = { line, outer, inner: outer + 2 };
+        break;
+      }
+      spoilers.push({
+        outer: [outer, start + end + 2],
+        inner: [outer + 2, start + end],
+      });
+      at = value.indexOf('||', end + 2);
     }
   }
   if (lastResort) close(lastResort.marker, lastResort.line);
   return hideDeepNodes(spoilers, text.deep);
 
-  /** A marker with the character on each side; a line break at its ends. */
-  function around(marker: number, [start, end]: Range): string {
-    const before = marker > start ? text.value[marker - 1] : '\n';
-    const after = marker + 2 < end ? text.value[marker + 2] : '\n';
-    return `${before}||${after}`;
+  function sides(marker: number, [start, end]: Range): Sides {
+    return [
+      marker > start ? text.value[marker - 1] : '\n',
+      marker + 2 < end ? text.value[marker + 2] : '\n',
+    ];
   }
 }
+
+/** The characters around a marker; a line break where its line ends. */
+type Sides = [before: string, after: string];
+
+const isWord = (char: string) => /[\p{L}\p{N}]/u.test(char);
+const isSpace = (char: string) => /\s/.test(char);
+
+const canClose = ([before, after]: Sides) => !isSpace(before) && !isWord(after);
+
+/** `||a`, but not `a||b`, `a||` or `||, a`. */
+const isOpener = (sides: Sides) =>
+  !/[\s,.;:!?)\]|]/.test(sides[1]) && !isWord(sides[0]) && !canClose(sides);
+
+/** `a || b` or `a||b`: an operator or part of a URL, unless it has a partner. */
+const isWeak = ([before, after]: Sides) =>
+  after !== '\n' &&
+  before !== '\n' &&
+  ((isSpace(before) && isSpace(after)) || (isWord(before) && isWord(after)));
 
 /** Hides a whole node that is nested too deep, if a spoiler is in it. */
 function hideDeepNodes(spoilers: Spoiler[], deep: Range[]): Spoiler[] {
@@ -464,11 +541,12 @@ function hideDeepNodes(spoilers: Spoiler[], deep: Range[]): Spoiler[] {
 }
 
 /**
- * Whether code holds a marker that may have been meant to come after it: in
- * text that is only indented, or after a fence that nothing closes, which
- * makes code of the rest of the message.
+ * Whether code holds a marker that may have been meant to come after it: at its
+ * end, in text that is only indented, or after a fence that nothing closes,
+ * which makes code of the rest of the message.
  */
 function tookInMarker(code: Code, source: string): boolean {
+  if (code.value.trimEnd().endsWith('||')) return true;
   const { start, end } = code.position ?? {};
   const lines = source.slice(start?.offset, end?.offset).split('\n');
   const isClosed =
