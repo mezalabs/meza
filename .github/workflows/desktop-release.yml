@@ -137,6 +137,7 @@ jobs:
 
       - if: steps.lookup.outputs.build == 'true'
         uses: actions/upload-artifact@v4
+        timeout-minutes: 10
         with:
           name: prebuild-desktop-${{ steps.key.outputs.key }}
           path: prebuild-key.txt
@@ -145,6 +146,7 @@ jobs:
       - name: Download the prebuild
         if: steps.lookup.outputs.run && env.PROMOTE == 'true'
         uses: actions/download-artifact@v4
+        timeout-minutes: 10
         with:
           run-id: ${{ steps.lookup.outputs.run }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
@@ -459,6 +461,7 @@ jobs:
       - name: Upload macOS update feed
         if: matrix.platform == 'mac'
         uses: actions/upload-artifact@v4
+        timeout-minutes: 10
         with:
           name: mac-feed-${{ matrix.arch }}
           path: client/packages/desktop/release/*/latest-mac.yml
@@ -467,6 +470,7 @@ jobs:
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
+        timeout-minutes: 10
         with:
           name: desktop-${{ matrix.platform }}${{ matrix.arch && format('-{0}', matrix.arch) || '' }}
           path: |
@@ -491,6 +495,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/download-artifact@v4
+        timeout-minutes: 10
         with:
           pattern: mac-feed-*
 
@@ -533,6 +538,7 @@ jobs:
           cat latest-mac.yml
 
       - uses: actions/upload-artifact@v4
+        timeout-minutes: 10
         with:
           name: desktop-mac-feed
           path: latest-mac.yml
@@ -556,6 +562,7 @@ jobs:
 
       - name: Download all artifacts
         uses: actions/download-artifact@v4
+        timeout-minutes: 10
         with:
           path: artifacts
           pattern: desktop-*
