@@ -7,7 +7,8 @@
 # dispatch in this repository (never a pull request or a fork), and, for a
 # hit, concluded with success. Every building run uploads a
 # prebuild-<product>-<key> marker as it starts; the marker alone proves
-# nothing, the run's own record does.
+# nothing, the run's own record does. A run whose record can't be read is
+# skipped, so an API error means a build, never a failed release.
 #   scripts/release/find-prebuild.sh desktop|mobile <key>
 set -euo pipefail
 product=$1 key=$2
@@ -17,7 +18,7 @@ for run in $(gh api "repos/$repo/actions/artifacts?name=prebuild-$product-$key&p
   -q '.artifacts[] | select(.expired | not) | .workflow_run.id' | sort -u); do
   [ "$run" = "${GITHUB_RUN_ID:-}" ] && continue
   read -r path event head status conclusion < <(gh api "repos/$repo/actions/runs/$run" \
-    -q '"\(.path) \(.event) \(.head_repository.full_name) \(.status) \(.conclusion)"')
+    -q '"\(.path) \(.event) \(.head_repository.full_name) \(.status) \(.conclusion)"') || continue
   [ "$path" = ".github/workflows/$product-release.yml" ] || continue
   [ "$event" = push ] || [ "$event" = workflow_dispatch ] || continue
   [ "$head" = "$repo" ] || continue

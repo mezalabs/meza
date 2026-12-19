@@ -98,7 +98,7 @@ jobs:
         run: |
           deadline=$((SECONDS + 35 * 60))
           while :; do
-            read -r state run < <(scripts/release/find-prebuild.sh desktop "$KEY")
+            read -r state run < <(scripts/release/find-prebuild.sh desktop "$KEY") || { state=miss run=; }
             echo "$state ${run:-}"
             [ "$state" = pending ] && [ "$PROMOTE" = true ] && [ $SECONDS -lt $deadline ] || break
             sleep 15
