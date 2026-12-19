@@ -1,4 +1,4 @@
-import { type RemoteParticipant, Track } from 'livekit-client';
+import { type RemoteParticipant, Track, TrackEvent } from 'livekit-client';
 import { describe, expect, it } from 'vitest';
 import {
   bufferScreenShare,
@@ -38,11 +38,24 @@ describe('screenShareGain', () => {
 
 describe('bufferScreenShare', () => {
   const receiver = () => ({ jitterBufferTarget: null as number | null });
-  const sharer = (tracks: Partial<Record<Track.Source, object>>) =>
+  /** A track with a receiver and LiveKit's `once`, which `emit` fires. */
+  const track = (receiver: object) => {
+    const handlers: Record<string, () => void> = {};
+    return {
+      receiver,
+      once: (event: string, fn: () => void) => {
+        handlers[event] = fn;
+      },
+      emit: (event: string) => handlers[event]?.(),
+    };
+  };
+  const sharer = (
+    tracks: Partial<Record<Track.Source, ReturnType<typeof track>>>,
+  ) =>
     ({
       getTrackPublication: (source: Track.Source) => {
-        const receiver = tracks[source];
-        return receiver && { track: { receiver } };
+        const t = tracks[source];
+        return t && { track: t };
       },
     }) as unknown as RemoteParticipant;
 
@@ -51,23 +64,33 @@ describe('bufferScreenShare', () => {
     const video = receiver();
     bufferScreenShare(
       sharer({
-        [Track.Source.ScreenShareAudio]: audio,
-        [Track.Source.ScreenShare]: video,
+        [Track.Source.ScreenShareAudio]: track(audio),
+        [Track.Source.ScreenShare]: track(video),
       }),
     );
     expect(audio.jitterBufferTarget).toBe(STREAM_BUFFER_MS);
     expect(video.jitterBufferTarget).toBe(STREAM_BUFFER_MS);
   });
 
+  it('gives a receiver back its default when the track ends', () => {
+    const audio = receiver();
+    const audioTrack = track(audio);
+    bufferScreenShare(sharer({ [Track.Source.ScreenShareAudio]: audioTrack }));
+    audioTrack.emit(TrackEvent.Ended);
+    expect(audio.jitterBufferTarget).toBeNull();
+  });
+
   it('leaves a share without audio as live as it was', () => {
     const video = receiver();
-    bufferScreenShare(sharer({ [Track.Source.ScreenShare]: video }));
+    bufferScreenShare(sharer({ [Track.Source.ScreenShare]: track(video) }));
     expect(video.jitterBufferTarget).toBeNull();
   });
 
   it('skips a receiver without jitterBufferTarget', () => {
     const audio = {};
-    bufferScreenShare(sharer({ [Track.Source.ScreenShareAudio]: audio }));
+    bufferScreenShare(
+      sharer({ [Track.Source.ScreenShareAudio]: track(audio) }),
+    );
     expect(audio).toEqual({});
   });
 });

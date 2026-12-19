@@ -3,6 +3,7 @@ import {
   type RemoteParticipant,
   type RemoteTrack,
   Track,
+  TrackEvent,
 } from 'livekit-client';
 import { create } from 'zustand';
 
@@ -90,9 +91,13 @@ export const STREAM_BUFFER_MS = 250;
 function buffer(track: RemoteTrack | undefined) {
   const receiver = track?.receiver;
   // Chromium and Safari; elsewhere the browser keeps its default.
-  if (receiver && 'jitterBufferTarget' in receiver) {
-    receiver.jitterBufferTarget = STREAM_BUFFER_MS;
-  }
+  if (!track || !receiver || !('jitterBufferTarget' in receiver)) return;
+  receiver.jitterBufferTarget = STREAM_BUFFER_MS;
+  // LiveKit reuses receivers for later tracks (a microphone, a camera), and
+  // has dropped its own reference by the time the track ends.
+  track.once(TrackEvent.Ended, () => {
+    receiver.jitterBufferTarget = null;
+  });
 }
 
 /**
