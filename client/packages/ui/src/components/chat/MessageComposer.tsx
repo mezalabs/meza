@@ -42,6 +42,7 @@ import {
   skippedNotices,
 } from '../../utils/fileDrop.ts';
 import { extractMentions, splitTokens } from '../../utils/mezaTokens.ts';
+import { openFileDialog } from '../../utils/uiTiming.ts';
 import {
   BAR_BUTTON,
   BAR_ICON_SIZE,
@@ -876,7 +877,7 @@ export function MessageComposer({
             {/* Attachment button */}
             <button
               type="button"
-              onClick={() => fileInputRef.current?.click()}
+              onClick={() => openFileDialog(fileInputRef.current)}
               disabled={!canAttachMore}
               className={`${BAR_BUTTON} text-text-muted hover:text-text disabled:opacity-50`}
               title={

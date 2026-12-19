@@ -63,7 +63,7 @@ describe('createFileLogger', () => {
 
   it('rotates to .old past the size cap', () => {
     const file = join(dir, 'updater.log');
-    const log = createFileLogger(file, 100);
+    const log = createFileLogger(file, { maxBytes: 100 });
     log.info('x'.repeat(200));
     log.info('after rotation');
     expect(existsSync(`${file}.old`)).toBe(true);

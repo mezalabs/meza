@@ -2,7 +2,7 @@ import { useLocalParticipant } from '@livekit/components-react';
 import type { ScreenSource } from '@meza/core';
 import { useStreamSettingsStore, useToastStore } from '@meza/core';
 import { type LocalParticipant, ParticipantEvent, Track } from 'livekit-client';
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import {
   audioFallbackNotice,
   classifyScreenShareError,
@@ -18,10 +18,12 @@ import {
   PORTAL_AUDIO_HINT,
   wantsShareAudio,
 } from '../utils/screenShareOwnAudio.ts';
+import { loadThumbnails } from '../utils/screenSources.ts';
 import {
   buildCaptureOptions,
   buildPublishOptions,
 } from '../utils/streamPresets.ts';
+import { startUiTiming, type UiTiming } from '../utils/uiTiming.ts';
 import { loadCanExcludeOwnAudio } from './useCanExcludeOwnAudio.ts';
 
 // IMPORTANT: Module-level guard, NOT a useRef().
@@ -30,6 +32,8 @@ import { loadCanExcludeOwnAudio } from './useCanExcludeOwnAudio.ts';
 // a race condition where both components start screen sharing
 // simultaneously.
 let isToggling = false;
+
+const LISTING_FAILED = 'Unable to list screens. Please check permissions.';
 
 /** Shown once per app run: on Wayland no picker offers the audio switch. */
 let portalAudioHintShown = false;
@@ -181,23 +185,51 @@ export function useScreenShareToggle(
   const [selectedSourceId, setSelectedSourceId] = useState<string | null>(null);
   const [pickerError, setPickerError] = useState<string | null>(null);
 
+  // The listing under way; results of any other (cancelled, retried) are late.
+  const listing = useRef(0);
+
   /**
-   * Enumerate sources for the picker. Returns false when the main process
-   * says to skip the picker (Wayland, where the OS portal picks).
+   * Fill the picker: names first, then thumbnails as they arrive. Resolves
+   * once the names are in, or with false when there is no picker to fill
+   * (Wayland, where the OS portal picks).
    */
-  const fetchSources = useCallback(async (): Promise<boolean> => {
-    setPickerError(null);
-    setSources(null);
-    try {
-      const result = await window.electronAPI?.screenShare?.getSources();
-      if (result === null || result === undefined) return false;
-      setSources(result);
-    } catch (err) {
-      console.error(SCREEN_SHARE_LOG_PREFIX, 'listing sources failed:', err);
-      setPickerError('Unable to list screens. Please check permissions.');
-    }
-    return true; // open the picker, showing the sources or the error
-  }, []);
+  const fetchSources = useCallback(
+    async (timing?: UiTiming): Promise<boolean> => {
+      const id = ++listing.current;
+      const isCurrent = () => id === listing.current;
+      setPickerError(null);
+      setSources(null);
+      const getSources = window.electronAPI?.screenShare?.getSources;
+      if (!getSources) return false;
+      try {
+        const names = await getSources({ thumbnails: false });
+        if (!names) return false;
+        if (!isCurrent()) return true;
+        timing?.mark('names listed');
+        setSources(names);
+        void loadThumbnails(getSources, names, (update) => {
+          if (isCurrent()) setSources((prev) => prev && update(prev));
+        }).then(() => {
+          if (isCurrent()) timing?.mark('thumbnails loaded');
+        });
+      } catch (err) {
+        console.error(SCREEN_SHARE_LOG_PREFIX, 'listing sources failed:', err);
+        if (isCurrent()) setPickerError(LISTING_FAILED);
+      }
+      return true;
+    },
+    [],
+  );
+
+  /** Fill the picker where there always is one. */
+  const fillPicker = useCallback(
+    async (timing?: UiTiming) => {
+      if (await fetchSources(timing)) return;
+      // A desktop app up to 0.4.16, still busy with an earlier listing.
+      setPickerError(LISTING_FAILED);
+    },
+    [fetchSources],
+  );
 
   const toggle = useCallback(async () => {
     if (!canScreenShare || isToggling) return;
@@ -218,9 +250,18 @@ export function useScreenShareToggle(
         }
         return;
       }
-      if (window.electronAPI?.screenShare && (await fetchSources())) {
-        setPickerOpen(true);
-        return;
+      if (window.electronAPI?.screenShare) {
+        const timing = startUiTiming('screen picker');
+        const platform = window.electronAPI.app?.getPlatform?.();
+        // Only Linux may have no picker to show, which the listing tells.
+        // Elsewhere show it at once, loading.
+        const alwaysPicker = platform === 'win32' || platform === 'darwin';
+        if (alwaysPicker) void fillPicker(timing);
+        if (alwaysPicker || (await fetchSources(timing))) {
+          setPickerOpen(true);
+          timing?.markPainted('picker visible');
+          return;
+        }
       }
       // Web (the browser's picker) or Wayland (the OS portal's picker).
       // The web keeps asking for audio as before, since the browser's
@@ -250,7 +291,17 @@ export function useScreenShareToggle(
     } finally {
       isToggling = false;
     }
-  }, [canScreenShare, isSharing, localParticipant, fetchSources]);
+  }, [canScreenShare, isSharing, localParticipant, fetchSources, fillPicker]);
+
+  const cancelPicker = useCallback(() => {
+    listing.current++;
+    setPickerOpen(false);
+    setSources(null);
+    setSelectedSourceId(null);
+    setPickerError(null);
+  }, []);
+
+  const retryGetSources = useCallback(() => fillPicker(), [fillPicker]);
 
   const confirmShare = useCallback(async () => {
     if (!selectedSourceId || isToggling) return;
@@ -265,18 +316,13 @@ export function useScreenShareToggle(
     try {
       const result = await screenShare?.select(sourceId);
       if (!result?.success) {
-        // Source disappeared — re-enumerate
+        // Source disappeared. Retry, beside the message, lists them again.
         setPickerError('That source is no longer available.');
         setSelectedSourceId(null);
-        const freshSources = await screenShare?.getSources();
-        if (freshSources) setSources(freshSources);
         return;
       }
 
-      setPickerOpen(false);
-      setSources(null);
-      setSelectedSourceId(null);
-      setPickerError(null);
+      cancelPicker();
 
       try {
         await startScreenShare(localParticipant, audio);
@@ -331,26 +377,7 @@ export function useScreenShareToggle(
     } finally {
       isToggling = false;
     }
-  }, [selectedSourceId, localParticipant]);
-
-  const cancelPicker = useCallback(() => {
-    setPickerOpen(false);
-    setSources(null);
-    setSelectedSourceId(null);
-    setPickerError(null);
-  }, []);
-
-  const retryGetSources = useCallback(async () => {
-    setPickerError(null);
-    setSources(null);
-    try {
-      const result = await window.electronAPI?.screenShare?.getSources();
-      if (result) setSources(result);
-    } catch (err) {
-      console.error(SCREEN_SHARE_LOG_PREFIX, 'listing sources failed:', err);
-      setPickerError('Unable to list screens. Please check permissions.');
-    }
-  }, []);
+  }, [selectedSourceId, localParticipant, cancelPicker]);
 
   return {
     toggle,
