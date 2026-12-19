@@ -169,6 +169,27 @@ describe('resolution', () => {
     expect(run(good, 2.5, state).scale).toBe(1);
   });
 
+  it('recovers when the captured window shrinks while scaled down', () => {
+    const scaled = run(noUpload, 2);
+    expect(scaled.scale).toBe(2);
+    // 800 lines: half of that is under the minimum.
+    const small = { ...good, captureWidth: 1280, captureHeight: 800 };
+    const next = stepLayers(scaled, small, ctx);
+    expect(next.scale).toBe(1);
+    expect(run(small, 600, next).scale).toBe(1);
+
+    // From a third of 2160 lines to 1200: half is the most it may scale.
+    const from4k = { ...initialLayerState(), scale: 3 };
+    const mid = { ...good, captureWidth: 1600, captureHeight: 1200 };
+    expect(stepLayers(from4k, mid, ctx).scale).toBe(2);
+  });
+
+  it('keeps its size while the capture size is unknown', () => {
+    const scaled = run(noUpload, 2);
+    const unknown = { ...good, captureHeight: undefined };
+    expect(run(unknown, 10, scaled).scale).toBe(2);
+  });
+
   it('tries again after 15 seconds, then waits twice as long each time', () => {
     let state = run(noCpu, 3, running());
     for (const hold of [15, 30, 60]) {

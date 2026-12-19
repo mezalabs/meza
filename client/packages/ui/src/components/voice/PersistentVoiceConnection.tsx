@@ -61,6 +61,7 @@ import {
   bufferScreenShare,
   useStreamAudioStore,
 } from '../../stores/streamAudio.ts';
+import { publishedShare } from '../../utils/publishedShare.ts';
 import { controlScreenShare } from '../../utils/screenShareController.ts';
 import { applyViewerQuality } from '../../utils/viewerQuality.ts';
 import {
@@ -742,8 +743,10 @@ function StreamSettingsSync() {
       useScreenShareModeStore.getState().setEffective(null, false);
       return;
     }
-    // Quality and layers are fixed when the share starts.
-    const { preset, simulcast } = useStreamSettingsStore.getState();
+    const { preset, simulcast } = publishedShare(
+      track,
+      useStreamSettingsStore.getState(),
+    );
     return controlScreenShare(track, { mode: contentHint, preset, simulcast });
   }, [track, contentHint]);
 

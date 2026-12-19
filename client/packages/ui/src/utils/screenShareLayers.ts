@@ -193,7 +193,7 @@ export function stepLayers(
 
   // Bitrate.
   const scales = scalesFor(i.captureHeight);
-  const at = Math.max(0, scales.indexOf(state.scale));
+  const at = scales.indexOf(state.scale);
   const pixelRate = (i.captureWidth ?? 0) * (i.captureHeight ?? 0) * fps;
   /** Target bits per pixel at a scale. */
   const bppAt = (scale: number) =>
@@ -211,6 +211,13 @@ export function stepLayers(
   // Counting goes on while sharp, so a switch to smooth acts on it at once.
   if (!ctx.mayScale) {
     return { ...next, scale: 1, scaledForCpu: false, roomMs: 0 };
+  }
+
+  // A captured window that got smaller can rule the present size out.
+  if (at < 0) {
+    if (!i.captureHeight) return next;
+    const allowed = scales.filter((s) => s <= state.scale);
+    return resize(allowed[allowed.length - 1], state.scaledForCpu);
   }
 
   const lower = scales.slice(at + 1);
