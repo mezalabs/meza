@@ -1,0 +1,9 @@
+import { remarkMezaSpoiler } from './remarkMezaSpoiler.ts';
+import { remarkMezaTokens } from './remarkMezaTokens.ts';
+
+/**
+ * Meza's additions to Markdown, for messages and for previews of them, so a
+ * preview hides what its message hides. Spoilers come first: tokens split up
+ * the text that their markers are looked for in.
+ */
+export const MEZA_SYNTAX = [remarkMezaSpoiler, remarkMezaTokens];

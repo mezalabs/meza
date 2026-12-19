@@ -25,7 +25,7 @@ export function ChannelBadge({ channelId }: { channelId: string }) {
   }
 
   return (
-    // biome-ignore lint/a11y/useSemanticElements: no URL to link to, and a <button> can't sit inside a spoiler's button
+    // biome-ignore lint/a11y/useSemanticElements: no URL to link to
     <span
       role="link"
       tabIndex={0}

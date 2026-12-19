@@ -14,6 +14,7 @@ import rehypeHighlight from 'rehype-highlight';
 import rehypeSanitize from 'rehype-sanitize';
 import remarkBreaks from 'remark-breaks';
 import remarkGfm from 'remark-gfm';
+import { nativeMenuFacts } from '../../menus/nativeMenu.ts';
 import { copyText } from '../../utils/clipboard.ts';
 import { ChannelBadge } from '../chat/ChannelBadge.tsx';
 import { EmojiMenu, InnerMenu, LinkMenu } from '../chat/ContentMenus.tsx';
@@ -22,8 +23,7 @@ import { codeBlockText } from './codeBlockText.ts';
 import { EMOJI_BASE_SIZE_PX } from './emojiConstants.ts';
 import { markdownListComponents } from './markdownListComponents.tsx';
 import { MEZA_SANITIZE_SCHEMA } from './markdownSanitizeSchema.ts';
-import { remarkMezaSpoiler } from './remarkMezaSpoiler.ts';
-import { remarkMezaTokens } from './remarkMezaTokens.ts';
+import { MEZA_SYNTAX } from './mezaSyntax.ts';
 import { remarkUnicodeEmoji } from './remarkUnicodeEmoji.ts';
 import { TwemojiImg } from './TwemojiImg.tsx';
 
@@ -107,14 +107,7 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
     () =>
       isDocument
         ? [remarkGfm]
-        : [
-            remarkGfm,
-            remarkBreaks,
-            // Before the tokens, which would split a spoiler's text and show it.
-            remarkMezaSpoiler,
-            remarkMezaTokens,
-            remarkUnicodeEmoji,
-          ],
+        : [remarkGfm, remarkBreaks, ...MEZA_SYNTAX, remarkUnicodeEmoji],
     [isDocument],
   );
 
@@ -396,18 +389,46 @@ function CodeBlock({
   );
 }
 
-/** Inline spoiler text with click-to-toggle reveal. */
+/**
+ * Inline spoiler text with click-to-toggle reveal. Until then its content is
+ * inert: it can't be clicked, focused, selected, found or read aloud.
+ */
 function SpoilerText({ children }: { children: React.ReactNode }) {
   const [revealed, setRevealed] = useState(false);
+  const toggle = () => setRevealed((r) => !r);
   return (
-    <button
-      type="button"
+    // biome-ignore lint/a11y/useSemanticElements: it can hold links, which don't work inside a <button>
+    <span
+      role="button"
+      tabIndex={0}
       className={`spoiler ${revealed ? 'spoiler-revealed' : ''}`}
-      onClick={() => setRevealed((r) => !r)}
+      onClick={(e) => {
+        // A menu opened on something in it is a portal: its clicks arrive
+        // here, but aren't inside.
+        const target = e.target as Element;
+        if (!e.currentTarget.contains(target)) return;
+        if (!revealed) {
+          // Not also the link around it.
+          e.preventDefault();
+        } else if (
+          target.closest('a') ||
+          nativeMenuFacts(e.currentTarget).selectionUnderPointer
+        ) {
+          // Opening a link or selecting text doesn't hide it again.
+          return;
+        }
+        toggle();
+      }}
+      onKeyDown={(e) => {
+        if (e.target !== e.currentTarget) return;
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        e.preventDefault();
+        toggle();
+      }}
       aria-label={revealed ? undefined : 'Spoiler — click to reveal'}
       aria-expanded={revealed}
     >
-      <span aria-hidden={!revealed}>{children}</span>
-    </button>
+      <span inert={!revealed}>{children}</span>
+    </span>
   );
 }
