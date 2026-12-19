@@ -16,7 +16,7 @@ permissions:
   pull-requests: read   # ci-scope lists a PR's files
 
 jobs:
-  # Each job below starts with .github/actions/ci-scope, which skips the rest
+  # Each job below except policy starts with .github/actions/ci-scope, which skips the rest
   # of its steps when the pull request touches none of the job's inputs, or
   # when main or this PR already passed with exactly those contents. Jobs
   # decide for themselves, so none waits on another. Pushes to main run
@@ -33,6 +33,8 @@ jobs:
         with:
           node-version: 22
 
+      # Not scoped: one of these tests runs every check on the real
+      # repository, so they read files from all over it.
       - name: Test the checks
         run: node --test scripts/policy/policy.test.mjs
 
@@ -502,22 +504,6 @@ jobs:
       run:
         working-directory: scripts/seed
 
-    services:
-      postgres:
-        # Same major as deploy/docker/docker-compose.yml.
-        image: postgres:19-alpine
-        env:
-          POSTGRES_USER: meza
-          POSTGRES_PASSWORD: meza
-          POSTGRES_DB: meza
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U meza"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-
     steps:
       - uses: actions/checkout@v4
 
@@ -526,6 +512,16 @@ jobs:
         with:
           area: seed
           paths: scripts/seed
+
+      # A step rather than a service container, so a skipped run doesn't
+      # wait for Postgres to start. Same major as
+      # deploy/docker/docker-compose.yml.
+      - name: Start PostgreSQL
+        if: steps.scope.outputs.run == 'true'
+        run: |
+          docker run -d --name postgres -p 5432:5432 \
+            -e POSTGRES_USER=meza -e POSTGRES_PASSWORD=meza -e POSTGRES_DB=meza \
+            postgres:19-alpine
 
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.4.0
         if: steps.scope.outputs.run == 'true'
@@ -542,6 +538,15 @@ jobs:
       - name: Install dependencies
         if: steps.scope.outputs.run == 'true'
         run: pnpm install --frozen-lockfile
+
+      - name: Wait for PostgreSQL
+        if: steps.scope.outputs.run == 'true'
+        run: |
+          for _ in $(seq 60); do
+            docker exec postgres pg_isready -U meza -h 127.0.0.1 && exit 0
+            sleep 1
+          done
+          docker logs postgres; exit 1
 
       - name: Test
         if: steps.scope.outputs.run == 'true'
