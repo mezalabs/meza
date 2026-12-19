@@ -80,7 +80,7 @@ export interface ElectronAPI {
     /**
      * Null where the system has its own picker (Wayland). Names alone
      * (`thumbnails: false`) come much sooner than thumbnails. Desktop apps up
-     * to 0.4.16 ignore the options and return everything, or null while an
+     * to 0.4.17 ignore the options and return everything, or null while an
      * earlier call is still running.
      */
     getSources: (options?: {
@@ -90,7 +90,7 @@ export interface ElectronAPI {
     select: (sourceId: string) => Promise<{ success: boolean }>;
     openSettings: () => void;
   };
-  /** Absent in desktop apps up to 0.4.16. */
+  /** Absent in desktop apps up to 0.4.17. */
   uiTiming?: {
     /** Resolves as soon as the main process is free to answer. */
     ping: () => Promise<void>;

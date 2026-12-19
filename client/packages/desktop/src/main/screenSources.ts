@@ -2,7 +2,7 @@
 
 import type { DesktopCapturerSource, SourcesOptions } from 'electron';
 
-export type ScreenSourceType = 'screen' | 'window';
+type ScreenSourceType = 'screen' | 'window';
 
 export interface ListedSource {
   id: string;
@@ -10,6 +10,9 @@ export interface ListedSource {
   /** Base64 JPEG; empty when not asked for, or when the capture failed. */
   thumbnail: string;
 }
+
+/** What starting a capture needs, without the thumbnail's memory. */
+export type CapturableSource = Pick<DesktopCapturerSource, 'id' | 'name'>;
 
 interface Deps {
   getSources: (options: SourcesOptions) => Promise<DesktopCapturerSource[]>;
@@ -51,10 +54,7 @@ function withoutProcessPart(id: string): string {
  * first, then asks for the thumbnails of screens and windows separately.
  */
 export class ScreenSources {
-  private known: Record<ScreenSourceType, DesktopCapturerSource[]> = {
-    screen: [],
-    window: [],
-  };
+  private known: CapturableSource[] = [];
 
   constructor(private readonly deps: Deps) {}
 
@@ -78,8 +78,11 @@ export class ScreenSources {
 
       const own = new Set(this.deps.ownWindowIds().map(withoutProcessPart));
       const sources = all.filter((s) => !own.has(withoutProcessPart(s.id)));
-      for (const type of types) {
-        this.known[type] = sources.filter((s) => s.id.startsWith(`${type}:`));
+      // Listing part of the types only fills in thumbnails. It is slow, and
+      // Electron answers it from a capture already running for an earlier
+      // picker, so it can be older than the names on screen.
+      if (types.length === ALL_TYPES.length) {
+        this.known = sources.map(({ id, name }) => ({ id, name }));
       }
 
       const encodeStart = performance.now();
@@ -108,10 +111,8 @@ export class ScreenSources {
     }
   }
 
-  /** A source from the latest lists, by id. */
-  find(id: string): DesktopCapturerSource | undefined {
-    return [...this.known.screen, ...this.known.window].find(
-      (s) => s.id === id,
-    );
+  /** A source from the latest full list, by id. */
+  find(id: string): CapturableSource | undefined {
+    return this.known.find((s) => s.id === id);
   }
 }

@@ -1,19 +1,9 @@
-// Updater and log file helpers kept free of `electron` imports so Vitest (node)
-// can load them.
+// Log files, kept free of `electron` imports so Vitest (node) can load them.
 
 import { appendFileSync, mkdirSync, renameSync, statSync } from 'node:fs';
 import { dirname } from 'node:path';
 
-const RELEASES_URL = 'https://github.com/mezalabs/meza/releases';
-
-/** The GitHub release page for a desktop version, or the release list. */
-export function releaseUrl(version?: string): string {
-  return version && /^\d+\.\d+\.\d+$/.test(version)
-    ? `${RELEASES_URL}/tag/desktop-v${version}`
-    : RELEASES_URL;
-}
-
-export interface UpdaterLogger {
+export interface FileLogger {
   info(message?: unknown): void;
   warn(message?: unknown): void;
   error(message?: unknown): void;
@@ -47,8 +37,8 @@ function format(value: unknown): string {
  */
 export function createFileLogger(
   file: string,
-  { tag = 'updater', maxBytes = 1024 * 1024 } = {},
-): UpdaterLogger {
+  { tag, maxBytes = 1024 * 1024 }: { tag: string; maxBytes?: number },
+): FileLogger {
   let ready = false;
 
   function write(level: string, message: unknown): void {
@@ -67,7 +57,7 @@ export function createFileLogger(
       }
       appendFileSync(file, line);
     } catch {
-      // A full disk or locked file must not break updating.
+      // A full disk or locked file must not break the app.
     }
   }
 

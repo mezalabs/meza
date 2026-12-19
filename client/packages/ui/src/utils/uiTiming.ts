@@ -41,33 +41,32 @@ export function startUiTiming(name: string): UiTiming | undefined {
 let dialogPending = false;
 
 /**
- * Open a file input's dialog. The page can't see the system's dialog, but the
+ * Time a file input's dialog. The page can't see the system's dialog, but the
  * window loses focus to it, so that is what gets timed. Clicks repeated while
  * waiting don't restart the clock.
  */
+function timeFileDialog(input: HTMLInputElement): void {
+  if (dialogPending) return;
+  const timing = startUiTiming(`file dialog (accept "${input.accept}")`);
+  if (!timing) return;
+  dialogPending = true;
+  const done = new AbortController();
+  const stop = () => {
+    dialogPending = false;
+    done.abort();
+  };
+  const onBlur = () => {
+    timing.mark('window lost focus');
+    stop();
+  };
+  window.addEventListener('blur', onBlur, { signal: done.signal });
+  input.addEventListener('cancel', stop, { signal: done.signal });
+  input.addEventListener('change', stop, { signal: done.signal });
+}
+
+/** Open a file input's dialog, timing it in the desktop app. */
 export function openFileDialog(input: HTMLInputElement | null): void {
   if (!input) return;
-  if (!dialogPending) {
-    const timing = startUiTiming(`file dialog (accept "${input.accept}")`);
-    if (timing) {
-      dialogPending = true;
-      const done = new AbortController();
-      const stop = () => {
-        dialogPending = false;
-        done.abort();
-      };
-      const { signal } = done;
-      window.addEventListener(
-        'blur',
-        () => {
-          timing.mark('window lost focus');
-          stop();
-        },
-        { signal },
-      );
-      input.addEventListener('cancel', stop, { signal });
-      input.addEventListener('change', stop, { signal });
-    }
-  }
+  timeFileDialog(input);
   input.click();
 }

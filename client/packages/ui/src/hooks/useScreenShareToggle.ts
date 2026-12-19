@@ -18,7 +18,7 @@ import {
   PORTAL_AUDIO_HINT,
   wantsShareAudio,
 } from '../utils/screenShareOwnAudio.ts';
-import { loadThumbnails } from '../utils/screenSources.ts';
+import { listNames, loadThumbnails } from '../utils/screenSources.ts';
 import {
   buildCaptureOptions,
   buildPublishOptions,
@@ -35,6 +35,12 @@ let isToggling = false;
 
 const LISTING_FAILED = 'Unable to list screens. Please check permissions.';
 
+/** Only Linux may have no picker of ours (Wayland), which the listing tells. */
+function alwaysHasPicker(): boolean {
+  const platform = window.electronAPI?.app?.getPlatform?.();
+  return platform === 'win32' || platform === 'darwin';
+}
+
 /** Shown once per app run: on Wayland no picker offers the audio switch. */
 let portalAudioHintShown = false;
 
@@ -48,7 +54,7 @@ export interface UseScreenShareToggleResult {
   confirmShare: () => Promise<void>;
   cancelPicker: () => void;
   pickerError: string | null;
-  retryGetSources: () => Promise<void>;
+  retryGetSources: () => void;
 }
 
 /** A failed share, with the step it failed at. */
@@ -202,14 +208,17 @@ export function useScreenShareToggle(
       const getSources = window.electronAPI?.screenShare?.getSources;
       if (!getSources) return false;
       try {
-        const names = await getSources({ thumbnails: false });
-        if (!names) return false;
+        const names = await listNames(
+          getSources,
+          () => isCurrent() && alwaysHasPicker(),
+        );
         if (!isCurrent()) return true;
+        if (!names) return false;
         timing?.mark('names listed');
         setSources(names);
-        void loadThumbnails(getSources, names, (update) => {
-          if (isCurrent()) setSources((prev) => prev && update(prev));
-        }).then(() => {
+        void loadThumbnails(getSources, names, isCurrent, (update) =>
+          setSources((prev) => prev && update(prev)),
+        ).then(() => {
           if (isCurrent()) timing?.mark('thumbnails loaded');
         });
       } catch (err) {
@@ -219,16 +228,6 @@ export function useScreenShareToggle(
       return true;
     },
     [],
-  );
-
-  /** Fill the picker where there always is one. */
-  const fillPicker = useCallback(
-    async (timing?: UiTiming) => {
-      if (await fetchSources(timing)) return;
-      // A desktop app up to 0.4.16, still busy with an earlier listing.
-      setPickerError(LISTING_FAILED);
-    },
-    [fetchSources],
   );
 
   const toggle = useCallback(async () => {
@@ -252,12 +251,9 @@ export function useScreenShareToggle(
       }
       if (window.electronAPI?.screenShare) {
         const timing = startUiTiming('screen picker');
-        const platform = window.electronAPI.app?.getPlatform?.();
-        // Only Linux may have no picker to show, which the listing tells.
-        // Elsewhere show it at once, loading.
-        const alwaysPicker = platform === 'win32' || platform === 'darwin';
-        if (alwaysPicker) void fillPicker(timing);
-        if (alwaysPicker || (await fetchSources(timing))) {
+        const listed = fetchSources(timing);
+        // Show the picker at once, loading, where there is sure to be one.
+        if (alwaysHasPicker() || (await listed)) {
           setPickerOpen(true);
           timing?.markPainted('picker visible');
           return;
@@ -291,7 +287,7 @@ export function useScreenShareToggle(
     } finally {
       isToggling = false;
     }
-  }, [canScreenShare, isSharing, localParticipant, fetchSources, fillPicker]);
+  }, [canScreenShare, isSharing, localParticipant, fetchSources]);
 
   const cancelPicker = useCallback(() => {
     listing.current++;
@@ -301,7 +297,7 @@ export function useScreenShareToggle(
     setPickerError(null);
   }, []);
 
-  const retryGetSources = useCallback(() => fillPicker(), [fillPicker]);
+  const retryGetSources = useCallback(() => fetchSources(), [fetchSources]);
 
   const confirmShare = useCallback(async () => {
     if (!selectedSourceId || isToggling) return;

@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { app, type BrowserWindow, ipcMain } from 'electron';
-import { createFileLogger } from './updaterLog.js';
+import { createFileLogger } from './fileLog.js';
 
 /**
  * How long slow-to-open dialogs took, one line each, in ui-timing.log beside
@@ -14,17 +14,25 @@ export function registerUiTiming(
     path.join(app.getPath('logs'), 'ui-timing.log'),
     { tag: 'ui-timing' },
   );
-  log.info(
-    `Meza ${app.getVersion()} on ${process.platform} ${process.arch}, OS ${process.getSystemVersion()}`,
-  );
+  // Which build and system the lines are from, once there are any.
+  let headed = false;
+  const add = (line: string) => {
+    if (!headed) {
+      headed = true;
+      log.info(
+        `Meza ${app.getVersion()} on ${process.platform} ${process.arch}, OS ${process.getSystemVersion()}`,
+      );
+    }
+    log.info(line);
+  };
 
   // The page times the answer: a late one means the main process was busy.
   ipcMain.handle('ui-timing:ping', () => {});
   ipcMain.on('ui-timing:log', (event, line: unknown) => {
     if (event.sender.id !== getWindow()?.webContents.id) return;
     if (typeof line !== 'string') return;
-    log.info(line.slice(0, 300).replace(/[\r\n]+/g, ' '));
+    add(line.slice(0, 300).replace(/[\r\n]+/g, ' '));
   });
 
-  return (line) => log.info(line);
+  return add;
 }

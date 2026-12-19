@@ -37,7 +37,7 @@ describe('ScreenSources', () => {
 
   it('returns everything with thumbnails to a page that sends no options', async () => {
     const { sources, getSources } = setup(async () => [source('window:1:0')]);
-    const [listed] = (await sources.list()) ?? [];
+    const [listed] = await sources.list();
     expect(listed.thumbnail).toBe(Buffer.from('x').toString('base64'));
     expect(getSources.mock.calls[0][0].types).toEqual(['screen', 'window']);
   });
@@ -52,20 +52,30 @@ describe('ScreenSources', () => {
     expect(sources.find('window:7:0')).toBeUndefined();
   });
 
-  it('only finds listed sources, and refreshes just the asked type', async () => {
+  it('only finds sources from the latest full list', async () => {
     let windows = [source('window:1:0')];
-    const { sources } = setup(async ({ types }) =>
-      types.includes('screen') ? [source('screen:0:0'), ...windows] : windows,
-    );
+    const { sources } = setup(async () => windows);
     expect(sources.find('window:1:0')).toBeUndefined();
     await sources.list({ thumbnails: false });
-    expect(sources.find('window:1:0')).toBeDefined();
-
+    expect(sources.find('window:1:0')).toEqual({
+      id: 'window:1:0',
+      name: 'name of window:1:0',
+    });
     windows = [source('window:2:0')];
-    await sources.list({ types: ['window'] });
+    await sources.list({ thumbnails: false });
     expect(sources.find('window:1:0')).toBeUndefined();
     expect(sources.find('window:2:0')).toBeDefined();
-    expect(sources.find('screen:0:0')).toBeDefined();
+  });
+
+  it("keeps a new window when a cancelled picker's capture ends late", async () => {
+    const { sources } = setup(async ({ types }) =>
+      types.length === 1
+        ? [source('window:1:0')]
+        : [source('window:1:0'), source('window:2:0')],
+    );
+    await sources.list({ thumbnails: false });
+    await sources.list({ types: ['window'] });
+    expect(sources.find('window:2:0')).toBeDefined();
   });
 
   it('answers a listing while another is running', async () => {

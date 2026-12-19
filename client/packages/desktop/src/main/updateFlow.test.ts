@@ -6,6 +6,7 @@ import {
   onFailed,
   onNotOffered,
   onOffered,
+  releaseUrl,
   type UpdateFlow,
 } from './updateFlow.js';
 
@@ -98,5 +99,21 @@ describe('onFailed', () => {
       expect(canCheck(after)).toBe(true);
       expect(onOffered(after, '0.4.10', true)).toEqual(at('downloading'));
     }
+  });
+});
+
+describe('releaseUrl', () => {
+  it('links the desktop tag for a known version', () => {
+    expect(releaseUrl('0.4.5')).toBe(
+      'https://github.com/mezalabs/meza/releases/tag/desktop-v0.4.5',
+    );
+  });
+
+  it('falls back to the release list', () => {
+    expect(releaseUrl()).toBe('https://github.com/mezalabs/meza/releases');
+    expect(releaseUrl('')).toBe('https://github.com/mezalabs/meza/releases');
+    expect(releaseUrl('0.4.5/../../x')).toBe(
+      'https://github.com/mezalabs/meza/releases',
+    );
   });
 });

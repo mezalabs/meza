@@ -65,6 +65,7 @@ import {
 } from '../../stores/mobileSpace.ts';
 import { showChannelPane } from '../../stores/tiling.ts';
 import { extractDroppedFiles, skippedNotices } from '../../utils/fileDrop.ts';
+import { openFileDialog } from '../../utils/uiTiming.ts';
 import { fileVisual, formatSize } from './fileVisuals.tsx';
 import {
   ConfirmDialog,
@@ -706,7 +707,9 @@ export function SpacePane({
           onNewFolder={
             canManage && !isInbox ? () => setCreatingFolder(true) : undefined
           }
-          onUpload={canUpload ? () => fileInputRef.current?.click() : undefined}
+          onUpload={
+            canUpload ? () => openFileDialog(fileInputRef.current) : undefined
+          }
           uploadInput={uploadInput}
         />
       ) : (
@@ -781,7 +784,7 @@ export function SpacePane({
                 <button
                   type="button"
                   className="ml-1 flex h-7 items-center gap-1.5 rounded-md bg-accent px-2.5 text-[13px] font-medium text-black transition-colors hover:bg-accent-hover"
-                  onClick={() => fileInputRef.current?.click()}
+                  onClick={() => openFileDialog(fileInputRef.current)}
                 >
                   <UploadSimpleIcon
                     size={14}

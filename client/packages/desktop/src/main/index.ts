@@ -22,7 +22,11 @@ import { registerIpcHandlers } from './ipc.js';
 import { installLinkGuard } from './linkGuard.js';
 import { createLinkPolicy } from './linkPolicy.js';
 import { restoreMonitorVolume } from './linuxMonitorVolume.js';
-import { type ListedSource, ScreenSources } from './screenSources.js';
+import {
+  type CapturableSource,
+  type ListedSource,
+  ScreenSources,
+} from './screenSources.js';
 import { getSavedWindowState, store, trackWindowState } from './store.js';
 import { createTray, destroyTray } from './tray.js';
 import { registerUiTiming } from './uiTiming.js';
@@ -313,7 +317,7 @@ app.whenReady().then(() => {
     },
     log: logTiming,
   });
-  let pendingSource: Electron.DesktopCapturerSource | null = null;
+  let pendingSource: CapturableSource | null = null;
   let pendingSourceTimeout: ReturnType<typeof setTimeout> | null = null;
 
   ipcMain.handle(
@@ -326,11 +330,14 @@ app.whenReady().then(() => {
       // Wayland: signal renderer to skip picker and use native path.
       if (isWayland) return null;
 
-      // Clear any stale pending source from a previous picker session.
-      pendingSource = null;
-      if (pendingSourceTimeout) {
-        clearTimeout(pendingSourceTimeout);
-        pendingSourceTimeout = null;
+      // A new picker: clear any stale pending source from the previous one.
+      // Loading thumbnails (with types) may overlap the user's selection.
+      if (!(options as { types?: unknown } | undefined)?.types) {
+        pendingSource = null;
+        if (pendingSourceTimeout) {
+          clearTimeout(pendingSourceTimeout);
+          pendingSourceTimeout = null;
+        }
       }
 
       return screenSources.list(options);

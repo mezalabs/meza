@@ -32,8 +32,8 @@ vi.mock('electron-updater', () => ({
     },
   },
 }));
-vi.mock('./updaterLog.js', async (original) => ({
-  ...(await original<typeof import('./updaterLog.js')>()),
+vi.mock('./fileLog.js', async (original) => ({
+  ...(await original<typeof import('./fileLog.js')>()),
   createFileLogger: () => ({
     info() {},
     warn() {},

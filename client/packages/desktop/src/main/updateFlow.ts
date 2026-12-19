@@ -109,3 +109,12 @@ export function onNotOffered(flow: UpdateFlow): UpdateFlow {
 export function onFailed(flow: UpdateFlow): UpdateFlow {
   return canCheck(flow) ? flow : { phase: 'none' };
 }
+
+const RELEASES_URL = 'https://github.com/mezalabs/meza/releases';
+
+/** The GitHub release page for a desktop version, or the release list. */
+export function releaseUrl(version?: string): string {
+  return version && /^\d+\.\d+\.\d+$/.test(version)
+    ? `${RELEASES_URL}/tag/desktop-v${version}`
+    : RELEASES_URL;
+}
