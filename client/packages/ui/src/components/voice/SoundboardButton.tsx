@@ -5,7 +5,7 @@ import {
   useSoundStore,
   useVoiceStore,
 } from '@meza/core';
-import { MusicNotesIcon } from '@phosphor-icons/react';
+import { MegaphoneSimpleIcon } from '@phosphor-icons/react';
 import * as Popover from '@radix-ui/react-popover';
 import { useEffect, useState } from 'react';
 import { openServerSettingsPane } from '../../stores/tiling.ts';
@@ -37,7 +37,7 @@ export function SoundboardButton({
         title="You don't have permission to use the soundboard here"
         aria-label="Soundboard (no permission)"
       >
-        <MusicNotesIcon size={22} aria-hidden="true" />
+        <MegaphoneSimpleIcon size={22} aria-hidden="true" />
       </button>
     );
   }
@@ -51,7 +51,7 @@ export function SoundboardButton({
           title="Soundboard"
           aria-label="Soundboard"
         >
-          <MusicNotesIcon size={22} aria-hidden="true" />
+          <MegaphoneSimpleIcon size={22} aria-hidden="true" />
         </button>
       </Popover.Trigger>
       <Popover.Portal>
