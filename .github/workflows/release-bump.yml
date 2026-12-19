@@ -203,7 +203,12 @@ jobs:
           BRANCH: ${{ steps.meta.outputs.branch }}
           DESKTOP: ${{ steps.versions.outputs.desktop }}
         run: |
-          if [ -n "$DESKTOP" ]; then gh workflow run desktop-release.yml --ref "$BRANCH"; fi
+          # Best effort: the branch is already pushed, and without a prebuild
+          # the tag run builds the release itself.
+          if [ -n "$DESKTOP" ]; then
+            gh workflow run desktop-release.yml --ref "$BRANCH" ||
+              echo "::warning::Could not dispatch the prebuild; the tag run will build"
+          fi
 
       - name: Build PR body
         env:
