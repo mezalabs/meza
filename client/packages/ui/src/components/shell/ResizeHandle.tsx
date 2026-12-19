@@ -64,10 +64,12 @@ export function ResizeHandle({ direction, path }: ResizeHandleProps) {
     <div
       onPointerDown={handlePointerDown}
       onDoubleClick={handleDoubleClick}
-      className={`flex-shrink-0 select-none rounded-sm transition-colors ${
+      // The whole gutter takes the pointer; a 2px line down its middle shows
+      // on hover, and turns accent while dragging or focused.
+      className={`relative flex-shrink-0 select-none outline-none after:absolute after:rounded-full after:transition-colors hover:after:bg-border-hover active:after:bg-accent focus-visible:after:bg-accent ${
         isHorizontal
-          ? 'w-1.5 cursor-col-resize hover:bg-accent/50'
-          : 'h-1.5 cursor-row-resize hover:bg-accent/50'
+          ? 'w-gutter cursor-col-resize after:inset-y-2 after:left-1/2 after:w-0.5 after:-translate-x-1/2'
+          : 'h-gutter cursor-row-resize after:inset-x-2 after:top-1/2 after:h-0.5 after:-translate-y-1/2'
       }`}
       role="separator"
       aria-orientation={isHorizontal ? 'vertical' : 'horizontal'}

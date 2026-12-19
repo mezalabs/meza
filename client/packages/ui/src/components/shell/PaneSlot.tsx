@@ -26,23 +26,20 @@ export function PaneSlot({ paneId, isDragging, children }: PaneSlotProps) {
   );
 }
 
+// Inset 6px from the pane's edge, so the target reads as a card of its own.
 const edgeStyles: Record<Exclude<DropPosition, 'center'>, string> = {
-  left: 'inset-y-0 left-0 w-1/2',
-  right: 'inset-y-0 right-0 w-1/2',
-  top: 'inset-x-0 top-0 h-1/2',
-  bottom: 'inset-x-0 bottom-0 h-1/2',
+  left: 'inset-y-1.5 left-1.5 w-[calc(50%-9px)]',
+  right: 'inset-y-1.5 right-1.5 w-[calc(50%-9px)]',
+  top: 'inset-x-1.5 top-1.5 h-[calc(50%-9px)]',
+  bottom: 'inset-x-1.5 bottom-1.5 h-[calc(50%-9px)]',
 };
+const zoneStyle =
+  'pointer-events-none absolute z-10 rounded-[calc(var(--radius-pane)-4px)] border border-accent/60 bg-accent/10';
 
 export function DropZoneOverlay({ zone }: { zone: DropPosition }) {
   if (zone === 'center') {
-    return (
-      <div className="pointer-events-none absolute inset-0 z-10 rounded-pane border-2 border-accent bg-accent/10" />
-    );
+    return <div className={`${zoneStyle} inset-1.5`} />;
   }
 
-  return (
-    <div
-      className={`pointer-events-none absolute z-10 bg-accent/10 ${edgeStyles[zone]}`}
-    />
-  );
+  return <div className={`${zoneStyle} ${edgeStyles[zone]}`} />;
 }

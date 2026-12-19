@@ -45,6 +45,10 @@
   /* ── Borders: hairlines at low alpha ── */
   --color-border: rgb(255 255 255 / 0.08);
   --color-border-hover: rgb(255 255 255 / 0.15);
+  /* Pane frames: a visible hairline on the canvas, a step brighter on the
+     focused pane (#406). */
+  --color-border-pane: rgb(255 255 255 / 0.09);
+  --color-border-pane-focus: rgb(255 255 255 / 0.17);
 
   /* ── Focus ring ── */
   --color-focus: rgb(108 242 178 / 0.7); /* accent at 70%: ≥3:1 against base */
@@ -92,6 +96,7 @@
   --spacing-bar-touch: 3.25rem; /* 52px */
   --spacing-hit: 2rem; /* 32px: minimum icon-button hit target */
   --spacing-hit-touch: 2.75rem; /* 44px */
+  --spacing-gutter: 0.5rem; /* 8px: canvas around and between tiled panes */
 
   /* ── Border radius: one tight scale ── */
   --radius-xs: 3px;
