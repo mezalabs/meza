@@ -493,7 +493,11 @@ jobs:
     # run, or from this run when it built.
     if: >-
       !cancelled() && startsWith(github.ref, 'refs/tags/mobile-v') &&
-      (needs.plan.outputs.run != '' || (needs.validate.result == 'success' && needs.build-android.result == 'success'))
+      ((needs.plan.result == 'success' && needs.plan.outputs.run != '') ||
+       (needs.validate.result == 'success' && needs.build-android.result == 'success'))
+    # Reading artifacts through the API (run-id) needs actions: read.
+    permissions:
+      actions: read
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -521,7 +525,11 @@ jobs:
     # run, or from this run when it built.
     if: >-
       !cancelled() && startsWith(github.ref, 'refs/tags/mobile-v') &&
-      (needs.plan.outputs.run != '' || (needs.validate.result == 'success' && needs.build-ios.result == 'success'))
+      ((needs.plan.result == 'success' && needs.plan.outputs.run != '') ||
+       (needs.validate.result == 'success' && needs.build-ios.result == 'success'))
+    # Reading artifacts through the API (run-id) needs actions: read.
+    permissions:
+      actions: read
     runs-on: macos-latest
     timeout-minutes: 20
     steps:
