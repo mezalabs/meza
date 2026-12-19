@@ -1,26 +1,10 @@
 import {
-  type Channel,
-  type ChannelState,
+  findChannel,
   findMissingChannel,
   useChannelStore,
   useServerStore,
 } from '@meza/core';
 import { useEffect } from 'react';
-
-/**
- * A channel the reader can see, on any of their loaded servers. The store
- * holds only channels the server returned for this user, so a private
- * channel they aren't in is undefined, like a deleted one.
- */
-export function findChannel(
-  state: Pick<ChannelState, 'byServer' | 'channelToServer'>,
-  id: string,
-): Channel | undefined {
-  const serverId = state.channelToServer[id];
-  return serverId
-    ? state.byServer[serverId]?.find((c) => c.id === id)
-    : undefined;
-}
 
 /**
  * Looks on servers not opened yet for the channels no store has (again when
@@ -33,7 +17,7 @@ export function useFindMissingChannels(ids: readonly string[]): void {
   const servers = useServerStore((s) => (missing ? s.servers : undefined));
   useEffect(() => {
     if (!missing || !servers) return;
-    for (const id of missing.split(',')) findMissingChannel(id).catch(() => {});
+    for (const id of missing.split(',')) void findMissingChannel(id);
   }, [missing, servers]);
 }
 

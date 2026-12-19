@@ -29,7 +29,11 @@ import {
   setKeyRecipientGuard,
   wrapKeyForMembers,
 } from '../crypto/index.ts';
-import { CACHE_KEY, cachedFetch } from '../lib/cached-fetch.ts';
+import {
+  CACHE_KEY,
+  cachedFetch,
+  invalidateCached,
+} from '../lib/cached-fetch.ts';
 import { useAuthStore } from '../store/auth.ts';
 import { useBlockStore } from '../store/blocks.ts';
 import { useChannelGroupStore } from '../store/channel-groups.ts';
@@ -153,13 +157,23 @@ export async function listChannels(serverId: string) {
   store.setLoading(true);
   store.setError(null);
   try {
-    const res = await chatClient.listChannels({ serverId });
-    store.setChannels(serverId, res.channels);
-    return res.channels;
+    return await cachedFetch(`${CACHE_KEY.channels}${serverId}`, () =>
+      fetchChannels(serverId),
+    );
   } catch (err) {
     store.setError(mapChatError(err));
     throw err;
   }
+}
+
+async function fetchChannels(serverId: string) {
+  const isMember = () => !!useServerStore.getState().servers[serverId];
+  const wasMember = isMember();
+  const res = await chatClient.listChannels({ serverId });
+  // Not if the user left the server, or signed out, in the meantime.
+  if (!wasMember || isMember())
+    useChannelStore.getState().setChannels(serverId, res.channels);
+  return res.channels;
 }
 
 /** How long a server whose channels failed to load isn't retried. */
@@ -167,23 +181,19 @@ const CHANNELS_RETRY_MS = 60_000;
 
 /**
  * Looks for a channel no store has on the user's other servers: the sidebar
- * loads only the selected server's channels. One server at a time, and each
- * at most once per connection, however many unknown channels a message names.
+ * loads only the selected server's channels. One server at a time, and none
+ * already fetched, however many unknown channels a message names.
  */
 export async function findMissingChannel(channelId: string): Promise<void> {
   const { serverIndex } = useFederationStore.getState();
   for (const serverId of Object.keys(useServerStore.getState().servers)) {
     if (useChannelStore.getState().channelToServer[channelId]) return;
-    // A federated server's channels come from its own connection.
-    if (serverIndex[serverId]) continue;
+    // Left since, or federated: those channels come from its own connection.
+    if (!useServerStore.getState().servers[serverId] || serverIndex[serverId])
+      continue;
     await cachedFetch(
       `${CACHE_KEY.channels}${serverId}`,
-      async () => {
-        const res = await chatClient.listChannels({ serverId });
-        // Left the server, or signed out, in the meantime.
-        if (!useServerStore.getState().servers[serverId]) return;
-        useChannelStore.getState().setChannels(serverId, res.channels);
-      },
+      () => fetchChannels(serverId),
       {
         maxAgeMs: Number.POSITIVE_INFINITY,
         isNegative: () => true,
@@ -471,6 +481,8 @@ export async function moveChannel(
     } else {
       // A later move went out on top of this one; the snapshot would undo
       // it too, so ask the server for the order instead.
+      // Not a request already under way, which may predate this.
+      invalidateCached(`${CACHE_KEY.channels}${serverId}`);
       listChannels(serverId).catch(() => {});
     }
     if (err instanceof ConnectError && err.code === Code.PermissionDenied) {

@@ -1,4 +1,5 @@
 import {
+  findChannel,
   useAuthStore,
   useChannelStore,
   useMemberStore,
@@ -13,7 +14,7 @@ import {
   type TextPart,
   type TokenNames,
 } from '../utils/mezaTokens.ts';
-import { findChannel, useFindMissingChannels } from './useChannelName.ts';
+import { useFindMissingChannels } from './useChannelName.ts';
 import { fetchMissingProfile, findDisplayName } from './useDisplayName.ts';
 
 /** Names from the stores, which hold only what this reader may see. */

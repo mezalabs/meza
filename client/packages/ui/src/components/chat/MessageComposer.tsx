@@ -87,14 +87,10 @@ function extractMentions(text: string) {
   };
 }
 
-/** Inserts a picked emoji: a custom one (`<:name:id>`) as a node. */
+/** Inserts a picked emoji; a custom one (`<:name:id>`) gets a space after. */
 function insertEmoji(editor: ComposerEditorHandle, emoji: string) {
-  const [token] = splitTokens(emoji);
-  if (typeof token === 'object' && token.type === 'emoji') {
-    editor.insertCustomEmoji(token.id, token.name, token.animated);
-  } else {
-    editor.insertText(emoji);
-  }
+  const isCustom = typeof splitTokens(emoji)[0] === 'object';
+  editor.insertText(isCustom ? `${emoji} ` : emoji);
 }
 
 /** Uploads in flight at once for one message. */

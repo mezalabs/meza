@@ -165,7 +165,6 @@ export interface ComposerEditorHandle {
   insertText(text: string, options?: { focus?: boolean }): void;
   /** Replace the current autocomplete range with a ProseMirror node. */
   insertMention(id: string, type: MentionAttrs['type']): void;
-  insertCustomEmoji(id: string, name: string, animated: boolean): void;
   insertChannelLink(id: string): void;
   focus(): void;
   clear(): void;

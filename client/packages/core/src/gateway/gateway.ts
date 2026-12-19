@@ -573,6 +573,15 @@ function invalidateCachedFor(kind: string | undefined): void {
     kind === 'rolesReordered'
   )
     invalidateCached(CACHE_KEY.roles);
+  // These can reveal a channel without a channelCreate for it.
+  if (
+    kind === 'channelMemberAdd' ||
+    kind === 'roleUpdate' ||
+    kind === 'permissionsUpdated' ||
+    kind === 'permissionOverrideUpdate' ||
+    kind === 'permissionOverrideDelete'
+  )
+    invalidateCached(CACHE_KEY.channels);
   if (FRIEND_EVENTS.has(kind)) {
     invalidateCached(CACHE_KEY.friends);
     invalidateCached(CACHE_KEY.friendRequests);

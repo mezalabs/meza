@@ -36,17 +36,24 @@ describe('openChannelLink', () => {
     useNavigationStore.getState().reset();
   });
 
-  it("opens the channel and its server, over a phone's call view", () => {
+  it('opens the channel and its server', () => {
     vi.stubGlobal('window', { matchMedia: () => ({ matches: true }) });
     useChannelStore
       .getState()
       .setChannels('s1', [{ ...text, serverId: 's1' } as Channel]);
-    useNavigationStore.getState().openMobileVoice();
     openChannelLink('t');
     const { panes, focusedPaneId } = useTilingStore.getState();
     expect(panes[focusedPaneId]).toEqual({ type: 'channel', channelId: 't' });
+    expect(useNavigationStore.getState().selectedServerId).toBe('s1');
+  });
+});
+
+describe('openMobileChannel', () => {
+  it("closes a call's full-screen view, which would cover it", () => {
     const nav = useNavigationStore.getState();
-    expect(nav.selectedServerId).toBe('s1');
-    expect(nav.mobileVoiceFullscreen).toBe(false);
+    nav.openMobileVoice();
+    nav.openMobileChannel({ type: 'channel', channelId: 't' });
+    expect(useNavigationStore.getState().mobileVoiceFullscreen).toBe(false);
+    nav.reset();
   });
 });

@@ -297,6 +297,15 @@ describe('findMissingChannel', () => {
     expect(useChannelStore.getState().error).toBeNull();
   });
 
+  it('reuses what listChannels loaded', async () => {
+    const { findMissingChannel, listChannels } = await import('./chat.ts');
+    mockClient.listChannels.mockResolvedValue({ channels: [] });
+    await listChannels('s1');
+    await findMissingChannel('a');
+    const asked = mockClient.listChannels.mock.calls.map(([r]) => r.serverId);
+    expect(asked).toEqual(['s1', 's2', 's3']);
+  });
+
   it('drops the answer for a server left meanwhile', async () => {
     const { findMissingChannel } = await import('./chat.ts');
     mockClient.listChannels.mockImplementation(async () => {
