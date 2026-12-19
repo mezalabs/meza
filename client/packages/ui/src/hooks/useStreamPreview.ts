@@ -1,4 +1,8 @@
-import { getStreamPreviewToken } from '@meza/core';
+import {
+  getStreamPreviewToken,
+  isVoiceAccessDenied,
+  useAuthStore,
+} from '@meza/core';
 import type {
   RemoteParticipant,
   RemoteTrack,
@@ -12,6 +16,10 @@ import {
   VideoQuality,
 } from 'livekit-client';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  notePreviewRefused,
+  previewRecentlyRefused,
+} from '../utils/streamPreviewAccess.ts';
 
 export type PreviewStatus = 'idle' | 'connecting' | 'connected' | 'error';
 
@@ -61,8 +69,13 @@ export function useStreamPreview() {
       const abort = new AbortController();
       abortRef.current = abort;
 
-      setStatus('connecting');
+      const userId = useAuthStore.getState().user?.id ?? '';
       setVideoElement(null);
+      if (previewRecentlyRefused(userId, channelId)) {
+        setStatus('error');
+        return;
+      }
+      setStatus('connecting');
 
       try {
         const res = await getStreamPreviewToken(channelId);
@@ -123,7 +136,10 @@ export function useStreamPreview() {
           pub.setSubscribed(true);
           if (pub.simulcasted) pub.setVideoQuality(VideoQuality.LOW);
         }
-      } catch {
+      } catch (err) {
+        if (isVoiceAccessDenied(err)) {
+          notePreviewRefused(userId, channelId);
+        }
         if (!abort.signal.aborted) {
           setStatus('error');
         }

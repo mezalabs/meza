@@ -50,11 +50,17 @@ The Voice Service (`cmd/voice/`) manages the lifecycle:
 ### Join Flow
 
 1. Client calls `JoinVoiceChannel` RPC with channel ID
-2. Service checks `CONNECT_VOICE` permission
+2. Service checks channel access (View Channel, and membership for a private channel) and Connect, overrides and timeouts applied
 3. Creates LiveKit room (name = `meza-{channelId}`, max 50 participants, 5min empty timeout)
 4. Generates LiveKit access token with permission-based grants
 5. Publishes voice join event to NATS
 6. Returns LiveKit URL + token to client
+
+### Who can see a voice channel
+
+- `GetStreamPreviewToken` needs what joining needs, since its hidden token can subscribe to every track in the room. The client offers no preview to a member who can't connect.
+- `GetVoiceChannelState` (who is in the channel, muted or streaming) needs channel access only.
+- `GetUserVoiceActivity` leaves out a channel the caller has no access to.
 
 ### Room Lifecycle
 

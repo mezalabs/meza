@@ -26,6 +26,11 @@ export function mapVoiceError(err: unknown): string {
   return 'An unexpected error occurred';
 }
 
+/** Whether the server refused because this account may not use the channel. */
+export function isVoiceAccessDenied(err: unknown): boolean {
+  return err instanceof ConnectError && err.code === Code.PermissionDenied;
+}
+
 export async function joinVoiceChannel(channelId: string) {
   return voiceClient.joinVoiceChannel({ channelId });
 }

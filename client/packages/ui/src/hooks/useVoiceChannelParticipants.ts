@@ -2,6 +2,7 @@ import {
   ChannelType,
   getProfile,
   getVoiceChannelState,
+  isVoiceAccessDenied,
   useAuthStore,
   useChannelStore,
   useUsersStore,
@@ -63,9 +64,16 @@ export function useVoiceChannelParticipants(
               }
             }
           })
-          // A failed poll says nothing about who is there; keep what we have
-          // and let the next one try again.
-          .catch(() => {});
+          .catch((err) => {
+            // Not ours to see: drop what we had from before.
+            if (isVoiceAccessDenied(err)) {
+              useVoiceParticipantsStore
+                .getState()
+                .applySnapshot(ch.id, [], requestedAt);
+            }
+            // Any other failed poll says nothing about who is there; keep
+            // what we have and let the next one try again.
+          });
       }
     };
 

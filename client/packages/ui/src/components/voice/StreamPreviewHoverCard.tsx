@@ -1,6 +1,11 @@
 import type { TrackReference } from '@livekit/components-react';
 import { useTracks, VideoTrack } from '@livekit/components-react';
-import { useVoiceStore } from '@meza/core';
+import {
+  Permissions,
+  useAuthStore,
+  useChannelStore,
+  useVoiceStore,
+} from '@meza/core';
 import * as HoverCard from '@radix-ui/react-hover-card';
 import { Track } from 'livekit-client';
 import {
@@ -13,6 +18,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { useChannelPermission } from '../../hooks/useChannelPermission.ts';
 import { resolveDisplayName } from '../../hooks/useDisplayName.ts';
 import {
   type PreviewStatus,
@@ -20,6 +26,7 @@ import {
 } from '../../hooks/useStreamPreview.ts';
 import { useVoiceConnection } from '../../hooks/useVoiceConnection.ts';
 import { openScreenSharePane } from '../../stores/tiling.ts';
+import { mayOfferStreamPreview } from '../../utils/streamPreviewAccess.ts';
 
 const HOVER_OPEN_DELAY_MS = 400;
 const HOVER_SWAP_DELAY_MS = 100;
@@ -312,19 +319,52 @@ export function StreamPreviewTrackProvider({
 
 // ── Trigger (wraps each streaming participant row) ───────────────────
 
-export function StreamPreviewTrigger({
-  participantId,
-  children,
-}: {
+interface TriggerProps {
   participantId: string;
   children: ReactNode;
-}) {
+}
+
+export function StreamPreviewTrigger(props: TriggerProps) {
   const ctx = useContext(StreamPreviewContext);
+  if (!ctx) return <>{props.children}</>;
+  return ctx.sameChannel ? (
+    <PreviewTrigger ctx={ctx} {...props} />
+  ) : (
+    <CrossChannelTrigger ctx={ctx} {...props} />
+  );
+}
 
-  // Keep refs above the early return so hook count is stable
+/** Whether this account has `permission` in a server channel. */
+function useOwnChannelPermission(channelId: string, permission: bigint) {
+  const serverId = useChannelStore((s) => s.channelToServer[channelId]);
+  const userId = useAuthStore((s) => s.user?.id);
+  return useChannelPermission(serverId, channelId, userId, permission, false);
+}
+
+/** A plain row for someone who couldn't join the channel to watch. */
+function CrossChannelTrigger({
+  ctx,
+  ...props
+}: TriggerProps & { ctx: StreamPreviewContextValue }) {
+  const { channelId } = ctx;
+  const canConnect = useOwnChannelPermission(channelId, Permissions.CONNECT);
+  const canView = useOwnChannelPermission(channelId, Permissions.VIEW_CHANNEL);
+  const isPrivate = useChannelStore((s) => {
+    const serverId = s.channelToServer[channelId];
+    return !!s.byServer[serverId ?? '']?.find((c) => c.id === channelId)
+      ?.isPrivate;
+  });
+  if (!mayOfferStreamPreview({ canConnect, canView, isPrivate }))
+    return <>{props.children}</>;
+  return <PreviewTrigger ctx={ctx} {...props} />;
+}
+
+function PreviewTrigger({
+  ctx,
+  participantId,
+  children,
+}: TriggerProps & { ctx: StreamPreviewContextValue }) {
   const lastTrackRef = useRef<TrackReference | undefined>(undefined);
-
-  if (!ctx) return <>{children}</>;
 
   const {
     hoveredId,

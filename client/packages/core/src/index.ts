@@ -266,6 +266,7 @@ export {
 export {
   getStreamPreviewToken,
   getVoiceChannelState,
+  isVoiceAccessDenied,
   joinVoiceChannel,
   leaveVoiceChannel,
   mapVoiceError,

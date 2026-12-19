@@ -111,6 +111,11 @@ func (s *voiceService) GetUserVoiceActivity(ctx context.Context, req *connect.Re
 				}
 				return
 			}
+			// ListChannels returns every channel of the server, so don't name
+			// one the caller can't see. Checked only on a hit; fails closed.
+			if _, err := s.requireChannelAccess(ctx, callerID, vc.channelID, 0); err != nil {
+				return
+			}
 			// Non-blocking send — only the first match wins.
 			select {
 			case resultCh <- result{vc: vc, participant: participant}:

@@ -471,19 +471,82 @@ func TestJoinVoiceChannelRequiresChannelAccess(t *testing.T) {
 		t.Error("a denied join must not create the room")
 	}
 
-	t.Run("denied the channel gets no stream preview", func(t *testing.T) {
-		_, err := client.GetStreamPreviewToken(context.Background(), testutil.AuthedRequest(t, hidden, &v1.GetStreamPreviewTokenRequest{ChannelId: channelID}))
-		if connect.CodeOf(err) != connect.CodePermissionDenied {
-			t.Fatalf("GetStreamPreviewToken error = %v, want PermissionDenied", err)
-		}
-	})
-
 	t.Run("allowed member joins", func(t *testing.T) {
 		resp, err := client.JoinVoiceChannel(context.Background(), testutil.AuthedRequest(t, allowed, &v1.JoinVoiceChannelRequest{ChannelId: channelID}))
 		if err != nil || resp.Msg.LivekitToken == "" {
 			t.Fatalf("JoinVoiceChannel: %v", err)
 		}
 	})
+}
+
+// Who may learn who is in a voice channel (View Channel) and who may watch a
+// hidden preview of it (Connect as well), while a member streams.
+func TestVoiceChannelVisibilityAndPreviewAccess(t *testing.T) {
+	client, cs, lk, _, access := setupVoiceTestWithAccess(t)
+
+	serverID := models.NewID()
+	channelID := models.NewID()
+	streamer := models.NewID()
+	hidden := models.NewID()
+	noConnect := models.NewID()
+	timedOut := models.NewID()
+	allowed := models.NewID()
+
+	cs.addServer(&models.Server{ID: serverID, OwnerID: models.NewID()})
+	cs.addChannel(&models.Channel{ID: channelID, ServerID: serverID, Name: "staff", Type: channelTypeVoice})
+	for _, u := range []string{streamer, hidden, noConnect, timedOut, allowed} {
+		cs.addMember(serverID, u)
+	}
+	access.denied[hidden] = true
+	access.perms[hidden] = 0
+	access.perms[noConnect] = permissions.DefaultEveryonePermissions &^ permissions.Connect
+	// What permissions.ResolveEffective leaves a timed-out member.
+	access.perms[timedOut] = permissions.ViewChannel | permissions.ReadMessageHistory
+	access.perms[allowed] = permissions.DefaultEveryonePermissions
+
+	room := roomName(channelID)
+	lk.rooms[room] = true
+	lk.participants[room] = []*livekit.ParticipantInfo{{
+		Identity: streamer,
+		Tracks:   []*livekit.TrackInfo{{Source: livekit.TrackSource_SCREEN_SHARE}},
+	}}
+
+	const ok = connect.Code(0)
+	for _, tc := range []struct {
+		name        string
+		userID      string
+		wantState   connect.Code
+		wantPreview connect.Code
+	}{
+		{"denied View Channel", hidden, connect.CodePermissionDenied, connect.CodePermissionDenied},
+		{"denied Connect", noConnect, ok, connect.CodePermissionDenied},
+		{"timed out", timedOut, ok, connect.CodePermissionDenied},
+		{"allowed", allowed, ok, ok},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			state, err := client.GetVoiceChannelState(context.Background(), testutil.AuthedRequest(t, tc.userID, &v1.GetVoiceChannelStateRequest{ChannelId: channelID}))
+			if tc.wantState != ok {
+				if connect.CodeOf(err) != tc.wantState {
+					t.Errorf("GetVoiceChannelState error = %v, want %v", err, tc.wantState)
+				}
+			} else if err != nil {
+				t.Errorf("GetVoiceChannelState: %v", err)
+			} else if len(state.Msg.Participants) != 1 || state.Msg.Participants[0].UserId != streamer {
+				t.Errorf("participants = %v, want the streamer", state.Msg.Participants)
+			}
+
+			preview, err := client.GetStreamPreviewToken(context.Background(), testutil.AuthedRequest(t, tc.userID, &v1.GetStreamPreviewTokenRequest{ChannelId: channelID}))
+			if tc.wantPreview != ok {
+				if connect.CodeOf(err) != tc.wantPreview {
+					t.Errorf("GetStreamPreviewToken error = %v, want %v", err, tc.wantPreview)
+				}
+			} else if err != nil {
+				t.Errorf("GetStreamPreviewToken: %v", err)
+			} else if preview.Msg.LivekitToken == "" {
+				t.Error("GetStreamPreviewToken returned no token")
+			}
+		})
+	}
 }
 
 // ---------- tests ----------

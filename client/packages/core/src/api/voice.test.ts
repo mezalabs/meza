@@ -92,3 +92,16 @@ describe('mapVoiceError', () => {
     );
   });
 });
+
+describe('isVoiceAccessDenied', () => {
+  it('is true only for PermissionDenied', async () => {
+    const { isVoiceAccessDenied } = await import('./voice.ts');
+    expect(
+      isVoiceAccessDenied(new ConnectError('no', Code.PermissionDenied)),
+    ).toBe(true);
+    expect(isVoiceAccessDenied(new ConnectError('x', Code.Internal))).toBe(
+      false,
+    );
+    expect(isVoiceAccessDenied(new Error('network'))).toBe(false);
+  });
+});
