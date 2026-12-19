@@ -83,7 +83,7 @@ func (s *ChannelPermissionStore) CanReadChannelHistory(ctx context.Context, user
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 
-	effective, isDM, err := s.resolveEffective(ctx, userID, channelID)
+	effective, isDM, err := s.resolveEffective(ctx, userID, channelID, false)
 	if err != nil || isDM || !permissions.Has(effective, permissions.ReadMessageHistory) {
 		return false, err
 	}
@@ -91,12 +91,15 @@ func (s *ChannelPermissionStore) CanReadChannelHistory(ctx context.Context, user
 }
 
 // EffectivePermissions returns a user's permissions in a server channel:
-// @everyone, roles, category and channel overrides, and timeouts, as the chat
-// service resolves them. A DM or a non-member gets 0.
+// @everyone, roles, category and channel overrides, and timeouts. A member of
+// a private channel is let past its @everyone ViewChannel deny, as a channel
+// role allow would, since adding someone to the channel is what grants them
+// sight of it; a user override denying ViewChannel still wins. A DM or a
+// non-member gets 0.
 func (s *ChannelPermissionStore) EffectivePermissions(ctx context.Context, userID, channelID string) (int64, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	effective, isDM, err := s.resolveEffective(ctx, userID, channelID)
+	effective, isDM, err := s.resolveEffective(ctx, userID, channelID, true)
 	if err != nil || isDM {
 		return 0, err
 	}
@@ -105,20 +108,24 @@ func (s *ChannelPermissionStore) EffectivePermissions(ctx context.Context, userI
 
 // resolveEffective computes a user's effective permissions in a channel.
 // For a DM channel (no channels row) it returns isDM with effective set to
-// ViewChannel when the user participates and 0 otherwise.
-func (s *ChannelPermissionStore) resolveEffective(ctx context.Context, userID, channelID string) (effective int64, isDM bool, err error) {
+// ViewChannel when the user participates and 0 otherwise. With
+// membersSeePrivate, membership of a private channel counts as a channel role
+// override allowing ViewChannel.
+func (s *ChannelPermissionStore) resolveEffective(ctx context.Context, userID, channelID string, membersSeePrivate bool) (effective int64, isDM bool, err error) {
 
 	// 1. Get channel metadata + server owner in a single query.
 	var serverID string
 	var channelGroupID *string
 	var ownerID string
+	var privateMember bool
 	err = s.pool.QueryRow(ctx,
-		`SELECT c.server_id, c.channel_group_id, s.owner_id
+		`SELECT c.server_id, c.channel_group_id, s.owner_id,
+		        c.is_private AND EXISTS (SELECT 1 FROM channel_members cm WHERE cm.channel_id = c.id AND cm.user_id = $2)
 		 FROM channels c
 		 JOIN servers s ON s.id = c.server_id
 		 WHERE c.id = $1`,
-		channelID,
-	).Scan(&serverID, &channelGroupID, &ownerID)
+		channelID, userID,
+	).Scan(&serverID, &channelGroupID, &ownerID, &privateMember)
 	if err != nil {
 		if err == pgx.ErrNoRows {
 			// DM channels don't have a row in channels -- check channel_members.
@@ -203,6 +210,9 @@ func (s *ChannelPermissionStore) resolveEffective(ctx context.Context, userID, c
 	}
 	input.GroupRoleOverrides = overrides.GroupRoleOverrides
 	input.ChannelRoleOverrides = overrides.ChannelRoleOverrides
+	if membersSeePrivate && privateMember {
+		input.ChannelRoleOverrides = append(input.ChannelRoleOverrides, permissions.Override{Allow: permissions.ViewChannel})
+	}
 	input.GroupUserOverride = overrides.GroupUserOverride
 	input.ChannelUserOverride = overrides.ChannelUserOverride
 
