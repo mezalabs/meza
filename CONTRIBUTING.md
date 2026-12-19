@@ -147,6 +147,14 @@ To run a single Go test:
 cd server && go test -v -run TestFunctionName ./cmd/auth/...
 ```
 
+The store tests that need a real Postgres skip unless you name one (they
+create and drop their own databases on it):
+
+```bash
+cd server && MEZA_TEST_POSTGRES_URL='postgres://meza:meza@localhost:5432/meza?sslmode=disable' \
+  go test -count=1 ./internal/store/
+```
+
 ## Code Style
 
 - **Go**: `gofmt` (standard formatting), structured `slog` logging, ConnectRPC error codes

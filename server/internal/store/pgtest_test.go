@@ -22,13 +22,17 @@ import (
 
 // newTestPool creates a fresh, fully migrated database on the Postgres named
 // by MEZA_TEST_POSTGRES_URL and drops it when the test ends. Tests that need
-// real Postgres semantics (locks, constraints, triggers) skip without it.
+// real Postgres semantics (locks, constraints, triggers) skip without it,
+// except in CI, where skipping would hide them: there they fail.
 //
 //	MEZA_TEST_POSTGRES_URL=postgres://meza:meza@localhost:5432/meza?sslmode=disable go test ./internal/store/
 func newTestPool(t *testing.T) *pgxpool.Pool {
 	t.Helper()
 	base := os.Getenv("MEZA_TEST_POSTGRES_URL")
 	if base == "" {
+		if os.Getenv("CI") != "" {
+			t.Fatal("MEZA_TEST_POSTGRES_URL not set: CI must run the Postgres tests, not skip them")
+		}
 		t.Skip("MEZA_TEST_POSTGRES_URL not set; skipping Postgres integration test")
 	}
 	ctx := context.Background()

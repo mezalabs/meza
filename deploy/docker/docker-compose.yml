@@ -17,8 +17,8 @@ services:
     # (PGDATA) and refuse a mount at /var/lib/postgresql/data, so the volume
     # goes on the parent. A volume from before 19 holds a 16 cluster:
     # scripts/infra-up.sh stops on it and points at `task db:upgrade` or
-    # `task db:wipe`. Keep the CI service image (.github/workflows/ci.yml,
-    # seed-db-test) on the same major.
+    # `task db:wipe`. Keep the CI images (.github/workflows/ci.yml,
+    # server-test and seed-db-test) on the same major.
     volumes:
       - postgres_data:/var/lib/postgresql
     healthcheck:

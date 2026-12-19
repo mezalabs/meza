@@ -68,6 +68,16 @@ jobs:
           area: server
           paths: server proto tools
 
+      # For the store tests (server/internal/store/pgtest_test.go). A step
+      # rather than a service container, so a skipped run doesn't wait for
+      # Postgres to start. Same major as deploy/docker/docker-compose.yml.
+      - name: Start PostgreSQL
+        if: steps.scope.outputs.run == 'true'
+        run: |
+          docker run -d --name postgres -p 5432:5432 \
+            -e POSTGRES_USER=meza -e POSTGRES_PASSWORD=meza -e POSTGRES_DB=meza \
+            postgres:19-alpine
+
       # libvips installs in the background while Go and its cache restore.
       - name: Start installing libvips
         if: steps.scope.outputs.run == 'true'
@@ -113,6 +123,21 @@ jobs:
           rc=$(cat "$RUNNER_TEMP/apt.rc")
           [ "$rc" = 0 ] || { cat "$RUNNER_TEMP/apt.log"; exit "$rc"; }
           echo "CGO_CFLAGS=-O2 -g -DMEZA_LIBVIPS=$(pkg-config --modversion vips)" >> "$GITHUB_ENV"
+
+      # Go's test cache keys on the variables a test reads, not on the server
+      # behind the URL. The version in it retests on a new Postgres.
+      - name: Wait for PostgreSQL
+        if: steps.scope.outputs.run == 'true'
+        run: |
+          for _ in $(seq 60); do
+            if docker exec postgres pg_isready -U meza -h 127.0.0.1; then
+              version=$(docker exec postgres psql -U meza -Atc 'SHOW server_version_num')
+              echo "MEZA_TEST_POSTGRES_URL=postgres://meza:meza@localhost:5432/meza?sslmode=disable&application_name=pg$version" >> "$GITHUB_ENV"
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs postgres; exit 1
 
       # Build, vet and test in parallel; each one's output is printed whole.
       # No -count=1: a package whose code, dependencies, environment and
