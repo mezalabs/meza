@@ -53,6 +53,7 @@ describe('markdownParts', () => {
     expect(preview('**||a** b|| c')).toBe('[spoiler] c');
     expect(preview('\\|\\|escaped\\|\\|')).toBe('[spoiler]');
     expect(preview('||https://x.test|| c')).toBe('[spoiler] c');
+    expect(preview('![||alt||](https://x.test)')).toBe('[spoiler]');
     expect(preview('`||code||`')).toBe('||code||');
     expect(preview('||a `||` b||')).toBe('[spoiler]');
   });

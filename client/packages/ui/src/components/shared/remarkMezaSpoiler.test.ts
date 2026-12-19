@@ -189,6 +189,39 @@ describe('remarkMezaSpoiler with inline content', () => {
     );
   });
 
+  it('ends a URL where GFM would without the marker', () => {
+    for (const url of ['https://x.test/{id}', 'https://x.test/a&'])
+      expect(outline(`||${url}||`)).toBe(`<p <SPOILER <link=${url} ${url}>>>`);
+  });
+
+  it('parses what follows the marker in a bare URL', () => {
+    const a = '<link=https://a.test https://a.test>';
+    const b = '<link=https://b.test https://b.test>';
+    expect(outline('||https://a.test||https://b.test')).toBe(
+      `<p <SPOILER ${a}>${b}>`,
+    );
+    expect(outline('||https://a.test||||https://b.test||')).toBe(
+      `<p <SPOILER ${a}><SPOILER ${b}>>`,
+    );
+    expect(outline('||https://a.test||**bold**')).toBe(
+      `<p <SPOILER ${a}><strong bold>>`,
+    );
+  });
+
+  it('keeps the address of a URL with a whole spoiler in it', () => {
+    const url = 'https://x.test/?q=a||b||c';
+    expect(outline(url)).toBe(
+      `<p <link=${url} https://x.test/?q=a><SPOILER <link=${url} b>><link=${url} c>>`,
+    );
+  });
+
+  it('hides a spoiler in the alt text of an image, which shows as a link', () => {
+    expect(outline('![a ||b||](https://x.test)')).toBe(
+      '<p <link=https://x.test a ><SPOILER <link=https://x.test b>>>',
+    );
+    expect(outline('![a](https://x.test)')).toBe('<p <image=https://x.test >>');
+  });
+
   it('leaves a URL with a lone || in it whole', () => {
     expect(outline('https://x.test/a||b')).toBe(
       '<p <link=https://x.test/a||b https://x.test/a||b>>',

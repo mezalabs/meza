@@ -407,6 +407,14 @@ function SpoilerText({ children }: { children: React.ReactNode }) {
         const target = e.target as Element;
         if (!e.currentTarget.contains(target)) return;
         if (revealed && target.closest('a')) return;
+        // Nor does dragging over its text to select it.
+        const selection = window.getSelection();
+        if (
+          revealed &&
+          selection?.isCollapsed === false &&
+          selection.containsNode(e.currentTarget, true)
+        )
+          return;
         toggle();
       }}
       onKeyDown={(e) => {
