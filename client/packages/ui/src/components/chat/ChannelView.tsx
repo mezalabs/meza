@@ -100,7 +100,7 @@ import { MobileEmojiPanel } from './MobileEmojiPanel.tsx';
 import { messageActions } from './messageActions.ts';
 import { type Focusable, neighborMessageRow } from './messageFocus.ts';
 import { messagePreviewMarkdown } from './messagePreview.ts';
-import { canClearText, saveEdit } from './saveEdit.ts';
+import { saveEdit } from './saveEdit.ts';
 import { UserMenu } from './UserMenu.tsx';
 import { useChatFileDrop } from './useChatFileDrop.tsx';
 import { useHistoryScroll } from './useHistoryScroll.ts';
@@ -1362,7 +1362,15 @@ const MessageItem = memo(function MessageItem({
   );
   const onReply = useCallback(() => replyTo(msg), [replyTo, msg]);
   const isOwn = msg.authorId === currentUserId;
-  const isEditable = useMemo(() => isOwn && canEditContent(msg), [isOwn, msg]);
+  const isEditable = useMemo(
+    () =>
+      isOwn &&
+      canEditContent({
+        encryptedContent: msg.encryptedContent,
+        keyVersion: msg.keyVersion,
+      }),
+    [isOwn, msg.encryptedContent, msg.keyVersion],
+  );
   const actions = messageActions({
     isOwn,
     isSystem: msg.type !== 0,
@@ -1384,7 +1392,8 @@ const MessageItem = memo(function MessageItem({
     }
     return { text: '', spaceRefs: undefined };
   }, [msg.encryptedContent, isStillEncrypted]);
-  const clearable = canClearText(msg, spaceRefs);
+  // With files to show, a message still stands without its text.
+  const clearable = msg.attachments.length > 0 || !!spaceRefs;
   const memberName = useAuthorName(msg.authorId, serverId);
   const authorAvatar = useAuthorAvatar(msg.authorId);
   const authorLabel = memberName;

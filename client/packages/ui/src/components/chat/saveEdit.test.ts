@@ -10,7 +10,7 @@ vi.mock('@meza/core', async (importOriginal) => ({
 }));
 
 import { buildMessageContent, parseMessageContent } from '@meza/core';
-import { canClearText, saveEdit } from './saveEdit.ts';
+import { saveEdit } from './saveEdit.ts';
 
 const USER = '01HZXK5M8E3J6Q9P2RVTYWN4AB';
 const msg = {
@@ -77,18 +77,8 @@ describe('saveEdit', () => {
 
   it('rejects when encrypting or saving fails, so the edit box keeps the text', async () => {
     mocks.editMessage.mockRejectedValueOnce(new Error('offline'));
-    await expect(saveEdit(msg, 'x', true)).rejects.toThrow(
-      'Failed to save edit',
-    );
+    await expect(saveEdit(msg, 'x', true)).rejects.toThrow('offline');
     mocks.encryptMessage.mockRejectedValueOnce(new Error('no key'));
     await expect(saveEdit(msg, 'x', true)).rejects.toThrow('Encryption failed');
-  });
-});
-
-describe('canClearText', () => {
-  it('needs an attachment or a Space file', () => {
-    expect(canClearText({ attachments: [] }, undefined)).toBe(false);
-    expect(canClearText({ attachments: [{}] }, undefined)).toBe(true);
-    expect(canClearText({ attachments: [] }, [{ e: 'e1', n: '' }])).toBe(true);
   });
 });

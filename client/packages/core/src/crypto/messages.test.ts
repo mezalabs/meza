@@ -50,6 +50,10 @@ beforeEach(() => {
   }));
 });
 
+/** Content in the V1 JSON format, as any client might write it. */
+const v1 = (json: unknown) =>
+  Uint8Array.of(1, ...new TextEncoder().encode(JSON.stringify(json)));
+
 describe('encryptMessage', () => {
   it('encrypts content with sign-then-encrypt', async () => {
     createChannelKey('01HZXK5M8E3J6Q9P2RVTYWN4AB');
@@ -447,12 +451,6 @@ describe('parseMessageContent', () => {
     expect(parsed.attachmentMeta?.get('att-2')?.filename).toBe('doc.pdf');
   });
 
-  /** V1 content with `a` as given: a sender's client controls the JSON. */
-  const v1 = (a: unknown) => {
-    const json = new TextEncoder().encode(JSON.stringify({ t: 'hi', a }));
-    return Uint8Array.of(0x01, ...json);
-  };
-
   it.each([
     ['missing', undefined],
     ['not a string', 42],
@@ -460,7 +458,10 @@ describe('parseMessageContent', () => {
     ['oversized', 'A'.repeat(64 * 1024)],
   ])('leaves out a micro-thumbnail that is %s', (_label, mt) => {
     const parsed = parseMessageContent(
-      v1({ 'att-1': { mt, fn: 'photo.jpg', ct: 'image/jpeg' } }),
+      v1({
+        t: 'hi',
+        a: { 'att-1': { mt, fn: 'photo.jpg', ct: 'image/jpeg' } },
+      }),
     );
     expect(parsed.attachmentMeta?.get('att-1')).toEqual({
       filename: 'photo.jpg',
@@ -471,7 +472,10 @@ describe('parseMessageContent', () => {
 
   it('leaves out a name or type that is not a non-empty string', () => {
     const parsed = parseMessageContent(
-      v1({ 'att-1': { fn: { x: 1 }, ct: '' }, 'att-2': 'nonsense' }),
+      v1({
+        t: 'hi',
+        a: { 'att-1': { fn: { x: 1 }, ct: '' }, 'att-2': 'nonsense' },
+      }),
     );
     expect(parsed.attachmentMeta?.get('att-1')).toEqual({
       filename: undefined,
@@ -486,7 +490,9 @@ describe('parseMessageContent', () => {
     ['a string', 'nope'],
     ['empty', {}],
   ])('has no attachment metadata when `a` is %s', (_label, a) => {
-    expect(parseMessageContent(v1(a)).attachmentMeta).toBeUndefined();
+    expect(
+      parseMessageContent(v1({ t: 'hi', a })).attachmentMeta,
+    ).toBeUndefined();
   });
 });
 
@@ -580,12 +586,7 @@ describe('space share content', () => {
   });
 
   it('ignores malformed references and plain messages have none', () => {
-    const bytes = new TextEncoder().encode(
-      JSON.stringify({ t: 'x', s: [{ e: 5 }, { e: '' }, null, 'e'] }),
-    );
-    const raw = new Uint8Array(bytes.length + 1);
-    raw[0] = 1;
-    raw.set(bytes, 1);
+    const raw = v1({ t: 'x', s: [{ e: 5 }, { e: '' }, null, 'e'] });
     expect(dec(raw).spaceRefs).toBeUndefined();
     expect(dec(buildMessageContent('hi')).spaceRefs).toBeUndefined();
   });
@@ -626,12 +627,8 @@ describe('space share content', () => {
 describe('parseMessageContent attachment names', () => {
   const RLO = String.fromCharCode(0x202e);
   function withName(fn: string) {
-    const json = JSON.stringify({ t: '', a: { 'att-1': { fn, ct: 'x' } } });
-    const body = new TextEncoder().encode(json);
-    const bytes = new Uint8Array(body.length + 1);
-    bytes[0] = 0x01;
-    bytes.set(body, 1);
-    return parseMessageContent(bytes).attachmentMeta?.get('att-1')?.filename;
+    const content = v1({ t: '', a: { 'att-1': { fn, ct: 'x' } } });
+    return parseMessageContent(content).attachmentMeta?.get('att-1')?.filename;
   }
 
   it('strips an override that disguises the extension', () => {
@@ -649,8 +646,6 @@ describe('parseMessageContent attachment names', () => {
 });
 
 describe('buildEditedContent', () => {
-  const v1 = (json: unknown) =>
-    Uint8Array.of(1, ...new TextEncoder().encode(JSON.stringify(json)));
   const readJson = (bytes: Uint8Array) => {
     expect(bytes[0]).toBe(1);
     return JSON.parse(new TextDecoder().decode(bytes.subarray(1)));
