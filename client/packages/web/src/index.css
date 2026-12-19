@@ -110,6 +110,9 @@
   --radius-full: 9999px;
   /* Tiled content panes (#406). */
   --radius-pane: 10px;
+  /* Cards nested inside a pane or beside one (composer, sidebar footer, drop
+     zones): smaller so their corners read as concentric with the pane's. */
+  --radius-pane-inset: calc(var(--radius-pane) - 4px);
 
   /* ── Shadows: small and soft. Floating layers (lg) also get a hairline
      edge, so menus and dialogs separate from the page without a border. ── */

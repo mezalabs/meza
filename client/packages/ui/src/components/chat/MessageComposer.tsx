@@ -854,7 +854,7 @@ export function MessageComposer({
         />
 
         <div
-          className={`relative flex flex-col rounded-lg border bg-bg-surface transition-[border-color,box-shadow] ${
+          className={`relative flex flex-col rounded-pane-inset border bg-bg-surface transition-[border-color,box-shadow] ${
             fileDropLabel
               ? 'border-accent ring-2 ring-accent/30'
               : 'border-border/50'
@@ -878,7 +878,7 @@ export function MessageComposer({
             />
           )}
           {fileDropLabel && (
-            <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center gap-2 rounded-lg bg-bg-surface/90 text-sm font-medium text-accent animate-fade-in">
+            <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center gap-2 rounded-pane-inset bg-bg-surface/90 text-sm font-medium text-accent animate-fade-in">
               <ImagesIcon size={20} aria-hidden="true" />
               {fileDropLabel}
             </div>
