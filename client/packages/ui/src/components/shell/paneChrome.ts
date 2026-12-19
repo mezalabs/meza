@@ -2,6 +2,7 @@ import {
   createContext,
   type FocusEvent,
   type PointerEvent,
+  type TouchEvent,
   useCallback,
   useContext,
   useEffect,
@@ -40,6 +41,51 @@ export function usePinPaneChrome(pinned: boolean) {
   }, [pinned, setPinned]);
 }
 
+/**
+ * What a touch does to the overlay chrome, decided as the finger lands. Only
+ * 'act' lets the tap press what is under it; 'reveal' must not, as the
+ * controls it brings up sit exactly where the finger is.
+ */
+export function chromeTouch(shown: boolean, onChrome: boolean) {
+  if (!shown) return 'reveal';
+  return onChrome ? 'act' : 'hide';
+}
+
+/**
+ * Whether a touch on a pane's header should only focus the pane. An unfocused
+ * pane's toolbar is invisible and takes no taps, so a touch there lands on the
+ * header itself; focusing the pane then brings the toolbar up under the finger.
+ */
+export function touchOnlyFocuses(touch: {
+  focused: boolean;
+  onHeader: boolean;
+  onButton: boolean;
+}) {
+  return !touch.focused && touch.onHeader && !touch.onButton;
+}
+
+/**
+ * Keeps a touch from pressing a control that only appeared under it. Call
+ * `swallow` as the finger lands; `onTouchEnd` then cancels the tap, and with
+ * it the mousedown that would move a slider or open a select, not only the
+ * click.
+ */
+export function useTapGuard() {
+  const swallowing = useRef(false);
+  const swallow = useCallback((on: boolean) => {
+    swallowing.current = on;
+  }, []);
+  const onTouchEnd = useCallback((e: TouchEvent) => {
+    if (!swallowing.current) return;
+    swallowing.current = false;
+    if (e.cancelable) e.preventDefault();
+  }, []);
+  const onTouchCancel = useCallback(() => {
+    swallowing.current = false;
+  }, []);
+  return { swallow, onTouchEnd, onTouchCancel };
+}
+
 function onChrome(target: EventTarget) {
   return target instanceof Element && !!target.closest(`[${CHROME_ATTR}]`);
 }
@@ -47,7 +93,8 @@ function onChrome(target: EventTarget) {
 /**
  * Video-player style auto-hide: up on pointer move, fading after
  * CHROME_HIDE_MS still, unless the pointer rests on the chrome, a keyboard
- * focus ring is inside, or content pinned it. Touch toggles it per tap.
+ * focus ring is inside, or content pinned it. Touch toggles it per tap, and
+ * the tap that brings it up presses nothing.
  */
 export function useOverlayChrome(enabled: boolean, focused: boolean) {
   const [active, setActive] = useState(true);
@@ -57,6 +104,8 @@ export function useOverlayChrome(enabled: boolean, focused: boolean) {
   // Set for the press that focuses the pane, so the focus reveal below
   // doesn't override what that press decided.
   const pressing = useRef(false);
+  const { swallow, onTouchEnd, onTouchCancel } = useTapGuard();
+  const shown = active || pinned || focusVisible;
 
   const reveal = useCallback((autoHide: boolean) => {
     clearTimeout(timer.current);
@@ -92,17 +141,24 @@ export function useOverlayChrome(enabled: boolean, focused: boolean) {
       setTimeout(() => {
         pressing.current = false;
       });
-      if (e.pointerType !== 'touch') reveal(!onChrome(e.target));
-      else if (!active) reveal(false);
-      else if (!onChrome(e.target)) hide();
+      if (e.pointerType !== 'touch') {
+        reveal(!onChrome(e.target));
+        return;
+      }
+      const touch = chromeTouch(shown, onChrome(e.target));
+      swallow(touch === 'reveal');
+      if (touch === 'hide') hide();
+      else reveal(false);
     },
+    onTouchEnd,
+    onTouchCancel,
     onFocus: (e: FocusEvent) =>
       setFocusVisible(e.target.matches(':focus-visible')),
     onBlur: () => setFocusVisible(false),
   };
 
   return {
-    shown: active || pinned || focusVisible,
+    shown,
     setPinned,
     handlers: enabled ? handlers : undefined,
   };

@@ -3,7 +3,8 @@
  *
  * Tests file attachments in chat, picked or dropped from the desktop, and
  * that two peers in a voice channel
- * exchange end-to-end encrypted audio that each side decrypts and decodes.
+ * exchange end-to-end encrypted audio that each side decrypts and decodes, and
+ * that a stream pane's controls float over the video and need a tap to show.
  *
  * Depends on the actors setup project (setup/actors.setup.ts: alice and bob registered, server + channels exist).
  */
@@ -11,13 +12,14 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { expect, test } from '../fixtures';
 import { ChannelPage } from '../pages/ChannelPage';
 import { dragAway, dragOver, dropOn, RED_PNG } from '../pages/FileDrop';
 import { channelNav } from '../pages/Shell';
 import {
   inboundDelta,
+  installFakeScreen,
   installMediaProbe,
   measureRemoteAudio,
   readMedia,
@@ -137,6 +139,7 @@ test('Journey 4: Media & Voice', async ({ browser }, testInfo) => {
 
   await installMediaProbe(alicePage);
   await installMediaProbe(bobPage);
+  await installFakeScreen(alicePage);
 
   const alice = new ChannelPage(alicePage);
   const bob = new ChannelPage(bobPage);
@@ -416,6 +419,74 @@ test('Journey 4: Media & Voice', async ({ browser }, testInfo) => {
     for (const p of blocked) await p.stop();
     await alicePage.locator('main').getByTitle('Disconnect').click();
     await bobPage.locator('main').getByTitle('Disconnect').click();
+  });
+
+  // ---- Chapter: Stream Pane ----
+  // Bob watches alice's screen on a touchscreen with a mouse. The pane's
+  // header and bottom controls float over the video: showing them never moves
+  // it, and the tap that brings them up presses nothing.
+  await chapter(alicePage, testInfo, 'Stream Pane', async () => {
+    const { context, page } = await createContext(browser, 'bob', {
+      hasTouch: true,
+    });
+    try {
+      await installMediaProbe(page);
+      const viewer = new ChannelPage(page);
+      await viewer.goto(SERVER, 'general');
+      await viewer.selectChannel('voice');
+      await alice.selectChannel('voice');
+      await expect(
+        alicePage.locator('main').getByText('e2e_bob', { exact: true }),
+      ).toBeVisible({ timeout: 30_000 });
+      await alicePage.locator('main').getByTitle('Share screen').click();
+      await page
+        .locator('main')
+        .getByTitle(/click to pop out/)
+        .click({ timeout: 30_000 });
+
+      const pane = page.getByRole('region', { name: /^Screen Share/ });
+      const video = pane.locator('video');
+      const header = pane.locator('[data-pane-header]');
+      const hidden = () => expect(header).toHaveCSS('opacity', '0');
+      const shown = () => expect(header).toHaveCSS('opacity', '1');
+      const centerOf = async (target: Locator) => {
+        const box = await target.boundingBox();
+        if (!box) throw new Error('not laid out');
+        return [box.x + box.width / 2, box.y + box.height / 2] as const;
+      };
+
+      // The video fills the pane from its top edge, header up or not.
+      await page.mouse.move(...(await centerOf(video)));
+      await shown();
+      const before = await video.boundingBox();
+      await hidden(); // after 2 s still
+      expect(await video.boundingBox(), 'video, header hidden').toEqual(before);
+      const paneBox = await pane.boundingBox();
+      expect((before?.y ?? 0) - (paneBox?.y ?? 0)).toBeLessThanOrEqual(1);
+
+      // Taps by position, as the hidden controls take no pointer events.
+      const volume = pane.getByRole('slider');
+      const onVolume = await centerOf(volume);
+      await page.touchscreen.tap(...onVolume);
+      await shown();
+      await expect(volume, 'first tap only reveals').toHaveValue('0');
+      await page.touchscreen.tap(...onVolume);
+      await expect(volume, 'second tap acts').not.toHaveValue('0');
+
+      await page.touchscreen.tap(...(await centerOf(video)));
+      await hidden();
+      const onClose = await centerOf(pane.getByLabel(/^Close/));
+      await page.touchscreen.tap(...onClose);
+      await shown();
+      await expect(pane, 'first tap only reveals').toBeVisible();
+      await page.touchscreen.tap(...onClose);
+      await expect(pane, 'second tap closes').toHaveCount(0);
+
+      await page.locator('main').getByTitle('Disconnect').first().click();
+      await alicePage.locator('main').getByTitle('Disconnect').click();
+    } finally {
+      await context.close();
+    }
   });
 
   // ---- Chapter: Soundboard ----

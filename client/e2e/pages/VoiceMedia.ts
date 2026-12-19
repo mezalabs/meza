@@ -144,6 +144,28 @@ async function installFakeMicrophone(page: Page): Promise<void> {
   });
 }
 
+/** Answer the page's getDisplayMedia with an animated 16:9 canvas, no picker. */
+export async function installFakeScreen(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const devices = navigator.mediaDevices;
+    if (!devices) return;
+    devices.getDisplayMedia = async () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 1280;
+      canvas.height = 720;
+      const g = canvas.getContext('2d');
+      let hue = 0;
+      setInterval(() => {
+        if (!g) return;
+        hue = (hue + 10) % 360;
+        g.fillStyle = `hsl(${hue} 60% 40%)`;
+        g.fillRect(0, 0, canvas.width, canvas.height);
+      }, 100);
+      return canvas.captureStream(10);
+    };
+  });
+}
+
 export async function readMedia(page: Page): Promise<MediaSnapshot> {
   return page.evaluate(async () => {
     const state = (globalThis as ProbeWindow).__mezaE2EMedia;

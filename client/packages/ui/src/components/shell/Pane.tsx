@@ -9,12 +9,14 @@ import {
   UsersThreeIcon,
   XIcon,
 } from '@phosphor-icons/react';
-import { type ReactNode, useMemo, useState } from 'react';
+import { type PointerEvent, type ReactNode, useMemo, useState } from 'react';
 import { DropZoneOverlay } from './PaneSlot.tsx';
 import {
   CHROME_ATTR,
   PaneChromeContext,
+  touchOnlyFocuses,
   useOverlayChrome,
+  useTapGuard,
 } from './paneChrome.ts';
 
 // Overlay tones are white for any content; the plain header uses the theme.
@@ -42,6 +44,8 @@ const UNFOCUSED_TONE = {
   label: 'text-text-muted',
   button: PANE_TOOLBAR_BUTTON,
 };
+/** Marks the header bar, for telling a touch on it from one on the content. */
+const HEADER_ATTR = 'data-pane-header';
 // Line icons, as in the sidebar.
 const HEADER_ICONS = { weight: 'regular' } as const;
 
@@ -122,6 +126,19 @@ export function Pane({
     [overlayHeader, shown, setPinned],
   );
   const hidden = overlayHeader && !shown;
+
+  const tapGuard = useTapGuard();
+  const guardToolbar = (e: PointerEvent) => {
+    const target = e.target as Element;
+    tapGuard.swallow(
+      e.pointerType === 'touch' &&
+        touchOnlyFocuses({
+          focused,
+          onHeader: !!target.closest(`[${HEADER_ATTR}]`),
+          onButton: !!target.closest('button'),
+        }),
+    );
+  };
   const tone = overlayHeader
     ? OVERLAY_TONE
     : focused
@@ -139,8 +156,17 @@ export function Pane({
       aria-label={label}
       {...chrome.handlers}
       onPointerDown={(e) => {
+        guardToolbar(e);
         chrome.handlers?.onPointerDown(e);
         onFocus?.();
+      }}
+      onTouchEnd={(e) => {
+        tapGuard.onTouchEnd(e);
+        chrome.handlers?.onTouchEnd(e);
+      }}
+      onTouchCancel={() => {
+        tapGuard.onTouchCancel();
+        chrome.handlers?.onTouchCancel();
       }}
     >
       {overlayHeader && (
@@ -156,6 +182,7 @@ export function Pane({
           toolbar's buttons, that takes focus but does nothing from the keyboard. */}
       <div
         ref={setDragRef}
+        {...{ [HEADER_ATTR]: '' }}
         {...dragListeners}
         {...(overlayHeader && { [CHROME_ATTR]: '' })}
         className={`flex h-9 flex-shrink-0 items-center gap-1.5 pr-1.5 pl-3 text-sm ${
@@ -208,7 +235,7 @@ export function Pane({
               focused
                 ? ''
                 : // Hidden buttons take no taps: without hover (touch), a tap
-                  // lands on the header and focuses the pane instead.
+                  // lands on the header and only focuses the pane (guardToolbar).
                   'pointer-events-none opacity-0 group-hover/pane:pointer-events-auto group-hover/pane:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100'
             }`}
             role="toolbar"

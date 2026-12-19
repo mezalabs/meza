@@ -32,6 +32,7 @@ import { useTilingStore } from '../../stores/tiling.ts';
 import { viewerQualityToVideoQuality } from '../../utils/streamPresets.ts';
 import {
   CHROME_ATTR,
+  useOverlayChrome,
   usePaneChromeShown,
   usePinPaneChrome,
 } from '../shell/paneChrome.ts';
@@ -82,7 +83,10 @@ export function ScreenSharePane({
   const trackSid = track?.publication.trackSid;
   const [firstFrameSid, setFirstFrameSid] = useState<string>();
   usePinPaneChrome(!trackSid || firstFrameSid !== trackSid);
-  const chromeShown = usePaneChromeShown();
+  // Outside an overlay-header pane (mobile), the controls hide on their own.
+  const paneChromeShown = usePaneChromeShown();
+  const ownChrome = useOverlayChrome(paneChromeShown === null, false);
+  const controlsShown = paneChromeShown ?? ownChrome.shown;
 
   useEffect(() => {
     // Cancel any pending leave for this participant (happens during panel moves)
@@ -143,22 +147,20 @@ export function ScreenSharePane({
   }
 
   return (
-    <div className="group relative flex flex-1 min-h-0 min-w-0 flex-col overflow-hidden bg-black">
+    <div
+      className="relative flex flex-1 min-h-0 min-w-0 flex-col overflow-hidden bg-black"
+      {...ownChrome.handlers}
+    >
       <VideoTrack
         trackRef={track}
         className="h-full w-full object-contain"
         onLoadedData={() => setFirstFrameSid(trackSid)}
       />
-      {/* In an overlay-header pane these controls fade with the header;
-          elsewhere they show on hover. */}
+      {/* These controls fade with the pane's header, where there is one. */}
       <div
         {...{ [CHROME_ATTR]: '' }}
         className={`absolute bottom-0 inset-x-0 flex items-center gap-2 bg-gradient-to-t from-black/80 to-transparent px-3 py-2 transition-opacity duration-200 motion-reduce:transition-none ${
-          chromeShown === null
-            ? 'opacity-0 group-hover:opacity-100 focus-within:opacity-100'
-            : chromeShown
-              ? 'opacity-100'
-              : 'pointer-events-none opacity-0'
+          controlsShown ? 'opacity-100' : 'pointer-events-none opacity-0'
         }`}
       >
         <StreamAudioControl

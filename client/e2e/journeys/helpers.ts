@@ -3,6 +3,7 @@ import * as path from 'node:path';
 import {
   type Browser,
   type BrowserContext,
+  type BrowserContextOptions,
   type Page,
   type TestInfo,
   test,
@@ -138,6 +139,7 @@ export function reportFailures() {
 export async function createContext(
   browser: Browser,
   name: string,
+  options: BrowserContextOptions = {},
 ): Promise<{ context: BrowserContext; page: Page }> {
   const authFile = `.auth/${name}.json`;
   const sessionFile = `.auth/${name}-session.json`;
@@ -148,7 +150,10 @@ export async function createContext(
           'saves it: run without --no-deps, or see why setup failed.',
       );
   }
-  const context = await browser.newContext({ storageState: authFile });
+  const context = await browser.newContext({
+    ...options,
+    storageState: authFile,
+  });
   labelContext(context, name);
   const page = await context.newPage();
 
