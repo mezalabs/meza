@@ -71,7 +71,7 @@ func main() {
 	}
 	slog.Info("Ed25519 token verification enabled for keys service")
 
-	interceptor := connect.WithInterceptors(auth.NewConnectInterceptor(ed25519PubKey,
+	interceptor := connect.WithInterceptors(observability.NewMetrics("keys").Interceptor(), auth.NewConnectInterceptor(ed25519PubKey,
 		auth.WithVerificationCache(auth.NewVerificationCache()),
 		auth.WithTokenBlocklist(tokenBlocklist),
 	))

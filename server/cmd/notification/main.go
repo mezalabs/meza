@@ -111,7 +111,7 @@ func main() {
 	interceptorOpts = append(interceptorOpts, auth.WithVerificationCache(auth.NewVerificationCache()))
 	slog.Info("Ed25519 token verification enabled for notification service")
 
-	interceptor := connect.WithInterceptors(auth.NewConnectInterceptor(ed25519PubKey, interceptorOpts...))
+	interceptor := connect.WithInterceptors(observability.NewMetrics("notification").Interceptor(), auth.NewConnectInterceptor(ed25519PubKey, interceptorOpts...))
 
 	mux := http.NewServeMux()
 	path, handler := mezav1connect.NewNotificationServiceHandler(svc, interceptor)

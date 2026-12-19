@@ -165,7 +165,10 @@ All services use environment variables via `envconfig` with `MEZA_` prefix. No c
 ## Observability
 
 - **Logging**: Structured JSON via `slog` (configurable level via `MEZA_LOG_LEVEL`)
-- **Metrics**: Prometheus counters (`meza_requests_total` by method/code) and histograms (`meza_request_duration_seconds` by method) on `/metrics`
+- **Metrics**: Prometheus, on every service's `/metrics`. Never put a user, server or channel ID in a label.
+  - `meza_requests_total{service,method,code}`: RPCs served by auth (including federation), chat, presence, media, voice, notification and keys. `method` is the procedure (`/meza.v1.ChatService/SendMessage`), `code` the Connect code, or `ok`. A handler that panics counts as `internal`. Auth rejections are counted; requests refused before Connect's interceptors are not (the HTTP rate limiter's 429s, unary bodies that don't decode), nor are plain HTTP routes such as webhooks and media redirects.
+  - `meza_request_duration_seconds{service,method}`: histogram of unary RPC time in the handler and interceptors, with buckets from 2.5ms to 2m. Streaming RPCs are counted above, when they end, but not timed.
+  - `meza_gateway_connections`: WebSockets open on that gateway pod, including ones still authenticating. The gateway sets no limit on connections.
 - **Health checks**: All services expose `GET /health` for liveness. The gateway's `GET /readyz` checks Redis; chat's checks the ScyllaDB session and fails after 30s of failed probes. Keep Scylla out of liveness: an outage would restart every pod and fix nothing.
 - **ScyllaDB session**: chat and gateway probe their session every 5s, export `meza_scylla_session_healthy` (1/0), and log `scylla session unhealthy` / `still unhealthy` (every minute) / `recovered`. With one host in `MEZA_SCYLLA_HOSTS`, the driver is pinned to it, so a Scylla that advertises an unroutable `rpc_address` (its Docker IP, say) doesn't strand the pool after a restart. With several hosts, their `rpc_address` must be routable.
 

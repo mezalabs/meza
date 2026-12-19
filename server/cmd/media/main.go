@@ -136,7 +136,7 @@ func main() {
 		auth.WithTokenBlocklist(tokenBlocklist),
 	}
 	path, handler := mezav1connect.NewMediaServiceHandler(svc,
-		connect.WithInterceptors(auth.NewConnectInterceptor(ed25519PubKey, interceptorOpts...)),
+		connect.WithInterceptors(observability.NewMetrics("media").Interceptor(), auth.NewConnectInterceptor(ed25519PubKey, interceptorOpts...)),
 		connect.WithRecover(func(ctx context.Context, spec connect.Spec, _ http.Header, r any) error {
 			slog.Error("panic in media handler", "procedure", spec.Procedure, "recover", fmt.Sprint(r))
 			return connect.NewError(connect.CodeInternal, fmt.Errorf("internal error"))

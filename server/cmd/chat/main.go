@@ -144,7 +144,7 @@ func main() {
 
 	// ResolveInvite is public so unauthenticated users can preview invite links.
 	interceptorOpts = append(interceptorOpts, auth.WithPublicProcedures(mezav1connect.ChatServiceResolveInviteProcedure))
-	interceptor := connect.WithInterceptors(auth.NewConnectInterceptor(ed25519PubKey, interceptorOpts...))
+	interceptor := connect.WithInterceptors(observability.NewMetrics("chat").Interceptor(), auth.NewConnectInterceptor(ed25519PubKey, interceptorOpts...))
 
 	// Rate limit: 50 req/s burst 50 per IP for chat endpoints.
 	// A single page load triggers ~10-15 concurrent API calls (listServers,

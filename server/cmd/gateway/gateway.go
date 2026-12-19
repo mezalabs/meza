@@ -21,6 +21,7 @@ import (
 	"github.com/mezalabs/meza/internal/store"
 	"github.com/mezalabs/meza/internal/subjects"
 	"github.com/nats-io/nats.go"
+	"github.com/prometheus/client_golang/prometheus"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -85,6 +86,10 @@ type Gateway struct {
 	chatClient        mezav1connect.ChatServiceClient
 	nc                *nats.Conn
 
+	// connections counts open WebSockets, authenticated or not. Only
+	// HandleWebSocket changes it. main registers it for /metrics.
+	connections prometheus.Gauge
+
 	// mu guards the indexes below, each client's Channels, Servers and
 	// removed, and the closing of each client's Send channel. No send may
 	// hit a closed Send: other goroutines send only with mu held and only to
@@ -119,6 +124,10 @@ func NewGatewayWithOrigins(chatStore store.ChatStorer, readStateStore store.Read
 		messageStore:   messageStore,
 		chatClient:     chatClient,
 		nc:             nc,
+		connections: prometheus.NewGauge(prometheus.GaugeOpts{
+			Name: "meza_gateway_connections",
+			Help: "WebSocket connections currently open on this gateway.",
+		}),
 		userClients:    make(map[string][]*Client),
 		channelClients: make(map[string]map[*Client]struct{}),
 		serverClients:  make(map[string]map[*Client]struct{}),
@@ -476,6 +485,10 @@ func (gw *Gateway) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 		slog.Error("websocket accept", "err", err)
 		return
 	}
+	// Every path out of this handler closes the socket first, whoever started
+	// the close, so this pair counts each connection exactly once.
+	gw.connections.Inc()
+	defer gw.connections.Dec()
 
 	// Perform first-message authentication with a deadline.
 	claims, err := gw.authenticateFirstMessage(conn)

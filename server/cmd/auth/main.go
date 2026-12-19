@@ -126,6 +126,9 @@ func main() {
 	authInterceptorOpts := append([]auth.InterceptorOption{}, baseOpts...)
 	authInterceptorOpts = append(authInterceptorOpts, auth.WithBlockFederated())
 
+	// Shared by both handlers below, so they report as one service.
+	metrics := observability.NewMetrics("auth").Interceptor()
+
 	// Rate limit: 5 req/s burst 10 per IP for auth endpoints
 	authLimiter := ratelimit.New(5, 10)
 
@@ -135,7 +138,7 @@ func main() {
 	// Profile/device/key RPCs require a JWT, so we use the optional interceptor.
 	// Federated users are blocked from identity RPCs via WithBlockFederated.
 	path, handler := mezav1connect.NewAuthServiceHandler(svc,
-		connect.WithInterceptors(auth.NewOptionalConnectInterceptor(ed25519Keys.PublicKey, authInterceptorOpts...)),
+		connect.WithInterceptors(metrics, auth.NewOptionalConnectInterceptor(ed25519Keys.PublicKey, authInterceptorOpts...)),
 	)
 	mux.Handle(path, authLimiter.Wrap(handler))
 
@@ -166,7 +169,7 @@ func main() {
 	// Federation endpoints use the optional interceptor WITHOUT federation blocking
 	// (join/refresh/leave are meant for federated users). Rate limited separately.
 	fedPath, fedHandler := mezav1connect.NewFederationServiceHandler(fedSvc,
-		connect.WithInterceptors(auth.NewOptionalConnectInterceptor(ed25519Keys.PublicKey, baseOpts...)),
+		connect.WithInterceptors(metrics, auth.NewOptionalConnectInterceptor(ed25519Keys.PublicKey, baseOpts...)),
 	)
 	fedLimiter := ratelimit.New(3, 5) // Tighter limits for federation endpoints
 	mux.Handle(fedPath, middleware.FederationCORS(fedLimiter.Wrap(fedHandler)))

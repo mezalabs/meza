@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/redis/go-redis/v9"
 
 	"github.com/mezalabs/meza/gen/meza/v1/mezav1connect"
@@ -115,6 +116,7 @@ func main() {
 	gw.ed25519Keys = ed25519Keys
 	gw.instanceURL = cfg.InstanceURL
 	gw.verificationCache = auth.NewVerificationCache()
+	prometheus.MustRegister(gw.connections)
 
 	if err := gw.Start(ctx); err != nil {
 		slog.Error("start gateway", "err", err)
