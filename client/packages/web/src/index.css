@@ -450,7 +450,7 @@ select:focus {
 }
 
 /* Formatting, links, mentions and emoji set their own colour or background,
-   so hide them outright; hidden, they can't be clicked or focused either. */
+   so hide them outright. */
 .markdown-body .spoiler:not(.spoiler-revealed) > span * {
   visibility: hidden;
 }

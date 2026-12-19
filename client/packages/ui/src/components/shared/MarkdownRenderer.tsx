@@ -22,8 +22,7 @@ import { codeBlockText } from './codeBlockText.ts';
 import { EMOJI_BASE_SIZE_PX } from './emojiConstants.ts';
 import { markdownListComponents } from './markdownListComponents.tsx';
 import { MEZA_SANITIZE_SCHEMA } from './markdownSanitizeSchema.ts';
-import { remarkMezaSpoiler } from './remarkMezaSpoiler.ts';
-import { remarkMezaTokens } from './remarkMezaTokens.ts';
+import { MEZA_SYNTAX } from './mezaSyntax.ts';
 import { remarkUnicodeEmoji } from './remarkUnicodeEmoji.ts';
 import { TwemojiImg } from './TwemojiImg.tsx';
 
@@ -107,14 +106,7 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
     () =>
       isDocument
         ? [remarkGfm]
-        : [
-            remarkGfm,
-            remarkBreaks,
-            // Before the tokens, which would split a spoiler's text and show it.
-            remarkMezaSpoiler,
-            remarkMezaTokens,
-            remarkUnicodeEmoji,
-          ],
+        : [remarkGfm, remarkBreaks, ...MEZA_SYNTAX, remarkUnicodeEmoji],
     [isDocument],
   );
 

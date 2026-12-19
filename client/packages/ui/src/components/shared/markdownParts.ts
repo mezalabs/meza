@@ -3,17 +3,13 @@ import { remark } from 'remark';
 import remarkGfm from 'remark-gfm';
 import stripMarkdownPlugin from 'strip-markdown';
 import type { TextPart } from '../../utils/mezaTokens.ts';
-import {
-  type MezaSpoilerNode,
-  remarkMezaSpoiler,
-} from './remarkMezaSpoiler.ts';
-import { type MezaTokenNode, remarkMezaTokens } from './remarkMezaTokens.ts';
+import { MEZA_SYNTAX } from './mezaSyntax.ts';
+import type { MezaSpoilerNode } from './remarkMezaSpoiler.ts';
+import type { MezaTokenNode } from './remarkMezaTokens.ts';
 
 const processor = remark()
   .use(remarkGfm)
-  // In the message renderer's order, so a preview hides what a message hides.
-  .use(remarkMezaSpoiler)
-  .use(remarkMezaTokens)
+  .use(MEZA_SYNTAX)
   .use(stripMarkdownPlugin);
 
 /**

@@ -172,11 +172,20 @@ describe('remarkMezaSpoiler with inline content', () => {
       `<p <SPOILER ${x}>, <SPOILER b>>`,
     );
     expect(outline('||**https://x.test**||')).toBe(`<p <SPOILER **${x}**>>`);
+    expect(outline('||https://x.test/A_(b)|| c')).toBe(
+      '<p <SPOILER <link=https://x.test/A_(b) https://x.test/A_(b)>> c>',
+    );
     expect(outline('||www.x.test/a||')).toBe(
       '<p <SPOILER <link=http://www.x.test/a www.x.test/a>>>',
     );
     expect(outline('||me@x.test||')).toBe(
       '<p <SPOILER <link=mailto:me@x.test me@x.test>>>',
+    );
+  });
+
+  it('splits several times inside one piece of formatting', () => {
+    expect(outline('**a ||b|| _c ||d|| e_**')).toBe(
+      '<p <strong a ><SPOILER <strong b>><strong  <emphasis c >><SPOILER <strong <emphasis d>>><strong <emphasis  e>>>',
     );
   });
 

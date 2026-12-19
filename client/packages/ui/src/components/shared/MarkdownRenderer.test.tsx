@@ -8,21 +8,17 @@ function render(content: string): string {
   return renderToStaticMarkup(<MarkdownRenderer content={content} />);
 }
 
-/** What is left of a message's HTML without its hidden spoilers. */
+/** A message's HTML without what its one spoiler hides. */
 function visible(content: string): string {
-  let html = render(content);
-  for (;;) {
-    const start = html.indexOf('<span inert="">');
-    if (start < 0) return html;
-    let depth = 0;
-    let end = start;
-    for (const tag of html.slice(start).matchAll(/<(\/?)span\b[^>]*>/g)) {
-      depth += tag[1] ? -1 : 1;
-      end = start + tag.index + tag[0].length;
-      if (depth === 0) break;
-    }
-    html = html.slice(0, start) + html.slice(end);
+  const html = render(content);
+  const start = html.indexOf('<span inert="">');
+  let depth = 0;
+  for (const tag of html.slice(start).matchAll(/<(\/?)span\b[^>]*>/g)) {
+    depth += tag[1] ? -1 : 1;
+    if (depth === 0)
+      return html.slice(0, start) + html.slice(start + tag.index);
   }
+  return html;
 }
 
 describe('MarkdownRenderer spoilers', () => {
