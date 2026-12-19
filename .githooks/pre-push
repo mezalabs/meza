@@ -170,7 +170,7 @@ fi
 
 if [ "$RUN_SERVER" = "1" ]; then
   run_check "server-vet"   "$ROOT/server" go vet ./... &
-  run_check "server-test"  "$ROOT/server" go test -race -count=1 -timeout=5m ./... &
+  run_check "server-test"  "$ROOT/server" go test -race -timeout=5m ./... &
   run_check "server-build" "$ROOT/server" go build ./... &
   # govulncheck is advisory in CI (a warning and a PR comment), so it doesn't
   # block a push either. Run it by hand: go -C tools tool govulncheck -C ../server ./...
@@ -207,7 +207,7 @@ fi
 printf "${BOLD}Server${RESET}\n"
 if [ "$RUN_SERVER" = "1" ]; then
   report "server-vet"   "go vet ./..."
-  report "server-test"  "go test -race -count=1 -timeout=5m ./..."
+  report "server-test"  "go test -race -timeout=5m ./..."
   report "server-build" "go build ./..."
 else
   skip "skipped: no changes under server/, proto/ or tools/"

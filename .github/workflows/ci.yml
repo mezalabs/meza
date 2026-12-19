@@ -40,7 +40,7 @@ jobs:
         run: node scripts/policy/check.mjs --strict --skip codegen
 
   server-test:
-    name: Server Tests
+    name: Server Build & Tests
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
@@ -51,20 +51,47 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Install libvips
-        run: sudo apt-get update && sudo apt-get install -y libvips-dev
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libvips-dev
 
+      # setup-go's own cache is one key per go.sum, saved by whichever job
+      # finishes first and never updated, so it rarely holds the -race build
+      # or the current test results. This job keeps its own: restored on
+      # every run, saved from main only, keyed per commit so it stays fresh.
       - uses: actions/setup-go@v5
         with:
           go-version-file: server/go.mod
-          cache-dependency-path: |
-            server/go.sum
-            tools/go.sum
+          cache: false
+
+      - name: Restore Go build and test cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-server-${{ runner.os }}-${{ hashFiles('server/go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            go-server-${{ runner.os }}-${{ hashFiles('server/go.sum') }}-
+            go-server-${{ runner.os }}-
+
+      - name: Go build
+        run: go build ./...
 
       - name: Go vet
         run: go vet ./...
 
+      # No -count=1: a package whose code, dependencies, environment and
+      # files read are unchanged reuses its cached result from main.
       - name: Go test
-        run: go test -race -count=1 -timeout=5m ./...
+        run: go test -race -timeout=5m ./...
+
+      - name: Save Go build and test cache
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-server-${{ runner.os }}-${{ hashFiles('server/go.sum') }}-${{ github.sha }}
 
   server-vuln:
     name: Server Dependency Scan
@@ -79,7 +106,7 @@ jobs:
 
       # govulncheck type-checks the cgo media packages, which need the headers.
       - name: Install libvips
-        run: sudo apt-get update && sudo apt-get install -y libvips-dev
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libvips-dev
 
       - uses: actions/setup-go@v5
         with:
@@ -134,28 +161,6 @@ jobs:
           name: govulncheck-report
           path: ${{ runner.temp }}/vuln/
           retention-days: 3
-
-  server-build:
-    name: Server Build
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    defaults:
-      run:
-        working-directory: server
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Install libvips
-        run: sudo apt-get update && sudo apt-get install -y libvips-dev
-
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: server/go.mod
-          cache-dependency-path: server/go.sum
-
-      - name: Build
-        run: go build ./...
 
   codegen:
     name: Generated Code
