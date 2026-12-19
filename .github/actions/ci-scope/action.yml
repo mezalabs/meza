@@ -1,0 +1,74 @@
+name: CI scope
+description: >-
+  Decides whether a CI job has anything to check. The job's inputs are the
+  paths it names plus the CI workflow and this action. On a pull request the
+  job is skipped when the PR touches none of them, or when a run on main or on
+  this PR already passed with exactly the same contents (a pass marker keyed
+  on their git tree hashes). Pushes to main always run, and write the markers
+  pull requests read.
+inputs:
+  area:
+    description: Name of the job's area, part of the marker key
+    required: true
+  paths:
+    description: Space-separated repo paths (files or directories) the job reads
+    required: true
+outputs:
+  run:
+    description: '"true" when the job must run'
+    value: ${{ steps.scope.outputs.run }}
+  key:
+    description: Cache key of this job's pass marker
+    value: ${{ steps.scope.outputs.key }}
+  marker:
+    description: File to save under that key once the job passes
+    value: ${{ steps.scope.outputs.marker }}
+runs:
+  using: composite
+  steps:
+    - id: scope
+      shell: bash
+      env:
+        AREA: ${{ inputs.area }}
+        PATHS: ${{ inputs.paths }} .github/workflows/ci.yml .github/actions/ci-scope
+        GH_TOKEN: ${{ github.token }}
+        REPO: ${{ github.repository }}
+        PR: ${{ github.event.pull_request.number }}
+      run: |
+        set -euo pipefail
+        # The contents of every input, by git object id: equal ids, equal bytes.
+        hash=$(for p in $PATHS; do
+          printf '%s %s\n' "$p" "$(git rev-parse -q --verify "HEAD:$p" || echo absent)"
+        done | sha256sum | cut -c1-40)
+        key="ci-pass-$AREA-$hash"
+        marker="$RUNNER_TEMP/ci-pass-$AREA"
+        echo "$key" > "$marker"
+        { echo "key=$key"; echo "marker=$marker"; } >> "$GITHUB_OUTPUT"
+        decide() { echo "run=$1" >> "$GITHUB_OUTPUT"; echo "$AREA: $2"; }
+
+        if [ -z "$PR" ]; then
+          decide true "not a pull request; running."; exit 0
+        fi
+
+        # Old and new paths, so a rename counts for both areas. The files API
+        # lists at most 3000; a PR that large runs everything.
+        gh api --paginate "repos/$REPO/pulls/$PR/files?per_page=100" \
+          --jq '.[] | .filename, (.previous_filename // empty)' > "$RUNNER_TEMP/pr-files-$AREA"
+        if [ "$(wc -l < "$RUNNER_TEMP/pr-files-$AREA")" -lt 3000 ]; then
+          if ! awk -v paths="$PATHS" '
+              BEGIN { n = split(paths, p, " ") }
+              { for (i = 1; i <= n; i++) if ($0 == p[i] || index($0, p[i] "/") == 1) { hit = 1; exit } }
+              END { exit !hit }' "$RUNNER_TEMP/pr-files-$AREA"; then
+            decide false "this pull request touches none of: $PATHS; skipping."; exit 0
+          fi
+        fi
+
+        # Only markers written by main or by this pull request's own runs count.
+        for ref in refs/heads/main "refs/pull/$PR/merge"; do
+          found=$(gh api "repos/$REPO/actions/caches?key=$key&ref=$ref" \
+            --jq "[.actions_caches[] | select(.key == \"$key\")] | length")
+          if [ "$found" -gt 0 ]; then
+            decide false "already passed on $ref with these exact contents ($key); skipping."; exit 0
+          fi
+        done
+        decide true "inputs changed ($key); running."
