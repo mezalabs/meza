@@ -58,6 +58,7 @@ import {
 import { useScreenShareModeStore } from '../../stores/screenShareMode.ts';
 import {
   applyScreenShareAudioVolume,
+  bufferScreenShare,
   useStreamAudioStore,
 } from '../../stores/streamAudio.ts';
 import {
@@ -252,6 +253,12 @@ function VoiceEventHandler() {
     ) => {
       if (track.source === Track.Source.ScreenShareAudio) {
         applyScreenShareAudioVolume(participant);
+      }
+      if (
+        track.source === Track.Source.ScreenShareAudio ||
+        track.source === Track.Source.ScreenShare
+      ) {
+        bufferScreenShare(participant);
       }
       if (
         track.source === Track.Source.Unknown &&
