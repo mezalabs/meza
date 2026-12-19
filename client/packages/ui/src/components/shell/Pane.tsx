@@ -20,19 +20,30 @@ import {
 // Overlay tones are white for any content; the plain header uses the theme.
 const OVERLAY_TONE = {
   server: 'text-white/85 hover:text-white',
-  subtle: 'text-white/70',
+  separator: 'text-white/70',
   label: 'text-white',
   button: 'text-white/85 hover:bg-white/15 hover:text-white',
 };
-// Line icons, as in the sidebar, so the header's chrome recedes behind the
-// content.
-const HEADER_ICONS = { weight: 'regular' } as const;
-const PLAIN_TONE = {
-  server: 'text-text-subtle hover:text-text',
-  subtle: 'text-text-subtle',
+// The plain header's text steps down one level on an unfocused pane: the
+// label from primary to secondary, the server from secondary to tertiary.
+// Toolbar icons stay in the faint tone, so the chrome recedes behind the
+// content, and brighten on hover over a 5% wash (8% pressed).
+export const PANE_TOOLBAR_BUTTON =
+  'text-text-faint hover:bg-white/5 hover:text-text active:bg-white/8';
+const FOCUSED_TONE = {
+  server: 'text-text-muted hover:text-text',
+  separator: 'text-text-faint',
   label: 'text-text',
-  button: 'text-text-subtle hover:bg-bg-tertiary hover:text-text',
+  button: PANE_TOOLBAR_BUTTON,
 };
+const UNFOCUSED_TONE = {
+  server: 'text-text-subtle hover:text-text',
+  separator: 'text-text-faint',
+  label: 'text-text-muted',
+  button: PANE_TOOLBAR_BUTTON,
+};
+// Line icons, as in the sidebar.
+const HEADER_ICONS = { weight: 'regular' } as const;
 
 interface PaneProps {
   label?: string;
@@ -111,7 +122,11 @@ export function Pane({
     [overlayHeader, shown, setPinned],
   );
   const hidden = overlayHeader && !shown;
-  const tone = overlayHeader ? OVERLAY_TONE : PLAIN_TONE;
+  const tone = overlayHeader
+    ? OVERLAY_TONE
+    : focused
+      ? FOCUSED_TONE
+      : UNFOCUSED_TONE;
   const fade = `transition-opacity duration-200 motion-reduce:transition-none ${
     hidden ? 'pointer-events-none opacity-0' : 'opacity-100'
   }`;
@@ -143,7 +158,7 @@ export function Pane({
         ref={setDragRef}
         {...dragListeners}
         {...(overlayHeader && { [CHROME_ATTR]: '' })}
-        className={`flex h-9 flex-shrink-0 items-center gap-2 px-3 text-xs ${
+        className={`flex h-9 flex-shrink-0 items-center gap-1.5 pr-1.5 pl-3 text-sm ${
           overlayHeader
             ? `absolute inset-x-0 top-0 z-[5] [text-shadow:0_1px_2px_rgb(0_0_0/0.6)] [&_svg]:drop-shadow-[0_1px_1px_rgb(0_0_0/0.5)] ${fade}`
             : 'bg-bg-base'
@@ -154,7 +169,7 @@ export function Pane({
             <>
               <button
                 type="button"
-                className={`flex items-center gap-2 truncate transition-colors ${tone.server}`}
+                className={`flex items-center gap-1.5 truncate transition-colors ${tone.server}`}
                 onMouseEnter={() => setIconHovered(true)}
                 onMouseLeave={() => setIconHovered(false)}
                 onPointerDown={(e) => e.stopPropagation()}
@@ -176,22 +191,20 @@ export function Pane({
                 )}
                 {serverName}
               </button>
-              <span className={tone.subtle}>/</span>
+              <span className={tone.separator}>/</span>
             </>
           )}
-          <span className={tone.subtle}>{icon}</span>
+          <span className={`transition-colors ${tone.label}`}>{icon}</span>
           <span
-            className={`flex-1 truncate font-medium transition-colors ${
-              focused || overlayHeader ? tone.label : 'text-text-muted'
-            }`}
+            className={`flex-1 truncate font-medium transition-colors ${tone.label}`}
           >
             {label}
           </span>
-          {/* Sizes every toolbar button, extraToolbar's included: 16px icons in
-            28px targets. An unfocused pane's toolbar recedes until the pointer
-            or keyboard reaches the pane. */}
+          {/* Sizes every toolbar button, extraToolbar's included: 16px line
+            icons on a 24px pitch. An unfocused pane's toolbar is hidden until
+            the pointer or keyboard reaches the pane. */}
           <div
-            className={`flex items-center transition-opacity [&_button]:p-1.5 [&_svg]:size-4 ${
+            className={`flex items-center transition-opacity [&_button]:rounded-sm [&_button]:p-1 [&_svg]:size-4 ${
               focused
                 ? ''
                 : 'opacity-0 group-hover/pane:opacity-100 focus-within:opacity-100'
@@ -201,7 +214,7 @@ export function Pane({
             {onOpenChannelSettings && (
               <button
                 type="button"
-                className={`rounded-md transition-colors ${tone.button}`}
+                className={`transition-colors ${tone.button}`}
                 onPointerDown={(e) => e.stopPropagation()}
                 onClick={(e) => {
                   e.stopPropagation();
@@ -216,7 +229,7 @@ export function Pane({
             {onTogglePins && (
               <button
                 type="button"
-                className={`rounded-md transition-colors ${
+                className={`transition-colors ${
                   showPins ? 'text-accent hover:text-accent-hover' : tone.button
                 }`}
                 onPointerDown={(e) => e.stopPropagation()}
@@ -234,7 +247,7 @@ export function Pane({
             {onToggleMembers && (
               <button
                 type="button"
-                className={`rounded-md transition-colors ${
+                className={`transition-colors ${
                   showMembers
                     ? 'text-accent hover:text-accent-hover'
                     : tone.button
@@ -253,7 +266,7 @@ export function Pane({
             {showClose && (
               <button
                 type="button"
-                className={`rounded-md ${tone.button}`}
+                className={`transition-colors ${tone.button}`}
                 onPointerDown={(e) => e.stopPropagation()}
                 onClick={(e) => {
                   e.stopPropagation();

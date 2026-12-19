@@ -10,10 +10,13 @@ import { openSpacePane } from '../../stores/tiling.ts';
 export function OpenSpaceButton({
   channelId,
   onOpen,
+  className = 'rounded-md p-1 text-text-subtle transition-colors hover:bg-bg-elevated hover:text-text',
 }: {
   channelId: string;
   /** Override for mobile, which shows the Space full-screen. */
   onOpen?: () => void;
+  /** The pane header passes its own toolbar style. */
+  className?: string;
 }) {
   const visible = useSpaceStore((s) => {
     const v = s.byChannel[channelId];
@@ -29,7 +32,7 @@ export function OpenSpaceButton({
   return (
     <button
       type="button"
-      className="rounded-md p-1 text-text-subtle transition-colors hover:bg-bg-elevated hover:text-text"
+      className={className}
       onPointerDown={(e) => e.stopPropagation()}
       onClick={(e) => {
         e.stopPropagation();

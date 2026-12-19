@@ -34,7 +34,7 @@ const edgeStyles: Record<Exclude<DropPosition, 'center'>, string> = {
   bottom: 'inset-x-1.5 bottom-1.5 h-[calc(50%-9px)]',
 };
 const zoneStyle =
-  'pointer-events-none absolute z-10 rounded-[calc(var(--radius-pane)-4px)] border border-accent/60 bg-accent/10';
+  'pointer-events-none absolute z-10 rounded-[calc(var(--radius-pane)-4px)] border border-accent bg-accent-subtle';
 
 export function DropZoneOverlay({ zone }: { zone: DropPosition }) {
   if (zone === 'center') {

@@ -57,7 +57,7 @@ import { ScreenSharePane } from '../voice/ScreenSharePane.tsx';
 import { VoicePanel } from '../voice/VoicePanel.tsx';
 import { AppUpdateBanner } from './AppUpdateBanner.tsx';
 import { GatewayConnectionBanner } from './GatewayConnectionBanner.tsx';
-import { Pane } from './Pane.tsx';
+import { PANE_TOOLBAR_BUTTON, Pane } from './Pane.tsx';
 import { PaneSlot } from './PaneSlot.tsx';
 import { TilingRenderer } from './TilingRenderer.tsx';
 
@@ -511,7 +511,10 @@ export function ContentArea({
               dmOtherUserId ? (
                 <VerificationBadge userId={dmOtherUserId} />
               ) : content.type === 'channel' ? (
-                <OpenSpaceButton channelId={content.channelId} />
+                <OpenSpaceButton
+                  channelId={content.channelId}
+                  className={`transition-colors ${PANE_TOOLBAR_BUTTON}`}
+                />
               ) : undefined
             }
           >

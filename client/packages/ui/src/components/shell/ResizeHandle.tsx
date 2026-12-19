@@ -66,7 +66,7 @@ export function ResizeHandle({ direction, path }: ResizeHandleProps) {
       onDoubleClick={handleDoubleClick}
       // The whole gutter takes the pointer; a 2px line down its middle shows
       // on hover, and turns accent while dragging or focused.
-      className={`relative flex-shrink-0 select-none outline-none after:absolute after:rounded-full after:transition-colors hover:after:bg-border-hover active:after:bg-accent focus-visible:after:bg-accent ${
+      className={`relative flex-shrink-0 select-none outline-none after:absolute after:rounded-full after:transition-colors hover:after:bg-white/20 active:after:bg-accent focus-visible:after:bg-accent ${
         isHorizontal
           ? 'w-gutter cursor-col-resize after:inset-y-2 after:left-1/2 after:w-0.5 after:-translate-x-1/2'
           : 'h-gutter cursor-row-resize after:inset-x-2 after:top-1/2 after:h-0.5 after:-translate-y-1/2'

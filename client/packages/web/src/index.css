@@ -41,14 +41,17 @@
   --color-text-muted: #9e9e9e; /* oklch(0.7 0 0) — 7:1 on base */
   --color-text-secondary: var(--color-text-muted);
   --color-text-subtle: #8c8c8c; /* oklch(0.64 0 0) — 5.6:1 on base, 4.6:1 on elevated */
+  /* Icons and separators only, never text: 3.5:1 on base (the 3:1
+     non-text floor). Lets header chrome recede, as Rex's tertiary does. */
+  --color-text-faint: #6b6b6b; /* oklch(0.53 0 0) */
 
   /* ── Borders: hairlines at low alpha ── */
   --color-border: rgb(255 255 255 / 0.08);
   --color-border-hover: rgb(255 255 255 / 0.15);
-  /* Pane frames: a visible hairline on the canvas, a step brighter on the
-     focused pane (#406). */
-  --color-border-pane: rgb(255 255 255 / 0.09);
-  --color-border-pane-focus: rgb(255 255 255 / 0.17);
+  /* Pane frames, after Rex: an opaque-looking hairline about 32 levels over
+     the canvas (#2f2f2f) on the focused pane, about half that on the others. */
+  --color-border-pane: rgb(255 255 255 / 0.07);
+  --color-border-pane-focus: rgb(255 255 255 / 0.13);
 
   /* ── Focus ring ── */
   --color-focus: rgb(108 242 178 / 0.7); /* accent at 70%: ≥3:1 against base */
