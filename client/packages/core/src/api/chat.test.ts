@@ -946,6 +946,9 @@ describe('editMessage', () => {
       channelId: 'c1',
       messageId: 'm1',
       encryptedContent: new Uint8Array([1, 2, 3]),
+      mentionedUserIds: ['u1'],
+      mentionedRoleIds: ['r1'],
+      mentionEveryone: true,
     };
     const result = await editMessage(params);
 
@@ -967,6 +970,9 @@ describe('editMessage', () => {
         channelId: 'c1',
         messageId: 'm1',
         encryptedContent: new Uint8Array(),
+        mentionedUserIds: [],
+        mentionedRoleIds: [],
+        mentionEveryone: false,
       }),
     ).rejects.toThrow('You do not have access');
   });

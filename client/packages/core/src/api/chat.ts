@@ -56,6 +56,7 @@ import { useSoundStore } from '../store/sounds.ts';
 import { useUsersStore } from '../store/users.ts';
 import { base64UrlToBytes, bytesToBase64Url } from '../utils/base64url.ts';
 import { type MoveTarget, planChannelMove } from '../utils/channel-move.ts';
+import type { MessageMentions } from '../utils/mentions.ts';
 import { getAppOrigin } from '../utils/platform.ts';
 import { publicUserToStored, toStoredUser } from './auth.ts';
 import { transport } from './client.ts';
@@ -403,18 +404,27 @@ async function fetchMembers(
   }
 }
 
-export async function editMessage(params: {
-  channelId: string;
-  messageId: string;
-  encryptedContent: Uint8Array;
-  keyVersion?: number;
-}) {
+/**
+ * Save an edit. The server replaces the message's stored mentions with the
+ * ones given here, so they are required: pass `extractMentions` of the new text.
+ */
+export async function editMessage(
+  params: {
+    channelId: string;
+    messageId: string;
+    encryptedContent: Uint8Array;
+    keyVersion?: number;
+  } & MessageMentions,
+) {
   try {
     const res = await chatClient.editMessage({
       channelId: params.channelId,
       messageId: params.messageId,
       encryptedContent: params.encryptedContent,
       keyVersion: params.keyVersion ?? 0,
+      mentionedUserIds: params.mentionedUserIds,
+      mentionedRoleIds: params.mentionedRoleIds,
+      mentionEveryone: params.mentionEveryone,
     });
     // Store update handled by gateway messageUpdate event to avoid double-apply race.
     return { editedAt: res.editedAt };
@@ -548,18 +558,17 @@ export interface UploadedFile {
   microThumbnail: Uint8Array;
 }
 
-export async function sendMessage(params: {
-  channelId: string;
-  encryptedContent: Uint8Array;
-  keyVersion?: number;
-  nonce: string;
-  plaintext?: Uint8Array;
-  uploadedFiles?: UploadedFile[];
-  replyToId?: string;
-  mentionedUserIds?: string[];
-  mentionedRoleIds?: string[];
-  mentionEveryone?: boolean;
-}) {
+export async function sendMessage(
+  params: {
+    channelId: string;
+    encryptedContent: Uint8Array;
+    keyVersion?: number;
+    nonce: string;
+    plaintext?: Uint8Array;
+    uploadedFiles?: UploadedFile[];
+    replyToId?: string;
+  } & Partial<MessageMentions>,
+) {
   try {
     const attachmentIds =
       params.uploadedFiles?.map((f) => f.attachmentId) ?? [];

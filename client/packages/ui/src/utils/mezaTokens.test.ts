@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { joinParts, splitTokens, type TokenNames } from './mezaTokens.ts';
+import {
+  extractMentions,
+  joinParts,
+  splitTokens,
+  type TokenNames,
+} from './mezaTokens.ts';
 
 const ID = '01HWXYZ26CHARABCDEFGHJKMNP';
 const names: TokenNames = {
@@ -65,5 +70,31 @@ describe('joinParts', () => {
     const out = joinParts(splitTokens(text), nobody);
     expect(out).toBe('@unknown @unknown role #unknown @everyone :hop:');
     expect(out).not.toContain(ID.slice(0, 8));
+  });
+});
+
+const USER_A = '01HWXYZ0000000000000000USA';
+const USER_B = '01HWXYZ0000000000000000USB';
+const ROLE = '01HWXYZ0000000000000000RLE';
+
+describe('extractMentions', () => {
+  it('finds users, roles and @everyone, each once', () => {
+    expect(
+      extractMentions(
+        `<@${USER_A}> <@${USER_B}> <@${USER_A}> <@&${ROLE}> <@&${ROLE}> @everyone`,
+      ),
+    ).toEqual({
+      mentionedUserIds: [USER_A, USER_B],
+      mentionedRoleIds: [ROLE],
+      mentionEveryone: true,
+    });
+  });
+
+  it('finds nothing in text without mentions', () => {
+    expect(extractMentions('hi @someone, see <#01HWXYZ>')).toEqual({
+      mentionedUserIds: [],
+      mentionedRoleIds: [],
+      mentionEveryone: false,
+    });
   });
 });

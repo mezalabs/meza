@@ -700,6 +700,7 @@ export {
   onKeyboardWillShow,
 } from './utils/keyboard.ts';
 export { originMediaQuery, resolveMediaUrl } from './utils/media-url.ts';
+export type { MessageMentions } from './utils/mentions.ts';
 export {
   anchorCorrection,
   anchorRowIndex,

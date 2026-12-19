@@ -2291,6 +2291,113 @@ func TestEditMessage(t *testing.T) {
 	}
 }
 
+func TestEditMessageReplacesMentions(t *testing.T) {
+	client, _, userID, channelID, messageID := setupMessageTest(t)
+	kept, removed, added, roleID := models.NewID(), models.NewID(), models.NewID(), models.NewID()
+
+	edit := func(req *v1.EditMessageRequest) *v1.Message {
+		t.Helper()
+		req.ChannelId, req.MessageId, req.EncryptedContent = channelID, messageID, []byte("edited")
+		if _, err := client.EditMessage(context.Background(), testutil.AuthedRequest(t, userID, req)); err != nil {
+			t.Fatalf("EditMessage: %v", err)
+		}
+		resp, err := client.GetMessages(context.Background(), testutil.AuthedRequest(t, userID, &v1.GetMessagesRequest{ChannelId: channelID}))
+		if err != nil {
+			t.Fatalf("GetMessages: %v", err)
+		}
+		return resp.Msg.Messages[0]
+	}
+
+	edit(&v1.EditMessageRequest{MentionedUserIds: []string{kept, removed}, MentionEveryone: true})
+	got := edit(&v1.EditMessageRequest{MentionedUserIds: []string{kept, added}, MentionedRoleIds: []string{roleID}})
+
+	if want := []string{kept, added}; !slices.Equal(got.MentionedUserIds, want) {
+		t.Errorf("user mentions = %v, want %v", got.MentionedUserIds, want)
+	}
+	if want := []string{roleID}; !slices.Equal(got.MentionedRoleIds, want) {
+		t.Errorf("role mentions = %v, want %v", got.MentionedRoleIds, want)
+	}
+	if got.MentionEveryone {
+		t.Error("@everyone kept after it was taken out")
+	}
+}
+
+// userOverrideStore gives every user the same channel-level override.
+type userOverrideStore struct {
+	mockPermissionOverrideStore
+	override permissions.Override
+}
+
+func (m *userOverrideStore) GetAllOverridesForChannel(_ context.Context, _ string, _ []string, _ string) (*store.ChannelOverrides, error) {
+	return &store.ChannelOverrides{ChannelUserOverride: &m.override}, nil
+}
+
+// An edit decides @everyone by the channel's permissions, as a send does.
+func TestEditMessageEveryoneUsesChannelPermissions(t *testing.T) {
+	const base = permissions.ViewChannel | permissions.SendMessages
+	tests := []struct {
+		name          string
+		everyonePerms int64
+		rolePerms     int64 // of a role the author holds
+		override      permissions.Override
+		want          bool
+	}{
+		{"allowed by the @everyone role", base | permissions.MentionEveryone, 0, permissions.Override{}, true},
+		{"allowed in the channel only", base, 0, permissions.Override{Allow: permissions.MentionEveryone}, true},
+		{"denied in the channel only", base | permissions.MentionEveryone, permissions.MentionEveryone, permissions.Override{Deny: permissions.MentionEveryone}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := context.Background()
+			client, chatStore, messageStore, roleStore, _ := setupOverrideTestServer(t, &userOverrideStore{override: tt.override})
+
+			created, err := client.CreateServer(ctx, testutil.AuthedRequest(t, models.NewID(), &v1.CreateServerRequest{Name: "Test Server"}))
+			if err != nil {
+				t.Fatalf("CreateServer: %v", err)
+			}
+			serverID := created.Msg.Server.Id
+			if _, err := roleStore.UpdateRole(ctx, serverID, nil, &tt.everyonePerms, nil, nil); err != nil {
+				t.Fatalf("UpdateRole: %v", err)
+			}
+			authorID, roleID := models.NewID(), models.NewID()
+			if _, err := roleStore.CreateRole(ctx, &models.Role{ID: roleID, ServerID: serverID, Permissions: tt.rolePerms, Position: 1}); err != nil {
+				t.Fatalf("CreateRole: %v", err)
+			}
+			roleStore.assignRoles(serverID, authorID, []string{roleID})
+			channels, err := chatStore.ListChannels(ctx, serverID, "")
+			if err != nil || len(channels) == 0 {
+				t.Fatal("expected default channel")
+			}
+			channelID := channels[0].ID
+			chatStore.AddMember(ctx, authorID, serverID)
+
+			sent, err := client.SendMessage(ctx, testutil.AuthedRequest(t, authorID, &v1.SendMessageRequest{
+				ChannelId: channelID, EncryptedContent: []byte("original"), MentionEveryone: true,
+			}))
+			if err != nil {
+				t.Fatalf("SendMessage: %v", err)
+			}
+			check := func(when string) {
+				t.Helper()
+				msg, err := messageStore.GetMessage(ctx, channelID, sent.Msg.MessageId)
+				if err != nil {
+					t.Fatalf("GetMessage: %v", err)
+				}
+				if msg.MentionEveryone != tt.want {
+					t.Errorf("after %s: mention everyone = %v, want %v", when, msg.MentionEveryone, tt.want)
+				}
+			}
+			check("send")
+			if _, err := client.EditMessage(ctx, testutil.AuthedRequest(t, authorID, &v1.EditMessageRequest{
+				ChannelId: channelID, MessageId: sent.Msg.MessageId, EncryptedContent: []byte("edited"), MentionEveryone: true,
+			})); err != nil {
+				t.Fatalf("EditMessage: %v", err)
+			}
+			check("edit")
+		})
+	}
+}
+
 func TestEditMessageNotAuthor(t *testing.T) {
 	client, chatStore, _, channelID, messageID := setupMessageTest(t)
 	otherID := models.NewID()
@@ -2941,6 +3048,12 @@ func TestSetMemberRolesOwnerBypassesHierarchy(t *testing.T) {
 // for testing pin endpoints (PinMessage, UnpinMessage, GetPinnedMessages).
 func setupPinTestServer(t *testing.T) (mezav1connect.ChatServiceClient, *mockChatStore, *mockMessageStore, *mockRoleStore, *mockPinStore) {
 	t.Helper()
+	return setupOverrideTestServer(t, &mockPermissionOverrideStore{})
+}
+
+// setupOverrideTestServer is setupPinTestServer with the given channel overrides.
+func setupOverrideTestServer(t *testing.T, overrides store.PermissionOverrideStorer) (mezav1connect.ChatServiceClient, *mockChatStore, *mockMessageStore, *mockRoleStore, *mockPinStore) {
+	t.Helper()
 	roleStore := newMockRoleStore()
 	chatStore := newMockChatStore(roleStore)
 	messageStore := newMockMessageStore()
@@ -2959,7 +3072,7 @@ func setupPinTestServer(t *testing.T) (mezav1connect.ChatServiceClient, *mockCha
 		PinStore:                pinStore,
 		EmojiStore:              emojiStore,
 		MediaStore:              newMockMediaStore(),
-		PermissionOverrideStore: &mockPermissionOverrideStore{},
+		PermissionOverrideStore: overrides,
 		NC:                      nc,
 		PermCache:               permissions.NewCache(nil),
 	})

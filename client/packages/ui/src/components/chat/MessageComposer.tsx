@@ -41,7 +41,7 @@ import {
   planAttachments,
   skippedNotices,
 } from '../../utils/fileDrop.ts';
-import { splitTokens } from '../../utils/mezaTokens.ts';
+import { extractMentions, splitTokens } from '../../utils/mezaTokens.ts';
 import {
   BAR_BUTTON,
   BAR_ICON_SIZE,
@@ -74,18 +74,6 @@ const ComposerEditor = lazy(() =>
     default: m.ComposerEditor,
   })),
 );
-
-function extractMentions(text: string) {
-  const tokens = splitTokens(text).filter((p) => typeof p !== 'string');
-  const idsOf = (type: 'user' | 'role') => [
-    ...new Set(tokens.flatMap((t) => (t.type === type ? [t.id] : []))),
-  ];
-  return {
-    mentionedUserIds: idsOf('user'),
-    mentionedRoleIds: idsOf('role'),
-    mentionEveryone: tokens.some((t) => t.type === 'everyone'),
-  };
-}
 
 /** Inserts a picked emoji; a custom one (`<:name:id>`) gets a space after. */
 function insertEmoji(editor: ComposerEditorHandle, emoji: string) {
@@ -615,8 +603,6 @@ export function MessageComposer({
         if (!encrypted) throw new Error('Encryption unavailable');
         const encryptedContent = encrypted.data;
         const keyVersion = encrypted.keyVersion;
-        const { mentionedUserIds, mentionedRoleIds, mentionEveryone } =
-          extractMentions(text);
         await sendMessage({
           channelId,
           encryptedContent,
@@ -625,11 +611,7 @@ export function MessageComposer({
           plaintext,
           uploadedFiles: uploadedFiles.length > 0 ? uploadedFiles : undefined,
           replyToId: replyingTo?.id,
-          mentionedUserIds:
-            mentionedUserIds.length > 0 ? mentionedUserIds : undefined,
-          mentionedRoleIds:
-            mentionedRoleIds.length > 0 ? mentionedRoleIds : undefined,
-          mentionEveryone: mentionEveryone || undefined,
+          ...extractMentions(text),
         });
 
         // Clear only what this message carried, wherever it now is: still

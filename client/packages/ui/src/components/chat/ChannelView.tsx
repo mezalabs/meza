@@ -81,6 +81,7 @@ import {
   splitAttachmentsForDisplay,
 } from '../../utils/filePreview.ts';
 import { imageBoxStyle } from '../../utils/imageBox.ts';
+import { extractMentions } from '../../utils/mezaTokens.ts';
 import { toggleReaction } from '../../utils/reactions.ts';
 import { ProfilePopoverCard } from '../profile/ProfilePopoverCard.tsx';
 import { Avatar } from '../shared/Avatar.tsx';
@@ -1693,6 +1694,7 @@ const MessageItem = memo(function MessageItem({
                             messageId: msg.id,
                             encryptedContent: content,
                             keyVersion: kv,
+                            ...extractMentions(trimmed),
                           });
                           onCancelEdit();
                         } catch {
