@@ -63,62 +63,18 @@ func isInlineContentType(contentType string) bool {
 	return strings.HasPrefix(contentType, "image/") || strings.HasPrefix(contentType, "video/")
 }
 
-// allowedAudioBaseTypes maps MIME base types (without parameters like ;codecs=opus)
-// to acceptance. Includes all known browser-reported variants per format:
-//
-//	MP3: audio/mpeg (Firefox/Safari), audio/mp3 (Chrome/Edge — Chromium bug #227004)
-//	OGG: audio/ogg (Chrome), video/ogg (Firefox — bug #1240259), application/ogg (generic)
-//	WAV: audio/wav (Chrome), audio/x-wav (Linux), audio/wave (IE), audio/vnd.wave (Safari)
-//	WebM: audio/webm (all), video/webm (some OS MIME databases)
-var allowedAudioBaseTypes = map[string]bool{
-	"audio/mpeg":      true,
-	"audio/mp3":       true,
-	"audio/ogg":       true,
-	"video/ogg":       true,
-	"application/ogg": true,
-	"audio/wav":       true,
-	"audio/x-wav":     true,
-	"audio/wave":      true,
-	"audio/vnd.wave":  true,
-	"audio/webm":      true,
-	"video/webm":      true,
+// wavTypes are the MIME types browsers and OSes report for WAV:
+// audio/wav (Chrome), audio/x-wav (Linux), audio/wave (IE), audio/vnd.wave (Safari).
+var wavTypes = map[string]bool{
+	"audio/wav":      true,
+	"audio/x-wav":    true,
+	"audio/wave":     true,
+	"audio/vnd.wave": true,
 }
 
-// isAllowedAudioType checks if a content type (possibly with parameters like
-// ";codecs=opus") matches an allowed audio base type.
-func isAllowedAudioType(contentType string) bool {
+func isWAVType(contentType string) bool {
 	base, _, _ := strings.Cut(contentType, ";")
-	return allowedAudioBaseTypes[strings.TrimSpace(base)]
-}
-
-// detectAudioType uses magic byte signatures to identify audio formats.
-// Returns the MIME type and true if recognized, or ("", false) otherwise.
-func detectAudioType(data []byte) (string, bool) {
-	if len(data) < 12 {
-		return "", false
-	}
-	// MP3: ID3v2 header
-	if data[0] == 'I' && data[1] == 'D' && data[2] == '3' {
-		return "audio/mpeg", true
-	}
-	// MP3: MPEG sync word
-	if data[0] == 0xFF && (data[1]&0xE0) == 0xE0 {
-		return "audio/mpeg", true
-	}
-	// OGG: "OggS" magic
-	if data[0] == 'O' && data[1] == 'g' && data[2] == 'g' && data[3] == 'S' {
-		return "audio/ogg", true
-	}
-	// WAV: "RIFF....WAVE"
-	if data[0] == 'R' && data[1] == 'I' && data[2] == 'F' && data[3] == 'F' &&
-		data[8] == 'W' && data[9] == 'A' && data[10] == 'V' && data[11] == 'E' {
-		return "audio/wav", true
-	}
-	// WebM/Matroska: EBML header
-	if data[0] == 0x1A && data[1] == 0x45 && data[2] == 0xDF && data[3] == 0xA3 {
-		return "audio/webm", true
-	}
-	return "", false
+	return wavTypes[strings.TrimSpace(base)]
 }
 
 type mediaService struct {
@@ -205,8 +161,9 @@ func (s *mediaService) CreateUpload(ctx context.Context, req *connect.Request[v1
 	isChatAttachment := r.Purpose == v1.UploadPurpose_UPLOAD_PURPOSE_CHAT_ATTACHMENT
 	isSoundboard := r.Purpose == v1.UploadPurpose_UPLOAD_PURPOSE_SOUNDBOARD
 	if isSoundboard {
-		if !isAllowedAudioType(r.ContentType) {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("unsupported audio type; allowed formats: mp3, ogg, wav, webm"))
+		// Clients clip and encode sounds to WAV, so the length can be checked.
+		if !isWAVType(r.ContentType) {
+			return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("soundboard sounds must be uploaded as WAV"))
 		}
 	} else if isChatAttachment {
 		// Chat attachments are always encrypted client-side: content_type is
@@ -357,7 +314,7 @@ func (s *mediaService) CompleteUpload(ctx context.Context, req *connect.Request[
 			}
 		}
 	} else if attachment.UploadPurpose == "soundboard" {
-		// Soundboard audio path: download full file, enforce 2MB limit, magic byte detection.
+		// Soundboard audio path: download the full file, enforce the 2 MB limit, and check it is a WAV no longer than maxSoundboardDuration.
 		imageData, err := s.s3.GetObject(ctx, attachment.ObjectKey)
 		if err != nil {
 			slog.Error("downloading object", "err", err, "key", attachment.ObjectKey)
@@ -373,14 +330,17 @@ func (s *mediaService) CompleteUpload(ctx context.Context, req *connect.Request[
 			return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("uploaded file size %d exceeds maximum %d", actualSize, maxSoundboardFileSize))
 		}
 
-		audioType, ok := detectAudioType(imageData)
-		if !ok || !allowedAudioBaseTypes[audioType] {
-			slog.Warn("rejected upload: not a recognized audio format", "upload", attachment.ID)
+		duration, err := wavDuration(imageData)
+		if err != nil || duration > maxSoundboardDuration {
+			slog.Warn("rejected soundboard upload", "upload", attachment.ID, "duration", duration, "err", err)
 			_ = s.s3.DeleteObject(ctx, attachment.ObjectKey)
 			_ = s.store.DeleteAttachment(ctx, attachment.ID)
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("file content does not match an allowed audio type"))
+			if err != nil {
+				return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("file is not a supported WAV file"))
+			}
+			return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("sound is longer than %s", maxSoundboardDuration))
 		}
-		detectedType = audioType
+		detectedType = "audio/wav"
 	} else if strings.HasPrefix(attachment.ContentType, "image/") {
 		// Acquire image processing semaphore to limit concurrent govips operations.
 		select {

@@ -1116,6 +1116,7 @@ export async function createSound(
   name: string,
   attachmentId: string,
   serverId?: string,
+  look: { emoji?: string; volume?: number } = {},
 ) {
   const store = useSoundStore.getState();
   store.setError(null);
@@ -1124,6 +1125,8 @@ export async function createSound(
       name,
       attachmentId,
       serverId: serverId ?? '',
+      emoji: look.emoji ?? '',
+      volume: look.volume,
     });
     if (res.sound) {
       store.addSound(res.sound);
@@ -1135,11 +1138,15 @@ export async function createSound(
   }
 }
 
-export async function updateSound(soundId: string, name: string) {
+/** Change a sound's name, emoji or volume; fields left out stay as they are. */
+export async function updateSound(
+  soundId: string,
+  changes: { name?: string; emoji?: string; volume?: number },
+) {
   const store = useSoundStore.getState();
   store.setError(null);
   try {
-    const res = await chatClient.updateSound({ soundId, name });
+    const res = await chatClient.updateSound({ soundId, ...changes });
     if (res.sound) {
       store.updateSound(res.sound);
     }

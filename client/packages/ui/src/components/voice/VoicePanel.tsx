@@ -70,7 +70,6 @@ import { Avatar } from '../shared/Avatar.tsx';
 import { HeadphonesSlashIcon } from '../shared/HeadphonesSlashIcon.tsx';
 import { PresenceDot } from '../shared/PresenceDot.tsx';
 import { ScreenPickerDialog } from './ScreenPickerDialog.tsx';
-import { SoundboardButton } from './SoundboardButton.tsx';
 import { voiceLayout } from './voiceLayout.ts';
 
 /* ——— Main component ——— */
@@ -185,7 +184,7 @@ export function VoicePanel({ channelId, paneId }: VoicePanelProps) {
       )}
       {/* The lobby's controls, shrunk here so they need no size prop */}
       <div className="flex shrink-0 items-center gap-1.5 [&_button]:px-2.5 [&_button]:py-1.5 [&_svg]:size-4">
-        {isConnectedHere && <VoiceControls serverId={serverId} />}
+        {isConnectedHere && <VoiceControls />}
         {lobbyActions}
       </div>
     </>
@@ -250,7 +249,7 @@ export function VoicePanel({ channelId, paneId }: VoicePanelProps) {
           </div>
           {(isConnectedHere || lobbyActions) && (
             <div className="flex shrink-0 flex-wrap justify-center gap-2 px-4 pt-1 pb-4">
-              {isConnectedHere && <VoiceControls serverId={serverId} />}
+              {isConnectedHere && <VoiceControls />}
               {lobbyActions}
             </div>
           )}
@@ -707,13 +706,12 @@ function ParticipantRow({
   );
 }
 
-function VoiceControls({ serverId }: { serverId?: string }) {
+function VoiceControls() {
   const canScreenShare = useVoiceStore((s) => s.canScreenShare);
   return (
     <ControlGroup>
       <MuteButton />
       <DeafenButton />
-      <SoundboardButton serverId={serverId} className={CONTROL_BUTTON} />
       <ScreenShareButton canScreenShare={canScreenShare} />
       <DisconnectButton />
     </ControlGroup>

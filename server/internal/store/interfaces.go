@@ -315,7 +315,7 @@ type SoundboardStorer interface {
 	GetSound(ctx context.Context, soundID string) (*models.SoundboardSound, error)
 	ListSoundsByUser(ctx context.Context, userID string) ([]*models.SoundboardSound, error)
 	ListSoundsByServer(ctx context.Context, serverID string) ([]*models.SoundboardSound, error)
-	UpdateSound(ctx context.Context, soundID string, name string) (*models.SoundboardSound, error)
+	UpdateSound(ctx context.Context, soundID string, upd models.SoundboardSoundUpdate) (*models.SoundboardSound, error)
 	DeleteSound(ctx context.Context, soundID string) error
 }
 

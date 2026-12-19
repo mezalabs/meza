@@ -8,9 +8,17 @@ const SOUNDBOARD_COOLDOWN_MS = 2_000;
 /** Most sounds one user plays at once; a new one stops the oldest. */
 const MAX_OVERLAPPING_SOUNDS = 3;
 
+/** A sound playing now, for the tile's progress ring. */
+export interface SoundPlay {
+  id: string;
+  startedAt: number; // epoch ms
+  duration: number; // ms
+  /** Only this user hears it: a hover preview. */
+  preview: boolean;
+}
+
 interface SoundboardPlayback {
-  /** Sounds playing to the call right now, by ID. */
-  playing: string[];
+  playing: SoundPlay[];
   /** When the cooldown after the last play ends (epoch ms); 0 when none. */
   cooldownUntil: number;
 }
@@ -24,6 +32,13 @@ export interface PlayableSound {
   id: string;
   /** "/media/{attachmentId}", as the server sends it. */
   audioUrl: string;
+  /** The sound's own volume, 0 to 1; 0 on sounds from before it existed. */
+  volume?: number;
+}
+
+/** A sound's gain: its volume, or full for sounds saved without one. */
+export function soundGain(sound: PlayableSound): number {
+  return sound.volume === undefined || sound.volume <= 0 ? 1 : sound.volume;
 }
 
 let ctx: AudioContext | null = null;
@@ -34,14 +49,22 @@ function audioContext(): AudioContext {
 }
 
 /**
- * Play the user's own sound to them too, when they ask to hear it: at their
- * soundboard volume, on their chosen output, and not while deafened.
- * Exported for tests.
+ * Play the user's own sound to them too, when they ask to hear it, the way
+ * toSpeakers plays it. Exported for tests.
  */
 export function hearLocally(audio: AudioContext, source: AudioNode) {
+  if (useAudioSettingsStore.getState().hearOwnSoundboard) {
+    toSpeakers(audio, source);
+  }
+}
+
+/**
+ * Play `node` to this user: at their soundboard volume, on their chosen
+ * output, and not while deafened.
+ */
+function toSpeakers(audio: AudioContext, node: AudioNode) {
   const settings = useAudioSettingsStore.getState();
-  if (!settings.hearOwnSoundboard || useVoiceStore.getState().isDeafened)
-    return;
+  if (useVoiceStore.getState().isDeafened) return;
   const sink = (audio as { setSinkId?: (id: string) => Promise<void> })
     .setSinkId;
   // The context outlives the choice, so going back to the default ('') has to
@@ -49,7 +72,7 @@ export function hearLocally(audio: AudioContext, source: AudioNode) {
   if (sink) sink.call(audio, settings.outputDeviceId ?? '').catch(() => {});
   const gain = audio.createGain();
   gain.gain.value = settings.soundboardVolume;
-  source.connect(gain).connect(audio.destination);
+  node.connect(gain).connect(audio.destination);
 }
 
 /** Decoded sounds by audio URL; a failed load is dropped so it can retry. */
@@ -105,7 +128,9 @@ function soundboardTrack(room: Room): SoundboardTrack {
     room.localParticipant.unpublishTrack(track).catch(() => {});
     track.stop();
     if (current?.room === room) current = null;
-    useSoundboardPlayback.setState({ playing: [] });
+    useSoundboardPlayback.setState((s) => ({
+      playing: s.playing.filter((p) => p.preview),
+    }));
   };
   room.on(RoomEvent.Disconnected, release);
 
@@ -151,29 +176,112 @@ export async function playSoundboardSound(
     ]);
     if (current !== track) return false; // Disconnected meanwhile.
 
-    const source = audio.createBufferSource();
-    source.buffer = buffer;
-    source.connect(track.output);
-    hearLocally(audio, source);
+    const gain = new GainNode(audio, { gain: soundGain(sound) });
+    gain.connect(track.output);
+    hearLocally(audio, gain);
+    const source = new AudioBufferSourceNode(audio, { buffer });
+    source.connect(gain);
     for (const oldest of track.sources) {
       if (track.sources.size < MAX_OVERLAPPING_SOUNDS) break;
       oldest.stop(); // Its onended still clears its playing state.
       track.sources.delete(oldest);
     }
     track.sources.add(source);
-    useSoundboardPlayback.setState((s) => ({
-      playing: [...s.playing, sound.id],
-    }));
+    const end = trackPlay(sound.id, buffer, false);
     source.onended = () => {
       track.sources.delete(source);
-      useSoundboardPlayback.setState((s) => {
-        const i = s.playing.indexOf(sound.id);
-        return i === -1 ? s : { playing: s.playing.filter((_, j) => j !== i) };
-      });
+      gain.disconnect();
+      end();
     };
     source.start();
     return true;
   } catch {
     return false;
   }
+}
+
+/** Mark a sound as playing until the returned function is called. */
+function trackPlay(id: string, buffer: AudioBuffer, preview: boolean) {
+  const play: SoundPlay = {
+    id,
+    startedAt: Date.now(),
+    duration: buffer.duration * 1000,
+    preview,
+  };
+  useSoundboardPlayback.setState((s) => ({ playing: [...s.playing, play] }));
+  return () =>
+    useSoundboardPlayback.setState((s) => ({
+      playing: s.playing.filter((p) => p !== play),
+    }));
+}
+
+let preview: AudioBufferSourceNode | null = null;
+let previewTicket: object | null = null;
+
+/**
+ * Play a sound to this user only, as a hover preview, the way toSpeakers
+ * plays it. Starting another preview, or stopPreview, ends it.
+ */
+export async function previewSoundboardSound(sound: PlayableSound) {
+  stopPreview();
+  const audio = audioContext();
+  if (audio.state === 'suspended') await audio.resume().catch(() => {});
+  const ticket = {};
+  previewTicket = ticket;
+  let buffer: AudioBuffer;
+  try {
+    buffer = await loadSound(sound.audioUrl);
+  } catch {
+    return;
+  }
+  if (previewTicket !== ticket) return; // Another preview, or a stop, since.
+  const gain = new GainNode(audio, { gain: soundGain(sound) });
+  toSpeakers(audio, gain);
+  const source = new AudioBufferSourceNode(audio, { buffer });
+  source.connect(gain);
+  const end = trackPlay(sound.id, buffer, true);
+  source.onended = () => {
+    gain.disconnect();
+    end();
+    if (preview === source) preview = null;
+  };
+  preview = source;
+  source.start();
+}
+
+export function stopPreview() {
+  previewTicket = null;
+  preview?.stop();
+  preview = null;
+}
+
+/**
+ * Play part of a decoded sound to this user, as toSpeakers plays it: the
+ * editor's clip preview. Calls onEnd when it ends or is stopped; the returned
+ * function stops it.
+ */
+export function playClip(
+  buffer: AudioBuffer,
+  clip: { start: number; end: number },
+  volume: number,
+  onEnd: () => void,
+): () => void {
+  stopPreview();
+  const audio = audioContext();
+  audio.resume().catch(() => {});
+  const gain = new GainNode(audio, { gain: volume });
+  toSpeakers(audio, gain);
+  const source = new AudioBufferSourceNode(audio, { buffer });
+  source.connect(gain);
+  source.onended = () => {
+    gain.disconnect();
+    onEnd();
+  };
+  source.start(0, clip.start, clip.end - clip.start);
+  return () => source.stop();
+}
+
+/** Fetch and decode sounds ahead of a click, so the first play is instant. */
+export function preloadSounds(sounds: readonly PlayableSound[]) {
+  for (const sound of sounds) loadSound(sound.audioUrl).catch(() => {});
 }

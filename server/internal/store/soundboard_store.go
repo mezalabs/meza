@@ -32,34 +32,34 @@ func (s *SoundboardStore) CreateSound(ctx context.Context, sound *models.Soundbo
 
 	if sound.ServerID == "" {
 		// Personal sound: atomic count+insert with quota guard.
-		query = `INSERT INTO soundboard_sounds (id, user_id, server_id, name, attachment_id, created_at)
-			SELECT $1, $2, NULL, $3, a.id, $5
+		query = `INSERT INTO soundboard_sounds (id, user_id, server_id, name, attachment_id, emoji, volume, created_at)
+			SELECT $1, $2, NULL, $3, a.id, $7, $8, $5
 			FROM attachments a
 			WHERE a.id = $4
 			  AND a.status = 'completed'
 			  AND a.uploader_id = $2
 			  AND a.upload_purpose = 'soundboard'
 			  AND (SELECT COUNT(*) FROM soundboard_sounds WHERE user_id = $2 AND server_id IS NULL) < $6
-			RETURNING id, user_id, server_id, name, attachment_id, created_at`
-		args = []any{sound.ID, sound.UserID, sound.Name, sound.AttachmentID, sound.CreatedAt, maxPersonal}
+			RETURNING id, user_id, server_id, name, attachment_id, emoji, volume, created_at`
+		args = []any{sound.ID, sound.UserID, sound.Name, sound.AttachmentID, sound.CreatedAt, maxPersonal, sound.Emoji, sound.Volume}
 	} else {
 		// Server sound: atomic count+insert with quota guard.
-		query = `INSERT INTO soundboard_sounds (id, user_id, server_id, name, attachment_id, created_at)
-			SELECT $1, $2, $3, $4, a.id, $6
+		query = `INSERT INTO soundboard_sounds (id, user_id, server_id, name, attachment_id, emoji, volume, created_at)
+			SELECT $1, $2, $3, $4, a.id, $8, $9, $6
 			FROM attachments a
 			WHERE a.id = $5
 			  AND a.status = 'completed'
 			  AND a.uploader_id = $2
 			  AND a.upload_purpose = 'soundboard'
 			  AND (SELECT COUNT(*) FROM soundboard_sounds WHERE server_id = $3) < $7
-			RETURNING id, user_id, server_id, name, attachment_id, created_at`
-		args = []any{sound.ID, sound.UserID, sound.ServerID, sound.Name, sound.AttachmentID, sound.CreatedAt, maxServer}
+			RETURNING id, user_id, server_id, name, attachment_id, emoji, volume, created_at`
+		args = []any{sound.ID, sound.UserID, sound.ServerID, sound.Name, sound.AttachmentID, sound.CreatedAt, maxServer, sound.Emoji, sound.Volume}
 	}
 
 	var result models.SoundboardSound
 	var serverID *string
 	err := s.pool.QueryRow(ctx, query, args...).Scan(
-		&result.ID, &result.UserID, &serverID, &result.Name, &result.AttachmentID, &result.CreatedAt,
+		&result.ID, &result.UserID, &serverID, &result.Name, &result.AttachmentID, &result.Emoji, &result.Volume, &result.CreatedAt,
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -80,9 +80,9 @@ func (s *SoundboardStore) GetSound(ctx context.Context, soundID string) (*models
 	var snd models.SoundboardSound
 	var serverID *string
 	err := s.pool.QueryRow(ctx,
-		`SELECT id, user_id, server_id, name, attachment_id, created_at
+		`SELECT id, user_id, server_id, name, attachment_id, emoji, volume, created_at
 		 FROM soundboard_sounds WHERE id = $1`, soundID,
-	).Scan(&snd.ID, &snd.UserID, &serverID, &snd.Name, &snd.AttachmentID, &snd.CreatedAt)
+	).Scan(&snd.ID, &snd.UserID, &serverID, &snd.Name, &snd.AttachmentID, &snd.Emoji, &snd.Volume, &snd.CreatedAt)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, fmt.Errorf("sound not found")
@@ -100,7 +100,7 @@ func (s *SoundboardStore) ListSoundsByUser(ctx context.Context, userID string) (
 	defer cancel()
 
 	rows, err := s.pool.Query(ctx,
-		`SELECT id, user_id, server_id, name, attachment_id, created_at
+		`SELECT id, user_id, server_id, name, attachment_id, emoji, volume, created_at
 		 FROM soundboard_sounds WHERE user_id = $1 AND server_id IS NULL
 		 ORDER BY name`, userID,
 	)
@@ -117,7 +117,7 @@ func (s *SoundboardStore) ListSoundsByServer(ctx context.Context, serverID strin
 	defer cancel()
 
 	rows, err := s.pool.Query(ctx,
-		`SELECT id, user_id, server_id, name, attachment_id, created_at
+		`SELECT id, user_id, server_id, name, attachment_id, emoji, volume, created_at
 		 FROM soundboard_sounds WHERE server_id = $1
 		 ORDER BY name`, serverID,
 	)
@@ -129,17 +129,20 @@ func (s *SoundboardStore) ListSoundsByServer(ctx context.Context, serverID strin
 	return scanSounds(rows)
 }
 
-func (s *SoundboardStore) UpdateSound(ctx context.Context, soundID string, name string) (*models.SoundboardSound, error) {
+// UpdateSound changes the fields upd sets and leaves the rest.
+func (s *SoundboardStore) UpdateSound(ctx context.Context, soundID string, upd models.SoundboardSoundUpdate) (*models.SoundboardSound, error) {
 	ctx, cancel := context.WithTimeout(ctx, defaultQueryTimeout)
 	defer cancel()
 
 	var snd models.SoundboardSound
 	var serverID *string
 	err := s.pool.QueryRow(ctx,
-		`UPDATE soundboard_sounds SET name = $1 WHERE id = $2
-		 RETURNING id, user_id, server_id, name, attachment_id, created_at`,
-		name, soundID,
-	).Scan(&snd.ID, &snd.UserID, &serverID, &snd.Name, &snd.AttachmentID, &snd.CreatedAt)
+		`UPDATE soundboard_sounds
+		 SET name = COALESCE($1, name), emoji = COALESCE($2, emoji), volume = COALESCE($3, volume)
+		 WHERE id = $4
+		 RETURNING id, user_id, server_id, name, attachment_id, emoji, volume, created_at`,
+		upd.Name, upd.Emoji, upd.Volume, soundID,
+	).Scan(&snd.ID, &snd.UserID, &serverID, &snd.Name, &snd.AttachmentID, &snd.Emoji, &snd.Volume, &snd.CreatedAt)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, fmt.Errorf("sound not found")
@@ -171,7 +174,7 @@ func scanSounds(rows pgx.Rows) ([]*models.SoundboardSound, error) {
 	for rows.Next() {
 		var snd models.SoundboardSound
 		var serverID *string
-		if err := rows.Scan(&snd.ID, &snd.UserID, &serverID, &snd.Name, &snd.AttachmentID, &snd.CreatedAt); err != nil {
+		if err := rows.Scan(&snd.ID, &snd.UserID, &serverID, &snd.Name, &snd.AttachmentID, &snd.Emoji, &snd.Volume, &snd.CreatedAt); err != nil {
 			return nil, fmt.Errorf("scan sound: %w", err)
 		}
 		if serverID != nil {

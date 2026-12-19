@@ -20,6 +20,7 @@ export interface AudioSettingsState {
   locallyMuted: Record<string, true>;
   soundboardVolume: number; // 0.0–2.0, default 1.0 (incoming soundboard volume)
   hearOwnSoundboard: boolean; // play your own soundboard sounds locally
+  soundboardMuted: boolean; // don't play anyone's soundboard sounds here
 
   // GIGA noise gate threshold (0–100). Frames with VAD probability below
   // this percentage are silenced. 0 = no gating (RNNoise output only).
@@ -41,6 +42,7 @@ export interface AudioSettingsActions {
   setLocallyMuted: (userId: string, muted: boolean) => void;
   setSoundboardVolume: (volume: number) => void;
   setHearOwnSoundboard: (enabled: boolean) => void;
+  setSoundboardMuted: (muted: boolean) => void;
   setGigaThreshold: (threshold: number) => void;
   setNoiseCancellationMode: (mode: NoiseCancellationMode) => void;
   setEchoCancellation: (enabled: boolean) => void;
@@ -71,6 +73,7 @@ const initialState: AudioSettingsState = {
   locallyMuted: {},
   soundboardVolume: 1.0,
   hearOwnSoundboard: true,
+  soundboardMuted: false,
   gigaThreshold: 50,
   noiseCancellationMode: defaultNoiseCancellationMode(),
   echoCancellation: true,
@@ -137,6 +140,8 @@ function loadFromStorage(): Partial<AudioSettingsState> {
       );
     if (typeof parsed.hearOwnSoundboard === 'boolean')
       result.hearOwnSoundboard = parsed.hearOwnSoundboard;
+    if (typeof parsed.soundboardMuted === 'boolean')
+      result.soundboardMuted = parsed.soundboardMuted;
     if (
       typeof parsed.gigaThreshold === 'number' &&
       Number.isFinite(parsed.gigaThreshold)
@@ -263,6 +268,13 @@ export const useAudioSettingsStore = create<
     setHearOwnSoundboard: (enabled) => {
       set((s) => {
         s.hearOwnSoundboard = enabled;
+      });
+      debouncedSave(get);
+    },
+
+    setSoundboardMuted: (muted) => {
+      set((s) => {
+        s.soundboardMuted = muted;
       });
       debouncedSave(get);
     },

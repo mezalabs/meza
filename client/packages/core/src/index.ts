@@ -27,6 +27,7 @@ export type {
   Role,
   Server,
   ServerSystemMessageConfig,
+  SoundboardSound,
   User,
   Webhook,
   WebhookDelivery,

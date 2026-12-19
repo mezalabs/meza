@@ -2,6 +2,7 @@ import { CornersOutIcon } from '@phosphor-icons/react';
 import { useVoiceConnection } from '../../hooks/useVoiceConnection.ts';
 import { useNavigationStore } from '../../stores/navigation.ts';
 import { BAR_ICON_SIZE } from '../shared/barButton.ts';
+import { SoundboardButton } from './SoundboardButton.tsx';
 import {
   DisconnectButton,
   VOICE_BAR_BUTTON,
@@ -20,6 +21,7 @@ export function MobileVoiceBar() {
 
   return (
     <VoiceBar onOpen={openMobileVoice}>
+      <SoundboardButton className={VOICE_BAR_BUTTON} iconSize={BAR_ICON_SIZE} />
       <button
         type="button"
         onClick={openMobileVoice}
