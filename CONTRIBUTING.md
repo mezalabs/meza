@@ -82,8 +82,9 @@ already checked under one:
   package or the dependencies change.
 
 A change to the hook itself, or `MEZA_PREPUSH_ALL=1 git push`, runs every
-check in full; a cached pass still counts, since it is a pass of the same
-inputs. `MEZA_PREPUSH_NO_CACHE=1 git push` ignores the cache. CI always runs
+check in full; a cached pass of a full run still counts, since it is a
+pass of the same inputs, but a pass of an affected-only run doesn't.
+`MEZA_PREPUSH_NO_CACHE=1 git push` ignores the cache. CI always runs
 everything. Don't bypass the hook with `--no-verify`.
 
 The hook doesn't run `govulncheck`: in CI it is advisory (a warning and a PR
