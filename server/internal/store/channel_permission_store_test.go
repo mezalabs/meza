@@ -355,3 +355,24 @@ func TestKeyLeakNeedsRotation(t *testing.T) {
 		t.Error("current version leaked: NeedsRotation = false, want true")
 	}
 }
+
+// A private channel's members resolve their permissions past its @everyone
+// ViewChannel deny, so an ordinary member can join its voice; a timeout, or
+// a user override denying ViewChannel, still takes Connect away.
+func TestEffectivePermissions_PrivateChannelMembers(t *testing.T) {
+	f := newPrivateFixture(t)
+	hank := f.member(t, "hank")
+	f.channelMember(t, hank)
+	f.exec(t, `INSERT INTO permission_overrides (id, channel_id, user_id, allow, deny) VALUES ($1, $2, $3, 0, $4)`,
+		models.NewID(), f.private, hank, permissions.ViewChannel)
+	s := NewChannelPermissionStore(f.pool)
+
+	want := map[string]bool{"owner": true, "frank": true, "bob": true, "erin": true,
+		"grace": false, "charlie": false, "dave": false, "hank": false}
+	for n, w := range want {
+		got, err := s.EffectivePermissions(context.Background(), f.ids[n], f.private)
+		if err != nil || permissions.Has(got, permissions.Connect) != w {
+			t.Errorf("EffectivePermissions(%s) has Connect = %v, %v; want %v", n, permissions.Has(got, permissions.Connect), err, w)
+		}
+	}
+}
