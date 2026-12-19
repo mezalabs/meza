@@ -1,4 +1,4 @@
-// Updater helpers kept free of `electron` imports so Vitest (node) can load them.
+// Updater and log file helpers kept free of `electron` imports so Vitest (node) can load them.
 
 import { appendFileSync, mkdirSync, renameSync, statSync } from 'node:fs';
 import { dirname } from 'node:path';
@@ -40,20 +40,19 @@ function format(value: unknown): string {
 }
 
 /**
- * Logger for electron-updater that appends to `file` (and mirrors to the
- * console). When the file passes `maxBytes` it moves to `<file>.old`, so at
+ * Logger that appends to `file` (and mirrors to the console, marked `tag`). When the file passes `maxBytes` it moves to `<file>.old`, so at
  * most two files of that size exist. Logging never throws.
  */
 export function createFileLogger(
   file: string,
-  maxBytes = 1024 * 1024,
+  { tag = 'updater', maxBytes = 1024 * 1024 } = {},
 ): UpdaterLogger {
   let ready = false;
 
   function write(level: string, message: unknown): void {
     const line = `${new Date().toISOString()} [${level}] ${format(message)}\n`;
-    if (level === 'error') console.error(`[updater] ${line.trimEnd()}`);
-    else console.log(`[updater] ${line.trimEnd()}`);
+    if (level === 'error') console.error(`[${tag}] ${line.trimEnd()}`);
+    else console.log(`[${tag}] ${line.trimEnd()}`);
     try {
       if (!ready) {
         mkdirSync(dirname(file), { recursive: true });

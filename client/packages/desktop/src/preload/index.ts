@@ -105,8 +105,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
 
   // --- Screen sharing (all platforms) ---
   screenShare: {
-    getSources: () =>
-      ipcRenderer.invoke('screen-share:getSources') as Promise<Array<{
+    getSources: (options?: {
+      types?: Array<'screen' | 'window'>;
+      thumbnails?: boolean;
+    }) =>
+      ipcRenderer.invoke('screen-share:getSources', options) as Promise<Array<{
         id: string;
         name: string;
         thumbnail: string;
@@ -116,6 +119,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
         success: boolean;
       }>,
     openSettings: () => ipcRenderer.send('screen-share:openSettings'),
+  },
+
+  // --- How long dialogs take to open (ui-timing.log) ---
+  uiTiming: {
+    ping: () => ipcRenderer.invoke('ui-timing:ping') as Promise<void>,
+    log: (line: string) => ipcRenderer.send('ui-timing:log', line),
   },
 
   // --- Voice keybinds while another app has focus (Windows) ---

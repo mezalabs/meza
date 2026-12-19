@@ -6,6 +6,7 @@ import {
   prepareImageForCropper,
   validateImageFile,
 } from '../utils/image-utils.ts';
+import { openFileDialog } from '../utils/uiTiming.ts';
 
 type PipelineState = 'idle' | 'preparing' | 'cropping' | 'uploading';
 
@@ -180,8 +181,8 @@ export function useImageCropUpload({
     resetPipeline();
   }, [resetPipeline]);
 
-  const openFileDialog = useCallback(() => {
-    fileInputRef.current?.click();
+  const openDialog = useCallback(() => {
+    openFileDialog(fileInputRef.current);
   }, []);
 
   const cropperProps: UseImageCropUploadReturn['cropperProps'] =
@@ -197,7 +198,7 @@ export function useImageCropUpload({
       : null;
 
   return {
-    openFileDialog,
+    openFileDialog: openDialog,
     cropperProps,
     uploadProgress,
     state,
