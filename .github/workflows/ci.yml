@@ -42,6 +42,9 @@ jobs:
   server-test:
     name: Server Build & Tests
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: write   # delete superseded Go caches, main only
     timeout-minutes: 15
     defaults:
       run:
@@ -100,6 +103,21 @@ jobs:
             ~/go/pkg/mod
             ~/.cache/go-build
           key: ${{ steps.go-cache.outputs.cache-primary-key }}
+
+      # Only the newest entry is ever restored, and each is about 1 GB against
+      # the repository's 10 GB, so drop the ones it supersedes rather than let
+      # them push out the pnpm and Gradle caches.
+      - name: Delete superseded Go caches
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.go-cache.outputs.cache-hit != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          KEEP: ${{ steps.go-cache.outputs.cache-primary-key }}
+        run: |
+          gh cache list --key go-server- --ref refs/heads/main --limit 100 --json key --jq '.[].key' |
+            while read -r key; do
+              [ "$key" = "$KEEP" ] || gh cache delete "$key" || true
+            done
 
   server-vuln:
     name: Server Dependency Scan
