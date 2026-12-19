@@ -1,9 +1,13 @@
+import { useVoiceStore } from '@meza/core';
 import type { Room } from 'livekit-client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import {
+  pressHoldDeafen,
   pressHoldMute,
+  releaseHoldDeafen,
   releaseHoldMute,
   setVoiceRoom,
+  toggleDeafen,
   toggleMute,
 } from './voiceControls.ts';
 
@@ -16,8 +20,12 @@ function joinRoom(micOn: boolean) {
       await new Promise((r) => setTimeout(r, 5));
       lp.isMicrophoneEnabled = enabled;
     },
+    publishData: async () => {},
   };
-  setVoiceRoom({ localParticipant: lp } as unknown as Room);
+  setVoiceRoom({
+    localParticipant: lp,
+    remoteParticipants: new Map(),
+  } as unknown as Room);
   return lp;
 }
 // Fake timers: settle runs every pending mic change to completion, however
@@ -72,4 +80,25 @@ it('toggles twice in a row back to where it was', async () => {
   expect(toggleMute()).toBe(true);
   await settle();
   expect(lp.isMicrophoneEnabled).toBe(true);
+});
+
+it('undoes a held deafen, but not one changed or ended meanwhile', () => {
+  const isDeafened = () => useVoiceStore.getState().isDeafened;
+  joinRoom(true);
+  pressHoldDeafen();
+  expect(isDeafened()).toBe(true);
+  // A drop in the connection must not leave the user deafened.
+  useVoiceStore.getState().setReconnecting();
+  releaseHoldDeafen();
+  expect(isDeafened()).toBe(false);
+
+  pressHoldDeafen();
+  toggleDeafen();
+  releaseHoldDeafen();
+  expect(isDeafened()).toBe(false);
+
+  pressHoldDeafen();
+  useVoiceStore.getState().disconnect();
+  releaseHoldDeafen();
+  expect(isDeafened()).toBe(false);
 });

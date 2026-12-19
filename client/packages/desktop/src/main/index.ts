@@ -25,6 +25,7 @@ import { restoreMonitorVolume } from './linuxMonitorVolume.js';
 import { getSavedWindowState, store, trackWindowState } from './store.js';
 import { createTray, destroyTray } from './tray.js';
 import { initAutoUpdater } from './updater.js';
+import { registerVoiceHotkeys } from './voiceHotkeysIpc.js';
 
 // Single-instance lock, first thing in this module. ES imports are evaluated
 // before it, so anything an import does at load time still runs in a second
@@ -458,6 +459,7 @@ app.whenReady().then(() => {
 
   mainWindow = createWindow();
   registerIpcHandlers(mainWindow);
+  registerVoiceHotkeys(mainWindow);
   createTray(mainWindow);
   setupDeepLinks(mainWindow);
 

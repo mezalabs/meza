@@ -74,6 +74,24 @@ Voice is implemented using `@livekit/components-react`:
 
 The voice store (`packages/core/src/store/voice.ts`) tracks connection state, active channel, and LiveKit credentials.
 
+### Voice keybinds without focus
+
+Toggle mute, Toggle deafen, Push-to-mute and Push-to-deafen (the keybinds marked `global` in `packages/core/src/keybinds/keybinds.ts`) also work while another app or a game has focus. This is **Windows desktop only, and only during a call**. On macOS, Linux and the web they work while Meza has focus, like every other keybind.
+
+- **Renderer** (`utils/globalVoiceBinds.ts` in `@meza/ui`): sends the effective keys to the main process while the call is connected or reconnecting, again when they change, and an empty list when the call ends. DOM events act while the window has focus and the global keys while it hasn't, so nothing fires twice; `utils/bindPresses.ts` sees to that and carries a hold across a focus change.
+- **Main process** (`voiceHotkeys.ts`, wired in `voiceHotkeysIpc.ts`): on Windows only, accepts just those four binds, matches the keys, and sends the renderer the bind's id with `press` or `release`. Held binds are released when the binds change, the page goes away, the screen locks or the computer sleeps. A bind of a single key also works with Shift, Ctrl or Alt held, since games use those for sprint and crouch.
+- **Helper** (`packages/desktop/native/voice-keys.c`, run by `voiceKeysHelper.ts`): `meza-voice-keys.exe` reads the keyboard with Raw Input (`RIDEV_INPUTSINK`). It is a separate process because a process has one raw input registration per device class, which Chromium may need. It runs only during a call and exits when its stdin closes, so also when Meza crashes. If it can't start or dies, held binds are released, the main process logs it, and the binds work only with focus until the next call.
+
+**Privacy.** Raw Input delivers every key to the helper. It drops all but the bound keys and the modifiers at once, without storing, logging or passing them on. It installs no keyboard hook, injects nothing into other apps, and doesn't take keys away from them.
+
+**Limits**
+
+- While an app running as administrator has focus, Windows hides the keyboard from Meza (unless Meza runs as administrator too): the binds do nothing, and a held one is released. The same goes for the lock screen and UAC prompts. The helper rechecks held keys every 50 ms and lets go after two misses, because their key-up never arrives.
+- Binds recorded with AltGr (such as `@` on a German layout) and media keys that a keyboard reports as a consumer control, not as a key, work only with focus.
+- Symbols are found in the keyboard layout in use when the call starts or the bind changes. Letters, number pad digits and named keys don't depend on it, and a number pad digit works whatever NumLock is set to.
+
+The helper is built by `pnpm build:voice-keys` (MSVC on Windows; MinGW-w64 elsewhere, to check that it compiles) and packaged next to the asar. See [CLIENT.md](CLIENT.md) for the release build.
+
 ---
 
 ## Video / Screen Share

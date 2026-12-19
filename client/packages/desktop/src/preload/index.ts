@@ -33,6 +33,12 @@ type UpdateStatus =
 const serverUrl: string = ipcRenderer.sendSync('settings:getServerUrlSync');
 contextBridge.exposeInMainWorld('__MEZA_BASE_URL__', serverUrl);
 
+// @see canonical definition: client/packages/core/src/types/electron.d.ts
+interface VoiceHotkeyEvent {
+  id: string;
+  phase: 'press' | 'release';
+}
+
 contextBridge.exposeInMainWorld('electronAPI', {
   // --- Window controls ---
   window: {
@@ -111,6 +117,23 @@ contextBridge.exposeInMainWorld('electronAPI', {
       }>,
     openSettings: () => ipcRenderer.send('screen-share:openSettings'),
   },
+
+  // --- Voice keybinds while another app has focus (Windows) ---
+  voiceHotkeys:
+    process.platform === 'win32'
+      ? {
+          set: (binds: Array<{ id: string; keys: string }>) =>
+            ipcRenderer.send('voice-hotkeys:set', binds),
+          onEvent: (callback: (event: VoiceHotkeyEvent) => void) => {
+            const handler = (_event: unknown, event: VoiceHotkeyEvent) =>
+              callback(event);
+            ipcRenderer.on('voice-hotkeys:event', handler);
+            return () => {
+              ipcRenderer.removeListener('voice-hotkeys:event', handler);
+            };
+          },
+        }
+      : undefined,
 
   // --- App info ---
   app: {

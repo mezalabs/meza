@@ -28,6 +28,11 @@ export interface ScreenSource {
   thumbnail: string;
 }
 
+export interface VoiceHotkeyEvent {
+  id: string;
+  phase: 'press' | 'release';
+}
+
 export interface ElectronAPI {
   window: {
     minimize: () => void;
@@ -63,6 +68,13 @@ export interface ElectronAPI {
     getSources: () => Promise<ScreenSource[] | null>;
     select: (sourceId: string) => Promise<{ success: boolean }>;
     openSettings: () => void;
+  };
+  /** Absent where the desktop app can't read keys without focus. */
+  voiceHotkeys?: {
+    /** Replaces the global binds. An empty list stops reading keys. */
+    set: (binds: Array<{ id: string; keys: string }>) => void;
+    /** Which bind was pressed or released, also while Meza has focus. */
+    onEvent: (callback: (event: VoiceHotkeyEvent) => void) => () => void;
   };
   settings: {
     getServerUrl: () => Promise<string>;

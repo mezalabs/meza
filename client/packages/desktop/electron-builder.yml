@@ -11,6 +11,8 @@ directories:
 files:
   - out/**/*
 
+afterPack: scripts/check-voice-keys.mjs
+
 extraResources:
   - from: build/icon.png
     to: icon.png
@@ -48,6 +50,11 @@ dmg:
 
 # Windows
 win:
+  # Reads the voice binds' keys while another app has focus. Outside the asar,
+  # since Windows can't run an exe from inside one. Signed with the app.
+  extraResources:
+    - from: native/out/meza-voice-keys.exe
+      to: meza-voice-keys.exe
   target:
     - target: nsis
       arch:

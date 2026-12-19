@@ -1,0 +1,27 @@
+#include <windows.h>
+
+// What Task Manager and antivirus prompts show.
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION 1,0,0,0
+PRODUCTVERSION 1,0,0,0
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904B0"
+    BEGIN
+      VALUE "CompanyName", "Meza Chat"
+      VALUE "FileDescription", "Meza voice hotkeys"
+      VALUE "FileVersion", "1.0.0.0"
+      VALUE "InternalName", "meza-voice-keys"
+      VALUE "OriginalFilename", "meza-voice-keys.exe"
+      VALUE "ProductName", "Meza"
+      VALUE "ProductVersion", "1.0.0.0"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x409, 1200
+  END
+END
