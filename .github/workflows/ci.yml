@@ -348,11 +348,12 @@ jobs:
       #   change picked 24 of 139 files but saved 1s of 9s: startup dominates.)
       # - TypeScript across root, e2e, desktop main/preload, landing, seed.
       # - Biome, warnings fail.
-      # - The web build, the same command Dockerfile.client runs.
       # - The desktop main and preload bundles. Packaging (electron-builder)
       #   is left to desktop-release.yml. The build script also runs
       #   scripts/verify-bundle.mjs, which fails if electron-vite runs on an
       #   unsupported Vite or the electron npm package ends up in a bundle.
+      # The web build has its own job: it and Vitest each want every core,
+      # and together on one runner each took twice as long.
       - name: Test, type check, lint and build
         if: steps.scope.outputs.run == 'true'
         run: |
@@ -360,17 +361,61 @@ jobs:
           pnpm test                                      > "$log/test"    2>&1 & pids[0]=$!
           pnpm check:all                                 > "$log/check"   2>&1 & pids[1]=$!
           pnpm lint                                      > "$log/lint"    2>&1 & pids[2]=$!
-          pnpm --filter @meza/web... build               > "$log/web"     2>&1 & pids[3]=$!
-          (cd packages/desktop && pnpm run build)        > "$log/desktop" 2>&1 & pids[4]=$!
-          names=("pnpm test" "pnpm check:all" "pnpm lint" "web build" "desktop build")
-          files=(test check lint web desktop)
+          (cd packages/desktop && pnpm run build)        > "$log/desktop" 2>&1 & pids[3]=$!
+          names=("pnpm test" "pnpm check:all" "pnpm lint" "desktop build")
+          files=(test check lint desktop)
           failed=0
-          for k in 0 1 2 3 4; do
+          for k in 0 1 2 3; do
             if wait "${pids[$k]}"; then result=pass; else result=FAIL; failed=1; fi
             echo "::group::${names[$k]}: $result"; cat "$log/${files[$k]}"; echo "::endgroup::"
             [ "$result" = pass ] || echo "::error::${names[$k]} failed"
           done
           exit "$failed"
+
+      - name: Record the pass
+        if: steps.scope.outputs.run == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ steps.scope.outputs.marker }}
+          key: ${{ steps.scope.outputs.key }}
+
+  web-build:
+    name: Web Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: client
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - id: scope
+        uses: ./.github/actions/ci-scope
+        with:
+          area: web
+          paths: client proto
+
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.4.0
+        if: steps.scope.outputs.run == 'true'
+        with:
+          package_json_file: client/package.json
+
+      - uses: actions/setup-node@v4
+        if: steps.scope.outputs.run == 'true'
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: client/pnpm-lock.yaml
+
+      - name: Install dependencies
+        if: steps.scope.outputs.run == 'true'
+        run: pnpm install --frozen-lockfile
+
+      # The same command Dockerfile.client runs.
+      - name: Build
+        if: steps.scope.outputs.run == 'true'
+        run: pnpm --filter @meza/web... build
 
       - name: Record the pass
         if: steps.scope.outputs.run == 'true'
