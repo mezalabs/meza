@@ -43,7 +43,8 @@ jobs:
   bump:
     name: Bump Versions & Create PR
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # Covers the setup steps plus the merge wait below (240 polls, ~10 min).
+    timeout-minutes: 15
     steps:
       - name: Validate inputs
         env:
@@ -280,13 +281,15 @@ jobs:
             echo "::warning::Could not enqueue #$PR; add it to the merge queue by hand and release-tag runs on merge."
             exit 0
           fi
+          # Keep polling through transient API errors; stop only on a final state.
           for _ in $(seq 240); do
-            state=$(gh pr view "$PR" --json state -q .state)
-            [ "$state" = OPEN ] || break
+            state=$(gh pr view "$PR" --json state -q .state) || state=
+            case "$state" in MERGED | CLOSED) break ;; esac
             sleep 2
           done
           if [ "$state" != MERGED ]; then
-            echo "::error::#$PR is $state, not merged; check the merge queue."
+            echo "::error::#$PR is ${state:-unknown}, not merged; check the merge queue, then run release-tag with pr=$PR."
             exit 1
           fi
-          gh workflow run release-tag.yml --ref main -f pr="$PR"
+          gh workflow run release-tag.yml --ref main -f pr="$PR" ||
+            { sleep 5; gh workflow run release-tag.yml --ref main -f pr="$PR"; }
