@@ -226,17 +226,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # Build the tree plan hashed: apply the prebuild's version edits, then
-      # check the key, so the artifacts are exactly what the key names.
       - name: Apply the planned version
         shell: bash
         env:
           BUMP: ${{ needs.plan.outputs.bump }}
           KEY: ${{ needs.plan.outputs.key }}
-        run: |
-          if [ -n "$BUMP" ]; then node scripts/release/bump-versions.mjs --desktop "$BUMP"; fi
-          key=$(scripts/release/content-key.sh desktop)
-          [ "$key" = "$KEY" ] || { echo "::error::Content key $key, plan computed $KEY"; exit 1; }
+        run: scripts/release/apply-plan.sh desktop "$BUMP" "$KEY"
 
       # The app icon is an Icon Composer asset (build/meza.icon), which
       # electron-builder compiles with the selected Xcode's actool.

@@ -202,13 +202,14 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           BRANCH: ${{ steps.meta.outputs.branch }}
           DESKTOP: ${{ steps.versions.outputs.desktop }}
+          MOBILE: ${{ steps.versions.outputs.mobile }}
         run: |
           # Best effort: the branch is already pushed, and without a prebuild
           # the tag run builds the release itself.
-          if [ -n "$DESKTOP" ]; then
-            gh workflow run desktop-release.yml --ref "$BRANCH" ||
-              echo "::warning::Could not dispatch the prebuild; the tag run will build"
-          fi
+          for product in ${DESKTOP:+desktop} ${MOBILE:+mobile}; do
+            gh workflow run "$product-release.yml" --ref "$BRANCH" ||
+              echo "::warning::Could not dispatch the $product prebuild; the tag run will build"
+          done
 
       - name: Build PR body
         env:
