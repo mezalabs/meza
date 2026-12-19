@@ -1,14 +1,51 @@
 name: Mobile Release
 
+# Releases promote a build made ahead of time instead of building.
+#
+# - Every push to main that can change the mobile build prebuilds the next
+#   patch version: it makes Release Bump's version edits, hashes the result
+#   into a content key (scripts/release/content-key.sh) and builds and
+#   signs it, unless a trusted run already built that key.
+# - Release Bump dispatches a prebuild of its release branch too, which
+#   covers minor and major bumps.
+# - On a mobile-v* tag, plan hashes the tagged tree. If a trusted run built
+#   that key (scripts/release/find-prebuild.sh), it waits for that run if
+#   needed and creates the draft release from its artifacts. Otherwise the
+#   tag run builds as before.
+# - A branch dispatch is a dry run: it prebuilds that branch, or with
+#   promote_dry_run, checks what a tag at this tree would promote, without
+#   creating a release or uploading to a store.
+# - TestFlight and Play uploads run beside the release job, never before it.
 on:
   push:
     tags: ['mobile-v*']
+    # Path filters don't apply to tag pushes.
+    branches: [main]
+    paths:
+      - 'client/**'
+      - '!client/packages/desktop/**'
+      - '.github/workflows/mobile-release.yml'
+      - 'scripts/release/**'
   workflow_dispatch:
     inputs:
       tag:
         description: 'Tag to build (e.g. mobile-v0.1.0). Defaults to latest mobile-v* tag.'
         required: false
+      next_patch:
+        description: 'Prebuild the next patch version, as a push to main does'
+        type: boolean
+        default: false
+      force_build:
+        description: 'Build even if a prebuild of this tree exists (e.g. to replace a bad one)'
+        type: boolean
+        default: false
+      promote_dry_run:
+        description: 'Look up and download the prebuild for this tree as a tag would, without releasing'
+        type: boolean
+        default: false
 
+# A running prebuild on main is never cancelled: it may be the one a release
+# is about to promote. A newer push replaces one still waiting.
 concurrency:
   group: mobile-release-${{ github.ref }}
   cancel-in-progress: false
@@ -17,8 +54,129 @@ permissions:
   contents: read
 
 jobs:
+  plan:
+    name: Plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: write
+      actions: read
+    outputs:
+      key: ${{ steps.key.outputs.key }}
+      version: ${{ steps.key.outputs.version }}
+      bump: ${{ steps.key.outputs.bump }}
+      build: ${{ steps.lookup.outputs.build }}
+      build_number: ${{ steps.key.outputs.build_number }}
+      run: ${{ steps.lookup.outputs.run }}
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      IS_TAG: ${{ startsWith(github.ref, 'refs/tags/mobile-v') }}
+      PROMOTE: ${{ startsWith(github.ref, 'refs/tags/mobile-v') || inputs.promote_dry_run == true }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Compute the content key
+        id: key
+        env:
+          NEXT_PATCH: ${{ !startsWith(github.ref, 'refs/tags/') && (github.ref == 'refs/heads/main' || inputs.next_patch == true) }}
+        run: |
+          if [ "$IS_TAG" = true ]; then
+            version=$(node -p "require('./client/packages/mobile/package.json').version")
+            if [ "${GITHUB_REF_NAME#mobile-v}" != "$version" ]; then
+              echo "::error::Tag $GITHUB_REF_NAME does not match package.json version $version"
+              exit 1
+            fi
+          fi
+          if [ "$NEXT_PATCH" = true ]; then
+            bump=$(node scripts/release/bump-versions.mjs --next-patch mobile)
+            node scripts/release/bump-versions.mjs --mobile "$bump"
+          fi
+          key=$(scripts/release/content-key.sh mobile)
+          version=$(node -p "require('./client/packages/mobile/package.json').version")
+          # Android versionCode and iOS build number: the commit count of the
+          # built tree on main (the release commit a bump makes is one more
+          # than its parent). It grows with every release whether a prebuild
+          # or the tag run builds it, and starts far above the old run_number
+          # scheme (last used: 38).
+          count=$(gh api -i "repos/$GITHUB_REPOSITORY/commits?sha=$GITHUB_SHA&per_page=1" |
+            sed -n 's/.*[?&]page=\([0-9]*\)>; rel="last".*/\1/p')
+          build_number=$count
+          if [ -n "${bump:-}" ]; then build_number=$((count + 1)); fi
+          [ "$build_number" -gt 38 ] || { echo "::error::Build number $build_number is not above 38"; exit 1; }
+          echo "Mobile $version ($build_number), content key $key"
+          { echo "key=$key"; echo "version=$version"; echo "bump=${bump:-}"; echo "build_number=$build_number"; } >> "$GITHUB_OUTPUT"
+
+      # A release waits for a run that is still building its key: that run
+      # started earlier, so it finishes sooner than a fresh build would.
+      - name: Look for a prebuild
+        id: lookup
+        env:
+          KEY: ${{ steps.key.outputs.key }}
+          FORCE: ${{ inputs.force_build == true }}
+        run: |
+          if [ "$FORCE" = true ]; then echo "build=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          deadline=$((SECONDS + 30 * 60))
+          while :; do
+            read -r state run < <(scripts/release/find-prebuild.sh mobile "$KEY") || { state=miss run=; }
+            echo "$state ${run:-}"
+            [ "$state" = pending ] && [ "$PROMOTE" = true ] && [ $SECONDS -lt $deadline ] || break
+            sleep 15
+          done
+          if [ "$state" = hit ]; then
+            echo "run=$run" >> "$GITHUB_OUTPUT"
+            echo "Promoting run $run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run" >> "$GITHUB_STEP_SUMMARY"
+            echo "build=false" >> "$GITHUB_OUTPUT"
+          elif [ "$state" = pending ] && [ "$PROMOTE" != true ]; then
+            echo "Run $run is already building this key" >> "$GITHUB_STEP_SUMMARY"
+            echo "build=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      # Marks this run as the builder of its key, so a release that needs the
+      # key finds this run while it is still building.
+      - name: Claim the key
+        if: steps.lookup.outputs.build == 'true'
+        env:
+          KEY: ${{ steps.key.outputs.key }}
+        run: echo "$KEY $GITHUB_SHA" > prebuild-key.txt
+
+      - if: steps.lookup.outputs.build == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: prebuild-mobile-${{ steps.key.outputs.key }}
+          path: prebuild-key.txt
+          retention-days: 30
+
+      - name: Download the prebuild
+        if: steps.lookup.outputs.run && env.PROMOTE == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          run-id: ${{ steps.lookup.outputs.run }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: artifacts
+          merge-multiple: true
+
+      - name: Collect release files
+        if: steps.lookup.outputs.run && env.PROMOTE == 'true'
+        run: scripts/release/mobile-files.sh artifacts release-files
+
+      - name: Create GitHub release
+        if: steps.lookup.outputs.run && env.IS_TAG == 'true'
+        env:
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ steps.key.outputs.version }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" release-files/* \
+            --title "Mobile v${VERSION}" \
+            --draft \
+            --prerelease \
+            --generate-notes
+
   validate:
     name: Validate
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -38,16 +196,6 @@ jobs:
         working-directory: client
         run: pnpm install --frozen-lockfile
 
-      - name: Check tag matches package.json
-        if: startsWith(github.ref, 'refs/tags/')
-        run: |
-          TAG_VERSION="${GITHUB_REF_NAME#mobile-v}"
-          PKG_VERSION=$(node -p "require('./client/packages/mobile/package.json').version")
-          if [ "$TAG_VERSION" != "$PKG_VERSION" ]; then
-            echo "::error::Tag version ($TAG_VERSION) does not match package.json version ($PKG_VERSION)"
-            exit 1
-          fi
-
       - name: Type check
         working-directory: client
         run: pnpm check
@@ -57,10 +205,24 @@ jobs:
   # failed validate still stops the release.
   build-android:
     name: Build Android
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+
+      # Build the tree plan hashed: apply the prebuild's version edits, then
+      # check the key, so the artifacts are exactly what the key names.
+      - name: Apply the planned version
+        shell: bash
+        env:
+          BUMP: ${{ needs.plan.outputs.bump }}
+          KEY: ${{ needs.plan.outputs.key }}
+        run: |
+          if [ -n "$BUMP" ]; then node scripts/release/bump-versions.mjs --mobile "$BUMP"; fi
+          key=$(scripts/release/content-key.sh mobile)
+          [ "$key" = "$KEY" ] || { echo "::error::Content key $key, plan computed $KEY"; exit 1; }
 
       - uses: actions/setup-java@v4
         with:
@@ -100,8 +262,10 @@ jobs:
         env:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
 
-      - name: Patch versionCode from run number
-        run: sed -i "s/versionCode [0-9]*/versionCode ${{ github.run_number }}/" client/packages/mobile/android/app/build.gradle
+      - name: Patch versionCode
+        env:
+          BUILD_NUMBER: ${{ needs.plan.outputs.build_number }}
+        run: sed -i "s/versionCode [0-9]*/versionCode $BUILD_NUMBER/" client/packages/mobile/android/app/build.gradle
 
       - name: Sync Capacitor
         working-directory: client/packages/mobile
@@ -130,12 +294,26 @@ jobs:
 
   build-ios:
     name: Build iOS
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
     # macos-26 ships Xcode 26 (iOS 26 SDK). Apple requires apps be built with
     # the iOS 26 SDK or later for App Store Connect / TestFlight uploads.
     runs-on: macos-26
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+
+      # Build the tree plan hashed: apply the prebuild's version edits, then
+      # check the key, so the artifacts are exactly what the key names.
+      - name: Apply the planned version
+        shell: bash
+        env:
+          BUMP: ${{ needs.plan.outputs.bump }}
+          KEY: ${{ needs.plan.outputs.key }}
+        run: |
+          if [ -n "$BUMP" ]; then node scripts/release/bump-versions.mjs --mobile "$BUMP"; fi
+          key=$(scripts/release/content-key.sh mobile)
+          [ "$key" = "$KEY" ] || { echo "::error::Content key $key, plan computed $KEY"; exit 1; }
 
       - name: Select Xcode 26
         run: |
@@ -227,9 +405,11 @@ jobs:
             ~/Library/MobileDevice/Provisioning\ Profiles/"$PROFILE_UUID".mobileprovision
           echo "Installed profile: $PROFILE_UUID"
 
-      - name: Patch build number from run number
+      - name: Patch build number
+        env:
+          BUILD_NUMBER: ${{ needs.plan.outputs.build_number }}
         run: |
-          sed -i '' "s/CURRENT_PROJECT_VERSION = [0-9]*/CURRENT_PROJECT_VERSION = ${{ github.run_number }}/" \
+          sed -i '' "s/CURRENT_PROJECT_VERSION = [0-9]*/CURRENT_PROJECT_VERSION = $BUILD_NUMBER/" \
             client/packages/mobile/ios/App/App.xcodeproj/project.pbxproj
 
       - name: Extract provisioning profile name
@@ -276,41 +456,41 @@ jobs:
 
   release:
     name: Create Release
-    needs: [validate, build-android, build-ios]
+    needs: [plan, validate, build-android, build-ios]
+    # A dispatch from a branch is a build-only dry run; only a mobile-v* tag
+    # ref creates a release.
+    if: startsWith(github.ref, 'refs/tags/mobile-v')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/release
+
       - name: Download all artifacts
         uses: actions/download-artifact@v4
         with:
           path: artifacts
           merge-multiple: true
 
+      - name: Collect release files
+        run: scripts/release/mobile-files.sh artifacts release-files
+
       - name: Create GitHub release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.plan.outputs.version }}
         run: |
-          TAG="${GITHUB_REF_NAME}"
-          VERSION="${TAG#mobile-v}"
-
-          mkdir -p release-files
-          find artifacts -type f \( \
-            -name "*.apk" -o -name "*.aab" -o -name "*.ipa" \
-          \) -exec cp {} release-files/ \;
-
-          echo "Creating draft release for $TAG"
-          ls -lh release-files/
-
           # --prerelease keeps mobile releases out of the repository's "Latest"
           # slot. Desktop auto-update (electron-updater's GitHub provider)
           # reads latest*.yml from /releases/latest; a mobile release there
           # has none, so every desktop update check fails with
           # ERR_UPDATER_CHANNEL_FILE_NOT_FOUND. GitHub never makes a
           # prerelease Latest, even when the draft is published by hand.
-          gh release create "$TAG" release-files/* \
+          gh release create "$GITHUB_REF_NAME" release-files/* \
             --title "Mobile v${VERSION}" \
             --draft \
             --prerelease \
@@ -318,7 +498,13 @@ jobs:
 
   upload-play-store:
     name: Upload to Play Store
-    needs: [validate, build-android]
+    needs: [plan, validate, build-android]
+    # Tag runs only. Store uploads take minutes and the draft release
+    # doesn't wait for them. They take the build from the promoted prebuild
+    # run, or from this run when it built.
+    if: >-
+      !cancelled() && startsWith(github.ref, 'refs/tags/mobile-v') &&
+      (needs.plan.outputs.run != '' || (needs.validate.result == 'success' && needs.build-android.result == 'success'))
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -327,6 +513,8 @@ jobs:
         with:
           name: android-release
           path: artifacts
+          run-id: ${{ needs.plan.outputs.run || github.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Upload AAB to Play Store
         uses: r0adkll/upload-google-play@935ef9c68bb393a8e6116b1575626a7f5be3a7fb # v1.1.3
@@ -338,7 +526,13 @@ jobs:
 
   upload-testflight:
     name: Upload to TestFlight
-    needs: [validate, build-ios]
+    needs: [plan, validate, build-ios]
+    # Tag runs only. Store uploads take minutes and the draft release
+    # doesn't wait for them. They take the build from the promoted prebuild
+    # run, or from this run when it built.
+    if: >-
+      !cancelled() && startsWith(github.ref, 'refs/tags/mobile-v') &&
+      (needs.plan.outputs.run != '' || (needs.validate.result == 'success' && needs.build-ios.result == 'success'))
     runs-on: macos-latest
     timeout-minutes: 20
     steps:
@@ -347,6 +541,8 @@ jobs:
         with:
           name: ios-release
           path: artifacts
+          run-id: ${{ needs.plan.outputs.run || github.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - uses: actions/setup-node@v4
         with:
