@@ -19,7 +19,7 @@ const processor = remark()
  * Spoiler content is replaced with [spoiler] to avoid leaking hidden text.
  */
 export function markdownParts(text: string): TextPart[] {
-  const tree = processor.runSync(processor.parse(text));
+  const tree = processor.runSync(processor.parse(text), text);
   const parts: TextPart[] = [];
   // Stripping leaves paragraphs of text, tokens and spoilers.
   for (const block of tree.children) {

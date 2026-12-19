@@ -11,9 +11,9 @@ function render(content: string): string {
 /** A message's HTML without what its one spoiler hides. */
 function visible(content: string): string {
   const html = render(content);
-  const start = html.indexOf('<span inert="">');
+  const start = html.search(/<(span|div) inert="">/);
   let depth = 0;
-  for (const tag of html.slice(start).matchAll(/<(\/?)span\b[^>]*>/g)) {
+  for (const tag of html.slice(start).matchAll(/<(\/?)(?:span|div)\b[^>]*>/g)) {
     depth += tag[1] ? -1 : 1;
     if (depth === 0)
       return html.slice(0, start) + html.slice(start + tag.index);
@@ -40,6 +40,17 @@ describe('MarkdownRenderer spoilers', () => {
     const empty = visible('a ||x|| b');
     expect(empty).toContain('role="button"');
     expect(visible(`a ||${inside}|| b`)).toBe(empty);
+  });
+
+  it('keeps blocks inert until revealed', () => {
+    const inside = `SECRET\n\n- SECRET <@${ID}>\n\n\`\`\`\nSECRET\n\`\`\`\n\nSECRET`;
+    const html = render(`a ||${inside}|| b`);
+    expect(html).toContain('<div inert="">');
+    expect(visible(`a ||${inside}|| b`)).not.toContain('SECRET');
+  });
+
+  it('keeps line breaks in a message that is parsed again', () => {
+    expect(render('a\nb ||https://x.test||\nc').match(/<br/g)).toHaveLength(2);
   });
 
   it('renders no <button>, which links do not work inside', () => {
