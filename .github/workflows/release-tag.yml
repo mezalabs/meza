@@ -4,6 +4,18 @@ on:
   pull_request:
     types: [closed]
     branches: [main]
+  # Release Bump dispatches this once its PR merges, since a merge it queued
+  # with GITHUB_TOKEN may not start the pull_request run.
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: 'Merged release PR number'
+        required: true
+
+# A PR can start both triggers; the second run finds the tags and stops.
+concurrency:
+  group: release-tag-${{ github.event.pull_request.number || inputs.pr }}
+  cancel-in-progress: false
 
 permissions:
   contents: write
@@ -15,22 +27,35 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     if: >-
+      github.event_name == 'workflow_dispatch' || (
       github.event.pull_request.merged == true &&
-      startsWith(github.event.pull_request.head.ref, 'release/')
+      startsWith(github.event.pull_request.head.ref, 'release/'))
     steps:
+      - name: Resolve the merged PR
+        id: pr
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ inputs.pr || github.event.pull_request.number }}
+        run: |
+          read -r merged ref sha < <(gh pr view "$PR" --json mergedAt,headRefName,mergeCommit \
+            -q '"\(.mergedAt != null) \(.headRefName) \(.mergeCommit.oid)"')
+          if [ "$merged" != true ] || [[ "$ref" != release/* ]]; then
+            echo "::error::#$PR is not a merged release/ PR (merged=$merged, branch=$ref)"
+            exit 1
+          fi
+          echo "branch=$ref" >> "$GITHUB_OUTPUT"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.merge_commit_sha }}
+          ref: ${{ steps.pr.outputs.sha }}
           fetch-depth: 0
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
 
       - name: Detect platforms from branch name
         id: detect
         env:
-          BRANCH: ${{ github.event.pull_request.head.ref }}
+          BRANCH: ${{ steps.pr.outputs.branch }}
         run: |
           echo "Branch: $BRANCH"
 
@@ -120,7 +145,7 @@ jobs:
           DESKTOP_VER: ${{ steps.detect.outputs.desktop_version }}
           MOBILE_VER: ${{ steps.detect.outputs.mobile_version }}
           SERVER_VER: ${{ steps.detect.outputs.server_version }}
-          SHA: ${{ github.event.pull_request.merge_commit_sha }}
+          SHA: ${{ steps.pr.outputs.sha }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

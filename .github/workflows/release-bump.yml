@@ -37,12 +37,14 @@ on:
 permissions:
   contents: write
   pull-requests: write
+  actions: write
 
 jobs:
   bump:
     name: Bump Versions & Create PR
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # Covers the setup steps plus the merge wait below (240 polls, ~10 min).
+    timeout-minutes: 15
     steps:
       - name: Validate inputs
         env:
@@ -59,10 +61,6 @@ jobs:
         with:
           ref: main
           fetch-depth: 0
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
 
       - name: Compute new versions
         id: versions
@@ -253,15 +251,45 @@ jobs:
             echo "Tags will be created automatically when this PR is merged."
           } > pr_body.md
 
-      - name: Create PR
+      # The PR only bumps version files, and main's merge queue has no
+      # required checks, so nothing is gained by waiting for a person to
+      # enqueue it. A merge done for GITHUB_TOKEN may not fire release-tag's
+      # pull_request trigger (GitHub doesn't start workflows from its events),
+      # so wait for the merge and dispatch release-tag directly. When the
+      # pull_request run does start too, release-tag's concurrency group
+      # serializes the two and the later one finds the tags and stops.
+      - name: Create PR, enqueue it, wait for the merge, then tag
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR_TITLE: ${{ steps.meta.outputs.message }}
         run: |
           gh label create release --description "Automated release PR" --color "0e8a16" 2>/dev/null || true
 
-          gh pr create \
+          url=$(gh pr create \
             --title "$PR_TITLE" \
             --body-file pr_body.md \
             --base main \
-            --label release
+            --label release)
+          echo "$url"
+          PR=${url##*/}
+
+          id=$(gh pr view "$PR" --json id -q .id)
+          if ! gh api graphql -f id="$id" -f query='
+            mutation($id: ID!) {
+              enqueuePullRequest(input: {pullRequestId: $id}) { mergeQueueEntry { state } }
+            }'; then
+            echo "::warning::Could not enqueue #$PR; add it to the merge queue by hand and release-tag runs on merge."
+            exit 0
+          fi
+          # Keep polling through transient API errors; stop only on a final state.
+          for _ in $(seq 240); do
+            state=$(gh pr view "$PR" --json state -q .state) || state=
+            case "$state" in MERGED | CLOSED) break ;; esac
+            sleep 2
+          done
+          if [ "$state" != MERGED ]; then
+            echo "::error::#$PR is ${state:-unknown}, not merged; check the merge queue, then run release-tag with pr=$PR."
+            exit 1
+          fi
+          gh workflow run release-tag.yml --ref main -f pr="$PR" ||
+            { sleep 5; gh workflow run release-tag.yml --ref main -f pr="$PR"; }
