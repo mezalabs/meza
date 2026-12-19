@@ -25,6 +25,8 @@ export interface VoiceState {
   channelId: string | null;
   channelName: string | null;
   canScreenShare: boolean;
+  /** The LiveKit token grants the soundboard's publish source. */
+  canUseSoundboard: boolean;
   error: string | null;
   /** Whether the local user is self-deafened (client-side state). */
   isDeafened: boolean;
@@ -48,7 +50,12 @@ export interface VoiceActions {
     channelName: string,
     restore?: VoiceRestore | null,
   ) => void;
-  setConnected: (url: string, token: string, canScreenShare: boolean) => void;
+  setConnected: (
+    url: string,
+    token: string,
+    canScreenShare: boolean,
+    canUseSoundboard: boolean,
+  ) => void;
   setReconnecting: () => void;
   disconnect: () => void;
   setError: (error: string | null) => void;
@@ -64,6 +71,7 @@ const initialState: VoiceState = {
   channelId: null,
   channelName: null,
   canScreenShare: false,
+  canUseSoundboard: false,
   error: null,
   isDeafened: false,
   preDeafenMuteState: false,
@@ -88,12 +96,13 @@ export const useVoiceStore = create<VoiceState & VoiceActions>()(
       });
     },
 
-    setConnected: (url, token, canScreenShare) => {
+    setConnected: (url, token, canScreenShare, canUseSoundboard) => {
       set((state) => {
         state.status = 'connected';
         state.livekitUrl = url;
         state.livekitToken = token;
         state.canScreenShare = canScreenShare;
+        state.canUseSoundboard = canUseSoundboard;
       });
     },
 

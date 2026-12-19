@@ -18,6 +18,7 @@ message JoinVoiceChannelResponse {
   string livekit_token = 2;
   string room_name = 3;
   bool can_screen_share = 4;
+  bool can_use_soundboard = 5;
 }
 
 message LeaveVoiceChannelRequest {

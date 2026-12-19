@@ -66,13 +66,14 @@ func (x *JoinVoiceChannelRequest) GetChannelId() string {
 }
 
 type JoinVoiceChannelResponse struct {
-	state          protoimpl.MessageState `protogen:"open.v1"`
-	LivekitUrl     string                 `protobuf:"bytes,1,opt,name=livekit_url,json=livekitUrl,proto3" json:"livekit_url,omitempty"`
-	LivekitToken   string                 `protobuf:"bytes,2,opt,name=livekit_token,json=livekitToken,proto3" json:"livekit_token,omitempty"`
-	RoomName       string                 `protobuf:"bytes,3,opt,name=room_name,json=roomName,proto3" json:"room_name,omitempty"`
-	CanScreenShare bool                   `protobuf:"varint,4,opt,name=can_screen_share,json=canScreenShare,proto3" json:"can_screen_share,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	state            protoimpl.MessageState `protogen:"open.v1"`
+	LivekitUrl       string                 `protobuf:"bytes,1,opt,name=livekit_url,json=livekitUrl,proto3" json:"livekit_url,omitempty"`
+	LivekitToken     string                 `protobuf:"bytes,2,opt,name=livekit_token,json=livekitToken,proto3" json:"livekit_token,omitempty"`
+	RoomName         string                 `protobuf:"bytes,3,opt,name=room_name,json=roomName,proto3" json:"room_name,omitempty"`
+	CanScreenShare   bool                   `protobuf:"varint,4,opt,name=can_screen_share,json=canScreenShare,proto3" json:"can_screen_share,omitempty"`
+	CanUseSoundboard bool                   `protobuf:"varint,5,opt,name=can_use_soundboard,json=canUseSoundboard,proto3" json:"can_use_soundboard,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *JoinVoiceChannelResponse) Reset() {
@@ -129,6 +130,13 @@ func (x *JoinVoiceChannelResponse) GetRoomName() string {
 func (x *JoinVoiceChannelResponse) GetCanScreenShare() bool {
 	if x != nil {
 		return x.CanScreenShare
+	}
+	return false
+}
+
+func (x *JoinVoiceChannelResponse) GetCanUseSoundboard() bool {
+	if x != nil {
+		return x.CanUseSoundboard
 	}
 	return false
 }
@@ -644,13 +652,14 @@ const file_meza_v1_voice_proto_rawDesc = "" +
 	"\x13meza/v1/voice.proto\x12\ameza.v1\"8\n" +
 	"\x17JoinVoiceChannelRequest\x12\x1d\n" +
 	"\n" +
-	"channel_id\x18\x01 \x01(\tR\tchannelId\"\xa7\x01\n" +
+	"channel_id\x18\x01 \x01(\tR\tchannelId\"\xd5\x01\n" +
 	"\x18JoinVoiceChannelResponse\x12\x1f\n" +
 	"\vlivekit_url\x18\x01 \x01(\tR\n" +
 	"livekitUrl\x12#\n" +
 	"\rlivekit_token\x18\x02 \x01(\tR\flivekitToken\x12\x1b\n" +
 	"\troom_name\x18\x03 \x01(\tR\broomName\x12(\n" +
-	"\x10can_screen_share\x18\x04 \x01(\bR\x0ecanScreenShare\"9\n" +
+	"\x10can_screen_share\x18\x04 \x01(\bR\x0ecanScreenShare\x12,\n" +
+	"\x12can_use_soundboard\x18\x05 \x01(\bR\x10canUseSoundboard\"9\n" +
 	"\x18LeaveVoiceChannelRequest\x12\x1d\n" +
 	"\n" +
 	"channel_id\x18\x01 \x01(\tR\tchannelId\"\x1b\n" +

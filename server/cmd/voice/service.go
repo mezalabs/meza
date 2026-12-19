@@ -77,21 +77,21 @@ func (s *voiceService) previewLimiter(userID string) *rate.Limiter {
 // Channel, and membership for a private one) and, when perm is non-zero,
 // holds perm there with overrides applied. Server membership alone isn't
 // enough: a member denied a channel must not get a token for its room.
-func (s *voiceService) requireChannelAccess(ctx context.Context, userID, channelID string, perm int64) error {
+func (s *voiceService) requireChannelAccess(ctx context.Context, userID, channelID string, perm int64) (int64, error) {
 	ok, err := s.access.HasChannelAccess(ctx, userID, channelID)
+	var effective int64
 	if err == nil && ok && perm != 0 {
-		var effective int64
 		effective, err = s.access.EffectivePermissions(ctx, userID, channelID)
 		ok = permissions.Has(effective, perm)
 	}
 	if err != nil {
 		slog.Error("check channel access", "err", err, "user", userID, "channel", channelID)
-		return connect.NewError(connect.CodeInternal, errors.New("internal error"))
+		return 0, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
 	if !ok {
-		return connect.NewError(connect.CodePermissionDenied, errors.New("you don't have access to this voice channel"))
+		return 0, connect.NewError(connect.CodePermissionDenied, errors.New("you don't have access to this voice channel"))
 	}
-	return nil
+	return effective, nil
 }
 
 func roomName(channelID string) string {
@@ -123,27 +123,26 @@ func (s *voiceService) JoinVoiceChannel(ctx context.Context, req *connect.Reques
 	if channel.Type != channelTypeVoice {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("channel is not a voice channel"))
 	}
-	if err := s.requireChannelAccess(ctx, userID, req.Msg.ChannelId, permissions.Connect); err != nil {
+	channelPerms, err := s.requireChannelAccess(ctx, userID, req.Msg.ChannelId, permissions.Connect)
+	if err != nil {
 		return nil, err
 	}
 
-	// Resolve screen share permission from roles.
-	canScreenShare := false
+	// Resolve the screen share and soundboard permissions from roles.
 	srv, err := s.chatStore.GetServer(ctx, channel.ServerID)
 	if err != nil {
 		slog.Error("get server", "err", err, "server", channel.ServerID)
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
-	if srv.OwnerID == userID {
-		canScreenShare = true // Server owner has all permissions.
-	} else {
+	combined := permissions.AllPermissions // Server owner has all permissions.
+	if srv.OwnerID != userID {
 		// Fetch the @everyone role (id = serverID) for its implicit permissions.
 		everyoneRole, evErr := s.roleStore.GetRole(ctx, channel.ServerID)
 		if evErr != nil {
 			slog.Error("get everyone role", "err", evErr, "server", channel.ServerID)
 			return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 		}
-		combined := everyoneRole.Permissions
+		combined = everyoneRole.Permissions
 
 		roles, rolesErr := s.roleStore.GetMemberRoles(ctx, userID, channel.ServerID)
 		if rolesErr != nil {
@@ -153,8 +152,10 @@ func (s *voiceService) JoinVoiceChannel(ctx context.Context, req *connect.Reques
 		for _, r := range roles {
 			combined |= r.Permissions
 		}
-		canScreenShare = permissions.Has(combined, permissions.StreamVideo)
 	}
+	canScreenShare := permissions.Has(combined, permissions.StreamVideo)
+	// Use Soundboard is channel-scoped, so its overrides apply here.
+	canUseSoundboard := permissions.Has(channelPerms, permissions.UseSoundboard)
 
 	name := roomName(req.Msg.ChannelId)
 
@@ -170,17 +171,18 @@ func (s *voiceService) JoinVoiceChannel(ctx context.Context, req *connect.Reques
 	}
 
 	// Generate a LiveKit access token.
-	token, err := s.newLiveKitToken(userID, name, canScreenShare)
+	token, err := s.newLiveKitToken(userID, name, canScreenShare, canUseSoundboard)
 	if err != nil {
 		slog.Error("generate livekit token", "err", err, "user", userID, "room", name)
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
 
 	return connect.NewResponse(&v1.JoinVoiceChannelResponse{
-		LivekitUrl:     s.lkPublicURL,
-		LivekitToken:   token,
-		RoomName:       name,
-		CanScreenShare: canScreenShare,
+		LivekitUrl:       s.lkPublicURL,
+		LivekitToken:     token,
+		RoomName:         name,
+		CanScreenShare:   canScreenShare,
+		CanUseSoundboard: canUseSoundboard,
 	}), nil
 }
 
@@ -306,7 +308,7 @@ func (s *voiceService) GetStreamPreviewToken(ctx context.Context, req *connect.R
 	if channel.Type != channelTypeVoice {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("channel is not a voice channel"))
 	}
-	if err := s.requireChannelAccess(ctx, userID, req.Msg.ChannelId, 0); err != nil {
+	if _, err := s.requireChannelAccess(ctx, userID, req.Msg.ChannelId, 0); err != nil {
 		return nil, err
 	}
 
@@ -366,10 +368,14 @@ func (s *voiceService) newPreviewToken(userID, room string) (string, error) {
 }
 
 // newLiveKitToken generates a signed LiveKit JWT for the given user and room.
-// Every token grants microphone and unknown (soundboard) publish sources.
-// When canScreenShare is true, the token also grants screen_share and screen_share_audio.
-func (s *voiceService) newLiveKitToken(userID, room string, canScreenShare bool) (string, error) {
-	sources := []string{"microphone", "unknown"}
+// Every token grants the microphone publish source. canUseSoundboard adds
+// unknown, the soundboard's source; canScreenShare adds screen_share and
+// screen_share_audio.
+func (s *voiceService) newLiveKitToken(userID, room string, canScreenShare, canUseSoundboard bool) (string, error) {
+	sources := []string{"microphone"}
+	if canUseSoundboard {
+		sources = append(sources, "unknown")
+	}
 	if canScreenShare {
 		sources = append(sources, "screen_share", "screen_share_audio")
 	}

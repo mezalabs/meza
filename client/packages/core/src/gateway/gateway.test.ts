@@ -243,6 +243,7 @@ beforeEach(() => {
     channelId: null,
     channelName: null,
     canScreenShare: false,
+    canUseSoundboard: false,
     error: null,
   });
   mockListChannels.mockClear();
@@ -1331,7 +1332,7 @@ describe('gateway', () => {
 
     it('channelDelete disconnects voice if active channel', async () => {
       useVoiceStore.getState().setConnecting('ch1', 'Voice');
-      useVoiceStore.getState().setConnected('wss://lk', 'token', false);
+      useVoiceStore.getState().setConnected('wss://lk', 'token', false, false);
 
       const sock = await connectAndOpen();
 

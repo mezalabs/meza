@@ -9,6 +9,7 @@ beforeEach(() => {
     channelId: null,
     channelName: null,
     canScreenShare: false,
+    canUseSoundboard: false,
     error: null,
     hiddenScreenShares: [],
   });
@@ -35,7 +36,7 @@ describe('voice store', () => {
     useVoiceStore.getState().setConnecting('ch1', 'Voice Chat');
     useVoiceStore
       .getState()
-      .setConnected('wss://lk.example.com', 'token123', true);
+      .setConnected('wss://lk.example.com', 'token123', true, false);
 
     const state = useVoiceStore.getState();
     expect(state.status).toBe('connected');
@@ -46,7 +47,7 @@ describe('voice store', () => {
 
   it('setReconnecting updates status', () => {
     useVoiceStore.getState().setConnecting('ch1', 'Voice Chat');
-    useVoiceStore.getState().setConnected('url', 'token', false);
+    useVoiceStore.getState().setConnected('url', 'token', false, false);
     useVoiceStore.getState().setReconnecting();
 
     expect(useVoiceStore.getState().status).toBe('reconnecting');
@@ -54,7 +55,7 @@ describe('voice store', () => {
 
   it('disconnect resets to initial state', () => {
     useVoiceStore.getState().setConnecting('ch1', 'Voice Chat');
-    useVoiceStore.getState().setConnected('url', 'token', true);
+    useVoiceStore.getState().setConnected('url', 'token', true, false);
     useVoiceStore.getState().disconnect();
 
     const state = useVoiceStore.getState();

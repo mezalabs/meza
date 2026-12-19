@@ -64,7 +64,7 @@ beforeEach(() => {
   });
   join.mockReset().mockImplementation(async (channelId, channelName) => {
     useVoiceStore.getState().setConnecting(channelId, channelName);
-    useVoiceStore.getState().setConnected('wss://lk', 'tok', false);
+    useVoiceStore.getState().setConnected('wss://lk', 'tok', false, false);
     // The room comes up a moment later.
     setTimeout(onVoiceRoomConnected, 100);
     return true;
@@ -151,7 +151,7 @@ describe('after a restart', () => {
   it('counts a room that fails to connect as a failed attempt', async () => {
     join.mockImplementationOnce(async (channelId, channelName) => {
       useVoiceStore.getState().setConnecting(channelId, channelName);
-      useVoiceStore.getState().setConnected('wss://lk', 'tok', false);
+      useVoiceStore.getState().setConnected('wss://lk', 'tok', false, false);
       // LiveKit unreachable: the room ends before it connects.
       setTimeout(() => {
         useVoiceStore.getState().disconnect();
@@ -222,7 +222,7 @@ describe('in a call', () => {
   async function inCall() {
     stop = initVoiceRejoin();
     useVoiceStore.getState().setConnecting('ch1', 'General');
-    useVoiceStore.getState().setConnected('wss://lk', 'tok', false);
+    useVoiceStore.getState().setConnected('wss://lk', 'tok', false, false);
     onVoiceRoomConnected();
   }
 
@@ -247,7 +247,7 @@ describe('in a call', () => {
   it('does not loop on a room that never comes up', async () => {
     join.mockImplementation(async (channelId, channelName) => {
       useVoiceStore.getState().setConnecting(channelId, channelName);
-      useVoiceStore.getState().setConnected('wss://lk', 'tok', false);
+      useVoiceStore.getState().setConnected('wss://lk', 'tok', false, false);
       return true;
     });
     await inCall();

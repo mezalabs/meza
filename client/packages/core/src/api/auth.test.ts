@@ -77,6 +77,7 @@ beforeEach(async () => {
     channelId: null,
     channelName: null,
     canScreenShare: false,
+    canUseSoundboard: false,
     error: null,
   });
 });

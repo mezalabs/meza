@@ -242,6 +242,11 @@ export const PERMISSION_INFO = {
       "Allows organizing a channel's Space: creating folders, filing uploads, and renaming, moving, or removing files",
     category: 'text',
   },
+  USE_SOUNDBOARD: {
+    name: 'Use Soundboard',
+    description: 'Allows playing soundboard sounds in voice channels',
+    category: 'voice',
+  },
 } as const satisfies Record<keyof typeof Permissions, PermInfo>;
 
 /** Group permission keys by category for UI rendering. */
@@ -263,6 +268,7 @@ export const PERMISSIONS_BY_CATEGORY: Record<PermCategory, PermissionKey[]> = {
     'CONNECT',
     'SPEAK',
     'STREAM_VIDEO',
+    'USE_SOUNDBOARD',
     'MUTE_MEMBERS',
     'DEAFEN_MEMBERS',
     'MOVE_MEMBERS',
