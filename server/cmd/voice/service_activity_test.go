@@ -248,6 +248,7 @@ func setupVoiceTestWithStores(
 
 	svc := &voiceService{
 		chatStore:   cs,
+		access:      &mockAccess{denied: map[string]bool{}, perms: map[string]int64{}},
 		roleStore:   rs,
 		blockStore:  bs,
 		lkClient:    lk,

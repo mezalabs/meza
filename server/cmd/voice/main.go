@@ -62,6 +62,7 @@ func main() {
 
 	svc := &voiceService{
 		chatStore:   chatStore,
+		access:      store.NewChannelPermissionStore(pool),
 		roleStore:   roleStore,
 		blockStore:  blockStore,
 		lkClient:    lkClient,

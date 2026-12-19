@@ -90,6 +90,19 @@ func (s *ChannelPermissionStore) CanReadChannelHistory(ctx context.Context, user
 	return s.HasChannelAccess(ctx, userID, channelID)
 }
 
+// EffectivePermissions returns a user's permissions in a server channel:
+// @everyone, roles, category and channel overrides, and timeouts, as the chat
+// service resolves them. A DM or a non-member gets 0.
+func (s *ChannelPermissionStore) EffectivePermissions(ctx context.Context, userID, channelID string) (int64, error) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	effective, isDM, err := s.resolveEffective(ctx, userID, channelID)
+	if err != nil || isDM {
+		return 0, err
+	}
+	return effective, nil
+}
+
 // resolveEffective computes a user's effective permissions in a channel.
 // For a DM channel (no channels row) it returns isDM with effective set to
 // ViewChannel when the user participates and 0 otherwise.
