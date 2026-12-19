@@ -36,15 +36,8 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
-          PR: ${{ inputs.pr }}
-          EVENT_REF: ${{ github.event.pull_request.head.ref }}
-          EVENT_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+          PR: ${{ inputs.pr || github.event.pull_request.number }}
         run: |
-          if [ -z "$PR" ]; then
-            echo "branch=$EVENT_REF" >> "$GITHUB_OUTPUT"
-            echo "sha=$EVENT_SHA" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
           read -r merged ref sha < <(gh pr view "$PR" --json mergedAt,headRefName,mergeCommit \
             -q '"\(.mergedAt != null) \(.headRefName) \(.mergeCommit.oid)"')
           if [ "$merged" != true ] || [[ "$ref" != release/* ]]; then
