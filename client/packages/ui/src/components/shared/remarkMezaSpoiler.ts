@@ -247,6 +247,12 @@ function separateFences(source: string): string {
       startLine(line);
       continue;
     }
+    // Code that ends on the last line of it is not a block but a code span.
+    if (start.isAfterMarker && endsCodeSpan(line, start.fence)) {
+      start = undefined;
+      lines.push(line);
+      continue;
+    }
     const [, indent, fence, rest] = line.match(FENCE_END_REGEX) ?? [];
     // Otherwise, it is code that looks like this.
     const isMarker =
@@ -306,6 +312,12 @@ function endsContainer(line: string, { container, isAfterMarker }: FenceStart) {
   return (
     isInItem && !isAfterMarker && !isBlank && prefix.length < container.length
   );
+}
+
+/** Whether a line has code, then exactly `fence`, then a marker. */
+function endsCodeSpan(line: string, fence: string): boolean {
+  const match = line.match(/[^`~ \t>][ \t]*(`+|~+)[ \t]*\|\|/);
+  return match?.[1] === fence;
 }
 
 /** Blanks out the code spans in a line, keeping its length. */
@@ -376,8 +388,8 @@ const LESS_LIKELY = 4;
 const UNLIKELY = 5;
 /** Not a marker in the text, but one may have been taken into the block. */
 const GUESS = 3;
-/** Less than a literal one, as two on a line are still a spoiler. */
-const WRONG_SIDE = 10;
+/** Two of these, on their own, still cost less than as written. */
+const WRONG_SIDE = 9;
 /** To leave a marker as written. */
 const LITERAL = 11;
 /** In a spoiler over several lines: when in doubt, more is hidden. */
@@ -391,10 +403,13 @@ const INSIDE_OPERATOR = 3;
 const INSIDE_LINE_GLUED = 7;
 /** At most this for two on a line with spaces inside, as in `a || b ||c`. */
 const SPACED_PAIR = 4;
-/** The same without a space before, as in `a|| b ||c`. */
-const SPACED_PAIR_GLUED = 5;
+/** The same without a space before, as in `a|| b ||c`, or at a line's start. */
+const SPACED_PAIR_GLUED = 8;
+const SPACED_PAIR_AT_START = 6;
 /** For a spoiler over several lines. */
 const NEW_LINE = 3;
+/** For an operator that opens or closes one of those. */
+const OPERATOR_OVER_LINES = 8;
 
 /** The kind of open spoiler that has a space inside, or may be an operator. */
 const LOOSE = 1;
@@ -539,7 +554,8 @@ function findSpoilers(text: MessageText, source: string): Spoiler[] {
       for (const kind of [0, LOOSE]) {
         const open = inLine[kind];
         if (!open) continue;
-        const cost = open.cost + NEW_LINE;
+        const extra = open.marker.isOperator ? OPERATOR_OVER_LINES : 0;
+        const cost = open.cost + NEW_LINE + extra;
         overLines[kind] = cheapest(overLines[kind], { ...open, cost });
         inLine[kind] = undefined;
       }
@@ -554,10 +570,14 @@ function findSpoilers(text: MessageText, source: string): Spoiler[] {
         // Not around nothing, unless what it opens in has no text to search.
         if (start === end || open.marker.next < marker.range[0]) {
           let cost = open.cost + marker.close;
-          if (isOver && marker.isOperator) cost += NEW_LINE;
+          if (isOver && marker.isOperator) cost += OPERATOR_OVER_LINES;
           const [before, after] = open.marker.spaces;
           if (!isOver && after && marker.spaces[0]) {
-            const pair = before ? SPACED_PAIR : SPACED_PAIR_GLUED;
+            const pair = before
+              ? SPACED_PAIR
+              : open.marker.open === POSSIBLE
+                ? SPACED_PAIR_AT_START
+                : SPACED_PAIR_GLUED;
             cost = Math.min(cost, open.cost - open.marker.open + pair);
           }
           const last: Pairs['last'] = [open.marker, marker];
@@ -626,15 +646,15 @@ function mergeSpoilers(spoilers: Spoiler[], deep: Range[]): Spoiler[] {
       if (end >= outer[1]) inner = [inner[0], end];
       outer = [Math.min(start, outer[0]), Math.max(end, outer[1])];
     }
-    const last = result.at(-1);
-    if (last && outer[0] < last.outer[1]) {
-      if (outer[1] > last.outer[1]) {
-        last.outer = [last.outer[0], outer[1]];
-        last.inner = [last.inner[0], inner[1]];
-      }
-    } else {
-      result.push({ outer, inner });
+    for (let last = result.at(-1); last; last = result.at(-1)) {
+      if (last.outer[1] <= outer[0]) break;
+      const first = last.outer[0] < outer[0] ? last : { outer, inner };
+      const end = last.outer[1] > outer[1] ? last : { outer, inner };
+      outer = [first.outer[0], end.outer[1]];
+      inner = [first.inner[0], end.inner[1]];
+      result.pop();
     }
+    result.push({ outer, inner });
   }
   return result;
 }

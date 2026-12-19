@@ -378,6 +378,17 @@ describe('remarkMezaSpoiler over several blocks', () => {
     '他是||S。||真的\nP是||S||吧',
     '他是||S凶手。||真的\n死者P是||张S三||吧',
     'P||S!||P\n\nP || P',
+    // Markers against the text outside, over several lines.
+    'P:||\nS\n||P',
+    'P||\n- S\n- S\n||P',
+    'P:||\n```\nS\n```\n||P',
+    // Between two operators.
+    'P || P\n\n||\nS\n|| P || P',
+    'P || P ||\nS || S\n||\n\nP',
+    'P || P ||\n**S**\n||\n\nP || P',
+    // A code span that looks like the start of a block.
+    '||```js\nS```||\nP\n```sh\nP\n```\n||S||',
+    '||```js\nS```||\n\n```\nP\n```\n\n||S||',
     // Spaces inside the markers.
     'P: || S || P: || S ||',
     '|| S || P || S ||',
@@ -516,6 +527,16 @@ describe('remarkMezaSpoiler over several blocks', () => {
     expect(outline('||a[^1]\n\n[^1]: b\n\nc||')).toContain(
       '<footnoteDefinition <SPOILER <p b>>>',
     );
+  });
+
+  it('splits no footnote or table that also has a whole spoiler in it', () => {
+    const footnote = outline('t[^1]\n\n[^1]: x ||a|| y ||b\n\nc|| d');
+    expect(footnote.match(/<footnoteDefinition/g)).toHaveLength(1);
+    const table = outline(
+      '| x | \\|\\|a\\|\\| | \\|\\|b |\n|---|---|---|\n| c | d |e|\n\ne|| f',
+    );
+    expect(table).toMatch(/^<SPOILER <table/);
+    expect(table.match(/<table /g)).toHaveLength(1);
   });
 
   it('ends a URL in a later block or a table cell', () => {
