@@ -1,3 +1,5 @@
+import type { MessageMentions } from '@meza/core';
+
 /**
  * The inline tokens a message carries in its wire text: what the composer
  * writes for a mention, a channel link or a custom emoji. Everything that
@@ -76,4 +78,20 @@ export function joinParts(
   return parts
     .map((p) => (typeof p === 'string' ? p : tokenLabel(p, names)))
     .join('');
+}
+
+/**
+ * Who a message mentions, from its wire text. The server only sees
+ * ciphertext, so every send and edit has to tell it.
+ */
+export function extractMentions(text: string): MessageMentions {
+  const tokens = splitTokens(text).filter((p) => typeof p !== 'string');
+  const idsOf = (type: 'user' | 'role') => [
+    ...new Set(tokens.flatMap((t) => (t.type === type ? [t.id] : []))),
+  ];
+  return {
+    mentionedUserIds: idsOf('user'),
+    mentionedRoleIds: idsOf('role'),
+    mentionEveryone: tokens.some((t) => t.type === 'everyone'),
+  };
 }

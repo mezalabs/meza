@@ -1266,66 +1266,9 @@ func (s *chatService) SendMessage(ctx context.Context, req *connect.Request[v1.S
 		}
 	}
 
-	// --- Mention validation ---
-
-	mentionedUserIDs := req.Msg.MentionedUserIds
-	mentionedRoleIDs := req.Msg.MentionedRoleIds
-	mentionEveryone := req.Msg.MentionEveryone
-
-	// Strip @everyone and role mentions for DM channels (no server context, no permissions).
-	if ch.ServerID == "" {
-		mentionEveryone = false
-		mentionedRoleIDs = nil
-	}
-
-	// Validate and sanitize mentioned_user_ids.
-	if len(mentionedUserIDs) > 100 {
-		return nil, connect.NewError(connect.CodeInvalidArgument,
-			errors.New("max 100 mentions per message"))
-	}
-
-	// Validate ULID format, deduplicate, and filter self-mention.
-	seen := make(map[string]struct{}, len(mentionedUserIDs))
-	filtered := make([]string, 0, len(mentionedUserIDs))
-	for _, uid := range mentionedUserIDs {
-		if !validULID.MatchString(uid) {
-			return nil, connect.NewError(connect.CodeInvalidArgument,
-				fmt.Errorf("invalid mention user ID: %s", uid))
-		}
-		if uid == userID { // filter self-mention
-			continue
-		}
-		if _, ok := seen[uid]; !ok {
-			seen[uid] = struct{}{}
-			filtered = append(filtered, uid)
-		}
-	}
-	mentionedUserIDs = filtered
-
-	// Validate and deduplicate mentioned_role_ids.
-	if len(mentionedRoleIDs) > 50 {
-		return nil, connect.NewError(connect.CodeInvalidArgument,
-			errors.New("max 50 role mentions per message"))
-	}
-	roleSeen := make(map[string]struct{}, len(mentionedRoleIDs))
-	roleFiltered := make([]string, 0, len(mentionedRoleIDs))
-	for _, rid := range mentionedRoleIDs {
-		if !validULID.MatchString(rid) {
-			return nil, connect.NewError(connect.CodeInvalidArgument,
-				fmt.Errorf("invalid mention role ID: %s", rid))
-		}
-		if _, ok := roleSeen[rid]; !ok {
-			roleSeen[rid] = struct{}{}
-			roleFiltered = append(roleFiltered, rid)
-		}
-	}
-	mentionedRoleIDs = roleFiltered
-
-	// Permission check for @everyone (server channels only).
-	if mentionEveryone && ch.ServerID != "" {
-		if !permissions.Has(channelPerms, permissions.MentionEveryone) {
-			mentionEveryone = false // silent strip
-		}
+	mentions, err := sanitizeMentions(req.Msg, userID, ch.ServerID != "", channelPerms)
+	if err != nil {
+		return nil, err
 	}
 
 	now := time.Now()
@@ -1338,9 +1281,9 @@ func (s *chatService) SendMessage(ctx context.Context, req *connect.Request[v1.S
 		EncryptedContent: req.Msg.EncryptedContent,
 		AttachmentIDs:    req.Msg.AttachmentIds,
 		ReplyToID:        replyToID,
-		MentionedUserIDs: mentionedUserIDs,
-		MentionedRoleIDs: mentionedRoleIDs,
-		MentionEveryone:  mentionEveryone,
+		MentionedUserIDs: mentions.userIDs,
+		MentionedRoleIDs: mentions.roleIDs,
+		MentionEveryone:  mentions.everyone,
 		CreatedAt:        now,
 		KeyVersion:       req.Msg.GetKeyVersion(),
 	}
@@ -1739,12 +1682,14 @@ func (s *chatService) EditMessage(ctx context.Context, req *connect.Request[v1.E
 	}
 
 	// Timed-out users lose SendMessages, so they cannot edit either.
+	var channelPerms int64
 	if ch.ServerID != "" {
-		perms, permErr := s.resolvePermissions(ctx, userID, ch.ServerID, ch.ID)
+		resolved, permErr := s.resolvePermissions(ctx, userID, ch.ServerID, ch.ID)
 		if permErr != nil {
 			return nil, permErr
 		}
-		if !permissions.Has(perms, permissions.SendMessages) {
+		channelPerms = resolved
+		if !permissions.Has(channelPerms, permissions.SendMessages) {
 			return nil, connect.NewError(connect.CodePermissionDenied, errors.New("missing SendMessages permission"))
 		}
 	}
@@ -1761,63 +1706,13 @@ func (s *chatService) EditMessage(ctx context.Context, req *connect.Request[v1.E
 		}
 	}
 
-	// Validate and sanitize mention fields for edit (same rules as SendMessage).
-	editMentionedUserIDs := req.Msg.MentionedUserIds
-	editMentionedRoleIDs := req.Msg.MentionedRoleIds
-	editMentionEveryone := req.Msg.MentionEveryone
-
-	if ch.ServerID == "" {
-		editMentionEveryone = false
-		editMentionedRoleIDs = nil
-	}
-	if len(editMentionedUserIDs) > 100 {
-		return nil, connect.NewError(connect.CodeInvalidArgument,
-			errors.New("max 100 mentions per message"))
-	}
-	editSeen := make(map[string]struct{}, len(editMentionedUserIDs))
-	editFiltered := make([]string, 0, len(editMentionedUserIDs))
-	for _, uid := range editMentionedUserIDs {
-		if !validULID.MatchString(uid) {
-			return nil, connect.NewError(connect.CodeInvalidArgument,
-				fmt.Errorf("invalid mention user ID: %s", uid))
-		}
-		if uid == userID {
-			continue
-		}
-		if _, ok := editSeen[uid]; !ok {
-			editSeen[uid] = struct{}{}
-			editFiltered = append(editFiltered, uid)
-		}
-	}
-	editMentionedUserIDs = editFiltered
-
-	// Validate and deduplicate mentioned_role_ids for edit.
-	if len(editMentionedRoleIDs) > 50 {
-		return nil, connect.NewError(connect.CodeInvalidArgument,
-			errors.New("max 50 role mentions per message"))
-	}
-	editRoleSeen := make(map[string]struct{}, len(editMentionedRoleIDs))
-	editRoleFiltered := make([]string, 0, len(editMentionedRoleIDs))
-	for _, rid := range editMentionedRoleIDs {
-		if !validULID.MatchString(rid) {
-			return nil, connect.NewError(connect.CodeInvalidArgument,
-				fmt.Errorf("invalid mention role ID: %s", rid))
-		}
-		if _, ok := editRoleSeen[rid]; !ok {
-			editRoleSeen[rid] = struct{}{}
-			editRoleFiltered = append(editRoleFiltered, rid)
-		}
-	}
-	editMentionedRoleIDs = editRoleFiltered
-
-	if editMentionEveryone && ch.ServerID != "" {
-		if !s.hasPermission(ctx, userID, ch.ServerID, permissions.MentionEveryone) {
-			editMentionEveryone = false
-		}
+	mentions, err := sanitizeMentions(req.Msg, userID, ch.ServerID != "", channelPerms)
+	if err != nil {
+		return nil, err
 	}
 
 	now := time.Now()
-	if err := s.messageStore.EditMessage(ctx, req.Msg.ChannelId, req.Msg.MessageId, req.Msg.EncryptedContent, editMentionedUserIDs, editMentionedRoleIDs, editMentionEveryone, now, req.Msg.GetKeyVersion()); err != nil {
+	if err := s.messageStore.EditMessage(ctx, req.Msg.ChannelId, req.Msg.MessageId, req.Msg.EncryptedContent, mentions.userIDs, mentions.roleIDs, mentions.everyone, now, req.Msg.GetKeyVersion()); err != nil {
 		slog.Error("editing message", "err", err, "user", userID, "channel", req.Msg.ChannelId)
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
@@ -1837,9 +1732,9 @@ func (s *chatService) EditMessage(ctx context.Context, req *connect.Request[v1.E
 	// Build a transient model with updated content and editedAt for messageToProto.
 	editedMsg := *msg
 	editedMsg.EncryptedContent = req.Msg.EncryptedContent
-	editedMsg.MentionedUserIDs = editMentionedUserIDs
-	editedMsg.MentionedRoleIDs = editMentionedRoleIDs
-	editedMsg.MentionEveryone = editMentionEveryone
+	editedMsg.MentionedUserIDs = mentions.userIDs
+	editedMsg.MentionedRoleIDs = mentions.roleIDs
+	editedMsg.MentionEveryone = mentions.everyone
 	editedMsg.EditedAt = now
 	editedMsg.KeyVersion = req.Msg.GetKeyVersion()
 	event := &v1.Event{

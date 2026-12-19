@@ -8,6 +8,7 @@
 import { type Client, createClient } from '@connectrpc/connect';
 import { ChatService } from '@meza/gen/meza/v1/chat_pb.ts';
 import { useFederationStore } from '../store/federation.ts';
+import type { MessageMentions } from '../utils/mentions.ts';
 import { mapFederationError } from './federation.ts';
 import { getSpokeTransport } from './federation-transport.ts';
 
@@ -39,10 +40,7 @@ export function spokeSendMessage(
     nonce: string;
     attachmentIds?: string[];
     replyToId?: string;
-    mentionedUserIds?: string[];
-    mentionedRoleIds?: string[];
-    mentionEveryone?: boolean;
-  },
+  } & Partial<MessageMentions>,
 ) {
   return withSpokeError(serverId, (client) =>
     client.sendMessage({
@@ -59,6 +57,7 @@ export function spokeSendMessage(
   );
 }
 
+/** `editMessage` for a spoke: the mentions are required for the same reason. */
 export function spokeEditMessage(
   serverId: string,
   params: {
@@ -66,7 +65,7 @@ export function spokeEditMessage(
     messageId: string;
     encryptedContent: Uint8Array;
     keyVersion?: number;
-  },
+  } & MessageMentions,
 ) {
   return withSpokeError(serverId, (client) =>
     client.editMessage({
@@ -74,6 +73,9 @@ export function spokeEditMessage(
       messageId: params.messageId,
       encryptedContent: params.encryptedContent,
       keyVersion: params.keyVersion ?? 0,
+      mentionedUserIds: params.mentionedUserIds,
+      mentionedRoleIds: params.mentionedRoleIds,
+      mentionEveryone: params.mentionEveryone,
     }),
   );
 }
