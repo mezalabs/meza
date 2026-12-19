@@ -52,9 +52,11 @@ jobs:
         working-directory: client
         run: pnpm check
 
+  # The builds start alongside validate rather than after it. Everything that
+  # publishes (the release and both store uploads) needs validate, so a
+  # failed validate still stops the release.
   build-android:
     name: Build Android
-    needs: validate
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -128,7 +130,6 @@ jobs:
 
   build-ios:
     name: Build iOS
-    needs: validate
     # macos-26 ships Xcode 26 (iOS 26 SDK). Apple requires apps be built with
     # the iOS 26 SDK or later for App Store Connect / TestFlight uploads.
     runs-on: macos-26
@@ -150,11 +151,11 @@ jobs:
         with:
           package_json_file: client/package.json
 
+      # No pnpm cache: CI saves one from main for Linux only, and a cache
+      # saved on this tag run is never restored, so saving it cost ~40s.
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: pnpm
-          cache-dependency-path: client/pnpm-lock.yaml
 
       - name: Install dependencies
         working-directory: client
@@ -275,7 +276,7 @@ jobs:
 
   release:
     name: Create Release
-    needs: [build-android, build-ios]
+    needs: [validate, build-android, build-ios]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -317,7 +318,7 @@ jobs:
 
   upload-play-store:
     name: Upload to Play Store
-    needs: build-android
+    needs: [validate, build-android]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -337,7 +338,7 @@ jobs:
 
   upload-testflight:
     name: Upload to TestFlight
-    needs: build-ios
+    needs: [validate, build-ios]
     runs-on: macos-latest
     timeout-minutes: 20
     steps:
