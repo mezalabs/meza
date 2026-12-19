@@ -1496,7 +1496,7 @@ const MessageItem = memo(function MessageItem({
       // Focusable from script only: where focus returns from this message's
       // menu and dialogs, so a keyboard user stays on the message.
       tabIndex={-1}
-      className="group relative rounded-md px-2 py-1 outline-none hover:bg-bg-surface/50 focus-visible:bg-bg-surface/50 focus-visible:ring-1 focus-visible:ring-border transition-colors"
+      className="group relative rounded-md px-2 py-1 hover:bg-bg-surface/50 focus-visible:bg-bg-surface/50 transition-colors"
       data-message-id={msg.id}
       {...(isMobile ? longPressHandlers : {})}
     >
@@ -1650,7 +1650,7 @@ const MessageItem = memo(function MessageItem({
           {isEditing ? (
             <div className="mt-1">
               <div
-                className="w-full overflow-y-auto rounded-md border border-border bg-bg-surface px-3 py-2 text-sm text-text focus-within:border-accent"
+                className="w-full overflow-y-auto rounded-pane-inset border border-border bg-bg-surface px-3 py-2 text-sm text-text focus-within:border-accent"
                 style={{ maxHeight: isMobile ? '80px' : '150px' }}
               >
                 <Suspense fallback={<div className="h-6 animate-pulse" />}>
@@ -1781,7 +1781,7 @@ const MessageItem = memo(function MessageItem({
         <div
           ref={rowRef}
           tabIndex={-1}
-          className="rounded-md outline-none focus-visible:ring-1 focus-visible:ring-border"
+          className="rounded-md"
           data-message-id={msg.id}
         >
           {kind === 'webhook' ? (

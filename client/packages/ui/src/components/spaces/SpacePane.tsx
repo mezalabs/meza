@@ -1466,7 +1466,7 @@ function SpaceTile({
       >
         <button
           type="button"
-          className="flex w-full flex-col items-center gap-1 rounded-lg px-1.5 pt-2 pb-2 text-center outline-none focus-visible:ring-2 focus-visible:ring-focus/60"
+          className="flex w-full flex-col items-center gap-1 rounded-lg px-1.5 pt-2 pb-2 text-center"
           onClick={onActivate}
           aria-label={openLabel}
         >
@@ -1514,7 +1514,7 @@ function SpaceTile({
       >
         <button
           type="button"
-          className="flex min-w-0 flex-1 items-center gap-3 rounded text-left outline-none focus-visible:ring-2 focus-visible:ring-focus/60"
+          className="flex min-w-0 flex-1 items-center gap-3 rounded text-left"
           onClick={onActivate}
           aria-label={openLabel}
         >
