@@ -53,10 +53,10 @@ win:
       arch:
         - x64
 
+# No wizard. build/installer.nsh upgrades all-users installs from the old one.
 nsis:
-  oneClick: false
+  oneClick: true
   perMachine: false
-  allowToChangeInstallationDirectory: true
   deleteAppDataOnUninstall: false
   createDesktopShortcut: true
   createStartMenuShortcut: true

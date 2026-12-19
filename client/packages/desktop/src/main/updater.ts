@@ -221,7 +221,8 @@ export function initAutoUpdater(win: BrowserWindow): void {
     // Without this, the new process sees the lock held by the dying old process
     // and immediately quits itself.
     app.releaseSingleInstanceLock();
-    autoUpdater.quitAndInstall(false, true);
+    // Install silently, then reopen the app. Only Windows reads these.
+    autoUpdater.quitAndInstall(true, true);
   });
 
   // Opens the release page in the browser, so a failed update is never a dead
