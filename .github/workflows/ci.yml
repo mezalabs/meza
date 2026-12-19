@@ -56,19 +56,21 @@ jobs:
       # setup-go's own cache is one key per go.sum, saved by whichever job
       # finishes first and never updated, so it rarely holds the -race build
       # or the current test results. This job keeps its own: restored on
-      # every run, saved from main only, keyed per commit so it stays fresh.
+      # every run, saved from main only, keyed on the server/ contents so it
+      # stays fresh and main merges that don't touch server/ save nothing.
       - uses: actions/setup-go@v5
         with:
           go-version-file: server/go.mod
           cache: false
 
       - name: Restore Go build and test cache
+        id: go-cache
         uses: actions/cache/restore@v4
         with:
           path: |
             ~/go/pkg/mod
             ~/.cache/go-build
-          key: go-server-${{ runner.os }}-${{ hashFiles('server/go.sum') }}-${{ github.sha }}
+          key: go-server-${{ runner.os }}-${{ hashFiles('server/go.sum') }}-${{ hashFiles('server/**') }}
           restore-keys: |
             go-server-${{ runner.os }}-${{ hashFiles('server/go.sum') }}-
             go-server-${{ runner.os }}-
@@ -85,13 +87,13 @@ jobs:
         run: go test -race -timeout=5m ./...
 
       - name: Save Go build and test cache
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.go-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: |
             ~/go/pkg/mod
             ~/.cache/go-build
-          key: go-server-${{ runner.os }}-${{ hashFiles('server/go.sum') }}-${{ github.sha }}
+          key: ${{ steps.go-cache.outputs.cache-primary-key }}
 
   server-vuln:
     name: Server Dependency Scan
