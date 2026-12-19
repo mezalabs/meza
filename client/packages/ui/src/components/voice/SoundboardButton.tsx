@@ -158,7 +158,6 @@ function useCoolingDown(until: number): boolean {
   useEffect(() => {
     const left = until - Date.now();
     if (left <= 0) return;
-    setNow(Date.now());
     const timer = setTimeout(() => setNow(Date.now()), left);
     return () => clearTimeout(timer);
   }, [until]);

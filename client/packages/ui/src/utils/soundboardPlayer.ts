@@ -4,9 +4,9 @@ import { create } from 'zustand';
 import { getVoiceRoom } from './voiceControls.ts';
 
 /** After playing a sound, how long before this user can play another. */
-export const SOUNDBOARD_COOLDOWN_MS = 2_000;
+const SOUNDBOARD_COOLDOWN_MS = 2_000;
 /** Most sounds one user plays at once; a new one stops the oldest. */
-export const MAX_OVERLAPPING_SOUNDS = 3;
+const MAX_OVERLAPPING_SOUNDS = 3;
 
 interface SoundboardPlayback {
   /** Sounds playing to the call right now, by ID. */
