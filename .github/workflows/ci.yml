@@ -50,8 +50,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # The cgo packages link the runner's libvips dynamically, which Go's
+      # cache doesn't see, so its version is part of the cache key: a new
+      # libvips starts cold rather than reusing old imaging results.
       - name: Install libvips
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libvips-dev
+        id: vips
+        run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends libvips-dev
+          echo "version=$(pkg-config --modversion vips)" >> "$GITHUB_OUTPUT"
 
       # setup-go's own cache is one key per go.sum, saved by whichever job
       # finishes first and never updated, so it rarely holds the -race build
@@ -70,10 +76,10 @@ jobs:
           path: |
             ~/go/pkg/mod
             ~/.cache/go-build
-          key: go-server-${{ runner.os }}-${{ hashFiles('server/go.sum') }}-${{ hashFiles('server/**') }}
+          key: go-server-${{ runner.os }}-vips${{ steps.vips.outputs.version }}-${{ hashFiles('server/go.sum') }}-${{ hashFiles('server/**') }}
           restore-keys: |
-            go-server-${{ runner.os }}-${{ hashFiles('server/go.sum') }}-
-            go-server-${{ runner.os }}-
+            go-server-${{ runner.os }}-vips${{ steps.vips.outputs.version }}-${{ hashFiles('server/go.sum') }}-
+            go-server-${{ runner.os }}-vips${{ steps.vips.outputs.version }}-
 
       - name: Go build
         run: go build ./...
