@@ -80,19 +80,17 @@ jobs:
         env:
           NEXT_PATCH: ${{ !startsWith(github.ref, 'refs/tags/') && (github.ref == 'refs/heads/main' || inputs.next_patch == true) }}
         run: |
-          if [ "$IS_TAG" = true ]; then
-            version=$(node -p "require('./client/packages/mobile/package.json').version")
-            if [ "${GITHUB_REF_NAME#mobile-v}" != "$version" ]; then
-              echo "::error::Tag $GITHUB_REF_NAME does not match package.json version $version"
-              exit 1
-            fi
-          fi
           if [ "$NEXT_PATCH" = true ]; then
             bump=$(node scripts/release/bump-versions.mjs --next-patch mobile)
             node scripts/release/bump-versions.mjs --mobile "$bump"
           fi
-          key=$(scripts/release/content-key.sh mobile)
           version=$(node -p "require('./client/packages/mobile/package.json').version")
+          # A tag run never bumps, so this is the tagged tree's version.
+          if [ "$IS_TAG" = true ] && [ "${GITHUB_REF_NAME#mobile-v}" != "$version" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match package.json version $version"
+            exit 1
+          fi
+          key=$(scripts/release/content-key.sh mobile)
           # Android versionCode and iOS build number: the commit count of the
           # built tree on main (the release commit a bump makes is one more
           # than its parent). It grows with every release whether a prebuild
@@ -155,6 +153,7 @@ jobs:
           run-id: ${{ steps.lookup.outputs.run }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
           path: artifacts
+          pattern: '*-release'
           merge-multiple: true
 
       - name: Collect release files
@@ -212,17 +211,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # Build the tree plan hashed: apply the prebuild's version edits, then
-      # check the key, so the artifacts are exactly what the key names.
       - name: Apply the planned version
         shell: bash
         env:
           BUMP: ${{ needs.plan.outputs.bump }}
           KEY: ${{ needs.plan.outputs.key }}
-        run: |
-          if [ -n "$BUMP" ]; then node scripts/release/bump-versions.mjs --mobile "$BUMP"; fi
-          key=$(scripts/release/content-key.sh mobile)
-          [ "$key" = "$KEY" ] || { echo "::error::Content key $key, plan computed $KEY"; exit 1; }
+        run: scripts/release/apply-plan.sh mobile "$BUMP" "$KEY"
 
       - uses: actions/setup-java@v4
         with:
@@ -303,17 +297,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # Build the tree plan hashed: apply the prebuild's version edits, then
-      # check the key, so the artifacts are exactly what the key names.
       - name: Apply the planned version
         shell: bash
         env:
           BUMP: ${{ needs.plan.outputs.bump }}
           KEY: ${{ needs.plan.outputs.key }}
-        run: |
-          if [ -n "$BUMP" ]; then node scripts/release/bump-versions.mjs --mobile "$BUMP"; fi
-          key=$(scripts/release/content-key.sh mobile)
-          [ "$key" = "$KEY" ] || { echo "::error::Content key $key, plan computed $KEY"; exit 1; }
+        run: scripts/release/apply-plan.sh mobile "$BUMP" "$KEY"
 
       - name: Select Xcode 26
         run: |
