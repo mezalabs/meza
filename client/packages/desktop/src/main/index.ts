@@ -22,8 +22,14 @@ import { registerIpcHandlers } from './ipc.js';
 import { installLinkGuard } from './linkGuard.js';
 import { createLinkPolicy } from './linkPolicy.js';
 import { restoreMonitorVolume } from './linuxMonitorVolume.js';
+import {
+  type CapturableSource,
+  type ListedSource,
+  ScreenSources,
+} from './screenSources.js';
 import { getSavedWindowState, store, trackWindowState } from './store.js';
 import { createTray, destroyTray } from './tray.js';
+import { registerUiTiming } from './uiTiming.js';
 import { initAutoUpdater } from './updater.js';
 import { registerVoiceHotkeys } from './voiceHotkeysIpc.js';
 
@@ -287,8 +293,9 @@ app.whenReady().then(() => {
 
   // ── Screen share: first-party picker ──────────────────────────────
   // Unified flow across macOS, Windows, and Linux X11:
-  //   1. Renderer calls screen-share:getSources → main enumerates via desktopCapturer
-  //   2. Renderer shows picker dialog, user selects → screen-share:select
+  //   1. Renderer shows picker dialog, and fills it from screen-share:getSources:
+  //      names first, then thumbnails (see ScreenSources)
+  //   2. User selects → screen-share:select
   //   3. Renderer calls getDisplayMedia() → handler returns pre-selected source
   //
   // Linux Wayland keeps its existing synthetic-source handler because
@@ -299,21 +306,23 @@ app.whenReady().then(() => {
     (process.env.XDG_SESSION_TYPE === 'wayland' ||
       !!process.env.WAYLAND_DISPLAY);
 
-  // Most recently enumerated sources (kept for source ID validation).
-  let enumeratedSources: Electron.DesktopCapturerSource[] = [];
-  let enumerating = false;
-  let pendingSource: Electron.DesktopCapturerSource | null = null;
+  const logTiming = registerUiTiming(() => mainWindow);
+  const screenSources = new ScreenSources({
+    getSources: (options) => desktopCapturer.getSources(options),
+    ownWindowIds: () =>
+      BrowserWindow.getAllWindows().map((w) => w.getMediaSourceId()),
+    thumbnailSize: () => {
+      const { scaleFactor } = screen.getPrimaryDisplay();
+      return { width: 320 * scaleFactor, height: 180 * scaleFactor };
+    },
+    log: logTiming,
+  });
+  let pendingSource: CapturableSource | null = null;
   let pendingSourceTimeout: ReturnType<typeof setTimeout> | null = null;
 
   ipcMain.handle(
     'screen-share:getSources',
-    async (
-      event,
-    ): Promise<Array<{
-      id: string;
-      name: string;
-      thumbnail: string;
-    }> | null> => {
+    async (event, options?: unknown): Promise<ListedSource[] | null> => {
       if (!mainWindow || event.sender.id !== mainWindow.webContents.id) {
         return null;
       }
@@ -321,47 +330,17 @@ app.whenReady().then(() => {
       // Wayland: signal renderer to skip picker and use native path.
       if (isWayland) return null;
 
-      // Prevent concurrent enumerations.
-      if (enumerating) return null;
-      enumerating = true;
-
-      // Clear any stale pending source from a previous picker session.
-      pendingSource = null;
-      if (pendingSourceTimeout) {
-        clearTimeout(pendingSourceTimeout);
-        pendingSourceTimeout = null;
+      // A new picker: clear any stale pending source from the previous one.
+      // Loading thumbnails (with types) may overlap the user's selection.
+      if (!(options as { types?: unknown } | undefined)?.types) {
+        pendingSource = null;
+        if (pendingSourceTimeout) {
+          clearTimeout(pendingSourceTimeout);
+          pendingSourceTimeout = null;
+        }
       }
 
-      try {
-        const scaleFactor = screen.getPrimaryDisplay().scaleFactor;
-        const sources = await desktopCapturer.getSources({
-          types: ['screen', 'window'],
-          thumbnailSize: {
-            width: 320 * scaleFactor,
-            height: 180 * scaleFactor,
-          },
-        });
-
-        // Filter out the app's own windows before serializing thumbnails.
-        const appWindowIds = BrowserWindow.getAllWindows().map((w) =>
-          w.getMediaSourceId(),
-        );
-        const filtered = sources.filter((s) => !appWindowIds.includes(s.id));
-
-        enumeratedSources = filtered;
-
-        return filtered.map((s) => ({
-          id: s.id,
-          name: s.name,
-          thumbnail: s.thumbnail.isEmpty()
-            ? ''
-            : s.thumbnail.toJPEG(80).toString('base64'),
-        }));
-      } catch {
-        return [];
-      } finally {
-        enumerating = false;
-      }
+      return screenSources.list(options);
     },
   );
 
@@ -372,8 +351,8 @@ app.whenReady().then(() => {
         return { success: false };
       }
 
-      // Validate sourceId against the most recently enumerated list.
-      const source = enumeratedSources.find((s) => s.id === sourceId);
+      // Validate sourceId against the most recently listed sources.
+      const source = screenSources.find(sourceId);
       if (!source) return { success: false };
 
       pendingSource = source;

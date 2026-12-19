@@ -11,6 +11,7 @@ import {
   useEmojiStore,
 } from '@meza/core';
 import { useEffect, useRef, useState } from 'react';
+import { openFileDialog } from '../../utils/uiTiming.ts';
 import { buttonStyles, SettingsPage } from './SettingsPrimitives.tsx';
 import { settingsErrorMessage } from './settingsErrors.ts';
 
@@ -150,7 +151,7 @@ export function EmojisSection({ serverId }: EmojisSectionProps) {
           />
           <button
             type="button"
-            onClick={() => fileInputRef.current?.click()}
+            onClick={() => openFileDialog(fileInputRef.current)}
             disabled={isUploading || atLimit}
             title={atLimit ? 'Delete one to upload another' : undefined}
             className={buttonStyles.primary}

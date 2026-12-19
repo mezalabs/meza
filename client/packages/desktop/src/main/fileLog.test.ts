@@ -2,23 +2,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createFileLogger, describeError, releaseUrl } from './updaterLog.js';
-
-describe('releaseUrl', () => {
-  it('links the desktop tag for a known version', () => {
-    expect(releaseUrl('0.4.5')).toBe(
-      'https://github.com/mezalabs/meza/releases/tag/desktop-v0.4.5',
-    );
-  });
-
-  it('falls back to the release list', () => {
-    expect(releaseUrl()).toBe('https://github.com/mezalabs/meza/releases');
-    expect(releaseUrl('')).toBe('https://github.com/mezalabs/meza/releases');
-    expect(releaseUrl('0.4.5/../../x')).toBe(
-      'https://github.com/mezalabs/meza/releases',
-    );
-  });
-});
+import { createFileLogger, describeError } from './fileLog.js';
 
 describe('describeError', () => {
   it('keeps the code and stack', () => {
@@ -29,7 +13,7 @@ describe('describeError', () => {
     expect(text).toMatch(
       /^\[ERR_UPDATER_INVALID_SIGNATURE\] Error: not signed/,
     );
-    expect(text).toContain('updaterLog.test.ts');
+    expect(text).toContain('fileLog.test.ts');
   });
 
   it('stringifies non-errors', () => {
@@ -41,7 +25,7 @@ describe('createFileLogger', () => {
   let dir: string;
 
   beforeEach(() => {
-    dir = mkdtempSync(join(tmpdir(), 'updater-log-'));
+    dir = mkdtempSync(join(tmpdir(), 'file-log-'));
     vi.spyOn(console, 'log').mockImplementation(() => {});
     vi.spyOn(console, 'error').mockImplementation(() => {});
   });
@@ -53,7 +37,7 @@ describe('createFileLogger', () => {
 
   it('creates the directory and appends levelled lines', () => {
     const file = join(dir, 'logs', 'updater.log');
-    const log = createFileLogger(file);
+    const log = createFileLogger(file, { tag: 'test' });
     log.info('Checking for update');
     log.error(new Error('sha512 checksum mismatch'));
     const text = readFileSync(file, 'utf8');
@@ -63,7 +47,7 @@ describe('createFileLogger', () => {
 
   it('rotates to .old past the size cap', () => {
     const file = join(dir, 'updater.log');
-    const log = createFileLogger(file, 100);
+    const log = createFileLogger(file, { tag: 'test', maxBytes: 100 });
     log.info('x'.repeat(200));
     log.info('after rotation');
     expect(existsSync(`${file}.old`)).toBe(true);
@@ -72,9 +56,11 @@ describe('createFileLogger', () => {
   });
 
   it('never throws when the path is unwritable', () => {
-    const log = createFileLogger(join(dir, 'file-not-dir'));
+    const log = createFileLogger(join(dir, 'file-not-dir'), { tag: 'test' });
     log.info('first');
-    const blocked = createFileLogger(join(dir, 'file-not-dir', 'nested.log'));
+    const blocked = createFileLogger(join(dir, 'file-not-dir', 'nested.log'), {
+      tag: 'test',
+    });
     expect(() => blocked.error('still fine')).not.toThrow();
   });
 });

@@ -77,9 +77,25 @@ export interface ElectronAPI {
     getAutoLaunch: () => Promise<boolean>;
   };
   screenShare?: {
-    getSources: () => Promise<ScreenSource[] | null>;
+    /**
+     * Null where the system has its own picker (Wayland). Names alone
+     * (`thumbnails: false`) come much sooner than thumbnails. Desktop apps up
+     * to 0.4.17 ignore the options and return everything, or null while an
+     * earlier call is still running.
+     */
+    getSources: (options?: {
+      types?: Array<'screen' | 'window'>;
+      thumbnails?: boolean;
+    }) => Promise<ScreenSource[] | null>;
     select: (sourceId: string) => Promise<{ success: boolean }>;
     openSettings: () => void;
+  };
+  /** Absent in desktop apps up to 0.4.17. */
+  uiTiming?: {
+    /** Resolves as soon as the main process is free to answer. */
+    ping: () => Promise<void>;
+    /** Adds a line to ui-timing.log. No window titles or file names. */
+    log: (line: string) => void;
   };
   /** Absent where the desktop app can't read keys without focus. */
   voiceHotkeys?: {

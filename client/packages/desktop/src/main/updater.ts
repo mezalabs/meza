@@ -8,17 +8,18 @@ import {
   shell,
 } from 'electron';
 import pkg from 'electron-updater';
+import { createFileLogger, describeError } from './fileLog.js';
 import {
   canCheck,
   getUrgency,
   onFailed,
   onNotOffered,
   onOffered,
+  releaseUrl,
   type UpdateCheckResult,
   type UpdateFlow,
   type UpdateStatus,
 } from './updateFlow.js';
-import { createFileLogger, describeError, releaseUrl } from './updaterLog.js';
 
 const { autoUpdater } = pkg;
 
@@ -33,7 +34,9 @@ export function initAutoUpdater(win: BrowserWindow): void {
   // Windows: %APPDATA%\@meza\desktop\logs\updater.log
   // macOS:   ~/Library/Logs/@meza/desktop/updater.log
   // Linux:   ~/.config/@meza/desktop/logs/updater.log
-  const log = createFileLogger(path.join(app.getPath('logs'), 'updater.log'));
+  const log = createFileLogger(path.join(app.getPath('logs'), 'updater.log'), {
+    tag: 'updater',
+  });
   autoUpdater.logger = log;
   log.info(
     `Meza ${app.getVersion()} on ${process.platform} ${process.arch}, OS ${process.getSystemVersion()}`,
