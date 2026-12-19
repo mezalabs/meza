@@ -251,6 +251,11 @@ All services have per-IP rate limiting using in-memory token buckets:
   reachable vulnerabilities, while Dependabot and `pnpm audit` count the whole
   dependency graph, so the numbers differ.
 
+- **Postgres store tests**: the tests in `server/internal/store` that use
+  `newTestPool` run against the Postgres in `MEZA_TEST_POSTGRES_URL`, each in
+  its own throwaway database. They skip without it, except in CI (`CI` set),
+  where the server job starts a Postgres and a missing URL fails them.
+
 When a test is meant to touch a real database, confirm it actually ran
 (`go test -count=1 -v`). Cached or skipped results look like passes.
 

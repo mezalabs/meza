@@ -61,16 +61,18 @@ All participants in a voice channel are visible to each other by default. The st
 - Are filtered from `GetVoiceChannelState` API responses (via `GetPermission().GetHidden()`)
 - Are filtered from client-side `ParticipantConnected` events (via identity prefix check)
 - Use a synthetic identity (`preview:{userId}`) distinct from the user's real identity
-- Have 60-second token TTL (auto-disconnect)
+- Have 60-second token TTL, which limits joining; a connection already made is not cut off when it runs out
 - Are only issued when a screen share is actively published in the target room
+- Are only issued to members who may join the channel (View Channel and Connect, not timed out)
 
-A hidden participant can subscribe to any track source in the room. The client restricts subscription to ScreenShare tracks only (`autoSubscribe: false` + manual subscribe), but this is a client-side enforcement. A modified client with a valid preview token could subscribe to audio tracks during the 60-second window. The mitigation is that preview tokens are only issued when a screen share is actively published, and the token cannot be renewed without passing the active-screen-share check again.
+A hidden participant can subscribe to any track source in the room. The client restricts subscription to ScreenShare tracks only (`autoSubscribe: false` + manual subscribe), but this is a client-side enforcement. A modified client that joined with a preview token could subscribe to audio tracks, unseen, for as long as it stays connected. The mitigations are that preview tokens need the same permissions as joining, so only someone who could listen openly can get one, and that they are only issued while a screen share is published.
 
 ### Trust model for media
 
 - The **SFU (LiveKit)** is trusted to route media faithfully. It has access to unencrypted media streams.
 - **Server membership** is required to obtain any voice or preview token. Non-members cannot access voice channels.
-- **Channel permissions** (Connect, Speak, StreamVideo) are enforced at token issuance time. The LiveKit SFU enforces publish restrictions via the token grant.
+- **Channel access** (View Channel, and membership for a private channel) is required to see who is in a voice channel, from `GetVoiceChannelState` or `GetUserVoiceActivity`.
+- **Channel permissions** are enforced at token issuance time: joining and stream previews need channel access and Connect, screen sharing needs StreamVideo. The LiveKit SFU enforces publish restrictions via the token grant.
 - **Subscribe restrictions** are not enforceable at the token level — LiveKit does not support `CanSubscribeSources`. All room participants can subscribe to any published track. This is a known limitation.
 - **Rate limiting** on preview token requests (1 per 3 seconds, burst of 3) prevents abuse of the preview endpoint.
 

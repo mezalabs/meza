@@ -235,6 +235,47 @@ func TestGetUserVoiceActivity_UserNotInVoice(t *testing.T) {
 	}
 }
 
+// A profile must not name a voice channel its viewer can't see.
+func TestGetUserVoiceActivity_HiddenChannel(t *testing.T) {
+	client, cs, lk, _, access := setupVoiceTestWithAccess(t)
+
+	serverID := models.NewID()
+	channelID := models.NewID()
+	targetID := models.NewID()
+	hidden := models.NewID()
+	allowed := models.NewID()
+
+	cs.addServer(&models.Server{ID: serverID, Name: "Test Server"})
+	cs.addChannel(&models.Channel{ID: channelID, ServerID: serverID, Name: "staff", Type: channelTypeVoice})
+	for _, u := range []string{targetID, hidden, allowed} {
+		cs.addMember(serverID, u)
+	}
+	access.denied[hidden] = true
+
+	room := roomName(channelID)
+	lk.rooms[room] = true
+	lk.participants[room] = []*livekit.ParticipantInfo{{Identity: targetID}}
+
+	for _, tc := range []struct {
+		name   string
+		userID string
+		want   int
+	}{
+		{"denied View Channel", hidden, 0},
+		{"allowed", allowed, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			resp, err := client.GetUserVoiceActivity(context.Background(), testutil.AuthedRequest(t, tc.userID, &v1.GetUserVoiceActivityRequest{UserId: targetID}))
+			if err != nil {
+				t.Fatalf("GetUserVoiceActivity: %v", err)
+			}
+			if len(resp.Msg.Activities) != tc.want {
+				t.Errorf("activities = %v, want %d", resp.Msg.Activities, tc.want)
+			}
+		})
+	}
+}
+
 // setupVoiceTestWithStores is like setupVoiceTest but accepts explicit stores
 // so tests can pre-configure blocks and other state.
 func setupVoiceTestWithStores(

@@ -76,7 +76,8 @@ func (s *voiceService) previewLimiter(userID string) *rate.Limiter {
 // requireChannelAccess fails unless the user can see the channel (View
 // Channel, and membership for a private one) and, when perm is non-zero,
 // holds perm there with overrides applied. Server membership alone isn't
-// enough: a member denied a channel must not get a token for its room.
+// enough: a member denied a channel must not get a token for its room, or
+// learn who is in it.
 func (s *voiceService) requireChannelAccess(ctx context.Context, userID, channelID string, perm int64) (int64, error) {
 	ok, err := s.access.HasChannelAccess(ctx, userID, channelID)
 	var effective int64
@@ -245,6 +246,9 @@ func (s *voiceService) GetVoiceChannelState(ctx context.Context, req *connect.Re
 	if !isMember {
 		return nil, connect.NewError(connect.CodePermissionDenied, errors.New("not a member of this server"))
 	}
+	if _, err := s.requireChannelAccess(ctx, userID, req.Msg.ChannelId, 0); err != nil {
+		return nil, err
+	}
 
 	name := roomName(req.Msg.ChannelId)
 
@@ -308,7 +312,9 @@ func (s *voiceService) GetStreamPreviewToken(ctx context.Context, req *connect.R
 	if channel.Type != channelTypeVoice {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("channel is not a voice channel"))
 	}
-	if _, err := s.requireChannelAccess(ctx, userID, req.Msg.ChannelId, 0); err != nil {
+	// The token can subscribe to every track in the room, microphones
+	// included, so a preview needs what joining does.
+	if _, err := s.requireChannelAccess(ctx, userID, req.Msg.ChannelId, permissions.Connect); err != nil {
 		return nil, err
 	}
 
