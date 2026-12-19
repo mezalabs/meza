@@ -606,10 +606,9 @@ tasks:
           echo "Error: version must be valid semver (got: $VERSION)"
           exit 1
         fi
-        cd client/packages/desktop
-        jq --arg v "$VERSION" '.version = $v' package.json > package.json.tmp
-        mv package.json.tmp package.json
-        cd ../../..
+        # The same edits as Release Bump, so the tag hashes to the content key
+        # of main's prebuild (see desktop-release.yml).
+        node scripts/release/bump-versions.mjs --desktop "$VERSION"
         git add client/packages/desktop/package.json
         git commit -m "chore(desktop): bump version to $VERSION"
         git tag "desktop-v${VERSION}"
@@ -632,27 +631,7 @@ tasks:
           exit 1
         fi
 
-        # Portable sed -i: GNU sed (Linux) vs BSD sed (macOS)
-        sedi() {
-          if sed --version >/dev/null 2>&1; then
-            sed -i "$@"
-          else
-            sed -i '' "$@"
-          fi
-        }
-
-        # Update package.json
-        cd client/packages/mobile
-        jq --arg v "$VERSION" '.version = $v' package.json > package.json.tmp
-        mv package.json.tmp package.json
-
-        # Update Android versionName
-        sedi "s/versionName \"[^\"]*\"/versionName \"$VERSION\"/" android/app/build.gradle
-
-        # Update iOS MARKETING_VERSION (both Debug and Release configs)
-        sedi "s/MARKETING_VERSION = [^;]*/MARKETING_VERSION = $VERSION/" ios/App/App.xcodeproj/project.pbxproj
-
-        cd ../../..
+        node scripts/release/bump-versions.mjs --mobile "$VERSION"
         git add client/packages/mobile/package.json \
                 client/packages/mobile/android/app/build.gradle \
                 client/packages/mobile/ios/App/App.xcodeproj/project.pbxproj
