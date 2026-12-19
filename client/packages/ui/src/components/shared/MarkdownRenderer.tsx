@@ -396,18 +396,37 @@ function CodeBlock({
   );
 }
 
-/** Inline spoiler text with click-to-toggle reveal. */
+/**
+ * Inline spoiler text with click-to-toggle reveal. Until then its content is
+ * inert: it can't be clicked, focused, selected, found or read aloud.
+ */
 function SpoilerText({ children }: { children: React.ReactNode }) {
   const [revealed, setRevealed] = useState(false);
+  const toggle = () => setRevealed((r) => !r);
   return (
-    <button
-      type="button"
+    // biome-ignore lint/a11y/useSemanticElements: it can hold links, which don't work inside a <button>
+    <span
+      role="button"
+      tabIndex={0}
       className={`spoiler ${revealed ? 'spoiler-revealed' : ''}`}
-      onClick={() => setRevealed((r) => !r)}
+      onClick={(e) => {
+        // A link in it opens without hiding the spoiler again. A menu opened
+        // on one is a portal: its clicks arrive here, but aren't inside.
+        const target = e.target as Element;
+        if (!e.currentTarget.contains(target)) return;
+        if (revealed && target.closest('a')) return;
+        toggle();
+      }}
+      onKeyDown={(e) => {
+        if (e.target !== e.currentTarget) return;
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        e.preventDefault();
+        toggle();
+      }}
       aria-label={revealed ? undefined : 'Spoiler — click to reveal'}
       aria-expanded={revealed}
     >
-      <span aria-hidden={!revealed}>{children}</span>
-    </button>
+      <span inert={!revealed}>{children}</span>
+    </span>
   );
 }

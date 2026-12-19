@@ -1,5 +1,7 @@
 import type { Root } from 'mdast';
 import { remark } from 'remark';
+import remarkBreaks from 'remark-breaks';
+import remarkGfm from 'remark-gfm';
 import { describe, expect, it } from 'vitest';
 import { remarkMezaSpoiler } from './remarkMezaSpoiler.ts';
 
@@ -93,5 +95,111 @@ describe('remarkMezaSpoiler', () => {
   it('handles text with no spoilers unchanged', () => {
     const tree = parse('just normal text');
     expect(childTypes(tree)).toEqual(['text']);
+  });
+});
+
+interface TestNode {
+  type: string;
+  value?: string;
+  url?: string;
+  children?: TestNode[];
+}
+
+/** The tree in short: `<type …>` around children, text as written. */
+function outline(input: string): string {
+  const show = (node: TestNode): string => {
+    if (node.type === 'text') return node.value ?? '';
+    const name = { mezaSpoiler: 'SPOILER', paragraph: 'p' }[node.type];
+    const inner = node.children?.map(show).join('') ?? node.value ?? '';
+    const url = node.url ? `=${node.url}` : '';
+    return `<${name ?? node.type}${url} ${inner}>`;
+  };
+  const processor = remark()
+    .use(remarkGfm)
+    .use(remarkBreaks)
+    .use(remarkMezaSpoiler);
+  const tree = processor.runSync(processor.parse(input)) as Root;
+  return tree.children.map((n) => show(n as TestNode)).join('');
+}
+
+describe('remarkMezaSpoiler with inline content', () => {
+  it.each([
+    ['||**bold**||', '<p <SPOILER <strong bold>>>'],
+    ['||_it_||', '<p <SPOILER <emphasis it>>>'],
+    ['||~~gone~~||', '<p <SPOILER <delete gone>>>'],
+    ['||`code`||', '<p <SPOILER <inlineCode code>>>'],
+    ['||[t](https://x.test)||', '<p <SPOILER <link=https://x.test t>>>'],
+    [
+      '||<https://x.test>||',
+      '<p <SPOILER <link=https://x.test https://x.test>>>',
+    ],
+    ['||![](https://x.test/i)||', '<p <SPOILER <image=https://x.test/i >>>'],
+    [
+      'a ||b **c _d_** `e` f|| g',
+      '<p a <SPOILER b <strong c <emphasis d>> <inlineCode e> f> g>',
+    ],
+    [
+      '||**a**|| b ||_c_||||d||',
+      '<p <SPOILER <strong a>> b <SPOILER <emphasis c>><SPOILER d>>',
+    ],
+    ['# ||**a**||', '<heading <SPOILER <strong a>>>'],
+    ['- ||**a**||', '<list <listItem <p <SPOILER <strong a>>>>>'],
+    ['> ||**a**||', '<blockquote <p <SPOILER <strong a>>>>'],
+  ])('hides %s', (input, expected) => {
+    expect(outline(input)).toBe(expected);
+  });
+
+  it('splits formatting and links that only one marker is inside', () => {
+    expect(outline('**x ||a** b|| c')).toBe(
+      '<p <strong x ><SPOILER <strong a> b> c>',
+    );
+    expect(outline('||a **b|| c**')).toBe(
+      '<p <SPOILER a <strong b>><strong  c>>',
+    );
+    // Around the link, so a click reveals it rather than following it.
+    expect(outline('[||t||](https://x.test)')).toBe(
+      '<p <SPOILER <link=https://x.test t>>>',
+    );
+  });
+
+  it('ends a bare URL at the marker', () => {
+    const x = '<link=https://x.test https://x.test>';
+    expect(outline('||https://x.test||')).toBe(`<p <SPOILER ${x}>>`);
+    expect(outline('||see https://x.test|| b')).toBe(
+      `<p <SPOILER see ${x}> b>`,
+    );
+    expect(outline('||https://x.test||, ||b||')).toBe(
+      `<p <SPOILER ${x}>, <SPOILER b>>`,
+    );
+    expect(outline('||**https://x.test**||')).toBe(`<p <SPOILER **${x}**>>`);
+    expect(outline('||www.x.test/a||')).toBe(
+      '<p <SPOILER <link=http://www.x.test/a www.x.test/a>>>',
+    );
+    expect(outline('||me@x.test||')).toBe(
+      '<p <SPOILER <link=mailto:me@x.test me@x.test>>>',
+    );
+  });
+
+  it('leaves a URL with a lone || in it whole', () => {
+    expect(outline('https://x.test/a||b')).toBe(
+      '<p <link=https://x.test/a||b https://x.test/a||b>>',
+    );
+  });
+
+  it('keeps || in code literal', () => {
+    expect(outline('`||a||`')).toBe('<p <inlineCode ||a||>>');
+    expect(outline('```\n||a||\n```')).toBe('<code ||a||>');
+    expect(outline('a || `b||`')).toBe('<p a || <inlineCode b||>>');
+    expect(outline('||a `||` b||')).toBe('<p <SPOILER a <inlineCode ||> b>>');
+  });
+
+  it('keeps an unclosed or empty || literal', () => {
+    expect(outline('||**a** b')).toBe('<p ||<strong a> b>');
+    expect(outline('||a|| **b||**')).toBe('<p <SPOILER a> <strong b||>>');
+    expect(outline('a |||| **b**')).toBe('<p a |||| <strong b>>');
+  });
+
+  it('does not cross a line break', () => {
+    expect(outline('||**a**\nb||')).toBe('<p ||<strong a><break >b||>');
   });
 });
