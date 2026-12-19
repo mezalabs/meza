@@ -125,8 +125,16 @@ jobs:
           done
           exit "$failed"
 
+      # Before the slow cache work on main, so pull requests see it sooner.
+      - name: Record the pass
+        if: steps.scope.outputs.run == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ steps.scope.outputs.marker }}
+          key: ${{ steps.scope.outputs.key }}
+
       - name: Save Go build and test cache
-        if: steps.scope.outputs.run == 'true' && (github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.go-cache.outputs.cache-hit != 'true')
+        if: steps.scope.outputs.run == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.go-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: |
@@ -138,7 +146,7 @@ jobs:
       # the repository's 10 GB, so drop the ones it supersedes rather than let
       # them push out the pnpm and Gradle caches.
       - name: Delete superseded Go caches
-        if: steps.scope.outputs.run == 'true' && (github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.go-cache.outputs.cache-hit != 'true')
+        if: steps.scope.outputs.run == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.go-cache.outputs.cache-hit != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -148,13 +156,6 @@ jobs:
             while read -r key; do
               [ "$key" = "$KEEP" ] || gh cache delete "$key" || true
             done
-
-      - name: Record the pass
-        if: steps.scope.outputs.run == 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: ${{ steps.scope.outputs.marker }}
-          key: ${{ steps.scope.outputs.key }}
 
   server-vuln:
     name: Server Dependency Scan
@@ -191,10 +192,6 @@ jobs:
             server/go.sum
             tools/go.sum
 
-      # Advisory only: this job never fails on findings. Results go to the job
-      # summary, a warning annotation and, for pull requests, a PR comment
-      # posted by vuln-comment.yml (this job's token can't write on Dependabot
-      # or fork PRs).
       - name: Finish installing libvips
         if: steps.scope.outputs.run == 'true'
         run: |
@@ -202,6 +199,10 @@ jobs:
           rc=$(cat "$RUNNER_TEMP/apt.rc")
           [ "$rc" = 0 ] || { cat "$RUNNER_TEMP/apt.log"; exit "$rc"; }
 
+      # Advisory only: this job never fails on findings. Results go to the job
+      # summary, a warning annotation and, for pull requests, a PR comment
+      # posted by vuln-comment.yml (this job's token can't write on Dependabot
+      # or fork PRs).
       - name: Dependency vulnerability scan
         if: steps.scope.outputs.run == 'true'
         # govulncheck is pinned in tools/go.mod (a separate module, so it
@@ -234,13 +235,13 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Save PR number for the comment workflow
-        if: steps.scope.outputs.run == 'true' && (github.event_name == 'pull_request')
+        if: steps.scope.outputs.run == 'true' && github.event_name == 'pull_request'
         env:
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: echo "$PR_NUMBER" > "$RUNNER_TEMP/vuln/pr"
 
       - uses: actions/upload-artifact@v4
-        if: steps.scope.outputs.run == 'true' && (github.event_name == 'pull_request')
+        if: steps.scope.outputs.run == 'true' && github.event_name == 'pull_request'
         with:
           name: govulncheck-report
           path: ${{ runner.temp }}/vuln/
@@ -442,8 +443,8 @@ jobs:
         with:
           area: android
           # The native build: the Capacitor shell and the plugins the lockfile
-          # pins. Web changes only change the bundled assets, which Client
-          # Tests builds.
+          # pins. Web changes only change the bundled assets, which Web Build
+          # builds.
           paths: client/packages/mobile client/package.json client/pnpm-lock.yaml client/pnpm-workspace.yaml
 
       # Android compiles with JDK 21; JDK 17 fails at assembleDebug.

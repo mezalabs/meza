@@ -285,7 +285,7 @@ Every job except **policy** starts with `.github/actions/ci-scope`, which skips 
 - **client-test** — at once: `pnpm test`, `pnpm check:all` (TypeScript across root, e2e, desktop main/preload, landing and `scripts/seed`), `pnpm lint` (Biome, warnings fail) and the desktop main and preload bundles (no packaging)
 - **web-build** — `pnpm --filter @meza/web... build`, as `Dockerfile.client` runs it
 - **android-build** — web build, `cap sync`, then `./gradlew assembleDebug` on JDK 21. iOS isn't built in CI.
-- **seed-db-test** — `scripts/seed` `pnpm test:db` against a `postgres:19-alpine` service container (keep it on the dev stack's major)
+- **seed-db-test** — `scripts/seed` `pnpm test:db` against a `postgres:19-alpine` container started as a step, so a skipped run doesn't wait for it (keep it on the dev stack's major)
 
 Triggers: push to `main` and pull requests to `main`. The merge queue has no required checks and doesn't wait for CI, so CI doesn't run on its temporary branches; add `merge_group` back when making these jobs required.
 
