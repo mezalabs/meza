@@ -34,6 +34,7 @@ export const Permissions = {
   MANAGE_WEBHOOKS: 1n << 29n,
   MANAGE_REPORTS: 1n << 30n,
   MANAGE_SPACE: 1n << 31n,
+  USE_SOUNDBOARD: 1n << 32n,
 } as const;
 
 /** AllPermissions in permissions.go. */
@@ -69,7 +70,8 @@ export const ALL_PERMISSIONS =
   Permissions.MANAGE_NICKNAMES |
   Permissions.MANAGE_WEBHOOKS |
   Permissions.MANAGE_REPORTS |
-  Permissions.MANAGE_SPACE;
+  Permissions.MANAGE_SPACE |
+  Permissions.USE_SOUNDBOARD;
 
 /** ChannelScopedPermissions in permissions.go. */
 export const CHANNEL_SCOPED_PERMISSIONS =
@@ -92,7 +94,8 @@ export const CHANNEL_SCOPED_PERMISSIONS =
   Permissions.DEAFEN_MEMBERS |
   Permissions.MOVE_MEMBERS |
   Permissions.MANAGE_WEBHOOKS |
-  Permissions.MANAGE_SPACE;
+  Permissions.MANAGE_SPACE |
+  Permissions.USE_SOUNDBOARD;
 
 /** DefaultEveryonePermissions in permissions.go. */
 export const DEFAULT_EVERYONE_PERMISSIONS =
@@ -106,7 +109,8 @@ export const DEFAULT_EVERYONE_PERMISSIONS =
   Permissions.READ_MESSAGE_HISTORY |
   Permissions.USE_EXTERNAL_EMOJIS |
   Permissions.SPEAK |
-  Permissions.CHANGE_NICKNAME;
+  Permissions.CHANGE_NICKNAME |
+  Permissions.USE_SOUNDBOARD;
 
 /** SafeEveryonePermissions in permissions.go. */
 export const SAFE_EVERYONE_PERMISSIONS =
@@ -124,4 +128,5 @@ export const SAFE_EVERYONE_PERMISSIONS =
   Permissions.READ_MESSAGE_HISTORY |
   Permissions.USE_EXTERNAL_EMOJIS |
   Permissions.SPEAK |
-  Permissions.CHANGE_NICKNAME;
+  Permissions.CHANGE_NICKNAME |
+  Permissions.USE_SOUNDBOARD;

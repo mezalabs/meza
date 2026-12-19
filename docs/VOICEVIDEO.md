@@ -70,7 +70,7 @@ Voice is implemented using `@livekit/components-react`:
 - **VoiceConnectionBar** — Persistent status bar for active connections
 - **PersistentVoiceConnection** — Maintains state across pane navigation
 - **ScreenSharePane** — Dedicated pane for viewing screen shares
-- **SoundboardPanel** — Sound effects in voice channels
+- **SoundboardButton** — Sound effects in voice channels, played into one Unknown-source track per call (granted by Use Soundboard)
 
 The voice store (`packages/core/src/store/voice.ts`) tracks connection state, active channel, and LiveKit credentials.
 

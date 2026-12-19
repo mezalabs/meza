@@ -814,6 +814,40 @@ func TestJoinVoiceChannelScreenSharePermission(t *testing.T) {
 	}
 }
 
+func TestJoinVoiceChannelSoundboardPermission(t *testing.T) {
+	client, cs, _, rs, access := setupVoiceTestWithAccess(t)
+
+	member := models.NewID()
+	serverID := models.NewID()
+	channelID := models.NewID()
+
+	cs.addServer(&models.Server{ID: serverID, OwnerID: models.NewID()})
+	cs.addChannel(&models.Channel{ID: channelID, ServerID: serverID, Name: "voice", Type: channelTypeVoice})
+	cs.addMember(serverID, member)
+	rs.addRole(&models.Role{ID: serverID, Permissions: permissions.DefaultEveryonePermissions})
+
+	join := func(t *testing.T) bool {
+		t.Helper()
+		resp, err := client.JoinVoiceChannel(context.Background(), testutil.AuthedRequest(t, member, &v1.JoinVoiceChannelRequest{
+			ChannelId: channelID,
+		}))
+		if err != nil {
+			t.Fatalf("JoinVoiceChannel: %v", err)
+		}
+		return resp.Msg.CanUseSoundboard
+	}
+
+	access.perms[member] = permissions.DefaultEveryonePermissions
+	if !join(t) {
+		t.Error("@everyone defaults should allow the soundboard")
+	}
+	// A channel override denying it wins over the roles.
+	access.perms[member] = permissions.DefaultEveryonePermissions &^ permissions.UseSoundboard
+	if join(t) {
+		t.Error("a channel override denying Use Soundboard should withhold it")
+	}
+}
+
 func TestGetVoiceChannelStateStreamingVideo(t *testing.T) {
 	client, cs, lk, _ := setupVoiceTest(t)
 

@@ -25,8 +25,9 @@ func TestVoiceTokenContract(t *testing.T) {
 		preview  bool
 		sources  []string
 	}{
-		{"join", func() (string, error) { return s.newLiveKitToken(user, room, false) }, user, 2 * time.Hour, false, []string{"microphone", "unknown"}},
-		{"screen-share", func() (string, error) { return s.newLiveKitToken(user, room, true) }, user, 2 * time.Hour, false, []string{"microphone", "unknown", "screen_share", "screen_share_audio"}},
+		{"join", func() (string, error) { return s.newLiveKitToken(user, room, false, false) }, user, 2 * time.Hour, false, []string{"microphone"}},
+		{"soundboard", func() (string, error) { return s.newLiveKitToken(user, room, false, true) }, user, 2 * time.Hour, false, []string{"microphone", "unknown"}},
+		{"screen-share", func() (string, error) { return s.newLiveKitToken(user, room, true, true) }, user, 2 * time.Hour, false, []string{"microphone", "unknown", "screen_share", "screen_share_audio"}},
 		{"preview", func() (string, error) { return s.newPreviewToken(user, room) }, "preview:" + user, time.Minute, true, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

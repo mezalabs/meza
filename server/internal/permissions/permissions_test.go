@@ -105,8 +105,9 @@ func TestValidate(t *testing.T) {
 		{"valid manage_webhooks", ManageWebhooks, true},
 		{"valid manage_reports", ManageReports, true},
 		{"valid manage_space", ManageSpace, true},
-		{"invalid unknown bit", 1 << 33, false},
-		{"invalid high bit", 1 << 32, false},
+		{"valid use_soundboard", UseSoundboard, true},
+		{"invalid unknown bit", 1 << 34, false},
+		{"invalid high bit", 1 << 40, false},
 		{"mixed valid and invalid", KickMembers | (1 << 33), false},
 	}
 	for _, tt := range tests {

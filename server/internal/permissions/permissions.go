@@ -44,6 +44,9 @@ const (
 	// so a server can name curators per channel; never granted to
 	// @everyone by default. Enabling a Space stays under ManageChannels.
 	ManageSpace int64 = 1 << 31
+	// UseSoundboard lets a member play soundboard sounds in voice channels.
+	// The voice service grants LiveKit's soundboard publish source only with it.
+	UseSoundboard int64 = 1 << 32
 
 	// AllPermissions is the union of all defined permissions.
 	AllPermissions = KickMembers | BanMembers | ManageRoles | Administrator |
@@ -53,7 +56,7 @@ const (
 		ManageServer | CreateInvite | EmbedLinks | AttachFiles |
 		ReadMessageHistory | UseExternalEmojis | Speak | MuteMembers |
 		DeafenMembers | MoveMembers | ChangeNickname | ManageNicknames |
-		ManageWebhooks | ManageReports | ManageSpace
+		ManageWebhooks | ManageReports | ManageSpace | UseSoundboard
 
 	// ChannelScopedPermissions contains the bits valid in permission overrides.
 	// Server-wide permissions (NOT overridable per-channel):
@@ -64,12 +67,12 @@ const (
 		ManageSoundboard | AddReactions | ViewChannel | SendMessages |
 		Connect | MentionEveryone | ManageEmojis | EmbedLinks | AttachFiles |
 		ReadMessageHistory | UseExternalEmojis | Speak | MuteMembers |
-		DeafenMembers | MoveMembers | ManageWebhooks | ManageSpace
+		DeafenMembers | MoveMembers | ManageWebhooks | ManageSpace | UseSoundboard
 
 	// DefaultEveryonePermissions is the default permission set for the @everyone role.
 	DefaultEveryonePermissions = ViewChannel | SendMessages | Connect | Speak |
 		AddReactions | ReadMessageHistory | EmbedLinks | AttachFiles |
-		UseExternalEmojis | CreateInvite | ChangeNickname
+		UseExternalEmojis | CreateInvite | ChangeNickname | UseSoundboard
 
 	// SafeEveryonePermissions is the whitelist of permission bits that may be
 	// granted to the @everyone role. Any bit outside this set is considered

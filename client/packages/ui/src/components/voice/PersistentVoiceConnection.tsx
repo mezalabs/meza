@@ -214,6 +214,7 @@ function VoiceEventHandler() {
           voiceState.livekitUrl,
           voiceState.livekitToken,
           voiceState.canScreenShare,
+          voiceState.canUseSoundboard,
         );
       }
 

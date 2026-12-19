@@ -59,10 +59,11 @@ const MOD_ROLE: TemplateRole = {
 };
 
 // Friends servers grant everyone the "trusted friend" bit set: talking,
-// streaming, reacting, inviting, attaching files, using external emojis, and
-// pinging @everyone. Resource-management bits (webhooks, emojis, soundboard)
-// stay off because they're impersonation/upload footguns even among friends,
-// and all moderation/admin bits stay off so no one can nuke the place.
+// streaming, playing soundboard sounds, reacting, inviting, attaching files,
+// using external emojis, and pinging @everyone. Resource-management bits
+// (webhooks, emojis, managing the soundboard) stay off because they're
+// impersonation/upload footguns even among friends, and all moderation/admin
+// bits stay off so no one can nuke the place.
 const FRIENDS_EVERYONE_PERMISSIONS =
   Permissions.VIEW_CHANNEL |
   Permissions.SEND_MESSAGES |
@@ -77,7 +78,8 @@ const FRIENDS_EVERYONE_PERMISSIONS =
   Permissions.CHANGE_NICKNAME |
   Permissions.STREAM_VIDEO |
   Permissions.EXEMPT_SLOW_MODE |
-  Permissions.MENTION_EVERYONE;
+  Permissions.MENTION_EVERYONE |
+  Permissions.USE_SOUNDBOARD;
 
 export const SERVER_TEMPLATES: ServerTemplate[] = [
   {

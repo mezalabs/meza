@@ -33,6 +33,8 @@ type mockChatStore struct {
 	members   map[string]map[string]bool // serverID -> userID -> bool
 	roleStore *mockRoleStore             // for auto-creating @everyone role in CreateServer
 	lastMove  *mockMove
+	// lastTemplate is what the last CreateServerFromTemplate asked for.
+	lastTemplate *store.CreateServerFromTemplateParams
 }
 
 type mockMove struct {
@@ -467,8 +469,11 @@ func (m *mockChatStore) GetDefaultChannels(_ context.Context, _ string) ([]*mode
 func (m *mockChatStore) GetSelfAssignableRoles(_ context.Context, _ string) ([]*models.Role, error) {
 	return nil, nil
 }
-func (m *mockChatStore) CreateServerFromTemplate(_ context.Context, _ store.CreateServerFromTemplateParams) (*models.Server, []*models.Channel, []*models.Role, []*models.ChannelGroup, error) {
-	return nil, nil, nil, nil, nil
+func (m *mockChatStore) CreateServerFromTemplate(_ context.Context, p store.CreateServerFromTemplateParams) (*models.Server, []*models.Channel, []*models.Role, []*models.ChannelGroup, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.lastTemplate = &p
+	return &models.Server{ID: models.NewID(), Name: p.Name, OwnerID: p.OwnerID}, nil, nil, nil, nil
 }
 func (m *mockChatStore) CreateVoiceChannelWithCompanion(_ context.Context, _, _ string, _ bool, _ string) (*models.Channel, *models.Channel, error) {
 	return nil, nil, nil
@@ -1298,6 +1303,26 @@ func TestCreateServer(t *testing.T) {
 	}
 	if resp.Msg.Server.OwnerId != userID {
 		t.Errorf("owner = %q, want %q", resp.Msg.Server.OwnerId, userID)
+	}
+}
+
+func TestCreateServerFromTemplateGrantsUseSoundboard(t *testing.T) {
+	client, cs, _, _ := setupChatTestServer(t)
+	userID := models.NewID()
+
+	// A template from a client older than Use Soundboard leaves the bit out.
+	everyone := permissions.DefaultEveryonePermissions &^ permissions.UseSoundboard
+	_, err := client.CreateServerFromTemplate(context.Background(), testutil.AuthedRequest(t, userID, &v1.CreateServerFromTemplateRequest{
+		Name:                "Friends",
+		Channels:            []*v1.ChannelSpec{{Name: "general", Type: v1.ChannelType_CHANNEL_TYPE_TEXT, IsDefault: true}},
+		EveryonePermissions: &everyone,
+	}))
+	if err != nil {
+		t.Fatalf("CreateServerFromTemplate: %v", err)
+	}
+	got := cs.lastTemplate.EveryonePermissions
+	if got == nil || *got&permissions.UseSoundboard == 0 {
+		t.Fatalf("@everyone permissions = %v, want Use Soundboard added", got)
 	}
 }
 

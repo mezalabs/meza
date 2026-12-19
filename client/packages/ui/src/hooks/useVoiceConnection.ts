@@ -128,7 +128,12 @@ export async function joinVoice(
     if (seq !== joinSeq) return false;
     useVoiceStore
       .getState()
-      .setConnected(res.livekitUrl, res.livekitToken, res.canScreenShare);
+      .setConnected(
+        res.livekitUrl,
+        res.livekitToken,
+        res.canScreenShare,
+        res.canUseSoundboard,
+      );
     // A rejoin sounds once its room is up, not for every attempt.
     if (!restore) playSound('call-connect');
     return true;

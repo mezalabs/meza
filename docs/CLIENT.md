@@ -413,7 +413,7 @@ Voice is fully implemented using LiveKit:
 - **`VoiceConnectionBar.tsx`** — Persistent bar showing active voice connection status
 - **`PersistentVoiceConnection.tsx`** — Maintains voice connection across pane navigation
 - **`ScreenSharePane.tsx`** — Dedicated pane for viewing screen shares
-- **`SoundboardPanel.tsx`** — Soundboard UI for playing sounds in voice channels
+- **`SoundboardButton.tsx`** — The call controls' soundboard button and its sound grid; playback lives in `utils/soundboardPlayer.ts`, which keeps one published track per call
 
 The voice store (`packages/core/src/store/voice.ts`) tracks connection state (connecting, connected, reconnecting), the active channel, and LiveKit credentials.
 

@@ -44,7 +44,7 @@ it('sends the voice binds for the length of a call', () => {
   expect(set).not.toHaveBeenCalled();
   useVoiceStore.getState().setConnecting('c', 'General');
   expect(set).not.toHaveBeenCalled();
-  useVoiceStore.getState().setConnected('url', 'token', true);
+  useVoiceStore.getState().setConnected('url', 'token', true, false);
   expect(set.mock.calls).toEqual([[defaults]]);
   useVoiceStore.getState().setReconnecting();
   expect(set).toHaveBeenCalledTimes(1);
@@ -53,7 +53,7 @@ it('sends the voice binds for the length of a call', () => {
 });
 
 it('sends changed voice binds, and no others', () => {
-  useVoiceStore.getState().setConnected('url', 'token', true);
+  useVoiceStore.getState().setConnected('url', 'token', true, false);
   const setKeys = (overrides: object) =>
     useKeybindOverridesStore.setState({ overrides });
   setKeys({ 'mark-channel-read': 'f1' });
@@ -66,7 +66,7 @@ it('sends changed voice binds, and no others', () => {
 });
 
 it('stops the keys on cleanup, and passes on known binds only', () => {
-  useVoiceStore.getState().setConnected('url', 'token', true);
+  useVoiceStore.getState().setConnected('url', 'token', true, false);
   send({ id: 'toggle-mute', phase: 'press' });
   send({ id: 'nonsense', phase: 'press' });
   expect(onEvent.mock.calls).toEqual([['toggle-mute', 'press']]);
