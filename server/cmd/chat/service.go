@@ -782,6 +782,9 @@ func (s *chatService) CreateServerFromTemplate(ctx context.Context, req *connect
 		if p & ^permissions.SafeEveryonePermissions != 0 {
 			return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("everyone_permissions contains disallowed bits"))
 		}
+		// Use Soundboard is on for @everyone by default; templates from
+		// clients older than it don't send it. Owners turn it off in roles.
+		p |= permissions.UseSoundboard
 		everyonePerms = &p
 	}
 

@@ -5,6 +5,8 @@ import { getVoiceRoom } from './voiceControls.ts';
 
 /** After playing a sound, how long before this user can play another. */
 export const SOUNDBOARD_COOLDOWN_MS = 2_000;
+/** Most sounds one user plays at once; a new one stops the oldest. */
+export const MAX_OVERLAPPING_SOUNDS = 3;
 
 interface SoundboardPlayback {
   /** Sounds playing to the call right now, by ID. */
@@ -135,6 +137,11 @@ export async function playSoundboardSound(
     source.connect(track.output);
     if (useAudioSettingsStore.getState().hearOwnSoundboard) {
       source.connect(audio.destination);
+    }
+    for (const oldest of track.sources) {
+      if (track.sources.size < MAX_OVERLAPPING_SOUNDS) break;
+      oldest.stop(); // Its onended still clears its playing state.
+      track.sources.delete(oldest);
     }
     track.sources.add(source);
     useSoundboardPlayback.setState((s) => ({
