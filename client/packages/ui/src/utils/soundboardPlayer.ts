@@ -36,16 +36,17 @@ function audioContext(): AudioContext {
 /**
  * Play the user's own sound to them too, when they ask to hear it: at their
  * soundboard volume, on their chosen output, and not while deafened.
+ * Exported for tests.
  */
-function hearLocally(audio: AudioContext, source: AudioNode) {
+export function hearLocally(audio: AudioContext, source: AudioNode) {
   const settings = useAudioSettingsStore.getState();
   if (!settings.hearOwnSoundboard || useVoiceStore.getState().isDeafened)
     return;
   const sink = (audio as { setSinkId?: (id: string) => Promise<void> })
     .setSinkId;
-  if (settings.outputDeviceId && sink) {
-    sink.call(audio, settings.outputDeviceId).catch(() => {});
-  }
+  // The context outlives the choice, so going back to the default ('') has to
+  // be set too.
+  if (sink) sink.call(audio, settings.outputDeviceId ?? '').catch(() => {});
   const gain = audio.createGain();
   gain.gain.value = settings.soundboardVolume;
   source.connect(gain).connect(audio.destination);
