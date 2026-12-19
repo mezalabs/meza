@@ -1,6 +1,8 @@
 import { Code, ConnectError } from '@connectrpc/connect';
+import type { Server } from '@meza/gen/meza/v1/models_pb.ts';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import * as crypto from '../crypto/index.ts';
+import { clearCachedFetches } from '../lib/cached-fetch.ts';
 import { useAuthStore } from '../store/auth.ts';
 import { useChannelStore } from '../store/channels.ts';
 import { useEmojiStore } from '../store/emojis.ts';
@@ -258,6 +260,51 @@ describe('listChannels', () => {
 
     await expect(listChannels('s1')).rejects.toThrow();
     expect(useChannelStore.getState().error).toBe('Not found');
+  });
+});
+
+describe('findMissingChannel', () => {
+  beforeEach(() => {
+    clearCachedFetches();
+    mockClient.listChannels.mockReset();
+    useChannelStore.getState().reset();
+    useServerStore.setState({
+      servers: Object.fromEntries(
+        ['s1', 's2', 's3'].map((id) => [id, { id } as Server]),
+      ),
+    });
+  });
+
+  it('loads servers until the channel turns up', async () => {
+    const { findMissingChannel } = await import('./chat.ts');
+    mockClient.listChannels.mockImplementation(async ({ serverId }) => ({
+      channels: [{ id: `c-${serverId}`, serverId, name: 'x', position: 0 }],
+    }));
+    await findMissingChannel('c-s2');
+    expect(mockClient.listChannels).toHaveBeenCalledTimes(2);
+    expect(useChannelStore.getState().channelToServer['c-s2']).toBe('s2');
+  });
+
+  it('asks each server once for channels nobody has, failures included', async () => {
+    const { findMissingChannel } = await import('./chat.ts');
+    mockClient.listChannels.mockImplementation(async ({ serverId }) => {
+      if (serverId === 's1') throw new Error('offline');
+      return { channels: [] };
+    });
+    await Promise.all([findMissingChannel('a'), findMissingChannel('b')]);
+    await findMissingChannel('c');
+    expect(mockClient.listChannels).toHaveBeenCalledTimes(3);
+    expect(useChannelStore.getState().error).toBeNull();
+  });
+
+  it('drops the answer for a server left meanwhile', async () => {
+    const { findMissingChannel } = await import('./chat.ts');
+    mockClient.listChannels.mockImplementation(async () => {
+      useServerStore.setState({ servers: {} });
+      return { channels: [{ id: 'c', serverId: 's1', position: 0 }] };
+    });
+    await findMissingChannel('zzz');
+    expect(useChannelStore.getState().byServer).toEqual({});
   });
 });
 

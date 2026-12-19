@@ -1,5 +1,9 @@
 import { type Fragment, type Schema, Slice } from 'prosemirror-model';
-import type { EditorState, Transaction } from 'prosemirror-state';
+import {
+  type EditorState,
+  TextSelection,
+  type Transaction,
+} from 'prosemirror-state';
 import {
   deserializeText,
   serializeFragment,
@@ -22,8 +26,9 @@ export function pastedSlice(text: string, schema: Schema): Slice {
 }
 
 /**
- * Puts text in place of a range, its tokens as nodes: the mobile emoji panel
- * hands over custom emoji in the wire format.
+ * Puts text in place of a range, its tokens as nodes, and the cursor after
+ * it. Replacing a selection would otherwise leave the new text selected, for
+ * the next character to overwrite.
  */
 export function insertWireText(
   state: EditorState,
@@ -31,7 +36,9 @@ export function insertWireText(
   from: number,
   to: number,
 ): Transaction {
-  return state.tr.replace(from, to, pastedSlice(text, state.schema));
+  const tr = state.tr.replace(from, to, pastedSlice(text, state.schema));
+  const end = tr.doc.resolve(tr.mapping.map(to));
+  return tr.setSelection(TextSelection.near(end, -1));
 }
 
 export type PastePlan =

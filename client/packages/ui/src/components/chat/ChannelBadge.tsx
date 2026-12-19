@@ -1,5 +1,5 @@
 import type { KeyboardEvent, MouseEvent } from 'react';
-import { useChannelName } from '../../hooks/useChannelById.ts';
+import { useChannelName } from '../../hooks/useChannelName.ts';
 import { openChannelLink } from '../../stores/tiling.ts';
 import { UNKNOWN_CHANNEL } from '../../utils/mezaTokens.ts';
 

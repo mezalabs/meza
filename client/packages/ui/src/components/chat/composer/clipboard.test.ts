@@ -50,6 +50,13 @@ describe('insertWireText', () => {
     expect(tr.selection.from).toBe(4);
   });
 
+  it('replaces a selection without selecting the new text', () => {
+    const state = stateWith('hello world', 0, 5);
+    const tr = insertWireText(state, '👋', 1, 6);
+    expect(serializeDoc(tr.doc)).toBe('👋 world');
+    expect([tr.selection.from, tr.selection.to]).toEqual([3, 3]);
+  });
+
   it('replaces the range', () => {
     const tr = insertWireText(stateWith('a:wa b', 4), '👋', 2, 5);
     expect(serializeDoc(tr.doc)).toBe('a👋 b');

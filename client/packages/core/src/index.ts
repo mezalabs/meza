@@ -91,6 +91,7 @@ export {
   deleteSound,
   deleteWebhook,
   editMessage,
+  findMissingChannel,
   getEffectivePermissions,
   getMessages,
   getMessagesByIDs,

@@ -15,6 +15,7 @@
 
 /** Key prefixes, shared by the fetchers and the gateway's invalidation. */
 export const CACHE_KEY = {
+  channels: 'channels:',
   permissions: 'perms:',
   members: 'members:',
   roles: 'roles:',

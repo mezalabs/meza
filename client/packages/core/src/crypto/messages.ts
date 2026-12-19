@@ -201,7 +201,8 @@ export function parseMessageContent(content: Uint8Array): ParsedMessageContent {
     const json = JSON.parse(jsonStr) as ContentJson;
     const spaceRefs = parseSpaceRefs(json.s);
     return {
-      text: json.t,
+      // The sender's JSON: nothing says it is well-formed.
+      text: typeof json.t === 'string' ? json.t : '',
       attachmentMeta: parseAttachmentMeta(json.a),
       ...(spaceRefs ? { spaceRefs, textIsFallback: json.sf === 1 } : {}),
     };

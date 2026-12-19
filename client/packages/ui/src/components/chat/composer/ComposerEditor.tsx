@@ -572,16 +572,9 @@ export const ComposerEditor = forwardRef<
         if (!view || view.isDestroyed) return;
         const range = autocompleteRangeRef.current;
         const { from, to } = range ?? view.state.selection;
-        const node = composerSchema.nodes.customEmoji.create({
-          id,
-          name,
-          animated,
-        });
-        const space = composerSchema.text(' ');
-        const tr = view.state.tr
-          .replaceWith(from, to, [node, space])
-          .scrollIntoView();
-        view.dispatch(tr);
+        const emoji = `<${animated ? 'a' : ''}:${name}:${id}> `;
+        const tr = insertWireText(view.state, emoji, from, to);
+        view.dispatch(tr.scrollIntoView());
         if (range) {
           closeAcPlugin(view);
           autocompleteRangeRef.current = null;

@@ -21,7 +21,7 @@ import {
 import { nanoid } from 'nanoid';
 import { create } from 'zustand';
 import { immer } from 'zustand/middleware/immer';
-import { findChannel } from '../hooks/useChannelById.ts';
+import { findChannel } from '../hooks/useChannelName.ts';
 import { isMobileViewport, useMobile } from '../hooks/useMobile.ts';
 import { useNavigationStore } from './navigation.ts';
 
@@ -363,15 +363,16 @@ export function openChannelLink(channelId: string) {
   const channel = findChannel(useChannelStore.getState(), channelId);
   if (!channel) return;
   useNavigationStore.getState().selectServer(channel.serverId);
-  const tiling = useTilingStore.getState();
-  tiling.setPaneContent(
-    tiling.focusedPaneId,
-    channelLinkContent(
-      channel,
-      isMobileViewport(),
-      useVoiceStore.getState().channelId,
-    ),
+  const content = channelLinkContent(
+    channel,
+    isMobileViewport(),
+    useVoiceStore.getState().channelId,
   );
+  const tiling = useTilingStore.getState();
+  tiling.setPaneContent(tiling.focusedPaneId, content);
+  // On a phone the call's full-screen view would cover the channel.
+  if (content.type !== 'voice')
+    useNavigationStore.getState().closeMobileVoice();
 }
 
 /**

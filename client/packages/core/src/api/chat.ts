@@ -36,6 +36,7 @@ import { useChannelGroupStore } from '../store/channel-groups.ts';
 import { useChannelStore } from '../store/channels.ts';
 import { useDMStore } from '../store/dms.ts';
 import { useEmojiStore } from '../store/emojis.ts';
+import { useFederationStore } from '../store/federation.ts';
 import { forgetServer } from '../store/forget-server.ts';
 import { useFriendStore } from '../store/friends.ts';
 import { useInviteStore } from '../store/invite.ts';
@@ -158,6 +159,37 @@ export async function listChannels(serverId: string) {
   } catch (err) {
     store.setError(mapChatError(err));
     throw err;
+  }
+}
+
+/** How long a server whose channels failed to load isn't retried. */
+const CHANNELS_RETRY_MS = 60_000;
+
+/**
+ * Looks for a channel no store has on the user's other servers: the sidebar
+ * loads only the selected server's channels. One server at a time, and each
+ * at most once per connection, however many unknown channels a message names.
+ */
+export async function findMissingChannel(channelId: string): Promise<void> {
+  const { serverIndex } = useFederationStore.getState();
+  for (const serverId of Object.keys(useServerStore.getState().servers)) {
+    if (useChannelStore.getState().channelToServer[channelId]) return;
+    // A federated server's channels come from its own connection.
+    if (serverIndex[serverId]) continue;
+    await cachedFetch(
+      `${CACHE_KEY.channels}${serverId}`,
+      async () => {
+        const res = await chatClient.listChannels({ serverId });
+        // Left the server, or signed out, in the meantime.
+        if (!useServerStore.getState().servers[serverId]) return;
+        useChannelStore.getState().setChannels(serverId, res.channels);
+      },
+      {
+        maxAgeMs: Number.POSITIVE_INFINITY,
+        isNegative: () => true,
+        negativeMaxAgeMs: CHANNELS_RETRY_MS,
+      },
+    ).catch(() => {});
   }
 }
 

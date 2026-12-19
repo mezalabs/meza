@@ -13,7 +13,7 @@ import {
   type TextPart,
   type TokenNames,
 } from '../utils/mezaTokens.ts';
-import { findChannel } from './useChannelById.ts';
+import { findChannel, useFindMissingChannels } from './useChannelName.ts';
 import { fetchMissingProfile, findDisplayName } from './useDisplayName.ts';
 
 /** Names from the stores, which hold only what this reader may see. */
@@ -39,14 +39,15 @@ function useJoinedParts(
     return {
       users: tokens.flatMap((t) => (t.type === 'user' ? [t.id] : [])),
       roles: tokens.some((t) => t.type === 'role'),
-      channels: tokens.some((t) => t.type === 'channel'),
+      channels: tokens.flatMap((t) => (t.type === 'channel' ? [t.id] : [])),
     };
   }, [parts]);
   const hasUsers = users.length > 0;
   // Each store the text draws on is watched for a change to the joined
   // string, not to the store: a busy profile store re-renders nothing else.
   const read = () => joinParts(parts, storeTokenNames(serverId)).trim();
-  useChannelStore(() => channels && read());
+  useChannelStore(() => channels.length > 0 && read());
+  useFindMissingChannels(channels);
   useRoleStore(() => roles && read());
   useMemberStore(() => hasUsers && read());
   useUsersStore(() => hasUsers && read());
