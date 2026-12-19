@@ -31,10 +31,14 @@ jobs:
         service: [gateway, auth, chat, presence, voice, notification, keys, migrate]
 
     steps:
+      # The ref goes through env, never into the script: a tag named like
+      # v$(...) would otherwise run as shell with this job's packages: write.
       - name: Validate ref is a version tag
+        env:
+          REF: ${{ github.ref }}
         run: |
-          if ! echo "${{ github.ref }}" | grep -qE '^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$'; then
-            echo "::error::build-images.yml must be triggered with a v* tag ref, got: ${{ github.ref }}"
+          if ! printf '%s\n' "$REF" | grep -qE '^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::build-images.yml must be triggered with a v* tag ref, got: $REF"
             exit 1
           fi
 
@@ -72,10 +76,14 @@ jobs:
     timeout-minutes: 20
 
     steps:
+      # The ref goes through env, never into the script: a tag named like
+      # v$(...) would otherwise run as shell with this job's packages: write.
       - name: Validate ref is a version tag
+        env:
+          REF: ${{ github.ref }}
         run: |
-          if ! echo "${{ github.ref }}" | grep -qE '^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$'; then
-            echo "::error::build-images.yml must be triggered with a v* tag ref, got: ${{ github.ref }}"
+          if ! printf '%s\n' "$REF" | grep -qE '^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::build-images.yml must be triggered with a v* tag ref, got: $REF"
             exit 1
           fi
 
@@ -112,10 +120,14 @@ jobs:
     timeout-minutes: 20
 
     steps:
+      # The ref goes through env, never into the script: a tag named like
+      # v$(...) would otherwise run as shell with this job's packages: write.
       - name: Validate ref is a version tag
+        env:
+          REF: ${{ github.ref }}
         run: |
-          if ! echo "${{ github.ref }}" | grep -qE '^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$'; then
-            echo "::error::build-images.yml must be triggered with a v* tag ref, got: ${{ github.ref }}"
+          if ! printf '%s\n' "$REF" | grep -qE '^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::build-images.yml must be triggered with a v* tag ref, got: $REF"
             exit 1
           fi
 
