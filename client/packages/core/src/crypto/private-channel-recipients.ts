@@ -6,7 +6,7 @@
  * client applies the same rule to what it knows locally before it wraps, so a
  * server that lists the wrong people still can't get a private channel's key
  * out of this client: channel members, the server owner and administrators.
- * Overrides and timeouts that grant ViewChannel don't count.
+ * Overrides that grant ViewChannel don't count.
  *
  * What the client knows can be incomplete (members load in pages), so this
  * can refuse someone the server would allow. Such a user still gets the key

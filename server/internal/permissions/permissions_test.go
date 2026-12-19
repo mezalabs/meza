@@ -160,7 +160,7 @@ func TestResolveEffective(t *testing.T) {
 		{
 			name: "active timeout strips to ViewChannel + ReadMessageHistory",
 			input: ResolveInput{
-				EveryonePerms: ViewChannel | SendMessages | AddReactions,
+				EveryonePerms: ViewChannel | ReadMessageHistory | SendMessages | AddReactions,
 				RolePerms:     []int64{ManageMessages},
 				TimedOutUntil: now + 3600, // 1 hour from now
 			},
@@ -534,13 +534,18 @@ func TestAttributeSources(t *testing.T) {
 			t.Fatalf("source count = %d, want %d", len(sources), totalBits)
 		}
 
+		granted := ViewChannel | SendMessages | AddReactions | ManageMessages | KickMembers
 		for _, src := range sources {
-			shouldGrant := src.Permission == ViewChannel || src.Permission == ReadMessageHistory
-			if src.Granted != shouldGrant {
-				t.Errorf("permission %d: granted = %v, want %v (timed out)", src.Permission, src.Granted, shouldGrant)
+			if want := src.Permission == ViewChannel; src.Granted != want {
+				t.Errorf("permission %d: granted = %v, want %v (timed out)", src.Permission, src.Granted, want)
 			}
-			if src.SourceName != "Timed Out" {
-				t.Errorf("permission %d source name = %q, want %q", src.Permission, src.SourceName, "Timed Out")
+			// Only what the timeout took away is attributed to it.
+			want := "@everyone"
+			if granted&src.Permission != 0 && src.Permission != ViewChannel {
+				want = "Timed Out"
+			}
+			if src.SourceName != want {
+				t.Errorf("permission %d source name = %q, want %q", src.Permission, src.SourceName, want)
 			}
 		}
 	})
@@ -1062,6 +1067,70 @@ func TestAttributeSources(t *testing.T) {
 			})
 		}
 	})
+}
+
+// A timeout only ever removes permissions: a member keeps ViewChannel and
+// ReadMessageHistory where they had them, and gains neither where they didn't.
+func TestTimeoutOnlyRemoves(t *testing.T) {
+	const now = int64(1_000_000)
+	const keep = ViewChannel | ReadMessageHistory
+	const base = keep | SendMessages | Connect
+	hide := Override{Deny: ViewChannel}
+	show := Override{Allow: ViewChannel}
+
+	tests := []struct {
+		name  string
+		input ResolveInput
+		want  int64 // while timed out
+	}{
+		{"no overrides", ResolveInput{EveryonePerms: base}, keep},
+		{"no history permission", ResolveInput{EveryonePerms: ViewChannel | SendMessages}, ViewChannel},
+		{"no ViewChannel anywhere", ResolveInput{EveryonePerms: ReadMessageHistory | SendMessages}, 0},
+		{"channel role deny", ResolveInput{EveryonePerms: base, ChannelRoleOverrides: []Override{hide}}, 0},
+		{"channel user deny", ResolveInput{EveryonePerms: base, ChannelUserOverride: &hide}, 0},
+		{"category role deny", ResolveInput{EveryonePerms: base, GroupRoleOverrides: []Override{hide}}, 0},
+		{"category user deny", ResolveInput{EveryonePerms: base, GroupUserOverride: &hide}, 0},
+		{"history denied", ResolveInput{EveryonePerms: base, ChannelRoleOverrides: []Override{{Deny: ReadMessageHistory}}}, ViewChannel},
+		{"hidden, allowed by role", ResolveInput{EveryonePerms: base, ChannelRoleOverrides: []Override{hide, show}}, keep},
+		{"hidden, allowed by role listed first", ResolveInput{EveryonePerms: base, ChannelRoleOverrides: []Override{show, hide}}, keep},
+		{"hidden, allowed by user", ResolveInput{EveryonePerms: base, ChannelRoleOverrides: []Override{hide}, ChannelUserOverride: &show}, keep},
+		{"hidden category, channel allows", ResolveInput{EveryonePerms: base, GroupRoleOverrides: []Override{hide}, ChannelRoleOverrides: []Override{show}}, keep},
+		{"override allows sending", ResolveInput{EveryonePerms: keep, ChannelUserOverride: &Override{Allow: SendMessages}}, keep},
+		{"administrator", ResolveInput{EveryonePerms: base, RolePerms: []int64{Administrator}, ChannelRoleOverrides: []Override{hide}}, AllPermissions},
+		{"owner", ResolveInput{IsOwner: true, ChannelRoleOverrides: []Override{hide}}, AllPermissions},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			before := ResolveEffective(tt.input, now)
+			in := tt.input
+			in.TimedOutUntil = now + 60
+			got := ResolveEffective(in, now)
+			if got != tt.want {
+				t.Errorf("timed out = %d, want %d", got, tt.want)
+			}
+			if got&^before != 0 {
+				t.Errorf("timeout granted %d", got&^before)
+			}
+			// Key and media access follow ViewChannel and aren't told about timeouts.
+			if Has(got, ViewChannel) != Has(before, ViewChannel) {
+				t.Errorf("timeout changed ViewChannel from %v", Has(before, ViewChannel))
+			}
+			if after := ResolveEffective(in, in.TimedOutUntil); after != before {
+				t.Errorf("after the timeout = %d, want %d", after, before)
+			}
+			for when, input := range map[string]ResolveInput{"before": tt.input, "during": in} {
+				var fromSources int64
+				for _, src := range AttributeSources(AttributeSourcesInput{ResolveInput: input, EveryoneName: "@everyone"}, now) {
+					if src.Granted {
+						fromSources |= src.Permission
+					}
+				}
+				if want := ResolveEffective(input, now); fromSources != want {
+					t.Errorf("%s: AttributeSources grants %d, ResolveEffective %d", when, fromSources, want)
+				}
+			}
+		})
+	}
 }
 
 func TestDefaultEveryonePermissions(t *testing.T) {

@@ -33,9 +33,11 @@ func NewChannelPermissionStore(pool *pgxpool.Pool) *ChannelPermissionStore {
 //     @everyone, roles, and category and channel overrides;
 //   - a private server channel: server members who are channel members, plus
 //     the server owner and administrators. Overrides don't widen it: a role
-//     override that allows ViewChannel, the ViewChannel a timeout keeps, or a
-//     missing @everyone deny (after "Sync permissions", say) gives no access;
+//     override that allows ViewChannel or a missing @everyone deny (after
+//     "Sync permissions", say) gives no access;
 //   - a DM or group DM: its participants.
+//
+// A timeout never changes it: it neither grants nor removes ViewChannel.
 
 // HasChannelAccess reports whether the user may see the channel and hold its
 // key. Fails closed: any query error returns false.
@@ -475,7 +477,7 @@ func (s *ChannelPermissionStore) publicChannelAccess(ctx context.Context, channe
 
 	// Fast path: public channel with no overrides — all members have ViewChannel.
 	// When there are no role/user overrides and @everyone already grants ViewChannel,
-	// every member (including timed-out ones, who retain ViewChannel) passes the
+	// every member (including timed-out ones: a timeout keeps ViewChannel) passes the
 	// permission check. Skip the expensive per-member ResolveEffective loop and
 	// run a simple paginated query instead. This avoids O(M * O) in-memory
 	// filtering that would timeout for large servers (125k+ members).
