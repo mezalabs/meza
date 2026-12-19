@@ -14,6 +14,7 @@ import rehypeHighlight from 'rehype-highlight';
 import rehypeSanitize from 'rehype-sanitize';
 import remarkBreaks from 'remark-breaks';
 import remarkGfm from 'remark-gfm';
+import { nativeMenuFacts } from '../../menus/nativeMenu.ts';
 import { copyText } from '../../utils/clipboard.ts';
 import { ChannelBadge } from '../chat/ChannelBadge.tsx';
 import { EmojiMenu, InnerMenu, LinkMenu } from '../chat/ContentMenus.tsx';
@@ -402,19 +403,20 @@ function SpoilerText({ children }: { children: React.ReactNode }) {
       tabIndex={0}
       className={`spoiler ${revealed ? 'spoiler-revealed' : ''}`}
       onClick={(e) => {
-        // A link in it opens without hiding the spoiler again. A menu opened
-        // on one is a portal: its clicks arrive here, but aren't inside.
+        // A menu opened on something in it is a portal: its clicks arrive
+        // here, but aren't inside.
         const target = e.target as Element;
         if (!e.currentTarget.contains(target)) return;
-        if (revealed && target.closest('a')) return;
-        // Nor does dragging over its text to select it.
-        const selection = window.getSelection();
-        if (
-          revealed &&
-          selection?.isCollapsed === false &&
-          selection.containsNode(e.currentTarget, true)
-        )
+        if (!revealed) {
+          // Not also the link around it.
+          e.preventDefault();
+        } else if (
+          target.closest('a') ||
+          nativeMenuFacts(e.currentTarget).selectionUnderPointer
+        ) {
+          // Opening a link or selecting text doesn't hide it again.
           return;
+        }
         toggle();
       }}
       onKeyDown={(e) => {

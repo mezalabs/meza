@@ -2,6 +2,7 @@ import type { Root } from 'mdast';
 import { remark } from 'remark';
 import remarkBreaks from 'remark-breaks';
 import remarkGfm from 'remark-gfm';
+import { visit } from 'unist-util-visit';
 import { describe, expect, it } from 'vitest';
 import { remarkMezaSpoiler } from './remarkMezaSpoiler.ts';
 
@@ -149,16 +150,12 @@ describe('remarkMezaSpoiler with inline content', () => {
     expect(outline(input)).toBe(expected);
   });
 
-  it('splits formatting and links that only one marker is inside', () => {
+  it('splits formatting that only one marker is inside', () => {
     expect(outline('**x ||a** b|| c')).toBe(
       '<p <strong x ><SPOILER <strong a> b> c>',
     );
     expect(outline('||a **b|| c**')).toBe(
       '<p <SPOILER a <strong b>><strong  c>>',
-    );
-    // Around the link, so a click reveals it rather than following it.
-    expect(outline('[||t||](https://x.test)')).toBe(
-      '<p <SPOILER <link=https://x.test t>>>',
     );
   });
 
@@ -183,9 +180,9 @@ describe('remarkMezaSpoiler with inline content', () => {
     );
   });
 
-  it('splits several times inside one piece of formatting', () => {
+  it('stays inside formatting that both markers are in', () => {
     expect(outline('**a ||b|| _c ||d|| e_**')).toBe(
-      '<p <strong a ><SPOILER <strong b>><strong  <emphasis c >><SPOILER <strong <emphasis d>>><strong <emphasis  e>>>',
+      '<p <strong a <SPOILER b> <emphasis c <SPOILER d> e>>>',
     );
   });
 
@@ -211,15 +208,31 @@ describe('remarkMezaSpoiler with inline content', () => {
   it('keeps the address of a URL with a whole spoiler in it', () => {
     const url = 'https://x.test/?q=a||b||c';
     expect(outline(url)).toBe(
-      `<p <link=${url} https://x.test/?q=a><SPOILER <link=${url} b>><link=${url} c>>`,
+      `<p <link=${url} https://x.test/?q=a<SPOILER b>c>>`,
     );
   });
 
   it('hides a spoiler in the alt text of an image, which shows as a link', () => {
     expect(outline('![a ||b||](https://x.test)')).toBe(
-      '<p <link=https://x.test a ><SPOILER <link=https://x.test b>>>',
+      '<p <link=https://x.test a <SPOILER b>>>',
     );
     expect(outline('![a](https://x.test)')).toBe('<p <image=https://x.test >>');
+  });
+
+  it('splits formatting that also has a whole spoiler in it', () => {
+    expect(outline('**||a|| x ||b** c|| d')).toBe(
+      '<p <strong <SPOILER a> x ><SPOILER <strong b> c> d>',
+    );
+  });
+
+  it('does not multiply deep formatting by the spoilers in it', () => {
+    const deep = `${'*a _b '.repeat(50)}${'||a||'.repeat(1000)}${' c_ d*'.repeat(50)}`;
+    const tree = remark().use(remarkMezaSpoiler).runSync(remark().parse(deep));
+    let count = 0;
+    visit(tree, () => {
+      count++;
+    });
+    expect(count).toBeLessThan(3000);
   });
 
   it('leaves a URL with a lone || in it whole', () => {
