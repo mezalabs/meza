@@ -1,7 +1,7 @@
 /**
  * Drives a live screen share: samples the sender's stats, feeds them to the
  * pure decisions in screenShareAuto.ts (sharp or smooth) and
- * screenShareLayers.ts (resolution and fallback layer), and applies the
+ * screenShareLayers.ts (resolution), and has screenShareSender.ts apply the
  * result. Everything it changes applies to the live sender without an SDP
  * renegotiation.
  */
@@ -12,6 +12,7 @@ import type {
 } from '@meza/core';
 import type { LocalVideoTrack } from 'livekit-client';
 import { useScreenShareModeStore } from '../stores/screenShareMode.ts';
+import { initialProbeState, PROBE, stepProbe } from './bandwidthProbe.ts';
 import { createFlatShareSampler } from './flatShare.ts';
 import {
   type AutoPriority,
@@ -22,12 +23,14 @@ import {
 } from './screenShareAuto.ts';
 import {
   initialLayerState,
-  type LayerContext,
+  isEncoderSlow,
   type LayerInterval,
   stepLayers,
 } from './screenShareLayers.ts';
+import { syncSender } from './screenShareSender.ts';
 import {
-  degradationPreferenceFor,
+  adaptsScreenShare,
+  getFallbackLayer,
   getScreenSharePreset,
   initialTrackHint,
 } from './streamPresets.ts';
@@ -40,74 +43,22 @@ import {
 
 /** Short, so a game is recognised and fitted within about two seconds. */
 const SAMPLE_MS = 500;
-/** How much of the start to keep for the Measure-stream report. */
-const START_LOG_MS = 30_000;
+/** The share's log: every sample at first, then one in this often. */
+const FULL_LOG_MS = 30_000;
+const LOG_EVERY_MS = 5_000;
+/** Counted up between two log entries, on the main layer. */
+const NO_FRAMES = {
+  framesEncoded: 0,
+  keyFrames: 0,
+  hugeFrames: 0,
+  plis: 0,
+  firs: 0,
+};
+const FRAME_COUNTS = Object.keys(NO_FRAMES) as (keyof typeof NO_FRAMES)[];
 const LOG_PREFIX = '[meza:screen-share]';
 
 export const hintForPriority = (p: AutoPriority): TrackContentHint =>
   p === 'smoothness' ? 'motion' : 'detail';
-
-/** What the sender should be doing. */
-export interface SenderTarget {
-  hint: TrackContentHint;
-  /** scaleResolutionDownBy for the main layer. */
-  scale: number;
-  /**
-   * Whether to send the fallback layer; undefined leaves the layers alone
-   * ("Multi-quality broadcasting", or a browser that publishes only one).
-   */
-  fallback?: boolean;
-}
-
-/**
- * The encodings for a target. LiveKit orders them lowest first, so the main
- * one is last. Edits copies: setParameters wants the rest unchanged.
- */
-export function encodingsFor(
-  encodings: RTCRtpEncodingParameters[],
-  target: SenderTarget,
-): RTCRtpEncodingParameters[] {
-  return encodings.map((e, i) => {
-    if (i === encodings.length - 1) {
-      return { ...e, scaleResolutionDownBy: target.scale };
-    }
-    return target.fallback === undefined
-      ? e
-      : { ...e, active: target.fallback };
-  });
-}
-
-/**
- * Apply a target. setParameters rejects when another getParameters or
- * setParameters came in between, and LiveKit makes its own calls (right
- * after publishing, for one), so this retries.
- */
-async function applyTarget(
-  track: LocalVideoTrack,
-  target: SenderTarget,
-  isCurrent: () => boolean,
-): Promise<void> {
-  if (track.mediaStreamTrack.contentHint !== target.hint) {
-    track.mediaStreamTrack.contentHint = target.hint;
-  }
-  await track.setDegradationPreference(degradationPreferenceFor(target.hint));
-  for (let attempt = 0; attempt < 5 && isCurrent(); attempt++) {
-    const sender = track.sender;
-    if (!sender) return;
-    try {
-      const params = sender.getParameters();
-      if (!params.encodings?.length) return;
-      params.encodings = encodingsFor(params.encodings, target);
-      await sender.setParameters(params);
-      return;
-    } catch (err) {
-      if (attempt === 4) {
-        console.warn(LOG_PREFIX, 'could not adjust the encoder:', err);
-      }
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    }
-  }
-}
 
 function layerInterval(
   summary: OutboundSummary,
@@ -121,9 +72,18 @@ function layerInterval(
     captureHeight: summary.captureHeight,
     encodedFps: top?.encodedFps,
     avgEncodeMs: top?.avgEncodeMs,
+    hardware: top?.powerEfficientEncoder,
     targetKbps: top?.targetBitrateKbps,
-    availableKbps: summary.availableOutgoingKbps,
   };
+}
+
+/** Share of an interval libwebrtc must call cpu-limited to count as that. */
+const CPU_LIMITED_SHARE = 0.6;
+
+/** Whether libwebrtc itself reports holding the main layer back for CPU. */
+function isCpuLimited(summary: OutboundSummary, seconds: number): boolean {
+  const cpu = summary.layers[0]?.qualityLimitationWindow?.cpu ?? 0;
+  return cpu >= seconds * CPU_LIMITED_SHARE;
 }
 
 export interface ScreenShareControlOptions {
@@ -146,38 +106,32 @@ export function controlScreenShare(
       encoding.maxFramerate ??
       30,
   );
-  const published = track.sender?.getParameters().encodings ?? [];
   // With "Multi-quality broadcasting" the layers are the user's choice, and
   // scaling the main one could take it below the next.
-  const fallbackLayer =
-    !simulcast && published.length === 2 ? published[0] : undefined;
-  const mayAdapt = published.length === 1 || fallbackLayer !== undefined;
+  const adapts = !simulcast && adaptsScreenShare();
 
   let hint = initialTrackHint(mode);
   let autoState = initialAutoState();
   let layers = initialLayerState();
+  let probe = initialProbeState();
   let prev: { entries: StatsEntry[]; at: number } | null = null;
   let busy = false;
   let stopped = false;
-  let applied = '';
-  let queue: Promise<void> = Promise.resolve();
+  let clockMs = 0;
+  let loggedMs = 0;
+  let counts = { ...NO_FRAMES };
 
-  const apply = () => {
-    const target: SenderTarget = {
+  const sender = syncSender(track);
+  const apply = () =>
+    sender.want({
       hint,
-      scale: layers.scale,
-      fallback: fallbackLayer ? layers.fallback : undefined,
-    };
-    const key = JSON.stringify(target);
-    if (key === applied) return;
-    applied = key;
-    const isCurrent = () => !stopped && applied === key;
-    queue = queue
-      .then(() =>
-        isCurrent() ? applyTarget(track, target, isCurrent) : undefined,
-      )
-      .catch(() => {}); // the sender went away
-  };
+      ...(adapts && {
+        scale: layers.scale,
+        maxBitrate: probe.flipped
+          ? Math.round(encoding.maxBitrate * PROBE.flippedCap)
+          : encoding.maxBitrate,
+      }),
+    });
 
   const sampleFlatShare = createFlatShareSampler(track.mediaStreamTrack);
 
@@ -186,11 +140,20 @@ export function controlScreenShare(
     seconds: number,
     flatShare: number | undefined,
   ) => {
+    clockMs += seconds * 1000;
     const store = useScreenShareModeStore.getState();
+    const interval = layerInterval(summary, seconds);
     if (auto) {
       const result = stepAuto(
         autoState,
-        { ...intervalFromSummary(summary, seconds), flatShare },
+        {
+          ...intervalFromSummary(summary, seconds),
+          flatShare,
+          outOfCpu:
+            layers.scaledForCpu ||
+            isEncoderSlow(interval, targetFps) ||
+            isCpuLimited(summary, seconds),
+        },
         targetFps,
       );
       autoState = result.state;
@@ -204,47 +167,71 @@ export function controlScreenShare(
         );
       }
     }
-    const ctx: LayerContext = {
-      mayScale: mayAdapt && hint === 'motion',
-      targetFps,
-      topKbps: encoding.maxBitrate / 1000,
-      fallbackKbps: fallbackLayer
-        ? (fallbackLayer.maxBitrate ?? 0) / 1000
-        : undefined,
-    };
-    const was = layers;
-    layers = stepLayers(layers, layerInterval(summary, seconds), ctx);
-    if (was.scale !== layers.scale || was.fallback !== layers.fallback) {
-      console.info(
-        `${LOG_PREFIX} layers: scale ${layers.scale}, fallback ${layers.fallback ? 'on' : 'off'} at ${(layers.clockMs / 1000).toFixed(1)} s`,
+    // Until the sender runs at the size last chosen, its numbers say nothing
+    // about that size.
+    if (adapts && sender.confirmed()) {
+      const was = layers.scale;
+      layers = stepLayers(layers, interval, {
+        mayScale: hint === 'motion',
+        targetFps,
+      });
+      if (was !== layers.scale) {
+        console.info(
+          `${LOG_PREFIX} resolution: 1/${layers.scale} at ${(clockMs / 1000).toFixed(1)} s`,
+        );
+      }
+    }
+    if (adapts) {
+      probe = stepProbe(
+        probe,
+        {
+          seconds,
+          availableKbps: summary.availableOutgoingKbps,
+          lost: summary.remoteFractionLost,
+        },
+        (encoding.maxBitrate +
+          (getFallbackLayer(preset)?.encoding.maxBitrate ?? 0)) /
+          1000,
       );
     }
     apply();
-    if (layers.clockMs <= START_LOG_MS) {
-      const top = summary.layers[0];
-      store.logStart({
-        t: Number((layers.clockMs / 1000).toFixed(1)),
+    const main = summary.layers[0];
+    for (const key of FRAME_COUNTS) counts[key] += main?.[key] ?? 0;
+    if (clockMs <= FULL_LOG_MS || clockMs - loggedMs >= LOG_EVERY_MS) {
+      loggedMs = clockMs;
+      store.logSample({
+        t: Number((clockMs / 1000).toFixed(1)),
         hint,
         captureFps: summary.captureFps,
-        encodedFps: top?.encodedFps,
-        height: top?.frameHeight,
-        kbps: top?.bitrateKbps,
-        targetKbps: top?.targetBitrateKbps,
+        encodedFps: main?.encodedFps,
+        height: main?.frameHeight,
+        kbps: main?.bitrateKbps,
+        targetKbps: main?.targetBitrateKbps,
         availableKbps: summary.availableOutgoingKbps,
-        qp: top?.avgQp,
-        encodeMs: top?.avgEncodeMs,
+        qp: main?.avgQp,
+        encodeMs: main?.avgEncodeMs,
+        hardware: main?.powerEfficientEncoder,
         scale: layers.scale,
-        fallback: layers.fallback,
+        scaleConfirmed: sender.confirmed(),
         flatShare:
           flatShare === undefined ? undefined : Number(flatShare.toFixed(2)),
-        limit: top?.qualityLimitationReason,
+        limit: main?.qualityLimitationReason,
+        ...counts,
+        lowKbps: summary.layers[1]?.bitrateKbps,
+        lowFps: summary.layers[1]?.encodedFps,
+        rttMs: summary.roundTripMs,
+        lost: summary.remoteFractionLost,
+        transport: summary.transport,
+        candidateType: summary.candidateType,
       });
+      counts = { ...NO_FRAMES };
     }
   };
 
   const tick = async () => {
     if (busy || stopped) return;
     busy = true;
+    sender.check();
     try {
       const entries = toEntries(await track.getRTCStatsReport());
       const at = performance.now();
@@ -276,5 +263,6 @@ export function controlScreenShare(
   return () => {
     stopped = true;
     clearInterval(timer);
+    sender.stop();
   };
 }

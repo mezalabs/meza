@@ -57,6 +57,9 @@
       "source-map-js@>=1.0.0 <1.2.2": "1.2.2",
       "form-data@>=4.0.0 <4.0.6": "4.0.6",
       "rimraf@>=6.0.0 <6.1.4": "6.1.4"
+    },
+    "patchedDependencies": {
+      "livekit-client@2.26.3": "patches/livekit-client@2.26.3.patch"
     }
   }
 }

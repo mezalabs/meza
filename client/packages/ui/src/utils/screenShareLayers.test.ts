@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   initialLayerState,
-  LAYERS,
+  isEncoderSlow,
   type LayerContext,
   type LayerInterval,
   type LayerState,
@@ -12,8 +12,6 @@ import {
 const ctx: LayerContext = {
   mayScale: true,
   targetFps: 30,
-  topKbps: 5_000,
-  fallbackKbps: 1_250,
 };
 const capture = { seconds: 0.5, captureHeight: 1080, captureWidth: 1920 };
 
@@ -24,19 +22,16 @@ const good: LayerInterval = {
   encodedFps: 30,
   avgEncodeMs: 9,
   targetKbps: 5_000,
-  availableKbps: 9_000,
 };
 /** Measured with the encoder on two cores. */
 const noCpu: LayerInterval = {
   ...good,
   encodedFps: 8,
   avgEncodeMs: 120,
-  availableKbps: 5_900,
 };
 const noUpload: LayerInterval = {
   ...good,
   targetKbps: 1_200,
-  availableKbps: 1_900,
 };
 
 function run(
@@ -50,6 +45,9 @@ function run(
   }
   return state;
 }
+
+/** A share that has been running for a while, past the start's exceptions. */
+const running = (): LayerState => ({ ...initialLayerState(), clockMs: 60_000 });
 
 describe('scalesFor', () => {
   it('never goes below 540 lines', () => {
@@ -65,15 +63,53 @@ describe('resolution', () => {
     expect(run(good, 60).scale).toBe(1);
   });
 
-  it('steps down within a second when the encoder is out of CPU', () => {
-    expect(run(noCpu, 1).scale).toBe(1.5);
-    expect(run(noCpu, 2).scale).toBe(2);
-    expect(run(noCpu, 60).scale).toBe(2);
+  it('steps down every three seconds while the encoder is out of CPU', () => {
+    expect(run(noCpu, 2.5).scale).toBe(1);
+    expect(run(noCpu, 3).scale).toBe(1.5);
+    expect(run(noCpu, 6).scale).toBe(2);
+    expect(run(noCpu, 14).scale).toBe(2);
+  });
+
+  it('lets an encoder that only starts slowly get up to speed', () => {
+    // Measured at 1080p30 with four cores free.
+    const starts = [
+      [16, 60],
+      [17, 55],
+      [20, 48],
+      [18, 52],
+      [22, 44],
+      [20, 48],
+      [24, 40],
+      [24, 40],
+      [23, 41],
+      [26, 34],
+      [28, 30],
+      [30, 25],
+    ];
+    let state = initialLayerState();
+    for (const [encodedFps, avgEncodeMs] of starts) {
+      state = stepLayers(state, { ...good, encodedFps, avgEncodeMs }, ctx);
+      expect(state.scale).toBe(1);
+    }
+    expect(run(good, 60, state).scale).toBe(1);
+  });
+
+  it('does not step down for a short blip', () => {
+    let state = run(good, 20);
+    state = run(noCpu, 1, state);
+    expect(state.scale).toBe(1);
+    expect(run(good, 5, state).scale).toBe(1);
+  });
+
+  it('steps down for an encoder that stays a little too slow', () => {
+    const mild = { ...good, encodedFps: 22, avgEncodeMs: 45 };
+    expect(run(mild, 7).scale).toBe(1);
+    expect(run(mild, 8).scale).toBe(1.5);
   });
 
   it('goes straight to a size the bitrate is enough for', () => {
-    expect(run(noUpload, 1).scale).toBe(2);
-    expect(run({ ...noUpload, targetKbps: 2_000 }, 1).scale).toBe(1.5);
+    expect(run(noUpload, 1.5).scale).toBe(2);
+    expect(run({ ...noUpload, targetKbps: 2_000 }, 1.5).scale).toBe(1.5);
     // 4 Mbps upload: tight, but enough for 1080p30.
     expect(run({ ...noUpload, targetKbps: 3_200 }, 60).scale).toBe(1);
   });
@@ -88,7 +124,7 @@ describe('resolution', () => {
   it('acts at once on what was seen while sharp', () => {
     const sharp = { ...ctx, mayScale: false };
     for (const i of [noCpu, noUpload]) {
-      const before = run(i, 2, undefined, sharp);
+      const before = run(i, 4, undefined, sharp);
       expect(stepLayers(before, i, ctx).scale).toBeGreaterThan(1);
     }
   });
@@ -103,83 +139,152 @@ describe('resolution', () => {
     expect(run({ ...good, avgEncodeMs: 40 }, 60).scale).toBe(1);
   });
 
+  it('sits out the estimate climbing at the start of a 60 fps share', () => {
+    // Measured on an unlimited line; 5600 kbps is what 1080p60 needs.
+    const climb = [3_821, 4_336, 4_336, 4_637, 5_113, 5_617, 5_617, 6_029];
+    let state = initialLayerState();
+    for (const targetKbps of [...climb, ...Array(20).fill(7_000)]) {
+      state = stepLayers(
+        state,
+        { ...good, captureFps: 60, encodedFps: 60, targetKbps },
+        { ...ctx, targetFps: 60 },
+      );
+      expect(state.scale).toBe(1);
+    }
+  });
+
+  it('but scales down after it if the line is not fast enough', () => {
+    const slowLine = { ...good, captureFps: 60, encodedFps: 60 };
+    const at60 = { ...ctx, targetFps: 60 };
+    const i = { ...slowLine, targetKbps: 4_500 };
+    expect(run(i, 5, undefined, at60).scale).toBe(1);
+    expect(run(i, 6.5, undefined, at60).scale).toBe(1.5);
+  });
+
   it('comes back up step by step once the upload recovers', () => {
     let state = run(noUpload, 2);
     expect(state.scale).toBe(2);
-    state = run(good, 7, state);
+    state = run(good, 2.5, state);
     expect(state.scale).toBe(1.5);
-    expect(run(good, 7, state).scale).toBe(1);
+    expect(run(good, 2.5, state).scale).toBe(1);
   });
 
-  it('waits longer each time after running out of CPU', () => {
-    let state = run(noCpu, 1);
-    expect(run(good, 50, state).scale).toBe(1.5);
-    state = run(good, 70, state);
-    expect(state.scale).toBe(1);
-    state = run(noCpu, 1, { ...state, fallback: false });
-    expect(state.scale).toBe(1.5);
-    expect(run(good, 100, state).scale).toBe(1.5);
-    expect(run(good, 130, state).scale).toBe(1);
+  it('tries again after 15 seconds, then waits twice as long each time', () => {
+    let state = run(noCpu, 3, running());
+    for (const hold of [15, 30, 60]) {
+      expect(state.scale).toBe(1.5);
+      expect(run(good, hold - 1, state).scale).toBe(1.5);
+      state = run(good, hold, state);
+      expect(state.scale).toBe(1);
+      state = run(noCpu, 3, state);
+    }
   });
 
   it('changes size rarely when the machine is on the edge', () => {
     // Fine at 720p, too slow at 1080p, for 20 minutes.
-    let state = initialLayerState();
+    let state = running();
     let changes = 0;
     for (let t = 0; t < 1_200; t += 0.5) {
       const next = stepLayers(state, state.scale === 1 ? noCpu : good, ctx);
       if (next.scale !== state.scale) changes++;
       state = next;
     }
-    expect(changes).toBeLessThanOrEqual(9);
+    // Down, and six tries with doubling waits.
+    expect(changes).toBeLessThanOrEqual(13);
   });
 });
 
-describe('fallback layer', () => {
-  it('starts off and comes on when CPU and upload have room', () => {
-    expect(initialLayerState().fallback).toBe(false);
-    expect(run(good, 1).fallback).toBe(false);
-    expect(run(good, 2).fallback).toBe(true);
+describe('hardware encoders', () => {
+  /** Keeping up, with a latency software could only have under heavy load. */
+  const hardware = (fps: number, ms: number): LayerInterval => ({
+    ...good,
+    hardware: true,
+    captureFps: fps,
+    encodedFps: fps,
+    avgEncodeMs: ms,
+    targetKbps: 8_000,
+  });
+  const at = (fps: number): LayerContext => ({
+    ...ctx,
+    targetFps: fps,
   });
 
-  it('also when sharp', () => {
-    expect(run(good, 2, undefined, { ...ctx, mayScale: false }).fallback).toBe(
-      true,
+  it.each([
+    [30, 12],
+    [30, 20],
+    [30, 40],
+    [60, 12],
+    [60, 20],
+  ])('at %i fps and %i ms, recover from a starved start', (fps, ms) => {
+    const started = run(
+      { ...hardware(fps, ms), targetKbps: 1_200 },
+      1.5,
+      undefined,
+      at(fps),
     );
+    expect(started.scale).toBe(2);
+    const recovered = run(hardware(fps, ms), 14, started, at(fps));
+    expect(recovered.scale).toBe(1);
+    expect(run(hardware(fps, ms), 60, recovered, at(fps)).scale).toBe(1);
   });
 
-  it('never takes upload or CPU the share needs', () => {
-    expect(run(noUpload, 60).fallback).toBe(false);
-    expect(run(noCpu, 60).fallback).toBe(false);
-    expect(run({ ...good, availableKbps: 5_500 }, 60).fallback).toBe(false);
-    expect(run({ ...good, avgEncodeMs: 25 }, 60).fallback).toBe(false);
+  it('a software encoder goes up only if it has time to spare', () => {
+    const starved = (ms: number) => run({ ...noUpload, avgEncodeMs: ms }, 1.5);
+    const after = (ms: number) =>
+      run({ ...good, avgEncodeMs: ms }, 14, starved(ms)).scale;
+    expect(after(20)).toBe(1);
+    expect(after(30)).toBe(2);
   });
 
-  it('goes before any resolution does', () => {
-    const on = run(good, 5);
-    const after = run(noCpu, 1, on);
-    expect(after).toMatchObject({ fallback: false, scale: 1 });
-    expect(run(noCpu, 1, after).scale).toBe(1.5);
-    expect(run(good, 30, after).fallback).toBe(false);
+  it('do not go up while missing frames', () => {
+    const behind = { ...hardware(60, 12), encodedFps: 40 };
+    const scaled = { ...initialLayerState(), scale: 1.5 };
+    const after = run(behind, 60, scaled, at(60));
+    expect(after).toMatchObject({ scale: 1.5 });
   });
 
-  it('goes when the upload drops', () => {
-    expect(run(noUpload, 1, run(good, 5)).fallback).toBe(false);
+  it('hold back longer after each try that proves too much', () => {
+    // Keeps up at 720p, not at 1080p (the game has the GPU), for 20 minutes.
+    let state = running();
+    let changes = 0;
+    for (let t = 0; t < 1_200; t += 0.5) {
+      const next = stepLayers(
+        state,
+        state.scale === 1
+          ? { ...hardware(60, 45), encodedFps: 35 }
+          : hardware(60, 14),
+        at(60),
+      );
+      if (next.scale !== state.scale) changes++;
+      state = next;
+    }
+    // Down, and six tries with doubling waits.
+    expect(changes).toBeLessThanOrEqual(13);
+  });
+});
+
+describe('scaledForCpu', () => {
+  it('lasts until full size fits again', () => {
+    let state = run(noCpu, 3, running());
+    expect(state).toMatchObject({ scale: 1.5, scaledForCpu: true });
+    state = run(good, 14, state);
+    expect(state.scaledForCpu).toBe(true);
+    state = run(good, 1, state);
+    expect(state).toMatchObject({ scale: 1, scaledForCpu: false });
   });
 
-  it('runs beside a 720p share but not a 540p one', () => {
-    const at = (scale: number) => ({
-      ...initialLayerState(),
-      scale,
-      scaleHoldUntilMs: LAYERS.cpuHoldCapMs,
-    });
-    expect(run(good, 3, at(1.5)).fallback).toBe(true);
-    expect(run(good, 3, at(2)).fallback).toBe(false);
+  it('is not set for lack of bitrate, nor while sharp', () => {
+    expect(run(noUpload, 5).scaledForCpu).toBe(false);
+    const sharp = { ...ctx, mayScale: false };
+    expect(stepLayers(run(noCpu, 3), noCpu, sharp).scaledForCpu).toBe(false);
   });
+});
 
-  it('stays off where there is no such layer', () => {
-    expect(
-      run(good, 60, undefined, { ...ctx, fallbackKbps: undefined }).fallback,
-    ).toBe(false);
+describe('isEncoderSlow', () => {
+  it('needs both missed frames and a full frame interval of work', () => {
+    expect(isEncoderSlow(noCpu, 30)).toBe(true);
+    expect(isEncoderSlow({ ...good, avgEncodeMs: 40 }, 30)).toBe(false);
+    expect(isEncoderSlow({ ...good, encodedFps: 10 }, 30)).toBe(false);
+    expect(isEncoderSlow(capture, 30)).toBe(false);
   });
 });

@@ -6,6 +6,7 @@ WORKDIR /app
 
 # Copy workspace config and lockfile first for layer caching
 COPY client/pnpm-workspace.yaml client/package.json client/pnpm-lock.yaml ./
+COPY client/patches/ patches/
 
 # Copy package.json files for each workspace package
 COPY client/packages/core/package.json packages/core/

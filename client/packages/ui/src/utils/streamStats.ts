@@ -11,7 +11,7 @@ import { Track } from 'livekit-client';
 /** One stats entry, as a plain object (RTCStats plus its typed fields). */
 export type StatsEntry = { id: string; type: string; [key: string]: unknown };
 
-const num = (v: unknown): number | undefined =>
+export const num = (v: unknown): number | undefined =>
   typeof v === 'number' && Number.isFinite(v) ? v : undefined;
 const str = (v: unknown): string | undefined =>
   typeof v === 'string' ? v : undefined;
@@ -66,9 +66,11 @@ function codecOf(
 
 export interface OutboundLayerSummary {
   rid?: string;
-  /** False while the layer is switched off (see screenShareLayers.ts). */
+  /** False while the layer is switched off. */
   active?: boolean;
   codec?: string;
+  /** The negotiated parameters: profile, and any start-bitrate hint. */
+  codecParameters?: string;
   encoderImplementation?: string;
   powerEfficientEncoder?: boolean;
   scalabilityMode?: string;
@@ -89,10 +91,17 @@ export interface OutboundLayerSummary {
   /** Seconds spent in each limitation state during the window. */
   qualityLimitationWindow?: Record<string, number>;
   qualityLimitationResolutionChanges?: number;
-  keyFramesEncoded?: number;
-  hugeFramesSent?: number;
-  nackCount?: number;
-  pliCount?: number;
+  /** During the window, like the counts below. */
+  framesEncoded?: number;
+  keyFrames?: number;
+  /** Frames over 2.5 times the size the bitrate allows for on average. */
+  hugeFrames?: number;
+  nacks?: number;
+  /** Key frames viewers asked for, as PLI and as FIR. */
+  plis?: number;
+  firs?: number;
+  /** The same since the share, or its last sharp/smooth switch, started. */
+  total?: Record<string, number | undefined>;
   retransmittedKbps?: number;
 }
 
@@ -180,6 +189,9 @@ export function summarizeOutbound(
           rid: str(e.rid),
           active: typeof e.active === 'boolean' ? e.active : undefined,
           codec: codecOf(e, afterById),
+          codecParameters: str(
+            afterById.get(str(e.codecId) ?? '')?.sdpFmtpLine,
+          ),
           encoderImplementation: str(e.encoderImplementation),
           powerEfficientEncoder:
             typeof e.powerEfficientEncoder === 'boolean'
@@ -211,10 +223,20 @@ export function summarizeOutbound(
           qualityLimitationResolutionChanges: num(
             e.qualityLimitationResolutionChanges,
           ),
-          keyFramesEncoded: num(e.keyFramesEncoded),
-          hugeFramesSent: num(e.hugeFramesSent),
-          nackCount: num(e.nackCount),
-          pliCount: num(e.pliCount),
+          framesEncoded: frames,
+          keyFrames: delta(prev, e, 'keyFramesEncoded'),
+          hugeFrames: delta(prev, e, 'hugeFramesSent'),
+          nacks: delta(prev, e, 'nackCount'),
+          plis: delta(prev, e, 'pliCount'),
+          firs: delta(prev, e, 'firCount'),
+          total: {
+            framesEncoded: num(e.framesEncoded),
+            keyFrames: num(e.keyFramesEncoded),
+            hugeFrames: num(e.hugeFramesSent),
+            nacks: num(e.nackCount),
+            plis: num(e.pliCount),
+            firs: num(e.firCount),
+          },
           retransmittedKbps: round(
             rtxRate === undefined ? undefined : (rtxRate * 8) / 1000,
             0,

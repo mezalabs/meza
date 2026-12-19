@@ -1,4 +1,4 @@
-import type { StreamSettingsState } from '@meza/core';
+import type { ScreenSharePresetKey, StreamSettingsState } from '@meza/core';
 import { describe, expect, it } from 'vitest';
 import {
   buildPublishOptions,
@@ -69,7 +69,6 @@ describe('buildPublishOptions', () => {
     expect(opts.videoCodec).toBe('h264');
     expect(opts.degradationPreference).toBe('maintain-framerate');
     expect(opts.screenShareEncoding?.maxFramerate).toBe(30);
-    expect(opts.screenShareSimulcastLayers).toBeUndefined();
   });
 
   it('publishes Auto with the sharpness behaviour', () => {
@@ -95,10 +94,22 @@ describe('buildPublishOptions', () => {
     expect(opts.red).toBe(false);
   });
 
-  it('always publishes a fallback layer, which can only be added up front', () => {
-    const opts = buildPublishOptions(state(), LINUX_ELECTRON, true);
-    expect(opts.simulcast).toBe(true);
-    expect('screenShareSimulcastLayers' in opts).toBe(false);
+  it('always publishes a small layer for slow viewers', () => {
+    const layer = (preset: ScreenSharePresetKey) => {
+      const opts = buildPublishOptions(state({ preset }), LINUX_ELECTRON, true);
+      expect(opts.simulcast).toBe(true);
+      return opts.screenShareSimulcastLayers?.map((p) => [
+        p.height,
+        p.encoding.maxFramerate,
+        p.encoding.maxBitrate,
+      ]);
+    };
+    expect(layer('h1080fps30')).toEqual([[360, 30, 600_000]]);
+    expect(layer('h1080fps60')).toEqual([[360, 30, 600_000]]);
+    // Never more than a quarter of the share itself.
+    expect(layer('h720fps15')).toEqual([[360, 15, 375_000]]);
+    // Too small for a smaller one: LiveKit's default.
+    expect(layer('h360fps15')).toBeUndefined();
   });
 
   it('adds simulcast layers only when enabled', () => {

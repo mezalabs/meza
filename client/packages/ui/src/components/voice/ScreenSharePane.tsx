@@ -15,12 +15,7 @@ import {
   SpeakerHighIcon,
   SpeakerSlashIcon,
 } from '@phosphor-icons/react';
-import {
-  ConnectionState,
-  type RemoteParticipant,
-  Track,
-  VideoQuality,
-} from 'livekit-client';
+import { ConnectionState, type RemoteParticipant, Track } from 'livekit-client';
 import { useEffect, useState } from 'react';
 import { useDisplayName } from '../../hooks/useDisplayName.ts';
 import {
@@ -29,7 +24,7 @@ import {
   useStreamAudioStore,
 } from '../../stores/streamAudio.ts';
 import { useTilingStore } from '../../stores/tiling.ts';
-import { viewerQualityToVideoQuality } from '../../utils/streamPresets.ts';
+import { applyViewerQuality } from '../../utils/viewerQuality.ts';
 import {
   CHROME_ATTR,
   useOverlayChrome,
@@ -281,13 +276,7 @@ function StreamQualitySelector({
 
   const handleChange = (newQuality: ViewerQuality) => {
     setQuality(newQuality);
-    const videoQuality = viewerQualityToVideoQuality(newQuality);
-    if (videoQuality !== null) {
-      publication.setVideoQuality(videoQuality);
-    } else {
-      // 'auto' — reset to HIGH and let adaptive stream handle it
-      publication.setVideoQuality(VideoQuality.HIGH);
-    }
+    applyViewerQuality(publication, newQuality);
   };
 
   return (
