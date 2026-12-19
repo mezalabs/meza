@@ -454,7 +454,7 @@ jobs:
           # The native build: the Capacitor shell and the plugins the lockfile
           # pins. Web changes only change the bundled assets, which Web Build
           # builds.
-          paths: client/packages/mobile client/package.json client/pnpm-lock.yaml client/pnpm-workspace.yaml client/.npmrc
+          paths: client/packages/mobile client/package.json client/pnpm-lock.yaml client/pnpm-workspace.yaml client/.npmrc client/packages/web/vite.config.ts
 
       # Android compiles with JDK 21; JDK 17 fails at assembleDebug.
       - uses: actions/setup-java@v4

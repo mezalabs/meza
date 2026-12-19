@@ -34,6 +34,7 @@ runs:
         GH_TOKEN: ${{ github.token }}
         REPO: ${{ github.repository }}
         PR: ${{ github.event.pull_request.number }}
+        HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
       run: |
         set -euo pipefail
         # The contents of every input, by git object id: equal ids, equal bytes.
@@ -66,8 +67,13 @@ runs:
           fi
         fi
 
-        # Only markers written by main or by this pull request's own runs count.
-        for ref in refs/heads/main "refs/pull/$PR/merge"; do
+        # Markers from main always count. A pull request's own markers count
+        # only when its branch is in this repository: a fork controls the
+        # workflow its runs use, so it could save a marker for contents that
+        # never ran. (Anyone who can push a branch here can merge anyway.)
+        refs=(refs/heads/main)
+        [ "$HEAD_REPO" = "$REPO" ] && refs+=("refs/pull/$PR/merge")
+        for ref in "${refs[@]}"; do
           found=$(gh api "repos/$REPO/actions/caches?key=$key&ref=$ref" \
             --jq "[.actions_caches[] | select(.key == \"$key\")] | length") || found=0
           if [ "$found" -gt 0 ]; then
