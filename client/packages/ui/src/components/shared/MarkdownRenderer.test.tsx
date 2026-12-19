@@ -49,6 +49,10 @@ describe('MarkdownRenderer spoilers', () => {
     expect(visible(`a ||${inside}|| b`)).not.toContain('SECRET');
   });
 
+  it('keeps line breaks in a message that is parsed again', () => {
+    expect(render('a\nb ||https://x.test||\nc').match(/<br/g)).toHaveLength(2);
+  });
+
   it('renders no <button>, which links do not work inside', () => {
     expect(render('||[a](https://x.test)||')).not.toContain('<button');
   });

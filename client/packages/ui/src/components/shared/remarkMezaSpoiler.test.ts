@@ -308,7 +308,7 @@ describe('remarkMezaSpoiler over several blocks', () => {
   it('hides a code block with the markers next to its fences', () => {
     const code = '<SPOILER <code SECRET>>';
     expect(outline('||```\nSECRET\n```||\n\nb')).toBe(`${code}<p b>`);
-    expect(outline('a ||~~~js\nSECRET\n~~~|| b')).toBe(`<p a >${code}<p  b>`);
+    expect(outline('a ||~~~js\nSECRET\n~~~|| b')).toBe(`<p a >${code}<p b>`);
     expect(outline('> ||```\n> SECRET\n> ```||\n\nb')).toBe(
       `<blockquote ${code}><p b>`,
     );
@@ -324,6 +324,63 @@ describe('remarkMezaSpoiler over several blocks', () => {
   it('hides a closing marker that became code, to the end of the code', () => {
     expect(outline('||\n\n    SECRET||')).toMatch(/^<SPOILER .*SECRET.*>$/s);
     expect(outline('||a\n\n```\nSECRET\n``` b||')).toMatch(/^<SPOILER .*>$/s);
+  });
+
+  it('pairs markers by line, then in the order they read in', () => {
+    // Beside a stray operator, a whole spoiler on a later line stays one.
+    expect(outline('a || b\n||c||')).toBe('<p a || b<break ><SPOILER c>>');
+    // The first marker ends the open spoiler, though the line has two.
+    expect(outline('||a\n\nb|| c ||d')).toBe('<SPOILER <p a><p b>><p  c ||d>');
+    // It could end or start one: all of it is hidden.
+    expect(outline('||a\n\nb||c||d')).toBe('<SPOILER <p a><p b||c>><p d>');
+  });
+
+  it('keeps a spoiler after one that code or a table ends', () => {
+    for (const block of ['    x||', '| a |\n|---|\n| b |||'])
+      expect(outline(`||a\n\n${block}\n\n||c||`)).toMatch(
+        /^<SPOILER .*><p <SPOILER c>>$/s,
+      );
+    // An operator in prose doesn't hide code after it.
+    expect(outline('a || b\n\n    x || y\n\n||c||')).toBe(
+      '<p a || b><code x || y><p <SPOILER c>>',
+    );
+  });
+
+  it('separates fences only next to the markers of a spoiler', () => {
+    expect(outline('||```\na\n```|| b ||```\nc\n```||')).toBe(
+      '<SPOILER <code a>><p b ><SPOILER <code c>>',
+    );
+    expect(outline('||```\r\na\r\n```||\r\n\r\nb')).toBe(
+      '<SPOILER <code a>><p b>',
+    );
+    const shell = '```sh\nmake\n``` || true\nx\n```\n\nend';
+    expect(outline(shell)).toBe('<code make\n``` || true\nx><p end>');
+    expect(outline('    ||```\n    a\n    ```||')).toBe(
+      '<code ||```\na\n```||>',
+    );
+  });
+
+  it('shows the right address for a URL that is there twice', () => {
+    const x = '<link=http://www.x.test www.x.test>';
+    expect(outline('www.x.test ||www.x.test||')).toBe(
+      `<p ${x} <SPOILER ${x}>>`,
+    );
+    expect(outline('`www.x.test` ||www.x.test||')).toBe(
+      `<p <inlineCode www.x.test> <SPOILER ${x}>>`,
+    );
+    expect(outline('||https\\://x.test||')).not.toContain('x.test||');
+  });
+
+  it('keeps all of a footnote that a spoiler starts in', () => {
+    const html = outline('t[^1]\n\n[^1]: a ||b\n\nc|| d');
+    expect(html.match(/footnoteDefinition/g)).toHaveLength(1);
+    expect(html).toMatch(/<footnoteDefinition <SPOILER <p a .*b>>>/);
+  });
+
+  it('hides what is nested too deep to split as a whole', () => {
+    const tree = parse(`${'> '.repeat(1500)}||a\n\nb||`);
+    expect(tree.children.map((n) => n.type)).toEqual(['mezaSpoiler']);
+    expect(parse(`${'> '.repeat(1500)}||a||\n\nb`).children).toHaveLength(2);
   });
 
   it('hides a whole table when one marker is in it', () => {

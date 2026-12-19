@@ -28,8 +28,8 @@ export interface MezaSpoilerNode {
   children: RootContent[];
 }
 
-/** Around at least one character. */
-const SPOILER_REGEX = /\|\|[\s\S]+?\|\|/g;
+/** In one line, around at least one character. */
+const SPOILER_REGEX = /\|\|[^\n]+?\|\|/g;
 
 /** Stands in for a node without text to search, such as a code span. */
 const OPAQUE = '\uFFFC';
@@ -43,11 +43,14 @@ const SEPARATOR = ' \u2028';
 /** What quotes and lists put before a line. */
 const CONTAINER_REGEX = /^(?:[ \t>]|[-*+][ \t]|\d{1,9}[.)][ \t])*/;
 
-/** The start of a fenced code block at the end of a line, after a marker. */
-const FENCE_START_REGEX = /(?:^|\|\|[ \t]*)((`{3,}|~{3,})[^`|]*)$/;
+/** A line that ends a fenced code block, or would without what follows it. */
+const FENCE_END_REGEX = /^([ \t>]*)(`{3,}|~{3,})[ \t]*(\|\|[^\n]*)?$/;
 
-/** A line that ends one, or would without the marker after it. */
-const FENCE_END_REGEX = /^([ \t>]*)(`{3,}|~{3,})[ \t]*(\|\|.*)?$/;
+/**
+ * Nesting that no one writes by hand. Splitting it could overflow the stack,
+ * so what is nested deeper is hidden as a whole.
+ */
+const MAX_DEPTH = 100;
 
 /**
  * Remark plugin that turns Discord-style spoiler syntax (||text||) into
@@ -63,6 +66,8 @@ const FENCE_END_REGEX = /^([ \t>]*)(`{3,}|~{3,})[ \t]*(\|\|.*)?$/;
 export function remarkMezaSpoiler(this: { parse: (source: string) => Node }) {
   return (tree: Root, file: unknown) => {
     let source = String(file);
+    // Most messages have no spoiler. A `|` can also be written as an entity.
+    if (!/[|&]/.test(source)) return;
     const reparse = (changed: string) => {
       if (changed === source) return false;
       source = changed;
@@ -92,18 +97,25 @@ function isParent(node: Node): node is Parent {
 /** Where something starts and ends in a message's text. */
 type Range = [start: number, end: number];
 
-/** A block that holds text, or that has none to search. */
-interface Block {
+/** A line of text, or a block that has none to search. */
+interface Line {
   node: Node;
   range: Range;
-  table: Node | undefined;
+  /** The nodes around it that are hidden as a whole, if at all. */
+  table?: Node;
+  footnote?: Node;
 }
 
 interface MessageText {
   value: string;
-  blocks: Block[];
-  /** Links that GFM made from a URL in the text, in order. */
-  urls: { link: Link; block: Node }[];
+  lines: Line[];
+  /**
+   * Links that GFM made from a URL in the text, in order, and an offset in the
+   * source that they come after.
+   */
+  urls: { link: Link; after: number }[];
+  /** Top-level nodes that are nested too deep to split. */
+  deep: Range[];
   rangeOf: (node: Node) => Range;
   setRange: (node: Node, range: Range) => void;
 }
@@ -112,25 +124,39 @@ interface MessageText {
 function readText(tree: Root): MessageText {
   const ranges = new Map<Node, Range>();
   const values: string[] = [];
-  const blocks: Block[] = [];
+  const blocks: Line[] = [];
   const urls: MessageText['urls'] = [];
+  const deep: Range[] = [];
   let length = 0;
+  let after = 0;
+  let maxDepth = 0;
 
-  function read(node: Node, block?: Node, table?: Node) {
+  function read(
+    node: Node,
+    depth: number,
+    inBlock: boolean,
+    table?: Node,
+    footnote?: Node,
+  ) {
     showImageAsLink(node);
+    maxDepth = Math.max(maxDepth, depth);
     const start = length;
     const isBlock =
-      !block &&
+      !inBlock &&
       (!isParent(node) ||
         node.type === 'paragraph' ||
         node.type === 'heading' ||
         node.type === 'tableCell');
     if (isParent(node)) {
-      if (isBareUrl(node))
-        urls.push({ link: node as Node as Link, block: block ?? node });
-      const inTable = node.type === 'table' ? node : table;
+      if (isBareUrl(node)) urls.push({ link: node as Node as Link, after });
       for (const child of node.children)
-        read(child, block ?? (isBlock ? node : undefined), inTable);
+        read(
+          child,
+          depth + 1,
+          inBlock || isBlock,
+          node.type === 'table' ? node : table,
+          node.type === 'footnoteDefinition' ? node : footnote,
+        );
     } else {
       const value =
         node.type === 'text'
@@ -140,17 +166,35 @@ function readText(tree: Root): MessageText {
             : OPAQUE;
       values.push(value);
       length += value.length;
+      after = node.position?.end.offset ?? after;
     }
     const range: Range = [start, length];
     ranges.set(node, range);
-    if (isBlock) blocks.push({ node, range, table });
+    if (isBlock) blocks.push({ node, range, table, footnote });
   }
-  for (const child of tree.children) read(child);
+  for (const child of tree.children) {
+    maxDepth = 0;
+    read(child, 0, false);
+    if (maxDepth > MAX_DEPTH) deep.push(ranges.get(child) as Range);
+  }
 
+  const value = values.join('');
+  const lines = blocks.flatMap((block) => {
+    let [start] = block.range;
+    return value
+      .slice(...block.range)
+      .split('\n')
+      .map((line): Line => {
+        const range: Range = [start, start + line.length];
+        start = range[1] + 1;
+        return { ...block, range };
+      });
+  });
   return {
-    value: values.join(''),
-    blocks,
+    value,
+    lines,
     urls,
+    deep,
     rangeOf: (node) => ranges.get(node) as Range,
     setRange: (node, range) => ranges.set(node, range),
   };
@@ -187,28 +231,79 @@ function isBareUrl(node: Node): boolean {
  */
 function separateFences(source: string): string {
   if (!/\|\|[ \t]*(```|~~~)|(```|~~~)[ \t]*\|\|/.test(source)) return source;
-  const lines = source.split('\n');
-  let start: { line: number; container: string; code: string } | undefined;
-  for (const [i, line] of lines.entries()) {
+  const input = source.split(/\r?\n/);
+  const lines: string[] = [];
+  let start: FenceStart | undefined;
+  // Whether a spoiler is open before the code.
+  let open = false;
+  let changed = false;
+
+  function startLine(line: string) {
+    const isIndented = /^( {4}|\t)/.test(line) && !lines.at(-1)?.trim();
+    start = isIndented ? undefined : fenceStart(line, lines.length);
+    const text = start ? start.before : line;
+    if (strayMarker(text) >= 0) open = !open;
+    lines.push(line);
+  }
+
+  for (const line of input) {
     if (!start) {
-      const [container] = line.match(CONTAINER_REGEX) as RegExpMatchArray;
-      const code = line.slice(container.length).match(FENCE_START_REGEX)?.[1];
-      if (code) start = { line: i, container, code };
+      startLine(line);
       continue;
     }
-    const [, indent, fence, after] = line.match(FENCE_END_REGEX) ?? [];
-    const [startFence] = start.code.match(/^(`+|~+)/) as RegExpMatchArray;
-    if (!fence?.startsWith(startFence)) continue;
-    if (after) lines[i] = `${indent}${fence}\n${indent}${after}`;
-    const before = lines[start.line].slice(0, -start.code.length);
-    if (before !== start.container) {
+    const [, indent, fence, rest] = line.match(FENCE_END_REGEX) ?? [];
+    // Without an open spoiler, it is code that looks like this.
+    if (!fence?.startsWith(start.fence) || (rest && !open)) {
+      lines.push(line);
+      continue;
+    }
+    if (start.before !== start.container) {
       // In a list, the lines after the first are indented.
       const next = start.container.replace(/[^>\s]/g, ' ');
-      lines[start.line] = `${before}\n${next}${start.code}`;
+      lines[start.line] = `${start.before}\n${next}${start.code}`;
+      changed = true;
     }
     start = undefined;
+    if (rest) {
+      lines.push(`${indent}${fence}`, `${indent}||`);
+      open = false;
+      // What comes after the marker may start another one.
+      const next = rest.slice(2).trimStart();
+      if (next) {
+        lines.push(indent);
+        startLine(`${indent}${next}`);
+      }
+      changed = true;
+    } else {
+      lines.push(line);
+    }
   }
-  return lines.join('\n');
+  return changed ? lines.join('\n') : source;
+}
+
+/** A line that starts a fenced code block, maybe after a marker. */
+interface FenceStart {
+  line: number;
+  /** What quotes and lists put before the line. */
+  container: string;
+  /** All that is before the fence. */
+  before: string;
+  fence: string;
+  code: string;
+}
+
+function fenceStart(text: string, line: number): FenceStart | undefined {
+  const [container] = text.match(CONTAINER_REGEX) as RegExpMatchArray;
+  const marker = text.lastIndexOf('||');
+  let at = marker < 0 ? container.length : marker + 2;
+  while (marker >= 0 && /[ \t]/.test(text.charAt(at))) at++;
+  const before = text.slice(0, at);
+  const code = text.slice(at);
+  const fence = code.match(/^(?:`+|~+)/)?.[0] ?? '';
+  if (fence.length < 3 || code.includes('`', fence.length)) return undefined;
+  // It could become the start of a block itself.
+  if (/^(```|~~~)/.test(before.slice(container.length))) return undefined;
+  return { line, container, before, fence, code };
 }
 
 /** A spoiler in a message's text: with its markers, and without. */
@@ -218,88 +313,154 @@ interface Spoiler {
 }
 
 /**
- * Pairs the markers up, in order. Those in one block (a paragraph, a heading,
- * a table cell) go together first. One that is left over there pairs with one
- * left over in a later block, and everything in between is hidden, whatever it
- * is. So a stray `||` doesn't turn the spoilers after it inside out, and one
- * that is never closed stays as written.
+ * Pairs the markers up. Those in one line go together first. One that is left
+ * over there pairs with one left over in a later line, and everything in
+ * between is hidden, whatever it is. So a stray `||` doesn't turn the spoilers
+ * after it inside out, and one that is never closed stays as written.
+ *
+ * Where a line could be read both ways, more is hidden rather than less.
  */
 function findSpoilers(text: MessageText, source: string): Spoiler[] {
   const spoilers: Spoiler[] = [];
-  let open: { outer: number; inner: number; table?: Node } | undefined;
-  // Where the open spoiler ends if no marker closes it.
-  let lastResort: number | undefined;
+  let open: { line: Line; outer: number; inner: number } | undefined;
+  // Where the open spoiler ends if no marker is left over to close it.
+  let lastResort: { marker: Range; line: Line } | undefined;
   let lastTable: Node | undefined;
-  // The end of the last spoiler over several blocks.
+  // The end of the last spoiler over several lines.
   let done = 0;
 
-  function add(outer: Range, inner: Range) {
-    // It takes in the ones inside it.
-    while ((spoilers.at(-1)?.outer[0] ?? -1) >= outer[0]) spoilers.pop();
-    spoilers.push({ outer, inner });
-    open = undefined;
-    lastResort = undefined;
-    done = outer[1];
-  }
-
-  /** Closes the open spoiler at a marker. A table is hidden as a whole. */
-  function close(inner: number, outer: number, table?: Node) {
+  /** Closes the open spoiler at a marker, or at the end of what it's in. */
+  function close(marker: Range, line: Line) {
     if (!open) return;
+    const opened = open.line;
     const start: Range = [open.outer, open.inner];
-    const end: Range = [inner, outer];
-    if (open.table) start.fill(text.rangeOf(open.table)[0]);
-    if (table) end.fill(text.rangeOf(table)[1]);
-    if (start[1] === end[0]) {
+    const end: Range = [...marker];
+    // Neither can be split: half a table makes no sense, and of two footnotes
+    // with the same name only one shows.
+    if (opened.footnote !== line.footnote) {
+      if (opened.footnote) start.fill(text.rangeOf(opened.footnote)[0]);
+      if (line.footnote) end.fill(text.rangeOf(line.footnote)[1]);
+    }
+    if (start[0] === open.outer && opened.table)
+      start.fill(text.rangeOf(opened.table)[0]);
+    if (end[1] === marker[1] && line.table)
+      end.fill(text.rangeOf(line.table)[1]);
+
+    if (text.value.slice(start[1], end[0]).trim() === '') {
       // Nothing in between: the second marker may be the one that opens it.
-      open = { outer: inner, inner: outer, table };
+      open = { line, outer: marker[0], inner: marker[1] };
       return;
     }
-    add([start[0], end[1]], [start[1], end[0]]);
+    // It takes in the spoilers inside it. Others may come after it.
+    let from = spoilers.length;
+    while (from > 0 && spoilers[from - 1].outer[0] >= start[0]) from--;
+    let to = from;
+    while (to < spoilers.length && spoilers[to].outer[0] < end[1]) to++;
+    spoilers.splice(from, to - from, {
+      outer: [start[0], end[1]],
+      inner: [start[1], end[0]],
+    });
+    open = undefined;
+    lastResort = undefined;
+    done = Math.max(done, end[1]);
   }
 
-  for (const { node, range, table } of text.blocks) {
-    let [start] = range;
-    const [, end] = range;
+  for (const line of text.lines) {
+    const { node, table } = line;
+    let [start] = line.range;
+    const [, end] = line.range;
     if (start < done) continue;
+    // Spaces on both sides, in a line: more likely an operator than a spoiler.
+    const isSpoiler =
+      open && !/^[ \t]\|\|[ \t]/.test(around(open.outer, open.line.range));
 
     // Code and HTML have no markers in them, unless the block took in one
     // that was meant to follow it.
     if (node.type === 'code') {
-      if (open && tookInMarker(node as Code, source)) lastResort = end;
+      if (isSpoiler && tookInMarker(node as Code, source))
+        lastResort = { marker: [end, end], line };
       continue;
     }
     if (node.type === 'html') {
       if (strayMarker((node as Text).value) < 0) continue;
-      if (open) close(end, end, table);
-      else open = { outer: start, inner: start, table };
+      if (open) close([end, end], line);
+      else open = { line, outer: start, inner: start };
       continue;
     }
-    if (open && table && table !== open.table && table !== lastTable) {
+    if (
+      isSpoiler &&
+      table &&
+      table !== open?.line.table &&
+      table !== lastTable
+    ) {
       lastTable = table;
-      if (hasMarkerInRow(table, source)) lastResort = text.rangeOf(table)[1];
+      if (hasMarkerInRow(table, source))
+        lastResort = { marker: [end, end], line };
     }
 
     let value = text.value.slice(start, end);
-    let stray = strayMarker(value);
-    if (open && stray >= 0) {
-      const marker = start + value.indexOf('||');
-      close(marker, marker + 2, table);
-      start = marker + 2;
-      // The rest of a table is hidden with it.
-      if (start < done) continue;
-      value = text.value.slice(start, end);
-      stray = strayMarker(value);
+    const first = start + value.indexOf('||');
+    if (open && first >= start) {
+      const marker = around(first, line.range);
+      const isEnd = isSpoiler && /^\S\|\|(?![\p{L}\p{N}])/u.test(marker);
+      if (isEnd || strayMarker(value) >= 0) {
+        close([first, first + 2], line);
+        start = first + 2;
+        // The rest of a table is hidden with it.
+        if (start < done) continue;
+        value = text.value.slice(start, end);
+      } else if (isSpoiler && !/^\s\|\|\S/.test(marker)) {
+        const last = start + value.lastIndexOf('||');
+        lastResort = { marker: [last, last + 2], line };
+      }
     }
     for (const match of value.matchAll(SPOILER_REGEX)) {
       const from = start + match.index;
       const to = from + match[0].length;
       spoilers.push({ outer: [from, to], inner: [from + 2, to - 2] });
     }
-    if (stray >= 0)
-      open = { outer: start + stray, inner: start + stray + 2, table };
+    const stray = strayMarker(value);
+    if (stray >= 0) {
+      const outer = start + stray;
+      open = { line, outer, inner: outer + 2 };
+    }
   }
-  if (lastResort !== undefined) close(lastResort, lastResort);
-  return spoilers;
+  if (lastResort) close(lastResort.marker, lastResort.line);
+  return hideDeepNodes(spoilers, text.deep);
+
+  /** A marker with the character on each side; a line break at its ends. */
+  function around(marker: number, [start, end]: Range): string {
+    const before = marker > start ? text.value[marker - 1] : '\n';
+    const after = marker + 2 < end ? text.value[marker + 2] : '\n';
+    return `${before}||${after}`;
+  }
+}
+
+/** Hides a whole node that is nested too deep, if a spoiler is in it. */
+function hideDeepNodes(spoilers: Spoiler[], deep: Range[]): Spoiler[] {
+  if (deep.length === 0) return spoilers;
+  const result: Spoiler[] = [];
+  let next = 0;
+  for (const spoiler of spoilers) {
+    let { outer, inner } = spoiler;
+    while (deep[next]?.[1] <= outer[0]) next++;
+    for (let i = next; deep[i]?.[0] < outer[1]; i++) {
+      const [start, end] = deep[i];
+      if (start <= outer[0]) inner = [start, inner[1]];
+      if (end >= outer[1]) inner = [inner[0], end];
+      outer = [Math.min(start, outer[0]), Math.max(end, outer[1])];
+    }
+    const last = result.at(-1);
+    if (last && outer[0] < last.outer[1]) {
+      if (outer[1] > last.outer[1]) {
+        last.outer = [last.outer[0], outer[1]];
+        last.inner = [last.inner[0], inner[1]];
+      }
+    } else {
+      result.push({ outer, inner });
+    }
+  }
+  return result;
 }
 
 /**
@@ -311,7 +472,7 @@ function tookInMarker(code: Code, source: string): boolean {
   const { start, end } = code.position ?? {};
   const lines = source.slice(start?.offset, end?.offset).split('\n');
   const isClosed =
-    lines.length > 1 && /^[ \t>]*(```|~~~)[`~ \t]*$/.test(lines.at(-1) ?? '');
+    lines.length > 1 && /^[ \t>]*(```|~~~)[`~\s]*$/.test(lines.at(-1) ?? '');
   return !isClosed && lines.join('\n').includes('||');
 }
 
@@ -345,7 +506,7 @@ function endUrls(
   let written = 0;
   let searched = 0;
   let next = 0;
-  for (const { link, block } of text.urls) {
+  for (const { link, after } of text.urls) {
     const [start, end] = text.rangeOf(link);
     while (next < spoilers.length && spoilers[next].outer[1] <= start) next++;
     const spoiler = spoilers[next];
@@ -357,13 +518,20 @@ function endUrls(
     const separate = [...value.matchAll(SOURCE_MARKER_REGEX)].map(
       (marker) => marker.index >= from || marker[0] !== '||',
     );
+    // A URL found in text that was already parsed has no position. Its domain
+    // is as written; the rest may have escapes.
+    searched = Math.max(searched, after);
+    const domain = value.replace(/^https?:\/\//i, '').match(/^[\w.-]+/)?.[0];
+    const at =
+      link.position?.start.offset ?? source.indexOf(domain ?? value, searched);
+    if (at >= 0) searched = at + 1;
     if (!separate.includes(true)) continue;
-
-    // A URL found in text that was already parsed has no position.
-    searched = Math.max(searched, block.position?.start.offset ?? 0);
-    SOURCE_MARKER_REGEX.lastIndex =
-      link.position?.start.offset ??
-      source.indexOf(value.match(/^[\w.:/-]+/)?.[0] ?? value, searched);
+    if (at < 0) {
+      // Better no link than one to the wrong address.
+      Object.assign(link, { type: 'text', value, children: [] });
+      continue;
+    }
+    SOURCE_MARKER_REGEX.lastIndex = at;
     for (const isSeparate of separate) {
       const marker = SOURCE_MARKER_REGEX.exec(source);
       if (!marker) break;
@@ -414,7 +582,9 @@ function hideSpoilers(
       const inner: Spoiler[] = [];
       const crossing: Spoiler[] = [];
       for (; spoilers[next]?.outer[0] < end; next++) {
-        const isInner = isParent(node) && spoilers[next].outer[1] <= end;
+        const { outer, inner: content } = spoilers[next];
+        const isAround = content[0] <= start && content[1] >= end;
+        const isInner = isParent(node) && outer[1] <= end && !isAround;
         (isInner ? inner : crossing).push(spoilers[next]);
       }
       let result = node;

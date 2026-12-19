@@ -107,7 +107,7 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
     () =>
       isDocument
         ? [remarkGfm]
-        : [remarkGfm, remarkBreaks, ...MEZA_SYNTAX, remarkUnicodeEmoji],
+        : [remarkGfm, ...MEZA_SYNTAX, remarkBreaks, remarkUnicodeEmoji],
     [isDocument],
   );
 
