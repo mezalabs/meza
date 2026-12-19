@@ -1002,7 +1002,7 @@ function SidebarFooter() {
   return (
     // md:mb-[15px] puts the bottom edge level with the composer's beside it:
     // ContentArea p-1.5 (6px) + pane border (1px) + composer pb-2 (8px).
-    <div className="flex-shrink-0 mx-1.5 md:mx-3 mt-1 mb-4 md:mb-[15px] h-bar max-md:h-bar-touch rounded-lg border border-border/50 bg-bg-surface px-1.5">
+    <div className="flex-shrink-0 mx-1.5 md:mx-3 mt-1 mb-4 md:mb-[15px] h-bar max-md:h-bar-touch rounded-pane-inset border border-border/50 bg-bg-surface px-1.5">
       <div className="flex h-full items-center gap-1">
         <button
           type="button"
