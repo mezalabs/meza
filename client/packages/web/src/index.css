@@ -289,7 +289,11 @@ select:focus {
   outline: none;
 }
 
-*:focus-visible:not(input):not(textarea):not(select) {
+/* Fields and the message editors skip this outline: a field shows focus on its
+   own border, the edit box on the border around the editor, and the main
+   composer by its caret. Unlayered, so it beats a plain outline-none: anything
+   else with its own focus style needs outline-hidden!. */
+:focus-visible:not(input, textarea, select, [contenteditable="true"]) {
   outline: 2px solid var(--color-focus);
   outline-offset: 1px;
 }
