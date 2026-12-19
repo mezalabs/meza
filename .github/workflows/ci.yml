@@ -42,7 +42,7 @@ jobs:
             out true true true; exit 0
           fi
           # Old and new paths, so a rename counts for both areas.
-          gh api --paginate "repos/$REPO/pulls/$PR/files" \
+          gh api --paginate "repos/$REPO/pulls/$PR/files?per_page=100" \
             --jq '.[] | .filename, (.previous_filename // empty)' > files
           cat files
           # The files API lists at most 3000; a PR that large runs everything.
