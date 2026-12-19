@@ -121,7 +121,7 @@ interface ComposerEditorProps {
   padClassName?: string;
   channelId: string;
   autoFocus?: boolean;
-  /** Whether the composer has pending attachments or Space share cards (allows sending with empty text). */
+  /** Whether the message has attachments or Space share cards (allows sending with empty text). */
   hasFiles?: boolean;
   onAutocompleteChange?: (state: AutocompleteState) => void;
   /** Called when the user presses arrow keys while autocomplete is open. */

@@ -6,6 +6,8 @@ export interface MessageMenuFacts {
   /** Written by a person, posted by a webhook, or a system notice. */
   kind: 'user' | 'webhook' | 'system';
   isOwn: boolean;
+  /** The content can be edited without losing any of it. */
+  isEditable: boolean;
   /** False in DMs and group DMs. */
   inServer: boolean;
   /** MANAGE_MESSAGES in this channel, as the server resolves it. */
@@ -27,6 +29,7 @@ export function messageMenu(f: MessageMenuFacts): MenuEntry[] {
   const person = f.kind === 'user';
   const can = messageActions({
     isOwn: f.isOwn,
+    isEditable: f.isEditable,
     isSystem: !person,
     inServer: f.inServer,
     canManageMessages: f.canManageMessages,

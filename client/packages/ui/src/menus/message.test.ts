@@ -5,6 +5,7 @@ import { type MessageMenuFacts, messageMenu } from './message.ts';
 const base: MessageMenuFacts = {
   kind: 'user',
   isOwn: false,
+  isEditable: true,
   inServer: true,
   canManageMessages: false,
   isPinned: false,
@@ -45,6 +46,10 @@ describe('messageMenu', () => {
       '—',
       'delete',
     ]);
+  });
+
+  it('own message that can’t be edited safely has no Edit', () => {
+    expect(shown({ isOwn: true, isEditable: false })).not.toContain('edit');
   });
 
   it('a moderator on someone else’s pinned message, with reactions', () => {
