@@ -1,2 +1,7 @@
 # Twemoji SVG assets — vendored, exclude from language stats
 client/packages/web/public/twemoji/** linguist-vendored
+
+# Bash on the Windows runner (Git Bash) rejects CRLF scripts, and checkout
+# there converts to CRLF by default. The Windows desktop build runs
+# scripts/release/content-key.sh.
+*.sh text eol=lf
