@@ -7,6 +7,12 @@ export type VoiceConnectionStatus =
   | 'connected'
   | 'reconnecting';
 
+/** Microphone and deafen to put back when rejoining a call after a restart. */
+export interface VoiceRestore {
+  muted: boolean;
+  deafened: boolean;
+}
+
 export interface VoiceState {
   status: VoiceConnectionStatus;
   livekitUrl: string | null;
@@ -24,10 +30,19 @@ export interface VoiceState {
    * call. A new share gets a new SID, so it starts visible.
    */
   hiddenScreenShares: string[];
+  /**
+   * Set when this call rejoins one the app lost: the controls to put back
+   * once the room connects. Null for a call joined by hand.
+   */
+  restore: VoiceRestore | null;
 }
 
 export interface VoiceActions {
-  setConnecting: (channelId: string, channelName: string) => void;
+  setConnecting: (
+    channelId: string,
+    channelName: string,
+    restore?: VoiceRestore | null,
+  ) => void;
   setConnected: (url: string, token: string, canScreenShare: boolean) => void;
   setReconnecting: () => void;
   disconnect: () => void;
@@ -48,14 +63,16 @@ const initialState: VoiceState = {
   isDeafened: false,
   preDeafenMuteState: false,
   hiddenScreenShares: [],
+  restore: null,
 };
 
 export const useVoiceStore = create<VoiceState & VoiceActions>()(
   immer((set) => ({
     ...initialState,
 
-    setConnecting: (channelId, channelName) => {
+    setConnecting: (channelId, channelName, restore = null) => {
       set((state) => {
+        state.restore = restore;
         state.status = 'connecting';
         state.channelId = channelId;
         state.channelName = channelName;

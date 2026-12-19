@@ -5,10 +5,15 @@ import {
   MonitorIcon,
   PhoneSlashIcon,
   UserSoundIcon,
+  XIcon,
 } from '@phosphor-icons/react';
 import type { ReactNode } from 'react';
 import { useScreenShareToggle } from '../../hooks/useScreenShareToggle.ts';
 import { useVoiceConnection } from '../../hooks/useVoiceConnection.ts';
+import {
+  forgetVoiceRejoin,
+  useVoiceRejoinStore,
+} from '../../hooks/voiceRejoin.ts';
 import { useShareButtonTitle } from '../../stores/screenShareMode.ts';
 import { useTilingStore } from '../../stores/tiling.ts';
 import { BAR_BUTTON, BAR_ICON_SIZE } from '../shared/barButton.ts';
@@ -33,7 +38,8 @@ const DISCONNECT_BUTTON = `${BAR_BUTTON} text-error hover:bg-error/10`;
 
 /**
  * The bar itself, desktop and mobile: shown only while in a call, the status
- * block first, then the platform's controls.
+ * block first, then the platform's controls. While the app puts back a call
+ * it lost, it says so instead, with a button to stop it.
  */
 export function VoiceBar({
   onOpen,
@@ -43,31 +49,72 @@ export function VoiceBar({
   children: ReactNode;
 }) {
   const status = useVoiceStore((s) => s.status);
-  if (status !== 'connected' && status !== 'reconnecting') return null;
+  const channelId = useVoiceStore((s) => s.channelId);
+  const channelName = useVoiceStore((s) => s.channelName);
+  const rejoining = useVoiceRejoinStore((s) => s.pending);
+  if (status === 'connected' || status === 'reconnecting') {
+    return (
+      <div className={VOICE_BAR}>
+        <VoiceBarStatus
+          channelId={channelId}
+          channelName={channelName}
+          state={status}
+          onOpen={onOpen}
+        />
+        {children}
+      </div>
+    );
+  }
+  if (!rejoining) return null;
   return (
     <div className={VOICE_BAR}>
-      <VoiceBarStatus onOpen={onOpen} />
-      {children}
+      <VoiceBarStatus
+        channelId={rejoining.channelId}
+        channelName={rejoining.channelName}
+        state="rejoining"
+      />
+      <button
+        type="button"
+        onClick={forgetVoiceRejoin}
+        className={VOICE_BAR_BUTTON}
+        aria-label="Cancel rejoining"
+        title="Cancel"
+      >
+        <XIcon size={BAR_ICON_SIZE} weight="bold" aria-hidden="true" />
+      </button>
     </div>
   );
 }
 
+const STATUS_LABEL = {
+  connected: 'Voice Connected',
+  reconnecting: 'Reconnecting…',
+  rejoining: 'Rejoining…',
+};
+
 /**
- * Status tile, "Voice Connected" (or "Reconnecting…") and the channel.
- * Clicking it opens the call.
+ * Status tile, "Voice Connected" (or "Reconnecting…", "Rejoining…") and the
+ * channel. Clicking it opens the call.
  */
-function VoiceBarStatus({ onOpen }: { onOpen: () => void }) {
-  const status = useVoiceStore((s) => s.status);
-  const channelName = useVoiceStore((s) => s.channelName);
-  const channelId = useVoiceStore((s) => s.channelId);
+function VoiceBarStatus({
+  channelId,
+  channelName,
+  state,
+  onOpen,
+}: {
+  channelId: string | null;
+  channelName: string | null;
+  state: keyof typeof STATUS_LABEL;
+  onOpen?: () => void;
+}) {
   const serverId = useChannelStore((s) =>
     channelId ? s.channelToServer[channelId] : undefined,
   );
   const serverName = useServerStore((s) =>
     serverId ? s.servers[serverId]?.name : undefined,
   );
-  const connected = status === 'connected';
-  const name = channelName ?? 'Voice Channel';
+  const connected = state === 'connected';
+  const name = channelName || 'Voice Channel';
 
   return (
     <button
@@ -75,6 +122,7 @@ function VoiceBarStatus({ onOpen }: { onOpen: () => void }) {
       className="group/status flex h-full min-w-0 flex-1 items-center gap-2 text-left"
       title={serverName ? `${name} / ${serverName}` : name}
       onClick={onOpen}
+      disabled={!onOpen}
     >
       <span
         className={`relative flex size-7 shrink-0 items-center justify-center rounded-sm ${
@@ -99,9 +147,9 @@ function VoiceBarStatus({ onOpen }: { onOpen: () => void }) {
             connected ? 'text-success' : 'text-warning'
           }`}
         >
-          {connected ? 'Voice Connected' : 'Reconnecting…'}
+          {STATUS_LABEL[state]}
         </span>
-        <span className="truncate text-xs text-text transition-colors group-hover/status:text-accent">
+        <span className="truncate text-xs text-text transition-colors group-enabled/status:group-hover/status:text-accent">
           {name}
           {serverName ? (
             <span className="text-text-muted"> / {serverName}</span>

@@ -1,0 +1,287 @@
+import {
+  getVoiceChannelState,
+  loadVoiceRejoin,
+  saveVoiceRejoin,
+  useAuthStore,
+  useGatewayStore,
+  useVoiceParticipantsStore,
+  useVoiceStore,
+  type VoiceRejoinRecord,
+} from '@meza/core';
+import { DisconnectReason } from 'livekit-client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { joinVoice } from './useVoiceConnection.ts';
+import {
+  forgetVoiceRejoin,
+  initVoiceRejoin,
+  onVoiceRoomConnected,
+  onVoiceRoomDisconnected,
+  useVoiceRejoinStore,
+} from './voiceRejoin.ts';
+
+vi.mock('@meza/core', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@meza/core')>()),
+  getVoiceChannelState: vi.fn(),
+  isSessionReady: () => true,
+  // Classifying server errors is core's, tested there.
+  classifyVoiceRejoinError: (err: Error) =>
+    err.message === 'gone' ? 'gone' : 'retry',
+}));
+vi.mock('./useVoiceConnection.ts', () => ({ joinVoice: vi.fn() }));
+vi.mock('../utils/voiceControls.ts', () => ({
+  getVoiceRoom: () => ({ state: 'connected' }),
+  isLocalMicOn: () => true,
+}));
+
+const join = vi.mocked(joinVoice);
+const channelState = vi.mocked(getVoiceChannelState);
+
+const record = (over: Partial<VoiceRejoinRecord> = {}): VoiceRejoinRecord => ({
+  channelId: 'ch1',
+  channelName: 'General',
+  serverId: 'srv1',
+  muted: true,
+  deafened: false,
+  at: Date.now(),
+  ...over,
+});
+
+let stop: () => void;
+// Past every retry. (Not runAllTimers: the heartbeat repeats for ever.)
+const settle = () => vi.advanceTimersByTimeAsync(120_000);
+
+function signIn(id = 'alice') {
+  useAuthStore.setState({ user: { id } as never });
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  const items = new Map<string, string>();
+  vi.stubGlobal('localStorage', {
+    getItem: (k: string) => items.get(k) ?? null,
+    setItem: (k: string, v: string) => items.set(k, v),
+    removeItem: (k: string) => items.delete(k),
+  });
+  join.mockReset().mockImplementation(async (channelId, channelName) => {
+    useVoiceStore.getState().setConnecting(channelId, channelName);
+    useVoiceStore.getState().setConnected('wss://lk', 'tok', false);
+    // The room comes up a moment later.
+    setTimeout(onVoiceRoomConnected, 100);
+  });
+  channelState.mockReset().mockResolvedValue({ participants: [] } as never);
+  useGatewayStore.setState({ status: 'connected' });
+  useVoiceParticipantsStore.getState().clearAll();
+  signIn();
+});
+
+afterEach(() => {
+  stop?.();
+  useVoiceStore.getState().disconnect();
+  useAuthStore.setState({ user: null });
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+describe('after a restart', () => {
+  it('rejoins a fresh call with its microphone and deafen', async () => {
+    saveVoiceRejoin('alice', record({ muted: true, deafened: true }));
+    stop = initVoiceRejoin();
+    expect(useVoiceRejoinStore.getState().pending?.channelName).toBe('General');
+    await settle();
+    expect(join).toHaveBeenCalledWith('ch1', 'General', {
+      muted: true,
+      deafened: true,
+    });
+    expect(useVoiceRejoinStore.getState().pending).toBeNull();
+  });
+
+  it('leaves a stale call alone', async () => {
+    saveVoiceRejoin('alice', record({ at: Date.now() - 11 * 60_000 }));
+    stop = initVoiceRejoin();
+    await settle();
+    expect(join).not.toHaveBeenCalled();
+  });
+
+  it('only rejoins for the account that was in the call', async () => {
+    saveVoiceRejoin('bob', record());
+    stop = initVoiceRejoin();
+    await settle();
+    expect(join).not.toHaveBeenCalled();
+  });
+
+  it('waits for the gateway before joining', async () => {
+    useGatewayStore.setState({ status: 'connecting' });
+    saveVoiceRejoin('alice', record());
+    stop = initVoiceRejoin();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(join).not.toHaveBeenCalled();
+    useGatewayStore.setState({ status: 'connected' });
+    await vi.advanceTimersByTimeAsync(500);
+    expect(join).toHaveBeenCalledOnce();
+  });
+
+  it('forgets a channel that is gone or no longer allowed', async () => {
+    join.mockRejectedValue(new Error('gone'));
+    saveVoiceRejoin('alice', record());
+    stop = initVoiceRejoin();
+    await settle();
+    expect(join).toHaveBeenCalledOnce();
+    expect(loadVoiceRejoin('alice')).toBeNull();
+    expect(useVoiceStore.getState().status).toBe('idle');
+  });
+
+  it('retries with backoff while the server is down, then gives up quietly', async () => {
+    join.mockImplementation(async (channelId, channelName) => {
+      useVoiceStore.getState().setConnecting(channelId, channelName);
+      throw new Error('down');
+    });
+    saveVoiceRejoin('alice', record());
+    stop = initVoiceRejoin();
+    await settle();
+    expect(join.mock.calls.length).toBeGreaterThan(3);
+    expect(useVoiceRejoinStore.getState().pending).toBeNull();
+    expect(useVoiceStore.getState()).toMatchObject({
+      status: 'idle',
+      error: null,
+    });
+    expect(loadVoiceRejoin('alice')).toBeNull();
+  });
+
+  it('counts a room that fails to connect as a failed attempt', async () => {
+    join.mockImplementationOnce(async (channelId, channelName) => {
+      useVoiceStore.getState().setConnecting(channelId, channelName);
+      useVoiceStore.getState().setConnected('wss://lk', 'tok', false);
+      // LiveKit unreachable: the room ends before it connects.
+      setTimeout(() => {
+        useVoiceStore.getState().disconnect();
+        onVoiceRoomDisconnected(DisconnectReason.JOIN_FAILURE);
+      }, 100);
+    });
+    saveVoiceRejoin('alice', record());
+    stop = initVoiceRejoin();
+    await settle();
+    expect(join).toHaveBeenCalledTimes(2);
+    expect(useVoiceStore.getState().status).toBe('connected');
+    expect(useVoiceRejoinStore.getState().pending).toBeNull();
+  });
+
+  it('stands back while another device is in voice elsewhere', async () => {
+    useVoiceParticipantsStore.getState().upsertParticipant('ch2', {
+      userId: 'alice',
+      isMuted: false,
+      isDeafened: false,
+      isStreamingVideo: false,
+    });
+    saveVoiceRejoin('alice', record());
+    stop = initVoiceRejoin();
+    await settle();
+    expect(join).not.toHaveBeenCalled();
+    // That device's call, not this one's to forget.
+    expect(loadVoiceRejoin('alice')).not.toBeNull();
+  });
+
+  it('waits out a leftover participant in the same channel', async () => {
+    channelState
+      .mockResolvedValueOnce({ participants: [{ userId: 'alice' }] } as never)
+      .mockResolvedValueOnce({ participants: [{ userId: 'alice' }] } as never);
+    saveVoiceRejoin('alice', record());
+    stop = initVoiceRejoin();
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(join).not.toHaveBeenCalled();
+    await settle();
+    expect(join).toHaveBeenCalledOnce();
+  });
+
+  it('stops and forgets the call when cancelled', async () => {
+    useGatewayStore.setState({ status: 'connecting' });
+    saveVoiceRejoin('alice', record());
+    stop = initVoiceRejoin();
+    forgetVoiceRejoin();
+    useGatewayStore.setState({ status: 'connected' });
+    await settle();
+    expect(join).not.toHaveBeenCalled();
+    expect(useVoiceRejoinStore.getState().pending).toBeNull();
+    expect(loadVoiceRejoin('alice')).toBeNull();
+  });
+
+  it('forgets the call on sign-out', async () => {
+    useGatewayStore.setState({ status: 'connecting' });
+    saveVoiceRejoin('alice', record());
+    stop = initVoiceRejoin();
+    useAuthStore.setState({ user: null });
+    useGatewayStore.setState({ status: 'connected' });
+    await settle();
+    expect(join).not.toHaveBeenCalled();
+    expect(loadVoiceRejoin('alice')).toBeNull();
+  });
+});
+
+describe('in a call', () => {
+  async function inCall() {
+    stop = initVoiceRejoin();
+    useVoiceStore.getState().setConnecting('ch1', 'General');
+    useVoiceStore.getState().setConnected('wss://lk', 'tok', false);
+    onVoiceRoomConnected();
+  }
+
+  it('records the call once the room is up', async () => {
+    await inCall();
+    expect(loadVoiceRejoin('alice')).toMatchObject({
+      channelId: 'ch1',
+      channelName: 'General',
+      muted: false,
+      deafened: false,
+    });
+  });
+
+  it('rejoins when the connection is lost', async () => {
+    await inCall();
+    useVoiceStore.getState().disconnect();
+    onVoiceRoomDisconnected(DisconnectReason.SIGNAL_CLOSE);
+    await settle();
+    expect(join).toHaveBeenCalledOnce();
+  });
+
+  it('does not loop on a room that never comes up', async () => {
+    join.mockImplementation(async (channelId, channelName) => {
+      useVoiceStore.getState().setConnecting(channelId, channelName);
+      useVoiceStore.getState().setConnected('wss://lk', 'tok', false);
+    });
+    await inCall();
+    useVoiceStore.getState().disconnect();
+    onVoiceRoomDisconnected(DisconnectReason.SIGNAL_CLOSE);
+    await settle();
+    useVoiceStore.getState().disconnect();
+    onVoiceRoomDisconnected(DisconnectReason.SIGNAL_CLOSE);
+    await settle();
+    expect(join).toHaveBeenCalledOnce();
+  });
+
+  it('forgets the call when removed or taken over', async () => {
+    await inCall();
+    useVoiceStore.getState().disconnect();
+    onVoiceRoomDisconnected(DisconnectReason.DUPLICATE_IDENTITY);
+    await settle();
+    expect(join).not.toHaveBeenCalled();
+    expect(loadVoiceRejoin('alice')).toBeNull();
+  });
+
+  it('keeps the record of a window that took over', async () => {
+    await inCall();
+    vi.advanceTimersByTime(1_000);
+    saveVoiceRejoin('alice', record({ at: Date.now() }));
+    useVoiceStore.getState().disconnect();
+    onVoiceRoomDisconnected(DisconnectReason.DUPLICATE_IDENTITY);
+    expect(loadVoiceRejoin('alice')).not.toBeNull();
+  });
+
+  it('leaves a hang-up alone', async () => {
+    await inCall();
+    forgetVoiceRejoin();
+    useVoiceStore.getState().disconnect();
+    onVoiceRoomDisconnected(DisconnectReason.CLIENT_INITIATED);
+    await settle();
+    expect(join).not.toHaveBeenCalled();
+    expect(loadVoiceRejoin('alice')).toBeNull();
+  });
+});

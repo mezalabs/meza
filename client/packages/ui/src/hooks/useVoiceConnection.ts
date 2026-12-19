@@ -12,6 +12,7 @@ import {
   useAuthStore,
   useVoiceParticipantsStore,
   useVoiceStore,
+  type VoiceRestore,
 } from '@meza/core';
 import { isE2EESupported } from 'livekit-client';
 import {
@@ -19,6 +20,7 @@ import {
   voiceKey,
 } from '../components/voice/PersistentVoiceConnection.tsx';
 import { useTilingStore } from '../stores/tiling.ts';
+import { forgetVoiceRejoin } from './voiceRejoin.ts';
 
 function isWebRTCAvailable(): boolean {
   return (
@@ -48,14 +50,33 @@ export async function voiceConnect(channelId: string, channelName: string) {
     return;
   }
 
-  const state = useVoiceStore.getState();
-
   // Prevent double-join
-  if (state.status === 'connecting') return;
+  if (useVoiceStore.getState().status === 'connecting') return;
+
+  // Joining by hand replaces whatever call the app meant to put back.
+  forgetVoiceRejoin();
+  try {
+    await joinVoice(channelId, channelName);
+  } catch (err) {
+    useVoiceStore.getState().setError(mapVoiceError(err));
+  }
+}
+
+/**
+ * Join a voice channel, leaving the current one. Throws if the join fails,
+ * with the call state rolled back. `restore` puts back the microphone and
+ * deafen of a call being rejoined.
+ */
+export async function joinVoice(
+  channelId: string,
+  channelName: string,
+  restore: VoiceRestore | null = null,
+) {
+  const state = useVoiceStore.getState();
 
   // Mark the switch before leaving, so the old room's disconnect reads as a
   // switch rather than a dropped call (no call-end sound, no state reset).
-  useVoiceStore.getState().setConnecting(channelId, channelName);
+  useVoiceStore.getState().setConnecting(channelId, channelName, restore);
 
   // Auto-leave previous channel (Discord pattern: no confirmation)
   if (
@@ -73,8 +94,8 @@ export async function voiceConnect(channelId: string, channelName: string) {
   if (userId) {
     useVoiceParticipantsStore.getState().upsertParticipant(channelId, {
       userId,
-      isMuted: false,
-      isDeafened: false,
+      isMuted: !!restore && (restore.muted || restore.deafened),
+      isDeafened: !!restore?.deafened,
       isStreamingVideo: false,
     });
   }
@@ -110,11 +131,13 @@ export async function voiceConnect(channelId: string, channelName: string) {
     if (userId) {
       useVoiceParticipantsStore.getState().removeParticipant(channelId, userId);
     }
-    useVoiceStore.getState().setError(mapVoiceError(err));
+    throw err;
   }
 }
 
 export function voiceDisconnect() {
+  // Hanging up is on purpose: nothing to put back after a restart.
+  forgetVoiceRejoin();
   const state = useVoiceStore.getState();
   if (state.channelId) {
     // Optimistic: remove local user from channel immediately

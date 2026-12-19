@@ -4,7 +4,12 @@ import {
   useVoiceParticipantsStore,
   useVoiceStore,
 } from '@meza/core';
-import type { Room } from 'livekit-client';
+import {
+  type AudioCaptureOptions,
+  createLocalAudioTrack,
+  type Room,
+  Track,
+} from 'livekit-client';
 import { applyScreenShareAudioVolume } from '../stores/streamAudio.ts';
 
 /**
@@ -53,6 +58,44 @@ export function setVoiceRoom(room: Room | null) {
 
 export function getVoiceRoom(): Room | null {
   return roomRef;
+}
+
+/** Whether the microphone is on, or about to be; false with no room. */
+export function isLocalMicOn(): boolean {
+  return !!roomRef && isMicOn(roomRef);
+}
+
+/**
+ * Put back the microphone and deafen of a rejoined call, as the room
+ * connects. A muted microphone is published muted, so no sound leaves before
+ * the user unmutes, and unmuting then keeps these capture settings.
+ */
+export function restoreVoiceControls(
+  room: Room,
+  restore: { muted: boolean; deafened: boolean },
+  capture: AudioCaptureOptions,
+) {
+  if (restore.muted || restore.deafened) {
+    const change = micQueue
+      .then(async () => {
+        const lp = room.localParticipant;
+        if (lp.getTrackPublication(Track.Source.Microphone)) return;
+        const track = await createLocalAudioTrack(capture);
+        await track.mute();
+        if (roomRef !== room) {
+          track.stop();
+          return;
+        }
+        await lp.publishTrack(track, { source: Track.Source.Microphone });
+      })
+      .catch(() => {});
+    micQueue = change;
+  }
+  if (restore.deafened && roomRef === room) {
+    toggleDeafen();
+    // Undeafening goes back to the microphone they had before.
+    useVoiceStore.getState().setPreDeafenMuteState(restore.muted);
+  }
 }
 
 /**
