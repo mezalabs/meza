@@ -7,21 +7,30 @@
 # dispatch in this repository (never a pull request or a fork), and, for a
 # hit, concluded with success. Every building run uploads a
 # prebuild-<product>-<key> marker as it starts; the marker alone proves
-# nothing, the run's own record does. A run whose record can't be read is
-# skipped, so an API error means a build, never a failed release.
+# nothing, the run's own record does. The run must also have run this very
+# workflow file and scripts/release (same blobs as HEAD here): those compute
+# the key from the tree they build and check it in every build job, so a run
+# of an edited workflow on some branch can't pass off its artifacts under a
+# key it didn't build. A run whose record can't be read is skipped, so an
+# API error means a build, never a failed release.
 #   scripts/release/find-prebuild.sh desktop|mobile <key>
 set -euo pipefail
 product=$1 key=$2
 repo=$GITHUB_REPOSITORY
+workflow=.github/workflows/$product-release.yml
+want="$(git rev-parse "HEAD:$workflow") $(git rev-parse HEAD:scripts/release)"
 pending=
 for run in $(gh api "repos/$repo/actions/artifacts?name=prebuild-$product-$key&per_page=100" \
   -q '.artifacts[] | select(.expired | not) | .workflow_run.id' | sort -u); do
   [ "$run" = "${GITHUB_RUN_ID:-}" ] && continue
-  read -r path event head status conclusion < <(gh api "repos/$repo/actions/runs/$run" \
-    -q '"\(.path) \(.event) \(.head_repository.full_name) \(.status) \(.conclusion)"') || continue
-  [ "$path" = ".github/workflows/$product-release.yml" ] || continue
+  read -r path event head sha status conclusion < <(gh api "repos/$repo/actions/runs/$run" \
+    -q '"\(.path) \(.event) \(.head_repository.full_name) \(.head_sha) \(.status) \(.conclusion)"') || continue
+  [ "$path" = "$workflow" ] || continue
   [ "$event" = push ] || [ "$event" = workflow_dispatch ] || continue
   [ "$head" = "$repo" ] || continue
+  got="$(gh api "repos/$repo/contents/$workflow?ref=$sha" -q .sha) $(gh api "repos/$repo/contents/scripts?ref=$sha" \
+    -q '.[] | select(.path == "scripts/release") | .sha')" || continue
+  [ "$got" = "$want" ] || continue
   if [ "$status" = completed ]; then
     [ "$conclusion" = success ] && { echo "hit $run"; exit 0; }
   else

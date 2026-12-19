@@ -34,6 +34,10 @@ on:
         description: 'Prebuild the next patch version, as a push to main does'
         type: boolean
         default: false
+      force_build:
+        description: 'Build even if a prebuild of this tree exists (e.g. to replace a bad one)'
+        type: boolean
+        default: false
       promote_dry_run:
         description: 'Look up and download the prebuild for this tree as a tag would, without releasing'
         type: boolean
@@ -95,8 +99,10 @@ jobs:
         id: lookup
         env:
           KEY: ${{ steps.key.outputs.key }}
+          FORCE: ${{ inputs.force_build == true }}
         run: |
-          deadline=$((SECONDS + 35 * 60))
+          if [ "$FORCE" = true ]; then echo "build=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          deadline=$((SECONDS + 30 * 60))
           while :; do
             read -r state run < <(scripts/release/find-prebuild.sh desktop "$KEY") || { state=miss run=; }
             echo "$state ${run:-}"
