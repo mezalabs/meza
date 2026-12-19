@@ -250,8 +250,14 @@ jobs:
             echo "Tags will be created automatically when this PR is merged."
           } > pr_body.md
 
-      - name: Create PR
-        id: pr
+      # The PR only bumps version files, and main's merge queue has no
+      # required checks, so nothing is gained by waiting for a person to
+      # enqueue it. A merge done for GITHUB_TOKEN may not fire release-tag's
+      # pull_request trigger (GitHub doesn't start workflows from its events),
+      # so wait for the merge and dispatch release-tag directly. When the
+      # pull_request run does start too, release-tag's concurrency group
+      # serializes the two and the later one finds the tags and stops.
+      - name: Create PR, enqueue it, wait for the merge, then tag
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR_TITLE: ${{ steps.meta.outputs.message }}
@@ -264,20 +270,8 @@ jobs:
             --base main \
             --label release)
           echo "$url"
-          echo "number=${url##*/}" >> "$GITHUB_OUTPUT"
+          PR=${url##*/}
 
-      # The PR only bumps version files, and main's merge queue has no
-      # required checks, so nothing is gained by waiting for a person to
-      # enqueue it. A merge done for GITHUB_TOKEN may not fire release-tag's
-      # pull_request trigger (GitHub doesn't start workflows from its events),
-      # so wait for the merge and dispatch release-tag directly. When the
-      # pull_request run does start too, release-tag's concurrency group
-      # serializes the two and the later one finds the tags and stops.
-      - name: Enqueue, wait for the merge, then tag
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PR: ${{ steps.pr.outputs.number }}
-        run: |
           id=$(gh pr view "$PR" --json id -q .id)
           if ! gh api graphql -f id="$id" -f query='
             mutation($id: ID!) {
