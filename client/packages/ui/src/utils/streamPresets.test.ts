@@ -95,6 +95,12 @@ describe('buildPublishOptions', () => {
     expect(opts.red).toBe(false);
   });
 
+  it('always publishes a fallback layer, which can only be added up front', () => {
+    const opts = buildPublishOptions(state(), LINUX_ELECTRON, true);
+    expect(opts.simulcast).toBe(true);
+    expect('screenShareSimulcastLayers' in opts).toBe(false);
+  });
+
   it('adds simulcast layers only when enabled', () => {
     const opts = buildPublishOptions(
       state({ preset: 'h1080fps60', simulcast: true }),

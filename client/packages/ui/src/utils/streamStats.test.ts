@@ -93,6 +93,76 @@ describe('summarizeOutbound', () => {
   });
 });
 
+describe('summarizeOutbound, encoder detail', () => {
+  const layer = (over: Partial<StatsEntry>): StatsEntry => ({
+    id: 'OT',
+    type: 'outbound-rtp',
+    kind: 'video',
+    active: true,
+    frameWidth: 1920,
+    framesEncoded: 100,
+    bytesSent: 100_000,
+    qpSum: 5_000,
+    ...over,
+  });
+
+  it('reports quantizer and size per frame', () => {
+    const { layers } = summarizeOutbound(
+      [layer({})],
+      [layer({ framesEncoded: 110, bytesSent: 300_000, qpSum: 6_060 })],
+      1,
+    );
+    expect(layers[0]).toMatchObject({ avgQp: 106, avgFrameBytes: 20_000 });
+  });
+
+  it('gives no rates when the counters restarted', () => {
+    const { layers } = summarizeOutbound(
+      [layer({})],
+      [layer({ framesEncoded: 5, bytesSent: 9_000, qpSum: 300 })],
+      1,
+    );
+    expect(layers[0].encodedFps).toBeUndefined();
+    expect(layers[0].bitrateKbps).toBeUndefined();
+    expect(layers[0].avgQp).toBeUndefined();
+  });
+
+  it('puts a layer that is off last, whatever size it last had', () => {
+    const { layers } = summarizeOutbound(
+      [],
+      [
+        layer({ id: 'q', rid: 'q', active: false, frameWidth: 960 }),
+        layer({ id: 'h', rid: 'h', frameWidth: 640 }),
+      ],
+      1,
+    );
+    expect(layers.map((l) => l.rid)).toEqual(['h', 'q']);
+  });
+
+  it('reports how media reaches the server', () => {
+    const summary = summarizeOutbound(
+      [],
+      [
+        {
+          id: 'L',
+          type: 'local-candidate',
+          protocol: 'udp',
+          relayProtocol: 'tls',
+          candidateType: 'relay',
+        },
+        {
+          id: 'CP',
+          type: 'candidate-pair',
+          nominated: true,
+          state: 'succeeded',
+          localCandidateId: 'L',
+        },
+      ],
+      1,
+    );
+    expect(summary).toMatchObject({ transport: 'tls', candidateType: 'relay' });
+  });
+});
+
 describe('summarizeInbound', () => {
   it('reports decode rates, drops and freezes', () => {
     const before: StatsEntry[] = [

@@ -18,7 +18,10 @@ const str = (v: unknown): string | undefined =>
 const round = (v: number | undefined, digits = 1): number | undefined =>
   v === undefined ? undefined : Number(v.toFixed(digits));
 
-/** Change in a counter between two samples. */
+/**
+ * Change in a counter between two samples. Undefined if it went down:
+ * changing a live track's contentHint restarts the sender's counters.
+ */
 function delta(
   before: StatsEntry | undefined,
   after: StatsEntry,
@@ -26,7 +29,7 @@ function delta(
 ): number | undefined {
   const a = num(after[key]);
   const b = num(before?.[key]);
-  return a === undefined || b === undefined ? undefined : a - b;
+  return a === undefined || b === undefined || a < b ? undefined : a - b;
 }
 
 /** Per-second rate of a counter between two samples. */
@@ -49,7 +52,7 @@ function msPer(
 ): number | undefined {
   const dt = (num(after[timeKey]) ?? 0) - (num(before?.[timeKey]) ?? 0);
   const dn = (num(after[countKey]) ?? 0) - (num(before?.[countKey]) ?? 0);
-  if (!before || dn <= 0) return undefined;
+  if (!before || dn <= 0 || dt < 0) return undefined;
   return (dt / dn) * 1000;
 }
 
@@ -63,6 +66,8 @@ function codecOf(
 
 export interface OutboundLayerSummary {
   rid?: string;
+  /** False while the layer is switched off (see screenShareLayers.ts). */
+  active?: boolean;
   codec?: string;
   encoderImplementation?: string;
   powerEfficientEncoder?: boolean;
@@ -74,6 +79,12 @@ export interface OutboundLayerSummary {
   avgEncodeMs?: number;
   bitrateKbps?: number;
   targetBitrateKbps?: number;
+  /**
+   * Average quantizer. The scale is the codec's: 0-127 for VP8, 0-51 for
+   * H.264. Near the top means far too few bits for the picture.
+   */
+  avgQp?: number;
+  avgFrameBytes?: number;
   qualityLimitationReason?: string;
   /** Seconds spent in each limitation state during the window. */
   qualityLimitationWindow?: Record<string, number>;
@@ -95,6 +106,10 @@ export interface OutboundSummary {
   remoteFractionLost?: number;
   remoteJitterMs?: number;
   availableOutgoingKbps?: number;
+  /** How media reaches the server: 'udp', or 'tcp'/'tls' (much slower). */
+  transport?: string;
+  /** 'relay' means through a TURN server. */
+  candidateType?: string;
 }
 
 export interface InboundSummary {
@@ -156,8 +171,14 @@ export function summarizeOutbound(
         }
         const bytesRate = rate(prev, e, 'bytesSent', seconds);
         const rtxRate = rate(prev, e, 'retransmittedBytesSent', seconds);
+        const frames = delta(prev, e, 'framesEncoded');
+        const perFrame = (key: string): number | undefined => {
+          const d = delta(prev, e, key);
+          return d === undefined || !frames ? undefined : d / frames;
+        };
         summary.layers.push({
           rid: str(e.rid),
+          active: typeof e.active === 'boolean' ? e.active : undefined,
           codec: codecOf(e, afterById),
           encoderImplementation: str(e.encoderImplementation),
           powerEfficientEncoder:
@@ -183,6 +204,8 @@ export function summarizeOutbound(
               : (num(e.targetBitrate) as number) / 1000,
             0,
           ),
+          avgQp: round(perFrame('qpSum'), 0),
+          avgFrameBytes: round(perFrame('bytesSent'), 0),
           qualityLimitationReason: str(e.qualityLimitationReason),
           qualityLimitationWindow: prev ? limitation : undefined,
           qualityLimitationResolutionChanges: num(
@@ -219,12 +242,19 @@ export function summarizeOutbound(
         const out = num(e.availableOutgoingBitrate);
         if (out !== undefined)
           summary.availableOutgoingKbps = round(out / 1000, 0);
+        const local = afterById.get(str(e.localCandidateId) ?? '');
+        summary.transport = str(local?.relayProtocol) ?? str(local?.protocol);
+        summary.candidateType = str(local?.candidateType);
         break;
       }
     }
   }
-  // Highest layer first.
-  summary.layers.sort((a, b) => (b.frameWidth ?? 0) - (a.frameWidth ?? 0));
+  // Highest layer first. One that is off keeps its last size, so it goes last.
+  summary.layers.sort(
+    (a, b) =>
+      Number(a.active === false) - Number(b.active === false) ||
+      (b.frameWidth ?? 0) - (a.frameWidth ?? 0),
+  );
   return summary;
 }
 

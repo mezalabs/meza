@@ -7,239 +7,199 @@ import {
   classifyInterval,
   initialAutoState,
   intervalFromSummary,
+  motionFpsFor,
   stepAuto,
 } from './screenShareAuto.ts';
 
-const TARGET = 30;
-const S = 2; // seconds per sample, as the controller samples
+const FPS = 30;
+const every = (i: Omit<AutoInterval, 'seconds'>): AutoInterval => ({
+  seconds: 0.5,
+  ...i,
+});
 
-/** Healthy, moving game frames. */
-const smooth: AutoInterval = {
-  seconds: S,
-  captureFps: 30,
-  encodedFps: 30,
-  cpuSeconds: 0,
-  bandwidthSeconds: 0,
-};
-/** Encoder starved of CPU. */
-const cpuBound: AutoInterval = {
-  seconds: S,
-  captureFps: 30,
-  encodedFps: 14,
-  cpuSeconds: 1.8,
-  bandwidthSeconds: 0,
-};
-/** Static text: almost no frames, all encoded. */
-const staticText: AutoInterval = {
-  seconds: S,
-  captureFps: 1,
-  encodedFps: 1,
-  cpuSeconds: 0,
-  bandwidthSeconds: 0,
-};
+// Values from getStats() on real shares (see the PR that added them).
+const game = every({ captureFps: 30, demand: 1, flatShare: 0.01 });
+/** Same game, starved of CPU: the capturer and the encoder both fall behind. */
+const starvedGame = every({ captureFps: 22, demand: 1.1, flatShare: 0.01 });
+const staticText = every({ captureFps: 2, demand: 0.02 });
+const typing = every({ captureFps: 8, demand: 0.05 });
+const scrolling = every({ captureFps: 30, demand: 1.6, flatShare: 0.88 });
+const mouseOverText = every({ captureFps: 30, demand: 0.1, flatShare: 0.87 });
 
-/** Feed intervals; return the final state and every switch. */
+/** Feed [interval, seconds] runs; returns the final state and the switches. */
 function run(
-  intervals: AutoInterval[],
-  from: AutoState = initialAutoState(),
+  runs: [AutoInterval, number][],
+  state: AutoState = initialAutoState(),
 ): { state: AutoState; switches: AutoSwitch[] } {
-  let state = from;
   const switches: AutoSwitch[] = [];
-  for (const i of intervals) {
-    const r = stepAuto(state, i, TARGET);
-    state = r.state;
-    if (r.switched) switches.push(r.switched);
+  for (const [interval, seconds] of runs) {
+    for (let t = 0; t < seconds; t += interval.seconds) {
+      const r = stepAuto(state, interval, FPS);
+      state = r.state;
+      if (r.switched) switches.push(r.switched);
+    }
   }
   return { state, switches };
 }
 
-const times = (i: AutoInterval, n: number) => Array<AutoInterval>(n).fill(i);
-/** Seconds of intervals → count. */
-const secs = (seconds: number) => Math.ceil(seconds / S);
-
 describe('classifyInterval', () => {
-  it('calls a static text share healthy, not struggling', () => {
-    expect(classifyInterval(staticText, TARGET).kind).toBe('healthy');
-    // Few frames sent, low ratio of target — still not struggling.
-    expect(
-      classifyInterval({ ...staticText, captureFps: 4, encodedFps: 2 }, TARGET)
-        .kind,
-    ).not.toBe('struggling');
-  });
-
-  it('flags a cpu-limited encoder', () => {
-    expect(classifyInterval(cpuBound, TARGET)).toMatchObject({
-      kind: 'struggling',
-      reason: 'cpu',
-    });
-  });
-
-  it('flags a frame shortfall during motion without a cpu report', () => {
-    const v = classifyInterval(
-      { ...smooth, encodedFps: 12, cpuSeconds: 0.4 },
-      TARGET,
-    );
-    expect(v).toMatchObject({ kind: 'struggling', reason: 'frame-shortfall' });
-  });
-
-  it('does not flag a shortfall caused by bandwidth', () => {
-    const v = classifyInterval(
-      { ...smooth, encodedFps: 12, bandwidthSeconds: 1.6 },
-      TARGET,
-    );
-    expect(v.kind).toBe('neutral');
-  });
-
-  it('does not flag a capturer that is itself slow', () => {
-    // 12 fps captured, 12 encoded: nothing for the encoder to do better.
-    expect(
-      classifyInterval({ ...smooth, captureFps: 12, encodedFps: 12 }, TARGET)
-        .kind,
-    ).toBe('healthy');
-  });
-
-  it('treats an empty interval as neutral', () => {
-    expect(classifyInterval({ ...smooth, seconds: 0 }, TARGET).kind).toBe(
+  it.each([
+    ['a game', game, 'moving'],
+    ['a game short of CPU', starvedGame, 'moving'],
+    ['static text', staticText, 'still'],
+    ['typing', typing, 'still'],
+    ['scrolling text', scrolling, 'still'],
+    ['a mouse over text', mouseOverText, 'still'],
+    ['no stats', every({}), 'neutral'],
+    ['frames captured, none encoded', every({ captureFps: 30 }), 'neutral'],
+    [
+      'a calm moment in a game',
+      every({ captureFps: 30, demand: 0.4 }),
       'neutral',
-    );
+    ],
+    [
+      'a wide film with black bars',
+      every({ captureFps: 24, demand: 0.9, flatShare: 0.26 }),
+      'moving',
+    ],
+  ] as const)('%s', (_name, interval, expected) => {
+    expect(classifyInterval(interval, FPS)).toBe(expected);
+  });
+
+  it('expects less motion of low frame rate shares, but more than typing', () => {
+    expect(motionFpsFor(60)).toBe(12);
+    expect(motionFpsFor(15)).toBe(10);
   });
 });
 
 describe('stepAuto', () => {
-  it('never switches for a static text share', () => {
-    const { state, switches } = run(times(staticText, secs(300)));
-    expect(switches).toEqual([]);
-    expect(state.priority).toBe('sharpness');
+  it('starts at sharpness', () => {
+    expect(initialAutoState().priority).toBe('sharpness');
   });
 
-  it('switches to smoothness under a sustained cpu limit', () => {
-    const { state, switches } = run([
-      ...times(smooth, secs(10)),
-      ...times(cpuBound, secs(AUTO.enterMs / 1000)),
+  it('recognises a game within about a second of the start', () => {
+    for (const g of [game, starvedGame]) {
+      const { switches } = run([[g, 3]]);
+      expect(switches).toHaveLength(1);
+      expect(switches[0]).toMatchObject({ to: 'smoothness', reason: 'motion' });
+      expect(switches[0].atMs).toBeLessThanOrEqual(1_000);
+    }
+  });
+
+  it('recognises a game started later, within two seconds', () => {
+    const { switches } = run([
+      [staticText, 60],
+      [game, 5],
     ]);
+    expect(switches).toHaveLength(1);
+    expect(switches[0].atMs - 60_000).toBeLessThanOrEqual(2_000);
+  });
+
+  it('stays smooth for as long as the game runs, however well it runs', () => {
+    const { state, switches } = run([[game, 1_200]]);
     expect(state.priority).toBe('smoothness');
     expect(switches).toHaveLength(1);
-    expect(switches[0]).toMatchObject({
-      from: 'sharpness',
-      to: 'smoothness',
-      reason: 'cpu',
-    });
   });
 
-  it('does not switch for a brief spike', () => {
-    const spike = [...times(cpuBound, 1), ...times(smooth, 3)];
+  it('stays sharp for text: static, typed, scrolled or pointed at', () => {
     const { switches } = run([
-      ...times(smooth, secs(10)),
-      ...spike,
-      ...spike,
-      ...spike,
+      [scrolling, 30],
+      [staticText, 30],
+      [typing, 30],
+      [mouseOverText, 30],
     ]);
     expect(switches).toEqual([]);
   });
 
-  it('waits out the start-up cooldown before switching', () => {
-    // CPU-bound from the first sample: no switch before the cooldown.
-    const early = run(times(cpuBound, secs(AUTO.cooldownMs / 1000) - 1));
-    expect(early.switches).toEqual([]);
-    const later = run(times(cpuBound, secs(AUTO.cooldownMs / 1000) + 1));
-    expect(later.state.priority).toBe('smoothness');
-  });
-
-  it('never switches for bandwidth-only limits', () => {
-    const bandwidthBound: AutoInterval = {
-      seconds: S,
-      captureFps: 30,
-      encodedFps: 10,
-      cpuSeconds: 0,
-      bandwidthSeconds: 2,
-    };
-    const { switches } = run(times(bandwidthBound, secs(120)));
+  it('without frame sampling, ignores scrolling in short bursts', () => {
+    const burst = { ...scrolling, flatShare: undefined };
+    const { switches } = run([
+      [staticText, 5],
+      ...Array.from({ length: 20 }).flatMap((): [AutoInterval, number][] => [
+        [burst, 1.5],
+        [staticText, 1.5],
+      ]),
+    ]);
     expect(switches).toEqual([]);
   });
 
-  describe('recovery', () => {
-    const inSmoothness = run([
-      ...times(smooth, secs(10)),
-      ...times(cpuBound, secs(AUTO.enterMs / 1000)),
-    ]).state;
-
-    it('stays in smoothness while still cpu-limited', () => {
-      const { state, switches } = run(times(cpuBound, secs(120)), inSmoothness);
-      expect(switches).toEqual([]);
-      expect(state.priority).toBe('smoothness');
-    });
-
-    it('needs the full recovery window, not a short healthy stretch', () => {
-      const short = run(
-        times(smooth, secs(AUTO.recoveryMs / 1000) - 1),
-        inSmoothness,
-      );
-      expect(short.state.priority).toBe('smoothness');
-    });
-
-    it('a partial recovery (between thresholds) does not count', () => {
-      const middling: AutoInterval = { ...smooth, cpuSeconds: 0.6 }; // 30%
-      const { switches } = run(times(middling, secs(120)), inSmoothness);
-      expect(switches).toEqual([]);
-    });
-
-    it('returns after the minimum dwell and recovery window', () => {
-      const n = secs(Math.max(AUTO.minDwellMs, AUTO.recoveryMs) / 1000);
-      const { state, switches } = run(times(smooth, n), inSmoothness);
-      expect(state.priority).toBe('sharpness');
-      expect(switches).toEqual([
-        expect.objectContaining({ to: 'sharpness', reason: 'recovered' }),
+  it('returns to sharpness when the game gives way to text', () => {
+    for (const text of [staticText, typing, scrolling]) {
+      const { state, switches } = run([
+        [game, 30],
+        [text, 6],
       ]);
-    });
+      expect(state.priority).toBe('sharpness');
+      expect(switches[1]).toMatchObject({ to: 'sharpness', reason: 'still' });
+    }
+  });
 
-    it('a dip during recovery restarts the recovery window', () => {
-      const almost = secs(AUTO.recoveryMs / 1000) - 1;
-      const { state } = run(
-        [...times(smooth, almost), cpuBound, ...times(smooth, almost)],
-        inSmoothness,
-      );
-      expect(state.priority).toBe('smoothness');
-    });
+  it('rides out a pause shorter than the exit time', () => {
+    const { switches } = run([
+      [game, 10],
+      [staticText, 3],
+      [game, 10],
+    ]);
+    expect(switches).toHaveLength(1);
+  });
 
-    it('takes longer to come back each time it flaps', () => {
-      // Cycle: struggle → smoothness → recover → sharpness, twice.
-      const cycle = [
-        ...times(cpuBound, secs(AUTO.cooldownMs / 1000) + 1),
-        ...times(smooth, secs(AUTO.recoveryCapMs / 1000)),
-      ];
-      const { switches } = run([...cycle, ...cycle]);
-      const returns = switches.filter((s) => s.to === 'sharpness');
-      expect(returns).toHaveLength(2);
-      const firstStay = returns[0].atMs - switches[0].atMs;
-      const secondStay = returns[1].atMs - switches[2].atMs;
-      expect(secondStay).toBeGreaterThan(firstStay);
-    });
+  it('does not flap between a game and its menus', () => {
+    const { switches } = run(
+      Array.from({ length: 40 }).flatMap((): [AutoInterval, number][] => [
+        [game, 10],
+        [staticText, 8],
+      ]),
+    );
+    // 12 minutes of it: out and back once or twice, then it stays smooth.
+    expect(switches.length).toBeLessThanOrEqual(7);
+    expect(AUTO.exitCapMs).toBeGreaterThan(8_000);
+  });
+
+  it('a neutral interval breaks a run of movement', () => {
+    const { switches } = run(
+      Array.from({ length: 20 }).flatMap((): [AutoInterval, number][] => [
+        [game, 0.5],
+        [every({ captureFps: 30, demand: 0.4 }), 0.5],
+      ]),
+    );
+    expect(switches).toEqual([]);
+  });
+
+  it('does nothing without stats', () => {
+    expect(run([[every({}), 60]]).switches).toEqual([]);
+    expect(
+      stepAuto(initialAutoState(), { seconds: 0 }, FPS).state.clockMs,
+    ).toBe(0);
   });
 });
 
 describe('intervalFromSummary', () => {
-  it('uses the top layer and the limitation window', () => {
+  it('works out demand from every captured frame, not just encoded ones', () => {
+    // Starved: 8 of 30 frames encoded, 19 kB each, 4167 kbps target.
+    const i = intervalFromSummary(
+      {
+        captureFps: 30,
+        layers: [
+          { encodedFps: 8, avgFrameBytes: 19_005, targetBitrateKbps: 4_167 },
+        ],
+      },
+      0.5,
+    );
+    expect(i.seconds).toBe(0.5);
+    expect(i.captureFps).toBe(30);
+    expect(i.demand).toBeCloseTo(1.09, 2);
+  });
+
+  it('gives no demand without frames or a target', () => {
+    expect(intervalFromSummary({ layers: [] }, 1).demand).toBeUndefined();
     expect(
       intervalFromSummary(
         {
           captureFps: 30,
-          layers: [
-            {
-              frameWidth: 1920,
-              encodedFps: 20,
-              qualityLimitationWindow: { cpu: 1.5, none: 0.5 },
-            },
-            { frameWidth: 640, encodedFps: 15 },
-          ],
+          layers: [{ avgFrameBytes: 10, targetBitrateKbps: 0 }],
         },
-        2,
-      ),
-    ).toEqual({
-      seconds: 2,
-      captureFps: 30,
-      encodedFps: 20,
-      cpuSeconds: 1.5,
-      bandwidthSeconds: 0,
-    });
+        1,
+      ).demand,
+    ).toBeUndefined();
   });
 });

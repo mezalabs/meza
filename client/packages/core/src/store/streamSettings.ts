@@ -20,7 +20,7 @@ export type ScreenSharePresetKey =
 /**
  * "Optimize for" in Streaming settings. 'detail' and 'motion' are manual
  * choices and are also the MediaStreamTrack hint; 'auto' starts as 'detail'
- * and moves to 'motion' while the encoder is struggling (see
+ * and moves to 'motion' while the screen keeps moving, as a game does (see
  * screenShareAuto.ts in @meza/ui).
  */
 export type ContentHint = 'auto' | TrackContentHint;

@@ -61,14 +61,8 @@ import {
   bufferScreenShare,
   useStreamAudioStore,
 } from '../../stores/streamAudio.ts';
-import {
-  applyTrackHint,
-  startAutoMode,
-} from '../../utils/screenShareAutoController.ts';
-import {
-  getScreenSharePreset,
-  viewerQualityToVideoQuality,
-} from '../../utils/streamPresets.ts';
+import { controlScreenShare } from '../../utils/screenShareController.ts';
+import { viewerQualityToVideoQuality } from '../../utils/streamPresets.ts';
 import {
   getVoiceRoom,
   restoreVoiceControls,
@@ -712,35 +706,26 @@ function useLocalScreenShareTrack(): LocalVideoTrack | undefined {
 }
 
 /**
- * Drives the live screen share's hint and degradation preference from
- * "Optimize for": a manual choice applies at once; Auto runs
- * startAutoMode for as long as the share and the setting last.
+ * Runs the live screen share's controller (hint, resolution, bitrate cap and
+ * layers) for as long as the share and "Optimize for" last.
  */
 function StreamSettingsSync() {
   const contentHint = useStreamSettingsStore((s) => s.contentHint);
   const track = useLocalScreenShareTrack();
 
-  // A new share starts a new switch log.
+  // A new share starts a new log.
   useEffect(() => {
-    if (track) useScreenShareModeStore.getState().clearSwitches();
+    if (track) useScreenShareModeStore.getState().clearLog();
   }, [track]);
 
   useEffect(() => {
-    const mode = useScreenShareModeStore.getState();
     if (!track) {
-      mode.setEffective(null, false);
+      useScreenShareModeStore.getState().setEffective(null, false);
       return;
     }
-    if (contentHint === 'auto') {
-      const fps =
-        track.mediaStreamTrack.getSettings().frameRate ??
-        getScreenSharePreset(useStreamSettingsStore.getState().preset).encoding
-          .maxFramerate ??
-        30;
-      return startAutoMode(track, Math.round(fps));
-    }
-    applyTrackHint(track, contentHint);
-    mode.setEffective(contentHint, false);
+    // Quality and layers are fixed when the share starts.
+    const { preset, simulcast } = useStreamSettingsStore.getState();
+    return controlScreenShare(track, { mode: contentHint, preset, simulcast });
   }, [track, contentHint]);
 
   return null;
