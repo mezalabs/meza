@@ -52,9 +52,10 @@ jobs:
         working-directory: client
         run: pnpm check
 
+  # Builds start alongside validate rather than after it; release needs both,
+  # so a failed validate still stops the release.
   build:
-    name: Build (${{ matrix.os }})
-    needs: validate
+    name: Build (${{ matrix.platform }}${{ matrix.arch && format(' {0}', matrix.arch) || '' }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     env:
@@ -64,13 +65,23 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # Each macOS arch is its own job: signing and notarizing one takes
+        # about 4 minutes, and one job did both arches back to back.
         include:
           - os: macos-latest
             platform: mac
+            arch: x64
+            targets: --mac dmg zip --x64
+          - os: macos-latest
+            platform: mac
+            arch: arm64
+            targets: --mac dmg zip --arm64
           - os: ubuntu-latest
             platform: linux
+            targets: --linux
           - os: windows-latest
             platform: win
+            targets: --win
 
     steps:
       - uses: actions/checkout@v4
@@ -92,10 +103,13 @@ jobs:
         with:
           package_json_file: client/package.json
 
+      # Only Linux restores a pnpm store: CI saves one from main for Linux
+      # alone, and a cache saved on this tag run is never read again, so on
+      # macOS and Windows saving it only cost time.
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: pnpm
+          cache: ${{ matrix.platform == 'linux' && 'pnpm' || '' }}
           cache-dependency-path: client/pnpm-lock.yaml
 
       - name: Install dependencies
@@ -137,7 +151,7 @@ jobs:
           # Unset empty signing vars so electron-builder doesn't treat "" as a file path
           [ -z "$CSC_LINK" ] && unset CSC_LINK CSC_KEY_PASSWORD && export CSC_IDENTITY_AUTO_DISCOVERY=false
           [ -z "$WIN_CSC_LINK" ] && unset WIN_CSC_LINK WIN_CSC_KEY_PASSWORD
-          pnpm exec electron-builder --${{ matrix.platform }} --publish never
+          pnpm exec electron-builder ${{ matrix.targets }} --publish never
         env:
           # macOS code signing, for the macOS job only. electron-builder falls
           # back to CSC_LINK on Windows when WIN_CSC_LINK is unset, which signed
@@ -181,13 +195,14 @@ jobs:
         if: matrix.platform == 'mac'
         working-directory: client/packages/desktop
         shell: bash
+        env:
+          ARCH: ${{ matrix.arch }}
         run: |
           set -euo pipefail
           version=$(node -p "require('./package.json').version")
-          case "$(uname -m)" in
-            arm64) dir=mac-arm64 ;;
-            *) dir=mac ;;
-          esac
+          host=$(uname -m); [ "$host" = x86_64 ] && host=x64
+          [ "$host" = "$ARCH" ] || { echo "Skipping: a $ARCH build on a $host runner"; exit 0; }
+          dir=mac; [ "$ARCH" = arm64 ] && dir=mac-arm64
           scripts/smoke-packaged.sh "release/$version/$dir/Meza.app/Contents/MacOS/Meza" 20
 
       - name: Notarize macOS builds
@@ -257,31 +272,33 @@ jobs:
           PY
           cat latest-mac.yml
 
-      - name: Protect Monterey installs in the macOS update feed
+      - name: Check the macOS bundle floor
         if: matrix.platform == 'mac'
         working-directory: client/packages/desktop
         shell: bash
+        env:
+          ARCH: ${{ matrix.arch }}
         run: |
           set -euo pipefail
           version=$(node -p "require('./package.json').version")
-          cd "release/$version"
-          for arch in x64 arm64; do
-            minimum=$(unzip -p "Meza-$version-mac-$arch.zip" Meza.app/Contents/Info.plist | plutil -extract LSMinimumSystemVersion raw -o - -)
-            [[ "$minimum" == 13.0 || "$minimum" == 13.0.0 ]] || { echo "Review $arch macOS floor: $minimum"; exit 1; }
-          done
-          # builder 26.18.0 does not copy the bundle minimum to the update feed
-          # (mac.minimumSystemVersion only reaches Info.plist and pkg targets).
-          # updater 6.8.3 compares os.release() (Darwin), not the product version.
-          test -s latest-mac.yml
-          if grep -q '^minimumSystemVersion:' latest-mac.yml; then
-            echo 'Review the existing macOS update floor before publishing'; exit 1
-          fi
-          printf '\nminimumSystemVersion: "22.0.0"\n' >> latest-mac.yml
+          minimum=$(unzip -p "release/$version/Meza-$version-mac-$ARCH.zip" Meza.app/Contents/Info.plist | plutil -extract LSMinimumSystemVersion raw -o - -)
+          [[ "$minimum" == 13.0 || "$minimum" == 13.0.0 ]] || { echo "Review $ARCH macOS floor: $minimum"; exit 1; }
+
+      # Each macOS job writes a latest-mac.yml for its own arch; mac-feed
+      # merges the two, so they travel apart from the release files.
+      - name: Upload macOS update feed
+        if: matrix.platform == 'mac'
+        uses: actions/upload-artifact@v4
+        with:
+          name: mac-feed-${{ matrix.arch }}
+          path: client/packages/desktop/release/*/latest-mac.yml
+          if-no-files-found: error
+          retention-days: 30
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: desktop-${{ matrix.platform }}
+          name: desktop-${{ matrix.platform }}${{ matrix.arch && format('-{0}', matrix.arch) || '' }}
           path: |
             client/packages/desktop/release/**/*.dmg
             client/packages/desktop/release/**/*.zip
@@ -293,11 +310,70 @@ jobs:
             !client/packages/desktop/release/**/*.blockmap
             !client/packages/desktop/release/**/elevate.exe
             !client/packages/desktop/release/**/Meza.exe
+            !client/packages/desktop/release/**/latest-mac.yml
+          retention-days: 30
+
+  # One latest-mac.yml for both arches, in the order a two-arch build wrote it
+  # (zips, then DMGs; x64 first) with the x64 zip as the legacy top-level path.
+  # Runs on dry runs too, so a branch dispatch checks it.
+  mac-feed:
+    name: Merge macOS update feed
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: mac-feed-*
+
+      - name: Merge feeds
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import glob, re
+          def parse(path):
+              text = open(path).read()
+              head, rest = text.split('files:\n', 1)
+              entries, tail = [], []
+              for line in rest.split('\n'):
+                  if line.startswith('  - '):
+                      entries.append([line])
+                  elif line.startswith('    ') and entries and not tail:
+                      entries[-1].append(line)
+                  else:
+                      tail.append(line)
+              return head, entries, tail
+          [x64] = glob.glob('mac-feed-x64/*/latest-mac.yml')
+          [arm] = glob.glob('mac-feed-arm64/*/latest-mac.yml')
+          head, x64_files, tail = parse(x64)
+          arm_head, arm_files, _ = parse(arm)
+          assert head == arm_head, f'feed versions differ: {head!r} {arm_head!r}'
+          assert re.search(r'^minimumSystemVersion:', head + '\n'.join(tail), re.M) is None, \
+              'Review the existing macOS update floor before publishing'
+          def url(e): return e[0][len('  - url: '):]
+          files = x64_files + arm_files
+          files.sort(key=lambda e: (not url(e).endswith('.zip'), '-arm64.' in url(e)))
+          assert len({url(e) for e in files}) == 4, [url(e) for e in files]
+          out = head + 'files:\n' + '\n'.join('\n'.join(e) for e in files) + '\n' + '\n'.join(tail).rstrip('\n') + '\n'
+          # builder 26.18.0 does not copy the bundle minimum to the update feed
+          # (mac.minimumSystemVersion only reaches Info.plist and pkg targets).
+          # updater 6.8.3 compares os.release() (Darwin), not the product version.
+          out += '\nminimumSystemVersion: "22.0.0"\n'
+          open('latest-mac.yml', 'w').write(out)
+          PY
+          cat latest-mac.yml
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-mac-feed
+          path: latest-mac.yml
+          if-no-files-found: error
           retention-days: 30
 
   release:
     name: Create Release
-    needs: build
+    needs: [validate, build, mac-feed]
     # A dispatch from a branch is a build-only dry run (e.g. to test macOS
     # signing); only a desktop-v* tag ref creates a release.
     if: startsWith(github.ref, 'refs/tags/desktop-v')
@@ -310,6 +386,7 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           path: artifacts
+          pattern: desktop-*
           merge-multiple: true
 
       - name: Create GitHub release
