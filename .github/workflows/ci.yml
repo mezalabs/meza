@@ -38,6 +38,9 @@ jobs:
       - name: Test the checks
         run: node --test scripts/policy/policy.test.mjs
 
+      - name: Test the release scripts
+        run: node --test scripts/release-tests/content-key.test.mjs
+
       # The same runner as `task check:policy` and the pre-push hook. --strict
       # fails a check that couldn't run. codegen runs in its own job below,
       # where buf is installed.

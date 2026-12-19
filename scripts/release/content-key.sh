@@ -11,10 +11,13 @@ case "${1:-}" in
   *) echo "usage: $0 desktop|mobile" >&2; exit 2 ;;
 esac
 # Stage the working tree in a copy of the index, so the real one is untouched
-# and only files changed since checkout are hashed again.
+# and only files changed since checkout are hashed again. -p keeps the index's
+# mtime: git re-reads a file whose mtime is not older than the index's, which
+# is how it notices a same-size edit (0.4.17 to 0.4.18) made within a second of
+# the checkout. A copy with a newer mtime would hide that edit.
 index=$(mktemp)
 trap 'rm -f "$index"' EXIT
-cp "$(git rev-parse --git-path index)" "$index"
+cp -p "$(git rev-parse --git-path index)" "$index"
 export GIT_INDEX_FILE=$index
 git add -u -- client
 tree=$(git write-tree)

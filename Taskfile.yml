@@ -231,12 +231,18 @@ tasks:
     cmds:
       - node --test scripts/policy/policy.test.mjs
 
+  test:release:
+    desc: Test the release scripts against fixtures
+    cmds:
+      - node --test scripts/release-tests/content-key.test.mjs
+
   test:
-    desc: Run all tests (server + client + policy checks)
+    desc: Run all tests (server + client + policy checks + release scripts)
     cmds:
       - task: test:server
       - task: test:client
       - task: test:policy
+      - task: test:release
 
   test:server:
     desc: Run all Go tests (unit + service)
