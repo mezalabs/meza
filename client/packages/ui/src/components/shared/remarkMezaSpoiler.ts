@@ -4,16 +4,15 @@ import { visit } from 'unist-util-visit';
 /**
  * Custom MDAST node representing spoiler text.
  *
- * Unlike MezaEmojiNode/MezaMentionNode which use hProperties to pass
- * attributes, this node uses hChildren to pass the spoiler content as text
- * children to the <meza-spoiler> HTML element.
+ * The content is a text child, so plugins that run later (mentions, emoji)
+ * apply inside the spoiler too.
  */
 export interface MezaSpoilerNode {
   type: 'mezaSpoiler';
   data: {
     hName: 'meza-spoiler';
-    hChildren: [{ type: 'text'; value: string }];
   };
+  children: Text[];
 }
 
 const SPOILER_REGEX = /\|\|(.+?)\|\|/g;
@@ -48,8 +47,8 @@ export function remarkMezaSpoiler() {
           type: 'mezaSpoiler' as 'text',
           data: {
             hName: 'meza-spoiler',
-            hChildren: [{ type: 'text', value: match[1] }],
           },
+          children: [{ type: 'text', value: match[1] }],
         } as unknown as MezaSpoilerNode);
 
         lastIndex = regex.lastIndex;

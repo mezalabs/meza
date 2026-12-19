@@ -24,11 +24,11 @@ function spoilerValues(tree: Root) {
   if (paragraph.type !== 'paragraph') return [];
   return (
     paragraph as {
-      children: { type: string; data?: { hChildren?: { value: string }[] } }[];
+      children: { type: string; children?: { value: string }[] }[];
     }
   ).children
     .filter((c) => c.type === 'mezaSpoiler')
-    .map((c) => c.data?.hChildren?.[0]?.value);
+    .map((c) => c.children?.[0]?.value);
 }
 
 describe('remarkMezaSpoiler', () => {

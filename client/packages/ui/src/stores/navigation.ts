@@ -54,6 +54,8 @@ export const useNavigationStore = create<NavigationState & NavigationActions>()(
     openMobileChannel: (content) => {
       set((state) => {
         state.mobileActiveChannel = content;
+        // The call's full-screen view would cover it.
+        state.mobileVoiceFullscreen = false;
       });
     },
 

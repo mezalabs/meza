@@ -194,11 +194,13 @@ export function ServerOnboardingView({
             <WelcomeStep
               serverName={server.name}
               iconUrl={server.iconUrl}
+              serverId={serverId}
               welcomeMessage={server.welcomeMessage}
             />
           )}
           {currentStepType === 'rules' && (
             <RulesStep
+              serverId={serverId}
               rules={server.rules}
               readOnly={readOnly}
               acknowledged={rulesAcknowledged}

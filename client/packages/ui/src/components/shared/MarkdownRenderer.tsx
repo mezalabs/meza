@@ -15,15 +15,15 @@ import rehypeSanitize from 'rehype-sanitize';
 import remarkBreaks from 'remark-breaks';
 import remarkGfm from 'remark-gfm';
 import { copyText } from '../../utils/clipboard.ts';
+import { ChannelBadge } from '../chat/ChannelBadge.tsx';
 import { EmojiMenu, InnerMenu, LinkMenu } from '../chat/ContentMenus.tsx';
 import { MentionBadge } from '../chat/MentionBadge.tsx';
 import { codeBlockText } from './codeBlockText.ts';
 import { EMOJI_BASE_SIZE_PX } from './emojiConstants.ts';
 import { markdownListComponents } from './markdownListComponents.tsx';
 import { MEZA_SANITIZE_SCHEMA } from './markdownSanitizeSchema.ts';
-import { remarkMezaEmoji } from './remarkMezaEmoji.ts';
-import { remarkMezaMention } from './remarkMezaMention.ts';
 import { remarkMezaSpoiler } from './remarkMezaSpoiler.ts';
+import { remarkMezaTokens } from './remarkMezaTokens.ts';
 import { remarkUnicodeEmoji } from './remarkUnicodeEmoji.ts';
 import { TwemojiImg } from './TwemojiImg.tsx';
 
@@ -110,9 +110,9 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
         : [
             remarkGfm,
             remarkBreaks,
-            remarkMezaEmoji,
-            remarkMezaMention,
+            // Before the tokens, which would split a spoiler's text and show it.
             remarkMezaSpoiler,
+            remarkMezaTokens,
             remarkUnicodeEmoji,
           ],
     [isDocument],
@@ -309,9 +309,11 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
         mentionType,
         mentionId,
       }: {
-        mentionType: 'user' | 'role' | 'everyone';
+        mentionType: 'user' | 'role' | 'everyone' | 'channel';
         mentionId: string;
       }) => {
+        if (mentionType === 'channel')
+          return <ChannelBadge channelId={mentionId} />;
         return (
           <MentionBadge
             type={mentionType}

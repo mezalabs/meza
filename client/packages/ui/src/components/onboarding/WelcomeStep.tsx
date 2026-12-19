@@ -1,12 +1,15 @@
 import { resolveIconUrl } from '@meza/core';
+import { TokenText } from '../shared/TokenText.tsx';
 
 interface WelcomeStepProps {
+  serverId: string;
   serverName: string;
   iconUrl: string;
   welcomeMessage: string;
 }
 
 export function WelcomeStep({
+  serverId,
   serverName,
   iconUrl,
   welcomeMessage,
@@ -32,7 +35,7 @@ export function WelcomeStep({
 
       {welcomeMessage && (
         <p className="mt-4 max-w-md whitespace-pre-wrap text-sm text-text-muted">
-          {welcomeMessage}
+          <TokenText text={welcomeMessage} serverId={serverId} />
         </p>
       )}
     </div>

@@ -269,6 +269,15 @@ describe('signature verification edge cases', () => {
   });
 });
 
+describe('parseMessageContent', () => {
+  it('reads content without valid text as empty', () => {
+    for (const json of ['{"a":{}}', '{"t":{"x":1}}']) {
+      const content = new TextEncoder().encode(`\u0001${json}`);
+      expect(parseMessageContent(content).text).toBe('');
+    }
+  });
+});
+
 describe('buildMessageContent', () => {
   it('builds text-only content with V1 format', () => {
     const content = buildMessageContent('hello');

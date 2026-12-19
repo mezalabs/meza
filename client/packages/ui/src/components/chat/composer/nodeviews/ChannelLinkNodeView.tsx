@@ -1,19 +1,14 @@
-import { useChannelStore } from '@meza/core';
 import { useNodeViewContext } from '@prosemirror-adapter/react';
 import { memo } from 'react';
+import { useChannelName } from '../../../../hooks/useChannelName.ts';
+import { UNKNOWN_CHANNEL } from '../../../../utils/mezaTokens.ts';
 import type { ChannelLinkAttrs } from '../schema';
 
 const ChannelLinkNodeView = memo(function ChannelLinkNodeView() {
   const { node, selected } = useNodeViewContext();
   const { id } = node.attrs as ChannelLinkAttrs;
 
-  const channelName = useChannelStore((s) => {
-    for (const channels of Object.values(s.byServer)) {
-      const channel = channels.find((c) => c.id === id);
-      if (channel) return channel.name;
-    }
-    return null;
-  });
+  const name = useChannelName(id);
 
   return (
     <span
@@ -24,7 +19,7 @@ const ChannelLinkNodeView = memo(function ChannelLinkNodeView() {
     >
       {'\u200B'}
       <span style={{ display: 'inline-block' }}>
-        #{channelName || 'deleted-channel'}
+        #{name || UNKNOWN_CHANNEL}
       </span>
       {'\u200B'}
     </span>

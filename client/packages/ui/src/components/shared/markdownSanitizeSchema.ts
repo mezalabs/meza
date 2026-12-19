@@ -20,9 +20,9 @@ export const MEZA_SANITIZE_SCHEMA = {
     'del',
     // Task list checkboxes
     'input',
-    // Custom Meza emoji elements (from remarkMezaEmoji plugin)
+    // Custom Meza emoji elements (from remarkMezaTokens plugin)
     'meza-emoji',
-    // Custom Meza mention elements (from remarkMezaMention plugin)
+    // Mentions and channel links (from remarkMezaTokens plugin)
     'meza-mention',
     // Spoiler text (from remarkMezaSpoiler plugin)
     'meza-spoiler',

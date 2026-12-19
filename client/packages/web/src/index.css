@@ -449,6 +449,12 @@ select:focus {
   user-select: none;
 }
 
+/* Mentions and emoji set their own colour, so hide them outright; hidden,
+   they can't be clicked or focused either. */
+.markdown-body .spoiler:not(.spoiler-revealed) > span * {
+  visibility: hidden;
+}
+
 .markdown-body .spoiler-revealed {
   background-color: rgb(255 255 255 / 0.04);
   color: inherit;

@@ -5,7 +5,6 @@ import {
   MAX_SPACE_REFS,
   Permissions,
   type SpaceEntry,
-  safeParseMessageText,
   sendMessage,
   uploadEncryptedFile,
   useAuthStore,
@@ -34,6 +33,7 @@ import { useChannelEncryption } from '../../hooks/useChannelEncryption.ts';
 import { useChannelPermission } from '../../hooks/useChannelPermission.ts';
 import { useDisplayName } from '../../hooks/useDisplayName.ts';
 import { useMobile } from '../../hooks/useMobile.ts';
+import { usePlainText } from '../../hooks/usePlainText.ts';
 import { useComposerDropStore } from '../../stores/composerDrops.ts';
 import {
   MAX_ATTACHMENT_BYTES,
@@ -41,12 +41,12 @@ import {
   planAttachments,
   skippedNotices,
 } from '../../utils/fileDrop.ts';
+import { splitTokens } from '../../utils/mezaTokens.ts';
 import {
   BAR_BUTTON,
   BAR_ICON_SIZE,
   COMPOSER_TEXT_PAD,
 } from '../shared/barButton.ts';
-import { stripMarkdown } from '../shared/stripMarkdown.ts';
 import { ChannelAutocomplete } from './ChannelAutocomplete.tsx';
 import {
   AttachmentTray,
@@ -64,6 +64,7 @@ import { EmojiPickerButton } from './EmojiPickerButton.tsx';
 import { GifPicker } from './GifPicker.tsx';
 import { MentionAutocomplete } from './MentionAutocomplete.tsx';
 import type { Focusable } from './messageFocus.ts';
+import { messagePreviewMarkdown } from './messagePreview.ts';
 import { SlashCommandAutocomplete } from './SlashCommandAutocomplete.tsx';
 import { StagedStash, stagedIn } from './stagedAttachments.ts';
 
@@ -75,17 +76,21 @@ const ComposerEditor = lazy(() =>
 );
 
 function extractMentions(text: string) {
-  const userMentions = [...text.matchAll(/<@([A-Z0-9]{26})>/g)].map(
-    (m) => m[1],
-  );
-  const roleMentions = [...text.matchAll(/<@&([A-Z0-9]{26})>/g)].map(
-    (m) => m[1],
-  );
+  const tokens = splitTokens(text).filter((p) => typeof p !== 'string');
+  const idsOf = (type: 'user' | 'role') => [
+    ...new Set(tokens.flatMap((t) => (t.type === type ? [t.id] : []))),
+  ];
   return {
-    mentionedUserIds: [...new Set(userMentions)],
-    mentionedRoleIds: [...new Set(roleMentions)],
-    mentionEveryone: text.includes('@everyone'),
+    mentionedUserIds: idsOf('user'),
+    mentionedRoleIds: idsOf('role'),
+    mentionEveryone: tokens.some((t) => t.type === 'everyone'),
   };
+}
+
+/** Inserts a picked emoji; a custom one (`<:name:id>`) gets a space after. */
+function insertEmoji(editor: ComposerEditorHandle, emoji: string) {
+  const isCustom = typeof splitTokens(emoji)[0] === 'object';
+  editor.insertText(isCustom ? `${emoji} ` : emoji);
 }
 
 /** Uploads in flight at once for one message. */
@@ -710,12 +715,14 @@ export function MessageComposer({
   }, []);
 
   // Truncate reply preview text
-  const replyPreviewText = replyingTo
-    ? stripMarkdown(safeParseMessageText(replyingTo.encryptedContent)).slice(
-        0,
-        100,
-      )
-    : '';
+  const replyMarkdown = useMemo(
+    () => (replyingTo ? messagePreviewMarkdown(replyingTo) : ''),
+    [replyingTo],
+  );
+  const replyPreviewText = usePlainText(replyMarkdown, resolvedServerId).slice(
+    0,
+    100,
+  );
 
   const needsEncryption = true;
   const encryptionPending = needsEncryption && !encryptionReady;
@@ -946,18 +953,7 @@ export function MessageComposer({
 
             <EmojiPickerButton
               onSelect={(emoji) => {
-                // Custom emojis come as <:name:id> or <a:name:id> — insert as node
-                const match = emoji.match(/^<(a?):([^:]+):([^>]+)>$/);
-                if (match) {
-                  editorRef.current?.insertCustomEmoji(
-                    match[3],
-                    match[2],
-                    match[1] === 'a',
-                  );
-                } else {
-                  // Unicode emoji — insert as text
-                  editorRef.current?.insertText(emoji);
-                }
+                if (editorRef.current) insertEmoji(editorRef.current, emoji);
               }}
               onClose={() => editorRef.current?.focus()}
               disabled={sending || disabled}
@@ -1094,17 +1090,8 @@ function EmojiPopup({
   const itemsRef = useRef<string[]>([]);
 
   const handleSelect = useCallback(
-    (insertText: string) => {
-      const match = insertText.match(/^<(a?):([^:]+):([^>]+)>$/);
-      if (match) {
-        editorRef.current?.insertCustomEmoji(
-          match[3],
-          match[2],
-          match[1] === 'a',
-        );
-      } else {
-        editorRef.current?.insertText(insertText);
-      }
+    (emoji: string) => {
+      if (editorRef.current) insertEmoji(editorRef.current, emoji);
       closeAutocomplete();
     },
     [editorRef, closeAutocomplete],
