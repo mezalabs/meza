@@ -141,7 +141,9 @@ jobs:
 
       - name: Collect release files
         if: steps.lookup.outputs.run && env.PROMOTE == 'true'
-        run: scripts/release/desktop-files.sh artifacts release-files "${{ steps.key.outputs.version }}"
+        env:
+          VERSION: ${{ steps.key.outputs.version }}
+        run: scripts/release/desktop-files.sh artifacts release-files "$VERSION"
 
       - name: Create GitHub release
         if: steps.lookup.outputs.run && env.IS_TAG == 'true'
@@ -538,7 +540,9 @@ jobs:
           merge-multiple: true
 
       - name: Collect release files
-        run: scripts/release/desktop-files.sh artifacts release-files "${{ needs.plan.outputs.version }}"
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: scripts/release/desktop-files.sh artifacts release-files "$VERSION"
 
       - name: Create GitHub release
         env:
