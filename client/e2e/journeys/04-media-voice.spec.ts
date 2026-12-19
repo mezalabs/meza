@@ -4,7 +4,8 @@
  * Tests file attachments in chat, picked or dropped from the desktop, and
  * that two peers in a voice channel
  * exchange end-to-end encrypted audio that each side decrypts and decodes, and
- * that a stream pane's controls float over the video and need a tap to show.
+ * that a stream pane's controls float over the video and need a tap to show, and
+ * that the voice lobby floats over its chat.
  *
  * Depends on the actors setup project (setup/actors.setup.ts: alice and bob registered, server + channels exist).
  */
@@ -419,6 +420,76 @@ test('Journey 4: Media & Voice', async ({ browser }, testInfo) => {
     for (const p of blocked) await p.stop();
     await alicePage.locator('main').getByTitle('Disconnect').click();
     await bobPage.locator('main').getByTitle('Disconnect').click();
+  });
+
+  // ---- Chapter: Voice Lobby ----
+  // The open lobby floats over the channel's chat: toggling it moves neither
+  // the messages nor the composer, it never reaches the composer, and what it
+  // covers can be scrolled out from under it, in a chat too short to scroll
+  // otherwise.
+  await chapter(alicePage, testInfo, 'Voice Lobby', async () => {
+    const viewport = alicePage.viewportSize();
+    await alice.selectChannel('Hangout');
+    await expect(alice.channelComposer('Hangout')).toBeVisible();
+    const first = `lobby first ${ts()}`;
+    const last = `lobby last ${ts()}`;
+    await alice.sendMessage(first);
+    await alice.sendMessage(last);
+    const lobby = alicePage.getByTestId('voice-lobby');
+    const hide = alicePage.getByLabel('Hide voice lobby');
+    const show = alicePage.getByLabel('Show voice lobby');
+    const boxOf = async (target: Locator) => {
+      const box = await target.boundingBox();
+      if (!box) throw new Error('not laid out');
+      return box;
+    };
+
+    try {
+      for (const height of [720, 420]) {
+        await alicePage.setViewportSize({ width: 1280, height });
+        await expect(lobby).toBeVisible();
+        const targets = [
+          alice.messageList,
+          alice.messageList.getByText(last),
+          alice.channelComposer('Hangout'),
+        ];
+        const open = await Promise.all(targets.map(boxOf));
+        await hide.click();
+        await expect(lobby).toHaveCount(0);
+        const closed = await Promise.all(targets.map(boxOf));
+        await show.click();
+        await expect(lobby).toBeVisible();
+        const reopened = await Promise.all(targets.map(boxOf));
+        for (const [i, box] of closed.entries()) {
+          for (const other of [open[i], reopened[i]]) {
+            expect(Math.abs(other.y - box.y)).toBeLessThan(1);
+            expect(Math.abs(other.height - box.height)).toBeLessThan(1);
+          }
+        }
+        const lobbyBox = await boxOf(lobby);
+        const lobbyEnd = lobbyBox.y + lobbyBox.height;
+        expect(lobbyEnd, 'lobby floats over the list').toBeGreaterThan(
+          closed[0].y,
+        );
+        expect(lobbyEnd, 'newest message in view').toBeLessThan(
+          closed[0].y + closed[0].height,
+        );
+        await alice.messageList.evaluate((el) => {
+          el.scrollTop = 0;
+        });
+        expect(
+          (await boxOf(alice.messageList.locator('[data-message-id]').first()))
+            .y,
+          'first message clears the lobby',
+        ).toBeGreaterThanOrEqual(lobbyEnd);
+        await alice.messageList.evaluate((el) => {
+          el.scrollTop = el.scrollHeight;
+        });
+      }
+    } finally {
+      if (viewport) await alicePage.setViewportSize(viewport);
+    }
+    await alicePage.locator('main').getByTitle('Disconnect').click();
   });
 
   // ---- Chapter: Stream Pane ----
