@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Prints the content key of a release build: a hash of every file the
+# product's release build reads, taken from the working tree (version edits
+# included). A prebuild and the release commit with the same key build the
+# same thing, so the release can promote the prebuild's artifacts.
+#   scripts/release/content-key.sh desktop|mobile
+set -euo pipefail
+case "${1:-}" in
+  desktop) other=client/packages/mobile/ ;;
+  mobile) other=client/packages/desktop/ ;;
+  *) echo "usage: $0 desktop|mobile" >&2; exit 2 ;;
+esac
+# Stage the working tree in a copy of the index, so the real one is untouched
+# and only files changed since checkout are hashed again.
+index=$(mktemp)
+trap 'rm -f "$index"' EXIT
+cp "$(git rev-parse --git-path index)" "$index"
+export GIT_INDEX_FILE=$index
+git add -u -- client
+tree=$(git write-tree)
+git ls-tree -r "$tree" -- client ".github/workflows/$1-release.yml" scripts/release |
+  grep -vF "	$other" |
+  git hash-object --stdin

@@ -169,30 +169,13 @@ jobs:
           DESKTOP: ${{ steps.versions.outputs.desktop }}
           MOBILE: ${{ steps.versions.outputs.mobile }}
           SERVER: ${{ steps.versions.outputs.server }}
+        # The same script makes a release build's prebuild on main, so the
+        # release commit hashes to the content key the prebuild built.
         run: |
-          if [ -n "$DESKTOP" ]; then
-            jq --arg v "$DESKTOP" '.version = $v' client/packages/desktop/package.json > tmp.json
-            mv tmp.json client/packages/desktop/package.json
-            echo "Bumped desktop to $DESKTOP"
-          fi
-
-          if [ -n "$MOBILE" ]; then
-            jq --arg v "$MOBILE" '.version = $v' client/packages/mobile/package.json > tmp.json
-            mv tmp.json client/packages/mobile/package.json
-
-            sed -i "s/versionName \"[^\"]*\"/versionName \"$MOBILE\"/" \
-              client/packages/mobile/android/app/build.gradle
-
-            sed -i "s/MARKETING_VERSION = [^;]*/MARKETING_VERSION = $MOBILE/" \
-              client/packages/mobile/ios/App/App.xcodeproj/project.pbxproj
-
-            echo "Bumped mobile to $MOBILE"
-          fi
-
-          if [ -n "$SERVER" ]; then
-            echo "$SERVER" > server/VERSION
-            echo "Bumped server to $SERVER"
-          fi
+          node scripts/release/bump-versions.mjs \
+            ${DESKTOP:+--desktop "$DESKTOP"} \
+            ${MOBILE:+--mobile "$MOBILE"} \
+            ${SERVER:+--server "$SERVER"}
 
       - name: Create branch, commit, and push
         env:
@@ -209,6 +192,23 @@ jobs:
                   server/VERSION
           git commit -m "$MESSAGE"
           git push -u origin "$BRANCH"
+
+      # Prebuild the release branch (GITHUB_TOKEN pushes start no workflows).
+      # A patch bump usually finds main's prebuild of the same tree and stops
+      # at once; a minor or major one gets built while the PR merges, and the
+      # release run on the tag waits for it rather than starting over.
+      - name: Prebuild the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BRANCH: ${{ steps.meta.outputs.branch }}
+          DESKTOP: ${{ steps.versions.outputs.desktop }}
+        run: |
+          # Best effort: the branch is already pushed, and without a prebuild
+          # the tag run builds the release itself.
+          if [ -n "$DESKTOP" ]; then
+            gh workflow run desktop-release.yml --ref "$BRANCH" ||
+              echo "::warning::Could not dispatch the prebuild; the tag run will build"
+          fi
 
       - name: Build PR body
         env:
