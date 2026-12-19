@@ -31,9 +31,11 @@ export class VoiceKeysHelper implements KeySource {
   stop(): void {
     const child = this.child;
     this.forget();
-    // Closing its stdin ends it; kill in case it hangs.
+    // Closing its stdin ends it; kill in case it hangs. Not one that never
+    // started: before its spawn error is reported it has no pid, and Node
+    // then signals pid 0, which is this process's own group.
     child?.stdin.end();
-    child?.kill();
+    if (child?.pid !== undefined) child.kill();
   }
 
   charToKey(char: string): Promise<CharKey | null> {
