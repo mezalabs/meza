@@ -27,7 +27,9 @@ vi.mock('./session.ts', () => ({
 
 const {
   buildSpaceShareContent,
+  buildEditedContent,
   buildMessageContent,
+  canEditContent,
   decodeMicroThumb,
   MAX_MICRO_THUMB_BYTES,
   decryptMessage,
@@ -643,5 +645,78 @@ describe('parseMessageContent attachment names', () => {
 
   it('bounds the length', () => {
     expect(withName(`${'a'.repeat(1000)}.png`)?.length).toBe(255);
+  });
+});
+
+describe('buildEditedContent', () => {
+  const v1 = (json: unknown) =>
+    Uint8Array.of(1, ...new TextEncoder().encode(JSON.stringify(json)));
+  const readJson = (bytes: Uint8Array) => {
+    expect(bytes[0]).toBe(1);
+    return JSON.parse(new TextDecoder().decode(bytes.subarray(1)));
+  };
+  const plain = (encryptedContent: Uint8Array) => ({
+    encryptedContent,
+    keyVersion: 0,
+  });
+  const edit = (content: Uint8Array, text: string) =>
+    readJson(buildEditedContent(plain(content), text));
+
+  it('replaces only the text, keeping fields this version does not know', () => {
+    const json = {
+      t: 'before',
+      a: { 'att-1': { mt: 'AQID', fn: 'a.png', ct: 'image/png', alt: 'new' } },
+      s: [{ e: 'e1', n: 'deck.pdf', rev: 4 }, { later: true }],
+      poll: { q: 'lunch?' },
+    };
+    expect(edit(v1(json), 'after')).toEqual({ ...json, t: 'after' });
+  });
+
+  it('turns a caption typed on a bare Space share into real text', () => {
+    const share = buildSpaceShareContent([{ entryId: 'e1', name: 'deck.pdf' }]);
+    expect(edit(share, 'final cut')).toEqual({
+      t: 'final cut',
+      s: [{ e: 'e1', n: 'deck.pdf' }],
+    });
+  });
+
+  it('puts the fallback line back when a Space share loses its caption', () => {
+    const refs = [{ entryId: 'e1', name: 'deck.pdf' }];
+    expect(
+      buildEditedContent(plain(buildSpaceShareContent(refs, 'final cut')), ''),
+    ).toEqual(buildSpaceShareContent(refs));
+  });
+
+  it('adds and clears the caption of an attachment', () => {
+    const a = { 'att-1': { mt: '', fn: 'a.png', ct: 'image/png' } };
+    expect(edit(v1({ t: '', a }), 'look')).toEqual({ t: 'look', a });
+    expect(edit(v1({ t: 'look', a }), '')).toEqual({ t: '', a });
+  });
+
+  it('edits legacy raw text and empty content', () => {
+    expect(edit(new TextEncoder().encode('\tlegacy'), 'new')).toEqual({
+      t: 'new',
+    });
+    expect(edit(new Uint8Array(), 'new')).toEqual({ t: 'new' });
+  });
+
+  it('refuses a message that is still encrypted', () => {
+    const stored = { encryptedContent: v1({ t: 'hi' }), keyVersion: 3 };
+    expect(canEditContent(stored)).toBe(false);
+    expect(() => buildEditedContent(stored, 'x')).toThrow('not decrypted');
+  });
+
+  it.each([
+    ['broken JSON', Uint8Array.of(1, 0x7b)],
+    ['JSON that is not an object', v1([1])],
+    ['null', v1(null)],
+    ['text that is not a string', v1({ t: { rich: true } })],
+    ['a newer format byte', Uint8Array.of(2, 0x68, 0x69)],
+    ['invalid UTF-8', Uint8Array.of(0x68, 0xff)],
+  ])('refuses %s', (_name, content) => {
+    expect(canEditContent(plain(content))).toBe(false);
+    expect(() => buildEditedContent(plain(content), 'x')).toThrow(
+      'cannot be edited',
+    );
   });
 });
