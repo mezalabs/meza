@@ -1,5 +1,5 @@
 import type { UpdateStatus } from '@meza/core';
-import { useUpdateStore } from '../../stores/updates.ts';
+import { installUpdate, useUpdateStore } from '../../stores/updates.ts';
 
 const PLATFORM =
   typeof window !== 'undefined'
@@ -110,7 +110,7 @@ function bannerAction(
       <button
         type="button"
         className="rounded px-2 py-0.5 text-xs font-medium text-text hover:bg-bg-surface transition-colors"
-        onClick={() => window.electronAPI?.updates.install()}
+        onClick={installUpdate}
       >
         {label}
       </button>

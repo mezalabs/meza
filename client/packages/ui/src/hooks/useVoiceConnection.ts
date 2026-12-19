@@ -9,9 +9,11 @@ import {
   onServerForgotten,
   playSound,
   soundManager,
+  startsMuted,
   useAuthStore,
   useVoiceParticipantsStore,
   useVoiceStore,
+  type VoiceRestore,
 } from '@meza/core';
 import { isE2EESupported } from 'livekit-client';
 import {
@@ -19,6 +21,7 @@ import {
   voiceKey,
 } from '../components/voice/PersistentVoiceConnection.tsx';
 import { useTilingStore } from '../stores/tiling.ts';
+import { forgetVoiceRejoin } from './voiceRejoin.ts';
 
 function isWebRTCAvailable(): boolean {
   return (
@@ -48,14 +51,34 @@ export async function voiceConnect(channelId: string, channelName: string) {
     return;
   }
 
-  const state = useVoiceStore.getState();
-
   // Prevent double-join
-  if (state.status === 'connecting') return;
+  if (useVoiceStore.getState().status === 'connecting') return;
+
+  // Joining by hand replaces whatever call the app meant to put back.
+  forgetVoiceRejoin();
+  try {
+    await joinVoice(channelId, channelName);
+  } catch (err) {
+    useVoiceStore.getState().setError(mapVoiceError(err));
+  }
+}
+
+/**
+ * Join a voice channel, leaving the current one. Throws if the join fails,
+ * with the call state rolled back. `restore` puts back the microphone and
+ * deafen of a call being rejoined.
+ */
+export async function joinVoice(
+  channelId: string,
+  channelName: string,
+  restore: VoiceRestore | null = null,
+): Promise<boolean> {
+  const seq = ++joinSeq;
+  const state = useVoiceStore.getState();
 
   // Mark the switch before leaving, so the old room's disconnect reads as a
   // switch rather than a dropped call (no call-end sound, no state reset).
-  useVoiceStore.getState().setConnecting(channelId, channelName);
+  useVoiceStore.getState().setConnecting(channelId, channelName, restore);
 
   // Auto-leave previous channel (Discord pattern: no confirmation)
   if (
@@ -73,8 +96,8 @@ export async function voiceConnect(channelId: string, channelName: string) {
   if (userId) {
     useVoiceParticipantsStore.getState().upsertParticipant(channelId, {
       userId,
-      isMuted: false,
-      isDeafened: false,
+      isMuted: startsMuted(restore),
+      isDeafened: !!restore?.deafened,
       isStreamingVideo: false,
     });
   }
@@ -101,20 +124,30 @@ export async function voiceConnect(channelId: string, channelName: string) {
     // Defensive copy — never share the backing ArrayBuffer with the channel key cache.
     await voiceKey.set(new Uint8Array(derivedKey).buffer as ArrayBuffer);
 
+    // Hung up, or another join started, while this one was on its way.
+    if (seq !== joinSeq) return false;
     useVoiceStore
       .getState()
       .setConnected(res.livekitUrl, res.livekitToken, res.canScreenShare);
-    playSound('call-connect');
+    // A rejoin sounds once its room is up, not for every attempt.
+    if (!restore) playSound('call-connect');
+    return true;
   } catch (err) {
     // Rollback optimistic add on failure
     if (userId) {
       useVoiceParticipantsStore.getState().removeParticipant(channelId, userId);
     }
-    useVoiceStore.getState().setError(mapVoiceError(err));
+    throw err;
   }
 }
 
+/** Bumped by every join and hang-up, so a join can tell it was superseded. */
+let joinSeq = 0;
+
 export function voiceDisconnect() {
+  joinSeq++;
+  // Hanging up is on purpose: nothing to put back after a restart.
+  forgetVoiceRejoin();
   const state = useVoiceStore.getState();
   if (state.channelId) {
     // Optimistic: remove local user from channel immediately

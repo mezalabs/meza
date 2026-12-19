@@ -649,8 +649,12 @@ export { useTypingStore } from './store/typing.ts';
 export type { UsersActions, UsersState } from './store/users.ts';
 export { useUsersStore } from './store/users.ts';
 // Stores — voice
-export type { VoiceActions, VoiceState } from './store/voice.ts';
-export { useVoiceStore } from './store/voice.ts';
+export type {
+  VoiceActions,
+  VoiceRestore,
+  VoiceState,
+} from './store/voice.ts';
+export { startsMuted, useVoiceStore } from './store/voice.ts';
 // Stores — voice participants
 export type {
   RoomParticipant,
@@ -734,3 +738,15 @@ export {
   truncateCodePoints,
 } from './utils/safeText.ts';
 export { formatRelativeTime, toISO } from './utils/time.ts';
+// Voice — rejoin after a restart, crash or lost connection
+export {
+  classifyVoiceRejoinError,
+  clearVoiceRejoin,
+  isVoiceRejoinFresh,
+  loadVoiceRejoin,
+  saveVoiceRejoin,
+  VOICE_REJOIN_HEARTBEAT_MS,
+  type VoiceRejoinRecord,
+  voicePresenceOf,
+  voiceRejoinDelay,
+} from './voice/rejoin.ts';

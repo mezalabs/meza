@@ -9,6 +9,7 @@ import {
   playSound,
   type RoomParticipant,
   roomDisconnectedSound,
+  startsMuted,
   streamViewerSound,
   useAudioSettingsStore,
   useGatewayStore,
@@ -47,6 +48,13 @@ import {
   preloadRnnoiseWorklet,
   RnnoiseTrackProcessor,
 } from '../../audio/rnnoise-processor.ts';
+import {
+  initVoiceRejoin,
+  isRejoinConnecting,
+  onVoiceRoomConnected,
+  onVoiceRoomDisconnected,
+  saveVoiceSession,
+} from '../../hooks/voiceRejoin.ts';
 import { useScreenShareModeStore } from '../../stores/screenShareMode.ts';
 import {
   applyScreenShareAudioVolume,
@@ -60,7 +68,11 @@ import {
   getScreenSharePreset,
   viewerQualityToVideoQuality,
 } from '../../utils/streamPresets.ts';
-import { getVoiceRoom, setVoiceRoom } from '../../utils/voiceControls.ts';
+import {
+  getVoiceRoom,
+  restoreVoiceControls,
+  setVoiceRoom,
+} from '../../utils/voiceControls.ts';
 import { createVoiceKey } from '../../utils/voiceKey.ts';
 
 const STREAM_VIEWER_TOPIC = 'meza:stream-viewer';
@@ -89,6 +101,22 @@ export const voiceKey = createVoiceKey((key) => e2eeKeyProvider.setKey(key));
  */
 export function resetE2EEKeyProvider() {
   void voiceKey.clearAfter(getVoiceRoom()?.disconnect());
+}
+
+/** Microphone capture settings from the audio settings. */
+function micCaptureOptions(s: {
+  inputDeviceId: string | null;
+  noiseCancellationMode: string;
+  echoCancellation: boolean;
+  autoGainControl: boolean;
+}) {
+  return {
+    deviceId: s.inputDeviceId ? { ideal: s.inputDeviceId } : undefined,
+    // 'standard' uses the browser's own; 'giga' and 'off' turn it off.
+    noiseSuppression: s.noiseCancellationMode === 'standard',
+    echoCancellation: s.echoCancellation,
+    autoGainControl: s.autoGainControl,
+  };
 }
 
 /** Applies per-user and global output volumes to a remote participant. */
@@ -167,7 +195,18 @@ function VoiceEventHandler() {
       useVoiceParticipantsStore.getState().syncRoom(channelId, participants);
     };
 
-    const onConnected = () => syncRoomParticipants();
+    const onConnected = () => {
+      syncRoomParticipants();
+      const { restore } = useVoiceStore.getState();
+      if (restore) {
+        restoreVoiceControls(
+          room,
+          restore,
+          micCaptureOptions(useAudioSettingsStore.getState()),
+        );
+      }
+      onVoiceRoomConnected();
+    };
 
     const onReconnecting = () => {
       useVoiceStore.getState().setReconnecting();
@@ -285,6 +324,7 @@ function VoiceEventHandler() {
           .updateParticipant(channelId, participant.identity, {
             isMuted: true,
           });
+        if (participant.isLocal) saveVoiceSession();
       }
     };
 
@@ -300,11 +340,13 @@ function VoiceEventHandler() {
           .updateParticipant(channelId, participant.identity, {
             isMuted: false,
           });
+        if (participant.isLocal) saveVoiceSession();
       }
     };
 
     // Stream sounds + sidebar sync: local publish/unpublish for your own stream
     const onLocalTrackPublished = (publication: LocalTrackPublication) => {
+      if (publication.source === Track.Source.Microphone) saveVoiceSession();
       if (publication.source !== Track.Source.ScreenShare) return;
       const channelId = useVoiceStore.getState().channelId;
       if (channelId) {
@@ -711,6 +753,11 @@ export function PersistentVoiceConnection({
   const url = useVoiceStore((s) => s.livekitUrl);
   const token = useVoiceStore((s) => s.livekitToken);
   const isActive = status !== 'idle' && !!url && !!token;
+  // A rejoined call that was muted or deafened starts with the microphone
+  // off; restoreVoiceControls publishes it muted once the room connects.
+  const startMuted = useVoiceStore((s) => startsMuted(s.restore));
+
+  useEffect(() => initVoiceRejoin(), []);
 
   const inputDeviceId = useAudioSettingsStore((s) => s.inputDeviceId);
   const noiseCancellationMode = useAudioSettingsStore(
@@ -730,18 +777,15 @@ export function PersistentVoiceConnection({
   const echoCancellation = useAudioSettingsStore((s) => s.echoCancellation);
   const autoGainControl = useAudioSettingsStore((s) => s.autoGainControl);
 
-  // Derive browser-native noiseSuppression from the cancellation mode:
-  // 'standard' uses browser built-in, 'giga' and 'off' disable it
-  const noiseSuppression = noiseCancellationMode === 'standard';
-
   const audioConstraints = useMemo(
-    () => ({
-      deviceId: inputDeviceId ? { ideal: inputDeviceId } : undefined,
-      noiseSuppression,
-      echoCancellation,
-      autoGainControl,
-    }),
-    [inputDeviceId, noiseSuppression, echoCancellation, autoGainControl],
+    () =>
+      micCaptureOptions({
+        inputDeviceId,
+        noiseCancellationMode,
+        echoCancellation,
+        autoGainControl,
+      }),
+    [inputDeviceId, noiseCancellationMode, echoCancellation, autoGainControl],
   );
 
   // E2EE worker — created once. LiveKit's Room manages the worker lifecycle
@@ -764,17 +808,18 @@ export function PersistentVoiceConnection({
     <LiveKitRoom
       serverUrl={url ?? undefined}
       token={token ?? undefined}
-      audio={audioConstraints}
+      audio={startMuted ? false : audioConstraints}
       video={false}
       connect={isActive}
       options={roomOptions}
-      onDisconnected={() => {
+      onDisconnected={(reason) => {
         // Don't reset state if we're mid-switch (connecting to a new channel).
         // The old room's disconnect event would otherwise nuke the new connection.
         const { status } = useVoiceStore.getState();
-        playSound(roomDisconnectedSound(status));
+        if (!isRejoinConnecting()) playSound(roomDisconnectedSound(status));
         if (status !== 'connecting') {
           useVoiceStore.getState().disconnect();
+          onVoiceRoomDisconnected(reason);
         }
       }}
       style={{ display: 'contents' }}

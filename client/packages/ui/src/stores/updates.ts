@@ -1,5 +1,6 @@
 import type { UpdateCheckResult, UpdateStatus } from '@meza/core';
 import { create } from 'zustand';
+import { saveVoiceSession } from '../hooks/voiceRejoin.ts';
 
 /**
  * The check the user last started, which the status alone can't describe: it
@@ -109,4 +110,13 @@ export function initUpdateListeners(): void {
       useUpdateStore.getState().setStatus(status);
     }),
   );
+}
+
+/**
+ * Restart into the downloaded update. A call in progress is recorded first, so
+ * the app rejoins it after the restart.
+ */
+export function installUpdate() {
+  saveVoiceSession(true);
+  void window.electronAPI?.updates.install();
 }
