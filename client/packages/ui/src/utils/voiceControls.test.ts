@@ -1,5 +1,5 @@
 import type { Room } from 'livekit-client';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import {
   pressHoldMute,
   releaseHoldMute,
@@ -20,9 +20,16 @@ function joinRoom(micOn: boolean) {
   setVoiceRoom({ localParticipant: lp } as unknown as Room);
   return lp;
 }
-const settle = () => new Promise((r) => setTimeout(r, 40));
+// Fake timers: settle runs every pending mic change to completion, however
+// many are queued. (A fixed 40ms wait raced six queued 5ms changes and
+// failed under load.)
+const settle = () => vi.runAllTimersAsync();
 
-afterEach(() => setVoiceRoom(null));
+beforeEach(() => vi.useFakeTimers());
+afterEach(() => {
+  setVoiceRoom(null);
+  vi.useRealTimers();
+});
 
 it('closes the mic again after a tap shorter than the mic takes to open', async () => {
   const lp = joinRoom(false);
