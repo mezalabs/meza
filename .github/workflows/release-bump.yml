@@ -194,9 +194,10 @@ jobs:
           git push -u origin "$BRANCH"
 
       # Prebuild the release branch (GITHUB_TOKEN pushes start no workflows).
-      # A patch bump usually finds main's prebuild of the same tree and stops
-      # at once; a minor or major one gets built while the PR merges, and the
-      # release run on the tag waits for it rather than starting over.
+      # A patch bump usually finds main's finished prebuild of the same tree
+      # and stops at once. Otherwise it builds the key itself while the PR
+      # merges, even if a prebuild on main is still building it, and the tag
+      # run promotes whichever finished build it finds.
       - name: Prebuild the release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

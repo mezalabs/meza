@@ -8,10 +8,11 @@ name: Mobile Release
 #   signs it, unless a trusted run already built that key.
 # - Release Bump dispatches a prebuild of its release branch too, which
 #   covers minor and major bumps.
-# - On a mobile-v* tag, plan hashes the tagged tree. If a trusted run built
-#   that key (scripts/release/find-prebuild.sh), it waits for that run if
-#   needed and creates the draft release from its artifacts. Otherwise the
-#   tag run builds as before.
+# - On a mobile-v* tag, plan hashes the tagged tree. If a trusted run already
+#   built that key (scripts/release/find-prebuild.sh), it creates the draft
+#   release from its artifacts. A run still building the key gets at most a
+#   60s grace; after that the tag run builds itself rather than queue behind
+#   a prebuild on main.
 # - A branch dispatch is a dry run: it prebuilds that branch, or with
 #   promote_dry_run, checks what a tag at this tree would promote, without
 #   creating a release or uploading to a store.
@@ -46,8 +47,10 @@ on:
 
 # A running prebuild on main is never cancelled: it may be the one a release
 # is about to promote. A newer push replaces one still waiting.
+# Tag runs have a group of their own, so a release never queues behind a
+# prebuild.
 concurrency:
-  group: mobile-release-${{ github.ref }}
+  group: mobile-release-${{ startsWith(github.ref, 'refs/tags/') && 'tag-' || '' }}${{ github.ref }}
   cancel-in-progress: false
 
 permissions:
@@ -57,7 +60,7 @@ jobs:
   plan:
     name: Plan
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 10
     permissions:
       contents: write
       actions: read
@@ -104,8 +107,12 @@ jobs:
           echo "Mobile $version ($build_number), content key $key"
           { echo "key=$key"; echo "version=$version"; echo "bump=${bump:-}"; echo "build_number=$build_number"; } >> "$GITHUB_OUTPUT"
 
-      # A release waits for a run that is still building its key: that run
-      # started earlier, so it finishes sooner than a fresh build would.
+      # A release promotes a finished prebuild of its key. A run still
+      # building it gets a 60s grace, then the release builds itself: a
+      # prebuild on main can sit behind other runs for many minutes. A
+      # release-branch prebuild (dispatched by Release Bump) likewise builds
+      # rather than defer to a pending run on main, so the key is being
+      # built by a run nothing else holds up.
       - name: Look for a prebuild
         id: lookup
         env:
@@ -113,7 +120,7 @@ jobs:
           FORCE: ${{ inputs.force_build == true }}
         run: |
           if [ "$FORCE" = true ]; then echo "build=true" >> "$GITHUB_OUTPUT"; exit 0; fi
-          deadline=$((SECONDS + 30 * 60))
+          deadline=$((SECONDS + 60))
           while :; do
             read -r state run < <(scripts/release/find-prebuild.sh mobile "$KEY") || { state=miss run=; }
             echo "$state ${run:-}"
@@ -124,7 +131,7 @@ jobs:
             echo "run=$run" >> "$GITHUB_OUTPUT"
             echo "Promoting run $run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run" >> "$GITHUB_STEP_SUMMARY"
             echo "build=false" >> "$GITHUB_OUTPUT"
-          elif [ "$state" = pending ] && [ "$PROMOTE" != true ]; then
+          elif [ "$state" = pending ] && [ "$PROMOTE" != true ] && [[ "$GITHUB_REF" != refs/heads/release/* ]]; then
             echo "Run $run is already building this key" >> "$GITHUB_STEP_SUMMARY"
             echo "build=false" >> "$GITHUB_OUTPUT"
           else
