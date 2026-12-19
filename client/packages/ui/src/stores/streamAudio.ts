@@ -1,5 +1,9 @@
 import { useAudioSettingsStore, useVoiceStore } from '@meza/core';
-import { type RemoteParticipant, Track } from 'livekit-client';
+import {
+  type RemoteParticipant,
+  type RemoteTrack,
+  Track,
+} from 'livekit-client';
 import { create } from 'zustand';
 
 /**
@@ -67,4 +71,39 @@ export function applyScreenShareAudioVolume(participant: RemoteParticipant) {
   } catch {
     // GainNode may not be ready during track attach
   }
+}
+
+/**
+ * How far ahead a screen share is buffered on the viewer, in ms.
+ *
+ * Opus codes music at 160 kbps in CELT mode, which has no in-band FEC, and
+ * LiveKit turns RED off under E2EE. So the only repair for a lost audio
+ * packet is a NACK retransmission. WebRTC's jitter buffer is sized for calls
+ * (20-60 ms), so a resent packet arrives after its slot has played and the
+ * decoder conceals the gap instead: each lost packet is an audible click or
+ * warble. Measured end to end at 80 ms RTT and 2% loss, NACK brought back
+ * every packet and 23-25 gaps per 20 s were still concealed. A buffer longer
+ * than a round trip lets the retransmissions land in time.
+ */
+export const STREAM_BUFFER_MS = 250;
+
+function buffer(track: RemoteTrack | undefined) {
+  const receiver = track?.receiver;
+  // Chromium and Safari; elsewhere the browser keeps its default.
+  if (receiver && 'jitterBufferTarget' in receiver) {
+    receiver.jitterBufferTarget = STREAM_BUFFER_MS;
+  }
+}
+
+/**
+ * Buffer a sharer's stream audio, and its video by as much. LiveKit gives
+ * every track its own media stream, so WebRTC doesn't sync the two: delaying
+ * only the audio would leave it behind the picture. A share without audio
+ * keeps its video as live as it was.
+ */
+export function bufferScreenShare(participant: RemoteParticipant): void {
+  const audio = participant.getTrackPublication(Track.Source.ScreenShareAudio);
+  if (!audio?.track) return;
+  buffer(audio.track);
+  buffer(participant.getTrackPublication(Track.Source.ScreenShare)?.track);
 }
