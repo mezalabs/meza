@@ -89,10 +89,7 @@ export function buildMessageContent(
       );
     }
     json.s = spaceRefs.map((r) => ({ e: r.entryId, n: r.name }));
-    if (!text) {
-      json.t = `Shared from this channel's Space: ${spaceRefs.map((r) => r.name).join(', ')}`;
-      json.sf = 1;
-    }
+    setText(json, text);
   }
 
   if (attachments && attachments.size > 0) {
@@ -107,11 +104,101 @@ export function buildMessageContent(
     json.a = a;
   }
 
+  return encodeV1(json);
+}
+
+/**
+ * Set the text, keeping the rule for a share with none: it gets a generated
+ * line for clients that cannot render its references, marked as generated.
+ */
+function setText(json: Partial<ContentJson>, text: string): void {
+  json.t = text;
+  delete json.sf;
+  const refs = text ? undefined : parseSpaceRefs(json.s);
+  if (refs) {
+    json.t = `Shared from this channel's Space: ${refs.map((r) => r.n).join(', ')}`;
+    json.sf = 1;
+  }
+}
+
+function encodeV1(json: object): Uint8Array {
   const jsonBytes = new TextEncoder().encode(JSON.stringify(json));
   const result = new Uint8Array(1 + jsonBytes.length);
   result[0] = FORMAT_V1;
   result.set(jsonBytes, 1);
   return result;
+}
+
+/**
+ * Content for an edited message: the stored content with only its text
+ * replaced. The stored JSON is carried over as it is, so attachment details,
+ * Space references and fields this version doesn't know all survive.
+ *
+ * An empty `text` removes a caption. A Space share then gets its generated
+ * fallback line back, marked as generated; typing a caption drops the mark.
+ *
+ * Throws rather than drop what it can't read: content still encrypted,
+ * malformed, or in a format newer than this version.
+ */
+export function buildEditedContent(
+  stored: { encryptedContent: Uint8Array; keyVersion: number },
+  text: string,
+): Uint8Array {
+  const json = readContentJson(stored);
+  setText(json, text);
+  return encodeV1(json);
+}
+
+/** Whether buildEditedContent can edit this message without losing anything. */
+export function canEditContent(stored: {
+  encryptedContent: Uint8Array;
+  keyVersion: number;
+}): boolean {
+  try {
+    readContentJson(stored);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function uneditable(reason: string): Error {
+  return new Error(`message cannot be edited: ${reason}`);
+}
+
+/** Stored content as JSON, unchecked fields included. Legacy text has none. */
+function readContentJson(stored: {
+  encryptedContent: Uint8Array;
+  keyVersion: number;
+}): Partial<ContentJson> {
+  if (stored.keyVersion > 0) throw uneditable('not decrypted');
+  const content = stored.encryptedContent;
+  // Legacy text starts with no control character but whitespace, so another
+  // one is a format byte from a newer version.
+  const first = content[0];
+  if (
+    first < 0x20 &&
+    first !== FORMAT_V1 &&
+    ![0x09, 0x0a, 0x0d].includes(first)
+  )
+    throw uneditable('unknown format');
+
+  let json: unknown;
+  try {
+    const decoder = new TextDecoder('utf-8', { fatal: true });
+    if (first !== FORMAT_V1) return { t: decoder.decode(content) };
+    json = JSON.parse(decoder.decode(content.subarray(1)));
+  } catch {
+    throw uneditable('malformed content');
+  }
+  if (!json || typeof json !== 'object' || Array.isArray(json)) {
+    throw uneditable('malformed content');
+  }
+  const fields = json as Partial<ContentJson>;
+  if (fields.t !== undefined && typeof fields.t !== 'string') {
+    throw uneditable('unknown text format');
+  }
+  return fields;
 }
 
 /** An attachment's details from decrypted message JSON, checked and decoded. */

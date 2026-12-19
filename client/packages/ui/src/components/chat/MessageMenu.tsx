@@ -16,6 +16,8 @@ export interface MessageMenuProps {
   channelId: string;
   kind: 'user' | 'webhook' | 'system';
   isOwn: boolean;
+  /** The content can be edited without losing any of it (canEditContent). */
+  isEditable: boolean;
   inServer: boolean;
   /** MANAGE_MESSAGES in this channel, as the server resolves it. */
   canManageMessages: boolean;
@@ -44,6 +46,7 @@ export function MessageMenu(p: MessageMenuProps) {
   const entries = messageMenu({
     kind: p.kind,
     isOwn: p.isOwn,
+    isEditable: p.isEditable,
     inServer: p.inServer,
     canManageMessages: p.canManageMessages,
     isPinned,

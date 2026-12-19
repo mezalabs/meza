@@ -27,7 +27,9 @@ vi.mock('./session.ts', () => ({
 
 const {
   buildSpaceShareContent,
+  buildEditedContent,
   buildMessageContent,
+  canEditContent,
   decodeMicroThumb,
   MAX_MICRO_THUMB_BYTES,
   decryptMessage,
@@ -47,6 +49,10 @@ beforeEach(() => {
     wrapped: 'fixture',
   }));
 });
+
+/** Content in the V1 JSON format, as any client might write it. */
+const v1 = (json: unknown) =>
+  Uint8Array.of(1, ...new TextEncoder().encode(JSON.stringify(json)));
 
 describe('encryptMessage', () => {
   it('encrypts content with sign-then-encrypt', async () => {
@@ -445,12 +451,6 @@ describe('parseMessageContent', () => {
     expect(parsed.attachmentMeta?.get('att-2')?.filename).toBe('doc.pdf');
   });
 
-  /** V1 content with `a` as given: a sender's client controls the JSON. */
-  const v1 = (a: unknown) => {
-    const json = new TextEncoder().encode(JSON.stringify({ t: 'hi', a }));
-    return Uint8Array.of(0x01, ...json);
-  };
-
   it.each([
     ['missing', undefined],
     ['not a string', 42],
@@ -458,7 +458,10 @@ describe('parseMessageContent', () => {
     ['oversized', 'A'.repeat(64 * 1024)],
   ])('leaves out a micro-thumbnail that is %s', (_label, mt) => {
     const parsed = parseMessageContent(
-      v1({ 'att-1': { mt, fn: 'photo.jpg', ct: 'image/jpeg' } }),
+      v1({
+        t: 'hi',
+        a: { 'att-1': { mt, fn: 'photo.jpg', ct: 'image/jpeg' } },
+      }),
     );
     expect(parsed.attachmentMeta?.get('att-1')).toEqual({
       filename: 'photo.jpg',
@@ -469,7 +472,10 @@ describe('parseMessageContent', () => {
 
   it('leaves out a name or type that is not a non-empty string', () => {
     const parsed = parseMessageContent(
-      v1({ 'att-1': { fn: { x: 1 }, ct: '' }, 'att-2': 'nonsense' }),
+      v1({
+        t: 'hi',
+        a: { 'att-1': { fn: { x: 1 }, ct: '' }, 'att-2': 'nonsense' },
+      }),
     );
     expect(parsed.attachmentMeta?.get('att-1')).toEqual({
       filename: undefined,
@@ -484,7 +490,9 @@ describe('parseMessageContent', () => {
     ['a string', 'nope'],
     ['empty', {}],
   ])('has no attachment metadata when `a` is %s', (_label, a) => {
-    expect(parseMessageContent(v1(a)).attachmentMeta).toBeUndefined();
+    expect(
+      parseMessageContent(v1({ t: 'hi', a })).attachmentMeta,
+    ).toBeUndefined();
   });
 });
 
@@ -578,12 +586,7 @@ describe('space share content', () => {
   });
 
   it('ignores malformed references and plain messages have none', () => {
-    const bytes = new TextEncoder().encode(
-      JSON.stringify({ t: 'x', s: [{ e: 5 }, { e: '' }, null, 'e'] }),
-    );
-    const raw = new Uint8Array(bytes.length + 1);
-    raw[0] = 1;
-    raw.set(bytes, 1);
+    const raw = v1({ t: 'x', s: [{ e: 5 }, { e: '' }, null, 'e'] });
     expect(dec(raw).spaceRefs).toBeUndefined();
     expect(dec(buildMessageContent('hi')).spaceRefs).toBeUndefined();
   });
@@ -624,12 +627,8 @@ describe('space share content', () => {
 describe('parseMessageContent attachment names', () => {
   const RLO = String.fromCharCode(0x202e);
   function withName(fn: string) {
-    const json = JSON.stringify({ t: '', a: { 'att-1': { fn, ct: 'x' } } });
-    const body = new TextEncoder().encode(json);
-    const bytes = new Uint8Array(body.length + 1);
-    bytes[0] = 0x01;
-    bytes.set(body, 1);
-    return parseMessageContent(bytes).attachmentMeta?.get('att-1')?.filename;
+    const content = v1({ t: '', a: { 'att-1': { fn, ct: 'x' } } });
+    return parseMessageContent(content).attachmentMeta?.get('att-1')?.filename;
   }
 
   it('strips an override that disguises the extension', () => {
@@ -643,5 +642,76 @@ describe('parseMessageContent attachment names', () => {
 
   it('bounds the length', () => {
     expect(withName(`${'a'.repeat(1000)}.png`)?.length).toBe(255);
+  });
+});
+
+describe('buildEditedContent', () => {
+  const readJson = (bytes: Uint8Array) => {
+    expect(bytes[0]).toBe(1);
+    return JSON.parse(new TextDecoder().decode(bytes.subarray(1)));
+  };
+  const plain = (encryptedContent: Uint8Array) => ({
+    encryptedContent,
+    keyVersion: 0,
+  });
+  const edit = (content: Uint8Array, text: string) =>
+    readJson(buildEditedContent(plain(content), text));
+
+  it('replaces only the text, keeping fields this version does not know', () => {
+    const json = {
+      t: 'before',
+      a: { 'att-1': { mt: 'AQID', fn: 'a.png', ct: 'image/png', alt: 'new' } },
+      s: [{ e: 'e1', n: 'deck.pdf', rev: 4 }, { later: true }],
+      poll: { q: 'lunch?' },
+    };
+    expect(edit(v1(json), 'after')).toEqual({ ...json, t: 'after' });
+  });
+
+  it('turns a caption typed on a bare Space share into real text', () => {
+    const share = buildSpaceShareContent([{ entryId: 'e1', name: 'deck.pdf' }]);
+    expect(edit(share, 'final cut')).toEqual({
+      t: 'final cut',
+      s: [{ e: 'e1', n: 'deck.pdf' }],
+    });
+  });
+
+  it('puts the fallback line back when a Space share loses its caption', () => {
+    const refs = [{ entryId: 'e1', name: 'deck.pdf' }];
+    expect(
+      buildEditedContent(plain(buildSpaceShareContent(refs, 'final cut')), ''),
+    ).toEqual(buildSpaceShareContent(refs));
+  });
+
+  it('adds and clears the caption of an attachment', () => {
+    const a = { 'att-1': { mt: '', fn: 'a.png', ct: 'image/png' } };
+    expect(edit(v1({ t: '', a }), 'look')).toEqual({ t: 'look', a });
+    expect(edit(v1({ t: 'look', a }), '')).toEqual({ t: '', a });
+  });
+
+  it('edits legacy raw text and empty content', () => {
+    expect(edit(new TextEncoder().encode('\tlegacy'), 'new')).toEqual({
+      t: 'new',
+    });
+    expect(edit(new Uint8Array(), 'new')).toEqual({ t: 'new' });
+  });
+
+  it('refuses a message that is still encrypted', () => {
+    const stored = { encryptedContent: v1({ t: 'hi' }), keyVersion: 3 };
+    expect(canEditContent(stored)).toBe(false);
+    expect(() => buildEditedContent(stored, 'x')).toThrow('not decrypted');
+  });
+
+  it.each([
+    ['broken JSON', Uint8Array.of(1, 0x7b)],
+    ['JSON that is not an object', v1([1])],
+    ['null', v1(null)],
+    ['text that is not a string', v1({ t: { rich: true } })],
+    ['a newer format byte', Uint8Array.of(2, 0x68, 0x69)],
+    ['invalid UTF-8', Uint8Array.of(0x68, 0xff)],
+  ])('refuses %s', (_name, content) => {
+    expect(canEditContent(plain(content))).toBe(false);
+    expect(() => buildEditedContent(plain(content), 'x')).toThrow(
+      'cannot be edited',
+    );
   });
 });

@@ -191,14 +191,12 @@ async function decryptMessageInPlace(
     });
   }
 
-  // Space shares keep their V1 content (as the sender's optimistic copy
-  // does) so the renderer can read the references; render paths parse V1.
-  const contentBytes = parsed.spaceRefs
-    ? plaintext
-    : new TextEncoder().encode(parsed.text);
+  // Keep the whole content, as the sender's optimistic copy does, not just
+  // its text: the renderer reads Space references from it, and an edit
+  // carries everything but the text over (buildEditedContent).
   return {
     ...stored,
-    encryptedContent: contentBytes,
+    encryptedContent: plaintext,
     keyVersion: 0,
     attachments: enrichedAttachments,
   };

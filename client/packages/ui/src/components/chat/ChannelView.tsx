@@ -2,11 +2,9 @@ import type { Attachment, MessageState } from '@meza/core';
 import {
   ackMessage,
   beginLatestFetch,
-  buildMessageContent,
+  canEditContent,
   decryptAndUpdateMessages,
   decryptFetchedMessages,
-  editMessage,
-  encryptMessage,
   formatRelativeTime,
   getMessages,
   getMessagesByIDs,
@@ -81,7 +79,6 @@ import {
   splitAttachmentsForDisplay,
 } from '../../utils/filePreview.ts';
 import { imageBoxStyle } from '../../utils/imageBox.ts';
-import { extractMentions } from '../../utils/mezaTokens.ts';
 import { toggleReaction } from '../../utils/reactions.ts';
 import { ProfilePopoverCard } from '../profile/ProfilePopoverCard.tsx';
 import { Avatar } from '../shared/Avatar.tsx';
@@ -103,6 +100,7 @@ import { MobileEmojiPanel } from './MobileEmojiPanel.tsx';
 import { messageActions } from './messageActions.ts';
 import { type Focusable, neighborMessageRow } from './messageFocus.ts';
 import { messagePreviewMarkdown } from './messagePreview.ts';
+import { saveEdit } from './saveEdit.ts';
 import { UserMenu } from './UserMenu.tsx';
 import { useChatFileDrop } from './useChatFileDrop.tsx';
 import { useHistoryScroll } from './useHistoryScroll.ts';
@@ -1364,9 +1362,19 @@ const MessageItem = memo(function MessageItem({
   );
   const onReply = useCallback(() => replyTo(msg), [replyTo, msg]);
   const isOwn = msg.authorId === currentUserId;
+  const isEditable = useMemo(
+    () =>
+      isOwn &&
+      canEditContent({
+        encryptedContent: msg.encryptedContent,
+        keyVersion: msg.keyVersion,
+      }),
+    [isOwn, msg.encryptedContent, msg.keyVersion],
+  );
   const actions = messageActions({
     isOwn,
     isSystem: msg.type !== 0,
+    isEditable,
     inServer: !!serverId,
     canManageMessages,
   });
@@ -1384,6 +1392,8 @@ const MessageItem = memo(function MessageItem({
     }
     return { text: '', spaceRefs: undefined };
   }, [msg.encryptedContent, isStillEncrypted]);
+  // With files to show, a message still stands without its text.
+  const clearable = msg.attachments.length > 0 || !!spaceRefs;
   const memberName = useAuthorName(msg.authorId, serverId);
   const authorAvatar = useAuthorAvatar(msg.authorId);
   const authorLabel = memberName;
@@ -1470,6 +1480,7 @@ const MessageItem = memo(function MessageItem({
     channelId: msg.channelId,
     kind,
     isOwn,
+    isEditable,
     inServer: !!serverId,
     canManageMessages,
     text:
@@ -1569,7 +1580,7 @@ const MessageItem = memo(function MessageItem({
               <CopyIcon size={20} weight="fill" aria-hidden="true" />
             </button>
           )}
-          {isOwn && (
+          {actions.canEdit && (
             <button
               type="button"
               className="p-1 text-text-muted hover:text-text rounded"
@@ -1661,44 +1672,25 @@ const MessageItem = memo(function MessageItem({
                       ref={editEditorRef}
                       initialText={text}
                       placeholder="Edit message"
+                      hasFiles={clearable}
                       onSend={async (wireText) => {
                         const trimmed = wireText.trim();
-                        if (!trimmed || trimmed === text) {
+                        if (
+                          (!trimmed && !clearable) ||
+                          (trimmed === text && isEditable)
+                        ) {
                           cancelEdit();
                           return;
                         }
                         setIsSaving(true);
                         setEditError('');
                         try {
-                          const plaintext = buildMessageContent(trimmed);
-                          let content: Uint8Array;
-                          let kv: number | undefined;
-                          if (needsEncryption) {
-                            try {
-                              const encrypted = await encryptMessage(
-                                channelId,
-                                plaintext,
-                              );
-                              content = encrypted.data;
-                              kv = encrypted.keyVersion;
-                            } catch {
-                              setEditError('Encryption failed');
-                              setIsSaving(false);
-                              return;
-                            }
-                          } else {
-                            content = plaintext;
-                          }
-                          await editMessage({
-                            channelId: msg.channelId,
-                            messageId: msg.id,
-                            encryptedContent: content,
-                            keyVersion: kv,
-                            ...extractMentions(trimmed),
-                          });
+                          await saveEdit(msg, trimmed, needsEncryption);
                           onCancelEdit();
-                        } catch {
-                          setEditError('Failed to save edit');
+                        } catch (err) {
+                          setEditError((err as Error).message);
+                          // The editor clears itself unless this rejects.
+                          throw err;
                         } finally {
                           setIsSaving(false);
                         }

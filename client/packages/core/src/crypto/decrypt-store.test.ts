@@ -23,7 +23,12 @@ vi.mock('./session.ts', () => ({
   getIdentity: vi.fn(() => alice),
 }));
 
-const { encryptMessage, buildMessageContent } = await import('./messages.ts');
+const {
+  buildEditedContent,
+  buildMessageContent,
+  encryptMessage,
+  safeParseMessageText,
+} = await import('./messages.ts');
 const { decryptAndUpdateMessage } = await import('./decrypt-store.ts');
 const { useMessageStore } = await import('../store/messages.ts');
 
@@ -110,7 +115,9 @@ describe('decryptAndUpdateMessage', () => {
       useMessageStore.getState().byId['01HZXK5M8E3J6Q9P2RVTYWN4AB']?.['msg-1'];
     expect(stored).toBeDefined();
     expect(stored?.keyVersion).toBe(0);
-    const text = new TextDecoder().decode(stored?.encryptedContent);
+    const text = safeParseMessageText(
+      stored?.encryptedContent ?? new Uint8Array(),
+    );
     expect(text).toBe('hello world');
   });
 
@@ -480,4 +487,73 @@ describe('attachment metadata enrichment', () => {
     expect(stored?.attachments[0].filename).toBe('original.pdf');
     expect(stored?.attachments[0].contentType).toBe('application/pdf');
   });
+});
+
+describe('editing a decrypted message', () => {
+  const channelId = '01HZXK5M8E3J6Q9P2RVTYWN4AB';
+  const attachment = {
+    id: 'att-1',
+    filename: '',
+    contentType: '',
+    microThumbnail: new Uint8Array(),
+  };
+  const meta = new Map([
+    [
+      'att-1',
+      {
+        microThumb: new Uint8Array([1, 2, 3]),
+        filename: 'photo.jpg',
+        contentType: 'image/jpeg',
+      },
+    ],
+  ]);
+
+  /** What every client receives: ciphertext, with no attachment details. */
+  async function receive(
+    plaintext: Uint8Array,
+    apply: 'setMessages' | 'updateMessage',
+  ) {
+    const encrypted = await encryptMessage(channelId, plaintext);
+    const msg = {
+      id: 'msg-1',
+      channelId,
+      authorId: 'alice',
+      encryptedContent: encrypted.data,
+      keyVersion: encrypted.keyVersion,
+      attachments: [attachment],
+    } as never;
+    const store = useMessageStore.getState();
+    if (apply === 'setMessages') store.setMessages(channelId, [msg]);
+    else store.updateMessage(channelId, msg);
+    await decryptAndUpdateMessage(channelId, msg, alice.publicKey);
+    return useMessageStore.getState().byId[channelId]['msg-1'];
+  }
+
+  it.each([
+    ['with Space files', [{ entryId: 'e1', name: 'deck.pdf' }]],
+    ['without Space files', undefined],
+  ])(
+    'keeps everything but the text after the edit event, %s',
+    async (_n, refs) => {
+      createChannelKey(channelId);
+      const before = await receive(
+        buildMessageContent('before', meta, refs),
+        'setMessages',
+      );
+      const after = await receive(
+        buildEditedContent(before, 'after'),
+        'updateMessage',
+      );
+
+      expect(after.encryptedContent).toEqual(
+        buildMessageContent('after', meta, refs),
+      );
+      expect(after.attachments).toEqual(before.attachments);
+      expect(after.attachments[0]).toMatchObject({
+        filename: 'photo.jpg',
+        contentType: 'image/jpeg',
+        microThumbnail: new Uint8Array([1, 2, 3]),
+      });
+    },
+  );
 });
