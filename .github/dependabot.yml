@@ -82,12 +82,10 @@ updates:
         update-types: ["version-update:semver-major"]
       - dependency-name: "electron"
         update-types: ["version-update:semver-major"]
-      # Both bring in @emnapi/* 2.0.0-beta: astro 7.5 through
-      # @astrojs/compiler-rs 0.6, and an @astrojs/check update by re-resolving
-      # @astrojs/language-server to 2.17.4 (@astrojs/astro2tsx). Drop these once
-      # those depend on a stable emnapi.
-      - dependency-name: "astro"
-        versions: [">=7.5.0"]
+      # An @astrojs/check update brings in @emnapi/* 2.0.0-beta by re-resolving
+      # @astrojs/language-server to 2.17.4 (@astrojs/astro2tsx). Drop this once
+      # it depends on a stable emnapi. (astro 7.5 brings in the same beta; it
+      # was accepted in #487 because it only reaches the landing build tooling.)
       - dependency-name: "@astrojs/check"
         versions: [">0.9.8"]
       # packages/mobile and packages/landing stay below TypeScript 7:
