@@ -1,4 +1,5 @@
 import { Code, ConnectError } from '@connectrpc/connect';
+import type { VoiceRestore } from '../store/voice.ts';
 
 /**
  * What it takes to put someone back into the voice channel they were in when
@@ -6,13 +7,10 @@ import { Code, ConnectError } from '@connectrpc/connect';
  * connection. One record per account, written while in a call and removed
  * when they leave on purpose.
  */
-export interface VoiceRejoinRecord {
+export interface VoiceRejoinRecord extends VoiceRestore {
   channelId: string;
   channelName: string;
   serverId: string | null;
-  /** The microphone they chose; while deafened, the one they had before. */
-  muted: boolean;
-  deafened: boolean;
   /** When the call was last known to be up (ms since epoch). */
   at: number;
 }

@@ -96,6 +96,20 @@ function dropVoiceLock() {
 
 const currentUserId = () => useAuthStore.getState().user?.id ?? null;
 
+/** Stop the rejoin under way, if any. */
+function cancelRejoin() {
+  generation++;
+  useVoiceRejoinStore.setState({ pending: null });
+}
+
+/** Rejoin the account's recorded call, if it is recent enough. */
+function rejoinIfFresh(userId: string) {
+  const record = loadVoiceRejoin(userId);
+  if (record && isVoiceRejoinFresh(record, Date.now())) {
+    startRejoin(userId, record);
+  }
+}
+
 /**
  * Record the call this window is in. `unloading` saves it as the page goes
  * away, when the room may already be closing; otherwise only a room that is
@@ -139,8 +153,7 @@ export function onVoiceRoomConnected() {
  * something else.
  */
 export function forgetVoiceRejoin() {
-  generation++;
-  useVoiceRejoinStore.setState({ pending: null });
+  cancelRejoin();
   if (useVoiceStore.getState().status === 'idle') dropVoiceLock();
   const userId = currentUserId();
   if (userId) clearVoiceRejoin(userId);
@@ -152,15 +165,11 @@ export function onVoiceRoomDisconnected(reason: DisconnectReason | undefined) {
   if (!userId) return;
   const next = afterRoomDisconnect(reason);
   if (next === 'leave') {
-    generation++;
-    useVoiceRejoinStore.setState({ pending: null });
+    cancelRejoin();
     // Taken over by another window, which may have saved its own already.
     if (loadVoiceRejoin(userId)?.at === savedAt) clearVoiceRejoin(userId);
   } else if (next === 'rejoin' && roomWasUp) {
-    const record = loadVoiceRejoin(userId);
-    if (record && isVoiceRejoinFresh(record, Date.now())) {
-      startRejoin(userId, record);
-    }
+    rejoinIfFresh(userId);
   }
 }
 
@@ -234,7 +243,7 @@ async function attemptRejoin(
     if (useVoiceStore.getState().status === 'connecting') {
       useVoiceStore.getState().disconnect();
     }
-    return classifyVoiceRejoinError(err) === 'gone' ? 'gone' : 'retry';
+    return classifyVoiceRejoinError(err);
   }
 }
 
@@ -281,28 +290,17 @@ function startRejoin(userId: string, record: VoiceRejoinRecord) {
  */
 export function initVoiceRejoin(): () => void {
   let userId = currentUserId();
-  if (userId) {
-    const record = loadVoiceRejoin(userId);
-    if (record && isVoiceRejoinFresh(record, Date.now())) {
-      startRejoin(userId, record);
-    }
-  }
+  if (userId) rejoinIfFresh(userId);
 
   const unsubAuth = useAuthStore.subscribe((state) => {
     const next = state.user?.id ?? null;
     if (next === userId) return;
     // Signed out, or switched account: the old account's call is over.
     if (userId) clearVoiceRejoin(userId);
-    generation++;
-    useVoiceRejoinStore.setState({ pending: null });
+    cancelRejoin();
     dropVoiceLock();
     userId = next;
-    if (next) {
-      const record = loadVoiceRejoin(next);
-      if (record && isVoiceRejoinFresh(record, Date.now())) {
-        startRejoin(next, record);
-      }
-    }
+    if (next) rejoinIfFresh(next);
   });
 
   // In voice, this window holds the lock; out of it, it lets go.
@@ -341,8 +339,7 @@ export function initVoiceRejoin(): () => void {
   globalThis.addEventListener?.('beforeunload', onPageHide);
 
   return () => {
-    generation++;
-    useVoiceRejoinStore.setState({ pending: null });
+    cancelRejoin();
     unsubAuth();
     unsubVoice();
     clearInterval(heartbeat);

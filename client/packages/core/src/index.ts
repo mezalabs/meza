@@ -654,7 +654,7 @@ export type {
   VoiceRestore,
   VoiceState,
 } from './store/voice.ts';
-export { useVoiceStore } from './store/voice.ts';
+export { startsMuted, useVoiceStore } from './store/voice.ts';
 // Stores — voice participants
 export type {
   RoomParticipant,

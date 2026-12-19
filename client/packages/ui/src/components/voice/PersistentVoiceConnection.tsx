@@ -9,6 +9,7 @@ import {
   playSound,
   type RoomParticipant,
   roomDisconnectedSound,
+  startsMuted,
   streamViewerSound,
   useAudioSettingsStore,
   useGatewayStore,
@@ -753,9 +754,7 @@ export function PersistentVoiceConnection({
   const isActive = status !== 'idle' && !!url && !!token;
   // A rejoined call that was muted or deafened starts with the microphone
   // off; restoreVoiceControls publishes it muted once the room connects.
-  const startMuted = useVoiceStore(
-    (s) => !!s.restore && (s.restore.muted || s.restore.deafened),
-  );
+  const startMuted = useVoiceStore((s) => startsMuted(s.restore));
 
   useEffect(() => initVoiceRejoin(), []);
 

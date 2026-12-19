@@ -9,6 +9,7 @@ import {
   onServerForgotten,
   playSound,
   soundManager,
+  startsMuted,
   useAuthStore,
   useVoiceParticipantsStore,
   useVoiceStore,
@@ -94,7 +95,7 @@ export async function joinVoice(
   if (userId) {
     useVoiceParticipantsStore.getState().upsertParticipant(channelId, {
       userId,
-      isMuted: !!restore && (restore.muted || restore.deafened),
+      isMuted: startsMuted(restore),
       isDeafened: !!restore?.deafened,
       isStreamingVideo: false,
     });

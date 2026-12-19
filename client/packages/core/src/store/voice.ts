@@ -13,6 +13,11 @@ export interface VoiceRestore {
   deafened: boolean;
 }
 
+/** A rejoined call that was muted or deafened starts with the microphone off. */
+export function startsMuted(restore: VoiceRestore | null): boolean {
+  return !!restore && (restore.muted || restore.deafened);
+}
+
 export interface VoiceState {
   status: VoiceConnectionStatus;
   livekitUrl: string | null;

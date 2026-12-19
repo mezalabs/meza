@@ -1,8 +1,10 @@
 import {
   participantGain,
+  startsMuted,
   useAudioSettingsStore,
   useVoiceParticipantsStore,
   useVoiceStore,
+  type VoiceRestore,
 } from '@meza/core';
 import {
   type AudioCaptureOptions,
@@ -72,10 +74,10 @@ export function isLocalMicOn(): boolean {
  */
 export function restoreVoiceControls(
   room: Room,
-  restore: { muted: boolean; deafened: boolean },
+  restore: VoiceRestore,
   capture: AudioCaptureOptions,
 ) {
-  if (restore.muted || restore.deafened) {
+  if (startsMuted(restore)) {
     const change = micQueue
       .then(async () => {
         const lp = room.localParticipant;
