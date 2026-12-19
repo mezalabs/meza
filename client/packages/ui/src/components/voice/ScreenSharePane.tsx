@@ -155,7 +155,7 @@ export function ScreenSharePane({
         {...{ [CHROME_ATTR]: '' }}
         className={`absolute bottom-0 inset-x-0 flex items-center gap-2 bg-gradient-to-t from-black/80 to-transparent px-3 py-2 transition-opacity duration-200 motion-reduce:transition-none ${
           chromeShown === null
-            ? 'opacity-0 group-hover:opacity-100'
+            ? 'opacity-0 group-hover:opacity-100 focus-within:opacity-100'
             : chromeShown
               ? 'opacity-100'
               : 'pointer-events-none opacity-0'
@@ -215,12 +215,14 @@ function StreamAudioControl({
 
   const percent = listening ? Math.round(volume * 100) : 0;
   const silent = percent === 0;
-  const label = listening ? 'Mute stream audio' : 'Unmute stream audio';
+  const label = silent ? 'Unmute stream audio' : 'Mute stream audio';
 
+  // A stream turned down to 0% reads as muted, so unmuting it brings the
+  // volume back up too.
   const toggle = () => {
-    // Unmuting a stream left at 0% would still be silent.
-    if (!listening && volume === 0) setVolume(1);
-    setListening(!listening);
+    if (!silent) return setListening(false);
+    if (Math.round(volume * 100) === 0) setVolume(1);
+    setListening(true);
   };
 
   return (
