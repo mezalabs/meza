@@ -69,8 +69,11 @@ jobs:
       - name: Start installing libvips
         if: steps.scope.outputs.run == 'true'
         run: |
-          ( sudo apt-get update && sudo apt-get install -y --no-install-recommends libvips-dev
-            echo $? > "$RUNNER_TEMP/apt.rc" ) > "$RUNNER_TEMP/apt.log" 2>&1 &
+          # set +e: under the step's bash -e a failed install would end the
+          # subshell before it writes apt.rc, and the wait below would hang.
+          ( set +e; sudo apt-get update && sudo apt-get install -y --no-install-recommends libvips-dev
+            echo $? > "$RUNNER_TEMP/apt.rc.tmp"; mv "$RUNNER_TEMP/apt.rc.tmp" "$RUNNER_TEMP/apt.rc"
+          ) > "$RUNNER_TEMP/apt.log" 2>&1 &
 
       # setup-go's own cache is one key per go.sum, saved by whichever job
       # finishes first and never updated, so it rarely holds the -race build
@@ -181,8 +184,11 @@ jobs:
       - name: Start installing libvips
         if: steps.scope.outputs.run == 'true'
         run: |
-          ( sudo apt-get update && sudo apt-get install -y --no-install-recommends libvips-dev
-            echo $? > "$RUNNER_TEMP/apt.rc" ) > "$RUNNER_TEMP/apt.log" 2>&1 &
+          # set +e: under the step's bash -e a failed install would end the
+          # subshell before it writes apt.rc, and the wait below would hang.
+          ( set +e; sudo apt-get update && sudo apt-get install -y --no-install-recommends libvips-dev
+            echo $? > "$RUNNER_TEMP/apt.rc.tmp"; mv "$RUNNER_TEMP/apt.rc.tmp" "$RUNNER_TEMP/apt.rc"
+          ) > "$RUNNER_TEMP/apt.log" 2>&1 &
 
       - uses: actions/setup-go@v5
         if: steps.scope.outputs.run == 'true'
@@ -204,6 +210,7 @@ jobs:
       # posted by vuln-comment.yml (this job's token can't write on Dependabot
       # or fork PRs).
       - name: Dependency vulnerability scan
+        id: vuln
         if: steps.scope.outputs.run == 'true'
         # govulncheck is pinned in tools/go.mod (a separate module, so it
         # stays out of the graph it scans). Build it with the same Go it uses
@@ -227,6 +234,7 @@ jobs:
                echo "::warning title=govulncheck::Scan did not complete (exit $code); no verdict" ;;
           esac
           echo "$status" > "$RUNNER_TEMP/vuln/status"
+          echo "status=$status" >> "$GITHUB_OUTPUT"
           {
             echo "## govulncheck: $status"
             echo '````'
@@ -247,8 +255,9 @@ jobs:
           path: ${{ runner.temp }}/vuln/
           retention-days: 3
 
+      # A scan that gave no verdict isn't a pass: leave it to run again.
       - name: Record the pass
-        if: steps.scope.outputs.run == 'true'
+        if: steps.scope.outputs.run == 'true' && steps.vuln.outputs.status != 'error'
         uses: actions/cache/save@v4
         with:
           path: ${{ steps.scope.outputs.marker }}
@@ -445,7 +454,7 @@ jobs:
           # The native build: the Capacitor shell and the plugins the lockfile
           # pins. Web changes only change the bundled assets, which Web Build
           # builds.
-          paths: client/packages/mobile client/package.json client/pnpm-lock.yaml client/pnpm-workspace.yaml
+          paths: client/packages/mobile client/package.json client/pnpm-lock.yaml client/pnpm-workspace.yaml client/.npmrc
 
       # Android compiles with JDK 21; JDK 17 fails at assembleDebug.
       - uses: actions/setup-java@v4

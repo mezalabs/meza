@@ -52,8 +52,11 @@ runs:
 
         # Old and new paths, so a rename counts for both areas. The files API
         # lists at most 3000; a PR that large runs everything.
-        gh api --paginate "repos/$REPO/pulls/$PR/files?per_page=100" \
-          --jq '.[] | .filename, (.previous_filename // empty)' > "$RUNNER_TEMP/pr-files-$AREA"
+        # A failed API call runs the job rather than failing it.
+        if ! gh api --paginate "repos/$REPO/pulls/$PR/files?per_page=100" \
+            --jq '.[] | .filename, (.previous_filename // empty)' > "$RUNNER_TEMP/pr-files-$AREA"; then
+          decide true "couldn't list this pull request's files; running."; exit 0
+        fi
         if [ "$(wc -l < "$RUNNER_TEMP/pr-files-$AREA")" -lt 3000 ]; then
           if ! awk -v paths="$PATHS" '
               BEGIN { n = split(paths, p, " ") }
@@ -66,7 +69,7 @@ runs:
         # Only markers written by main or by this pull request's own runs count.
         for ref in refs/heads/main "refs/pull/$PR/merge"; do
           found=$(gh api "repos/$REPO/actions/caches?key=$key&ref=$ref" \
-            --jq "[.actions_caches[] | select(.key == \"$key\")] | length")
+            --jq "[.actions_caches[] | select(.key == \"$key\")] | length") || found=0
           if [ "$found" -gt 0 ]; then
             decide false "already passed on $ref with these exact contents ($key); skipping."; exit 0
           fi
