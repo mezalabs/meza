@@ -291,6 +291,11 @@ jobs:
             exit 1
           fi
 
+      - name: Build the voice key helper (Windows)
+        if: matrix.platform == 'win'
+        working-directory: client/packages/desktop
+        run: node scripts/build-voice-keys.mjs
+
       - name: Package desktop app
         working-directory: client/packages/desktop
         shell: bash
@@ -333,8 +338,19 @@ jobs:
             echo "::error::Unsigned Windows build pins publisherName; its updates would all fail"; exit 1
           fi
           if [ "$HAS_WIN_CERT" = true ]; then
-            pwsh -NoProfile -Command "\$s = Get-AuthenticodeSignature -LiteralPath 'release/$version/Meza-$version-win-x64.exe'; \$s | Format-List Status,StatusMessage; if (\$s.Status -ne 'Valid') { exit 1 }"
+            for exe in "Meza-$version-win-x64.exe" win-unpacked/resources/meza-voice-keys.exe; do
+              pwsh -NoProfile -Command "\$s = Get-AuthenticodeSignature -LiteralPath 'release/$version/$exe'; \$s | Format-List Path,Status,StatusMessage; if (\$s.Status -ne 'Valid') { exit 1 }"
+            done
           fi
+
+      - name: Smoke test the voice key helper (Windows)
+        if: matrix.platform == 'win'
+        working-directory: client/packages/desktop
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(node -p "require('./package.json').version")
+          node scripts/smoke-voice-keys.mjs "release/$version/win-unpacked/resources/meza-voice-keys.exe"
 
       # Launch the packaged app and check it runs as one main process. 0.4.1
       # relaunched itself without end on every start; this would have failed.
@@ -449,14 +465,12 @@ jobs:
           path: |
             client/packages/desktop/release/**/*.dmg
             client/packages/desktop/release/**/*.zip
-            client/packages/desktop/release/**/*.exe
+            client/packages/desktop/release/**/Meza-*-win-*.exe
             client/packages/desktop/release/**/*.AppImage
             client/packages/desktop/release/**/*.deb
             client/packages/desktop/release/**/latest*.yml
             client/packages/desktop/release/**/latest*.yaml
             !client/packages/desktop/release/**/*.blockmap
-            !client/packages/desktop/release/**/elevate.exe
-            !client/packages/desktop/release/**/Meza.exe
             !client/packages/desktop/release/**/latest-mac.yml
           retention-days: 30
 

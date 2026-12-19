@@ -6,10 +6,10 @@ set -euo pipefail
 src=$1 out=$2 v=$3
 mkdir -p "$out"
 find "$src" -type f \( \
-  -name "*.dmg" -o -name "*.zip" -o -name "*.exe" \
+  -name "*.dmg" -o -name "*.zip" -o -name "Meza-*-win-*.exe" \
   -o -name "*.AppImage" -o -name "*.deb" \
   -o -name "latest*.yml" -o -name "latest*.yaml" \
-\) ! -name "elevate.exe" ! -name "Meza.exe" -exec cp {} "$out/" \;
+\) -exec cp {} "$out/" \;
 ls -l "$out"
 expected="latest-linux.yml latest-mac.yml latest.yml
 Meza-$v-linux-amd64.deb Meza-$v-linux-x86_64.AppImage

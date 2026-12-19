@@ -18,7 +18,8 @@
     "dev": "electron-vite dev",
     "build": "electron-vite build && node scripts/verify-bundle.mjs",
     "package:mac": "DESKTOP_BUILD=1 pnpm --filter @meza/web build && electron-vite build && node scripts/verify-bundle.mjs && mkdir -p out/renderer && cp -r ../web/dist/* out/renderer/ && electron-builder --mac",
-    "package:win": "DESKTOP_BUILD=1 pnpm --filter @meza/web build && electron-vite build && node scripts/verify-bundle.mjs && mkdir -p out/renderer && cp -r ../web/dist/* out/renderer/ && electron-builder --win",
+    "build:voice-keys": "node scripts/build-voice-keys.mjs",
+    "package:win": "node scripts/build-voice-keys.mjs && DESKTOP_BUILD=1 pnpm --filter @meza/web build && electron-vite build && node scripts/verify-bundle.mjs && mkdir -p out/renderer && cp -r ../web/dist/* out/renderer/ && electron-builder --win",
     "package:linux": "DESKTOP_BUILD=1 pnpm --filter @meza/web build && electron-vite build && node scripts/verify-bundle.mjs && mkdir -p out/renderer && cp -r ../web/dist/* out/renderer/ && electron-builder --linux"
   },
   "dependencies": {

@@ -15,11 +15,15 @@ import {
   useReadStateStore,
   useVoiceStore,
 } from '@meza/core';
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo } from 'react';
 import { useNavigationStore } from '../stores/navigation.ts';
 import { useTilingStore } from '../stores/tiling.ts';
+import { BindPresses } from '../utils/bindPresses.ts';
+import { watchGlobalVoiceBinds } from '../utils/globalVoiceBinds.ts';
 import {
+  pressHoldDeafen,
   pressHoldMute,
+  releaseHoldDeafen,
   releaseHoldMute,
   toggleDeafen,
   toggleMute,
@@ -119,21 +123,21 @@ export function useKeybinds({ onShowShortcuts }: UseKeybindsOptions) {
       'push-to-deafen': {
         onPress: () => {
           if (useVoiceStore.getState().status !== 'connected') return;
-          toggleDeafen();
+          pressHoldDeafen();
         },
-        onRelease: () => {
-          if (useVoiceStore.getState().status !== 'connected') return;
-          toggleDeafen();
-        },
+        onRelease: releaseHoldDeafen,
       },
     }),
     [],
   );
 
-  const activeHolds = useRef(new Set<KeybindId>());
-
   useEffect(() => {
     const entries = Object.entries(KEYBINDS) as [KeybindId, Keybind][];
+    const presses = new BindPresses<KeybindId>(
+      (id) => id in holdActions,
+      (id) => (holdActions[id]?.onPress ?? pressActions[id])?.(),
+      (id) => holdActions[id]?.onRelease(),
+    );
 
     function keydownHandler(e: KeyboardEvent) {
       for (const [id, def] of entries) {
@@ -149,53 +153,33 @@ export function useKeybinds({ onShowShortcuts }: UseKeybindsOptions) {
           continue;
         }
 
-        // Hold-type keybinds
-        if (def.type === 'hold') {
-          if (e.repeat) return; // Suppress key repeat
-          if (activeHolds.current.has(id)) return; // Already held
-          activeHolds.current.add(id);
-          if (def.hotkeyOptions?.preventDefault !== false) {
-            e.preventDefault();
-          }
-          holdActions[id]?.onPress();
-          return;
-        }
-
-        // Press-type keybinds
         if (def.hotkeyOptions?.preventDefault !== false) {
           e.preventDefault();
         }
-        pressActions[id]?.();
+
+        // Holds and voice toggles act once per press. Their repeats also
+        // arrive here when the window gets focus with the key already down.
+        if (e.repeat && (def.type === 'hold' || def.voiceOnly)) return;
+
+        presses.domDown(id, e.code);
         return;
       }
     }
 
     function keyupHandler(e: KeyboardEvent) {
-      if (activeHolds.current.size === 0) return;
-
-      for (const [id] of entries) {
-        if (!activeHolds.current.has(id)) continue;
-        const effectiveKeys = useKeybindOverridesStore
-          .getState()
-          .getEffectiveKeys(id);
-        if (!effectiveKeys) continue;
-        // On keyup, check if the primary key matches (modifiers may already be released)
-        const parts = effectiveKeys.toLowerCase().split('+');
-        const primaryKey = parts[parts.length - 1];
-        if (e.key.toLowerCase() === primaryKey) {
-          activeHolds.current.delete(id);
-          holdActions[id]?.onRelease();
-        }
-      }
+      presses.domUp(e.code);
     }
 
     function blurHandler() {
-      // Release all held keys when window loses focus
-      for (const id of activeHolds.current) {
-        holdActions[id]?.onRelease();
-      }
-      activeHolds.current.clear();
+      presses.blur();
     }
+
+    // Desktop: the voice binds while another app has focus. While this window
+    // has it, the DOM events above act, so nothing fires twice.
+    const stopGlobal = watchGlobalVoiceBinds((id, phase) => {
+      if (phase === 'press') presses.globalPress(id, document.hasFocus());
+      else presses.globalRelease(id);
+    });
 
     document.addEventListener('keydown', keydownHandler, true);
     document.addEventListener('keyup', keyupHandler);
@@ -204,11 +188,8 @@ export function useKeybinds({ onShowShortcuts }: UseKeybindsOptions) {
       document.removeEventListener('keydown', keydownHandler, true);
       document.removeEventListener('keyup', keyupHandler);
       window.removeEventListener('blur', blurHandler);
-      // Release any active holds on cleanup
-      for (const id of activeHolds.current) {
-        holdActions[id]?.onRelease();
-      }
-      activeHolds.current.clear();
+      stopGlobal();
+      presses.releaseAll();
     };
   }, [pressActions, holdActions]);
 }

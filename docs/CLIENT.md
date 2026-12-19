@@ -155,6 +155,11 @@ desktop installers; the release workflows do that. The real build paths are:
 - **Desktop**: `DESKTOP_BUILD=1 pnpm --filter @meza/web... build`, then
   `electron-vite build`. The packaging scripts copy `web/dist` over the
   electron-vite renderer (see `task build:desktop`).
+  Windows packages also need `pnpm build:voice-keys` first, which compiles
+  `packages/desktop/native/voice-keys.c` with MSVC (`package:win` runs it).
+  The build fails without the exe. The release workflow also runs it once
+  packaged, and checks its signature when a Windows certificate is configured.
+  It is for [voice keybinds without focus](VOICEVIDEO.md#voice-keybinds-without-focus).
 - **Mobile**: build web, then `cap sync` (`webDir: '../web/dist'`).
   `task build:mobile` does both.
 

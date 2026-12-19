@@ -19,6 +19,8 @@ let micQueue: Promise<void> = Promise.resolve();
 let micTarget: boolean | null = null;
 /** While Push-to-mute is held: whether pressing it opened the microphone. */
 let holdOpenedMic: boolean | null = null;
+/** While Push-to-deafen is held: whether pressing it deafened. */
+let holdDeafened: boolean | null = null;
 
 function isMicOn(room: Room): boolean {
   return micTarget ?? room.localParticipant.isMicrophoneEnabled;
@@ -46,6 +48,7 @@ export function setVoiceRoom(room: Room | null) {
   micQueue = Promise.resolve();
   micTarget = null;
   holdOpenedMic = null;
+  holdDeafened = null;
 }
 
 export function getVoiceRoom(): Room | null {
@@ -77,6 +80,20 @@ export function releaseHoldMute(): boolean | null {
   const restore = !holdOpenedMic;
   holdOpenedMic = null;
   return applyMic(roomRef, restore);
+}
+
+/** Push-to-deafen pressed: flip deafen for as long as it is held. */
+export function pressHoldDeafen(): void {
+  holdDeafened = toggleDeafen();
+}
+
+/** Push-to-deafen released: undo the press, unless something else already did. */
+export function releaseHoldDeafen(): void {
+  const set = holdDeafened;
+  holdDeafened = null;
+  if (set !== null && useVoiceStore.getState().isDeafened === set) {
+    toggleDeafen();
+  }
 }
 
 function applyMic(room: Room, newEnabled: boolean): boolean {

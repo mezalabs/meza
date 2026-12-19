@@ -27,6 +27,11 @@ const CATEGORY_ORDER: KeybindCategory[] = [
   'tiling',
 ];
 
+/** The desktop app can read the voice binds without focus (Windows only). */
+const VOICE_WITHOUT_FOCUS =
+  typeof window !== 'undefined' &&
+  window.electronAPI?.voiceHotkeys !== undefined;
+
 export function KeybindsSection() {
   const overrides = useKeybindOverridesStore((s) => s.overrides);
 
@@ -62,7 +67,15 @@ export function KeybindsSection() {
         const items = grouped.get(category);
         if (!items || items.length === 0) return null;
         return (
-          <SettingsGroup key={category} title={CATEGORY_LABELS[category]}>
+          <SettingsGroup
+            key={category}
+            title={CATEGORY_LABELS[category]}
+            description={
+              category === 'voice' && VOICE_WITHOUT_FOCUS
+                ? 'During a call, these also work while you use another app or a game. Windows blocks them while an app running as administrator has focus.'
+                : undefined
+            }
+          >
             <div className="flex flex-col divide-y divide-border/40">
               {items.map(([id, def]) => {
                 const effectiveKeys = useKeybindOverridesStore

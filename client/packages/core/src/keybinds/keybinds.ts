@@ -13,6 +13,11 @@ export interface Keybind {
   tilingOnly?: boolean;
   /** Only fires when connected to a voice channel */
   voiceOnly?: boolean;
+  /**
+   * On desktop, also works while another app has focus. SYNC: GLOBAL_IDS in
+   * client/packages/desktop/src/main/voiceHotkeys.ts.
+   */
+  global?: boolean;
   /** Options passed to the key event handler */
   hotkeyOptions?: {
     /** Fire even when a form element (input/textarea/select) is focused */
@@ -100,6 +105,7 @@ export const KEYBINDS = {
     label: 'Toggle mute',
     category: 'voice',
     voiceOnly: true,
+    global: true,
     hotkeyOptions: { enableOnFormTags: true, preventDefault: true },
   },
   'toggle-deafen': {
@@ -107,6 +113,7 @@ export const KEYBINDS = {
     label: 'Toggle deafen',
     category: 'voice',
     voiceOnly: true,
+    global: true,
     hotkeyOptions: { enableOnFormTags: true, preventDefault: true },
   },
   'push-to-mute': {
@@ -115,6 +122,7 @@ export const KEYBINDS = {
     type: 'hold',
     category: 'voice',
     voiceOnly: true,
+    global: true,
     hotkeyOptions: { enableOnFormTags: true, preventDefault: true },
   },
   'push-to-deafen': {
@@ -123,6 +131,7 @@ export const KEYBINDS = {
     type: 'hold',
     category: 'voice',
     voiceOnly: true,
+    global: true,
     hotkeyOptions: { enableOnFormTags: true, preventDefault: true },
   },
   // --- Channels ---
@@ -190,6 +199,7 @@ const KEY_MAP: Record<string, string> = {
   down: 'arrowdown',
   tab: 'tab',
   escape: 'escape',
+  space: ' ',
   '/': '/',
 };
 
