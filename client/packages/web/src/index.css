@@ -449,9 +449,16 @@ select:focus {
   user-select: none;
 }
 
+/* Around paragraphs, lists or code; `all: unset` made it inline. */
+.markdown-body .spoiler-block {
+  display: block;
+  margin: 2px 0;
+  padding: 0 4px;
+}
+
 /* Formatting, links, mentions and emoji set their own colour or background,
    so hide them outright. */
-.markdown-body .spoiler:not(.spoiler-revealed) > span * {
+.markdown-body .spoiler:not(.spoiler-revealed) > [inert] * {
   visibility: hidden;
 }
 

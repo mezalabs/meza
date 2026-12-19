@@ -390,31 +390,38 @@ function CodeBlock({
 }
 
 /**
- * Inline spoiler text with click-to-toggle reveal. Until then its content is
- * inert: it can't be clicked, focused, selected, found or read aloud.
+ * A spoiler, inline or around blocks, with click-to-toggle reveal. Until then
+ * its content is inert: it can't be clicked, focused, selected, found or read aloud.
  */
-function SpoilerText({ children }: { children: React.ReactNode }) {
+function SpoilerText({
+  block,
+  children,
+}: {
+  block?: boolean;
+  children: React.ReactNode;
+}) {
+  // Not a <button>: it can hold links, which don't work inside one.
+  const Tag = block ? 'div' : 'span';
   const [revealed, setRevealed] = useState(false);
   const toggle = () => setRevealed((r) => !r);
   return (
-    // biome-ignore lint/a11y/useSemanticElements: it can hold links, which don't work inside a <button>
-    <span
+    <Tag
       role="button"
       tabIndex={0}
-      className={`spoiler ${revealed ? 'spoiler-revealed' : ''}`}
+      className={`spoiler ${block ? 'spoiler-block' : ''} ${revealed ? 'spoiler-revealed' : ''}`}
       onClick={(e) => {
         // A menu opened on something in it is a portal: its clicks arrive
         // here, but aren't inside.
-        const target = e.target as Element;
+        const target = e.target as HTMLElement;
         if (!e.currentTarget.contains(target)) return;
         if (!revealed) {
           // Not also the link around it.
           e.preventDefault();
         } else if (
-          target.closest('a') ||
+          target.closest('a, button') ||
           nativeMenuFacts(e.currentTarget).selectionUnderPointer
         ) {
-          // Opening a link or selecting text doesn't hide it again.
+          // Opening a link, copying code or selecting text doesn't hide it again.
           return;
         }
         toggle();
@@ -428,7 +435,7 @@ function SpoilerText({ children }: { children: React.ReactNode }) {
       aria-label={revealed ? undefined : 'Spoiler — click to reveal'}
       aria-expanded={revealed}
     >
-      <span inert={!revealed}>{children}</span>
-    </span>
+      <Tag inert={!revealed}>{children}</Tag>
+    </Tag>
   );
 }

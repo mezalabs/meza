@@ -1,65 +1,83 @@
 import type {
+  Code,
+  FootnoteDefinition,
   Image,
   Link,
+  List,
   Node,
   Parent,
-  PhrasingContent,
   Root,
+  RootContent,
   Text,
 } from 'mdast';
-import { remark } from 'remark';
-import remarkGfm from 'remark-gfm';
-import { visit } from 'unist-util-visit';
+import { SKIP, visit } from 'unist-util-visit';
 
 /**
- * Custom MDAST node representing spoiler text.
+ * Custom MDAST node representing a spoiler.
  *
- * It holds whatever inline content was between the markers, formatting and
- * links included. Plugins that run later (mentions, emoji) apply inside the
- * spoiler too.
+ * It holds whatever was between the markers, formatting and links included.
+ * Plugins that run later (mentions, emoji) apply inside the spoiler too.
  */
 export interface MezaSpoilerNode {
   type: 'mezaSpoiler';
   data: {
     hName: 'meza-spoiler';
+    /** Whether it holds blocks (paragraphs, lists) rather than inline content. */
+    hProperties: { block: boolean };
   };
-  children: PhrasingContent[];
+  children: RootContent[];
 }
 
-/** Within one line, and around at least one character. */
-const SPOILER_REGEX = /\|\|([^\n]+?)\|\|/g;
+/** Around at least one character. */
+const SPOILER_REGEX = /\|\|[\s\S]+?\|\|/g;
 
 /** Stands in for a node without text to search, such as a code span. */
 const OPAQUE = '\uFFFC';
 
-/** Punctuation GFM leaves out of the end of a bare URL, as a text's start. */
-const URL_TRAIL_REGEX = /^[!"'),.:;?\]*_~]+/;
+/** A marker in the source, also as written in a table cell. */
+const SOURCE_MARKER_REGEX = /\|\||\\\|\\\|/g;
 
-/** What makes text worth parsing: formatting, a link, or an address. */
-const MARKDOWN_REGEX = /[*_~`[@]|https?:|www\./i;
+/** Ends a bare URL, as a space does. The second character is to find it by. */
+const SEPARATOR = ' \u2028';
 
-const inlineParser = remark().use(remarkGfm);
+/** What quotes and lists put before a line. */
+const CONTAINER_REGEX = /^(?:[ \t>]|[-*+][ \t]|\d{1,9}[.)][ \t])*/;
+
+/** The start of a fenced code block at the end of a line, after a marker. */
+const FENCE_START_REGEX = /(?:^|\|\|[ \t]*)((`{3,}|~{3,})[^`|]*)$/;
+
+/** A line that ends one, or would without the marker after it. */
+const FENCE_END_REGEX = /^([ \t>]*)(`{3,}|~{3,})[ \t]*(\|\|.*)?$/;
 
 /**
  * Remark plugin that turns Discord-style spoiler syntax (||text||) into
  * custom MDAST nodes rendered as click-to-reveal elements.
  *
- * Markers are matched over a block's whole inline content, as formatting
- * splits it into many nodes. A marker may sit inside formatting that the
- * other one is outside of (`**||a** b||`): the formatting is then split in
- * two, so that nothing between the markers is left out of the spoiler.
- * Code is never searched for markers.
+ * Markers are matched over the message's text, as formatting splits it into
+ * many nodes (see findSpoilers). A marker may sit inside a node that the other
+ * one is outside of (`**||a** b||`): that node is then split in two, so that
+ * nothing between the markers is left out of the spoiler.
+ *
+ * Runs on a file, not only a tree: it may have to parse the source again.
  */
-export function remarkMezaSpoiler() {
-  return (tree: Root) => {
-    visit(tree, (node) => {
-      if (
-        node.type === 'paragraph' ||
-        node.type === 'heading' ||
-        node.type === 'tableCell'
-      )
-        node.children = hideSpoilers(exposeMarkers(node.children));
-    });
+export function remarkMezaSpoiler(this: { parse: (source: string) => Node }) {
+  return (tree: Root, file: unknown) => {
+    let source = String(file);
+    const reparse = (changed: string) => {
+      if (changed === source) return false;
+      source = changed;
+      tree.children = (this.parse(source) as Root).children;
+      return true;
+    };
+    reparse(separateFences(source));
+    let text = readText(tree);
+    let spoilers = findSpoilers(text, source);
+    if (reparse(endUrls(text, spoilers, source))) {
+      visit(tree, removeSeparators);
+      text = readText(tree);
+      spoilers = findSpoilers(text, source);
+    }
+    if (spoilers.length > 0) hideSpoilers(tree, text, spoilers);
   };
 }
 
@@ -71,73 +89,83 @@ function isParent(node: Node): node is Parent {
   return 'children' in node && (node as Parent).children.length > 0;
 }
 
-/** A node's text, as SPOILER_REGEX sees it. */
-function searchText(node: Node): string {
-  if (node.type === 'text') return (node as Text).value;
-  if (node.type === 'break') return '\n';
-  if (isParent(node)) return node.children.map(searchText).join('');
-  return OPAQUE;
+/** Where something starts and ends in a message's text. */
+type Range = [start: number, end: number];
+
+/** A block that holds text, or that has none to search. */
+interface Block {
+  node: Node;
+  range: Range;
+  table: Node | undefined;
+}
+
+interface MessageText {
+  value: string;
+  blocks: Block[];
+  /** Links that GFM made from a URL in the text, in order. */
+  urls: { link: Link; block: Node }[];
+  rangeOf: (node: Node) => Range;
+  setRange: (node: Node, range: Range) => void;
+}
+
+/** Reads a message's text, with where in it every node is. */
+function readText(tree: Root): MessageText {
+  const ranges = new Map<Node, Range>();
+  const values: string[] = [];
+  const blocks: Block[] = [];
+  const urls: MessageText['urls'] = [];
+  let length = 0;
+
+  function read(node: Node, block?: Node, table?: Node) {
+    showImageAsLink(node);
+    const start = length;
+    const isBlock =
+      !block &&
+      (!isParent(node) ||
+        node.type === 'paragraph' ||
+        node.type === 'heading' ||
+        node.type === 'tableCell');
+    if (isParent(node)) {
+      if (isBareUrl(node))
+        urls.push({ link: node as Node as Link, block: block ?? node });
+      const inTable = node.type === 'table' ? node : table;
+      for (const child of node.children)
+        read(child, block ?? (isBlock ? node : undefined), inTable);
+    } else {
+      const value =
+        node.type === 'text'
+          ? (node as Text).value
+          : node.type === 'break'
+            ? '\n'
+            : OPAQUE;
+      values.push(value);
+      length += value.length;
+    }
+    const range: Range = [start, length];
+    ranges.set(node, range);
+    if (isBlock) blocks.push({ node, range, table });
+  }
+  for (const child of tree.children) read(child);
+
+  return {
+    value: values.join(''),
+    blocks,
+    urls,
+    rangeOf: (node) => ranges.get(node) as Range,
+    setRange: (node, range) => ranges.set(node, range),
+  };
 }
 
 /**
- * Puts markers that the parser took for something else into text of their own:
- * - GFM reads a bare URL up to the next space, with any `||` on the way. One
- *   that closes a spoiler opened before the URL ends the URL. Others may well
- *   be part of it, so it keeps its address.
- * - An image shows as a link with its alt text, so one with a marker in that
- *   text becomes such a link.
+ * An image shows as a link with its alt text. One with a marker in that text
+ * becomes such a link, for the marker to be found.
  */
-function exposeMarkers(nodes: PhrasingContent[]): PhrasingContent[] {
-  // The unclosed spoiler at this point of the line, if any: its marker and up
-  // to two characters after it, enough to tell whether the next `||` closes it.
-  let open = '';
-  function read(node: Node) {
-    const text = open + searchText(node);
-    const line = text
-      .slice(text.lastIndexOf('\n') + 1)
-      .replace(SPOILER_REGEX, ' ');
-    const at = line.indexOf('||');
-    if (at >= 0) open = `||${line.slice(at + 2).slice(-2)}`;
-    else open = line.endsWith('|') ? '|' : '';
-  }
-
-  function expose(nodes: Node[]): Node[] {
-    const queue = [...nodes];
-    return queue.flatMap((node, i) => {
-      if (
-        open.startsWith('||') &&
-        isBareUrl(node) &&
-        searchText(node).includes('||')
-      ) {
-        // The punctuation after a URL may be the end of formatting that it
-        // took the start of, as in `||https://x.test||**bold**`.
-        let trail = '';
-        const next = queue[i + 1];
-        if (next?.type === 'text') {
-          const { value } = next as Text;
-          trail = value.match(URL_TRAIL_REGEX)?.[0] ?? '';
-          queue[i + 1] = textNode(value.slice(trail.length));
-        }
-        const pieces = splitAtMarkers(searchText(node) + trail);
-        pieces.forEach(read);
-        return pieces;
-      }
-      const shown = imageAsLink(node);
-      if (isParent(shown))
-        return { ...shown, children: expose(shown.children) } as Parent;
-      read(shown);
-      return shown;
-    });
-  }
-  return expose(nodes) as PhrasingContent[];
-}
-
-function imageAsLink(node: Node): Node {
-  if (node.type !== 'image' && node.type !== 'imageReference') return node;
-  const { alt, ...image } = node as Image;
-  if (!alt?.includes('||')) return node;
+function showImageAsLink(node: Node) {
+  if (node.type !== 'image' && node.type !== 'imageReference') return;
+  const { alt } = node as Image;
+  if (!alt?.includes('||')) return;
   const type = node.type === 'image' ? 'link' : 'linkReference';
-  return { ...image, type, children: [textNode(alt)] } as Node;
+  Object.assign(node, { type, children: [textNode(alt)] });
 }
 
 /** Whether GFM made the link from a URL in the text; not `[a](b)` or `<b>`. */
@@ -154,94 +182,269 @@ function isBareUrl(node: Node): boolean {
 }
 
 /**
- * Parses text without spaces as if each `||` in it ended what came before.
- * The parts go through the parser together, as paragraphs, since it is slow
- * to start.
+ * A fence has a line of its own, so a marker next to one makes it plain text,
+ * or part of the code. Puts such markers on their own lines.
  */
-function splitAtMarkers(value: string): PhrasingContent[] {
-  const parts = value
-    .split('||')
-    .map((text): PhrasingContent[] => [textNode(text)]);
-  const marked = [...parts.keys()].filter((i) =>
-    MARKDOWN_REGEX.test(searchText(parts[i][0])),
-  );
-  const source = marked.map((i) => searchText(parts[i][0])).join('\n\n');
-  const blocks = inlineParser.parse(source).children;
-  // One line is never two blocks, so as many blocks means one for each. Fewer,
-  // and some ran together, as a code fence does: they all stay text.
-  if (blocks.length === marked.length) {
-    blocks.forEach((block, i) => {
-      if (block.type === 'paragraph') parts[marked[i]] = block.children;
-    });
+function separateFences(source: string): string {
+  if (!/\|\|[ \t]*(```|~~~)|(```|~~~)[ \t]*\|\|/.test(source)) return source;
+  const lines = source.split('\n');
+  let start: { line: number; container: string; code: string } | undefined;
+  for (const [i, line] of lines.entries()) {
+    if (!start) {
+      const [container] = line.match(CONTAINER_REGEX) as RegExpMatchArray;
+      const code = line.slice(container.length).match(FENCE_START_REGEX)?.[1];
+      if (code) start = { line: i, container, code };
+      continue;
+    }
+    const [, indent, fence, after] = line.match(FENCE_END_REGEX) ?? [];
+    const [startFence] = start.code.match(/^(`+|~+)/) as RegExpMatchArray;
+    if (!fence?.startsWith(startFence)) continue;
+    if (after) lines[i] = `${indent}${fence}\n${indent}${after}`;
+    const before = lines[start.line].slice(0, -start.code.length);
+    if (before !== start.container) {
+      // In a list, the lines after the first are indented.
+      const next = start.container.replace(/[^>\s]/g, ' ');
+      lines[start.line] = `${before}\n${next}${start.code}`;
+    }
+    start = undefined;
   }
-  return parts.flatMap((part, i) => (i > 0 ? [textNode('||'), ...part] : part));
+  return lines.join('\n');
 }
 
-/** Where something starts and ends in a block's text. */
-type Range = [start: number, end: number];
+/** A spoiler in a message's text: with its markers, and without. */
+interface Spoiler {
+  outer: Range;
+  inner: Range;
+}
 
 /**
- * Puts what is between each pair of markers in a spoiler, inside the deepest
- * node that holds both. Only formatting that a spoiler starts or ends inside
- * is split, so the result is never much larger than the message.
+ * Pairs the markers up, in order. Those in one block (a paragraph, a heading,
+ * a table cell) go together first. One that is left over there pairs with one
+ * left over in a later block, and everything in between is hidden, whatever it
+ * is. So a stray `||` doesn't turn the spoilers after it inside out, and one
+ * that is never closed stays as written.
  */
-function hideSpoilers(nodes: PhrasingContent[]): PhrasingContent[] {
-  const ranges = new Map<Node, Range>();
-  const rangeOf = (node: Node) => ranges.get(node) as Range;
-  const texts: string[] = [];
-  let length = 0;
-  function measure(node: Node) {
-    const start = length;
-    if (isParent(node)) {
-      node.children.forEach(measure);
-    } else {
-      const text = searchText(node);
-      texts.push(text);
-      length += text.length;
-    }
-    ranges.set(node, [start, length]);
+function findSpoilers(text: MessageText, source: string): Spoiler[] {
+  const spoilers: Spoiler[] = [];
+  let open: { outer: number; inner: number; table?: Node } | undefined;
+  // Where the open spoiler ends if no marker closes it.
+  let lastResort: number | undefined;
+  let lastTable: Node | undefined;
+  // The end of the last spoiler over several blocks.
+  let done = 0;
+
+  function add(outer: Range, inner: Range) {
+    // It takes in the ones inside it.
+    while ((spoilers.at(-1)?.outer[0] ?? -1) >= outer[0]) spoilers.pop();
+    spoilers.push({ outer, inner });
+    open = undefined;
+    lastResort = undefined;
+    done = outer[1];
   }
 
-  /** `spoilers` are all in `nodes`, markers included, and in order. */
-  function hide(nodes: Node[], spoilers: Range[]): Node[] {
-    let next = 0;
-    const own: Range[] = [];
-    const children = nodes.map((node) => {
-      const range = rangeOf(node);
-      const inner: Range[] = [];
-      for (; next < spoilers.length && spoilers[next][0] < range[1]; next++) {
-        const isInner = isParent(node) && spoilers[next][1] <= range[1];
-        (isInner ? inner : own).push(spoilers[next]);
-      }
-      if (inner.length === 0) return node;
-      const copy = {
-        ...node,
-        children: hide((node as Parent).children, inner),
-      };
-      ranges.set(copy, range);
-      return copy;
-    });
-    if (own.length === 0) return children;
+  /** Closes the open spoiler at a marker. A table is hidden as a whole. */
+  function close(inner: number, outer: number, table?: Node) {
+    if (!open) return;
+    const start: Range = [open.outer, open.inner];
+    const end: Range = [inner, outer];
+    if (open.table) start.fill(text.rangeOf(open.table)[0]);
+    if (table) end.fill(text.rangeOf(table)[1]);
+    if (start[1] === end[0]) {
+      // Nothing in between: the second marker may be the one that opens it.
+      open = { outer: inner, inner: outer, table };
+      return;
+    }
+    add([start[0], end[1]], [start[1], end[0]]);
+  }
 
-    // A cut on each side of every marker: the parts are then, in turn, text,
-    // marker, spoiler, marker and text again.
-    const cuts = own.flatMap(([start, end]) => [
-      start,
-      start + 2,
-      end - 2,
-      end,
+  for (const { node, range, table } of text.blocks) {
+    let [start] = range;
+    const [, end] = range;
+    if (start < done) continue;
+
+    // Code and HTML have no markers in them, unless the block took in one
+    // that was meant to follow it.
+    if (node.type === 'code') {
+      if (open && tookInMarker(node as Code, source)) lastResort = end;
+      continue;
+    }
+    if (node.type === 'html') {
+      if (strayMarker((node as Text).value) < 0) continue;
+      if (open) close(end, end, table);
+      else open = { outer: start, inner: start, table };
+      continue;
+    }
+    if (open && table && table !== open.table && table !== lastTable) {
+      lastTable = table;
+      if (hasMarkerInRow(table, source)) lastResort = text.rangeOf(table)[1];
+    }
+
+    let value = text.value.slice(start, end);
+    let stray = strayMarker(value);
+    if (open && stray >= 0) {
+      const marker = start + value.indexOf('||');
+      close(marker, marker + 2, table);
+      start = marker + 2;
+      // The rest of a table is hidden with it.
+      if (start < done) continue;
+      value = text.value.slice(start, end);
+      stray = strayMarker(value);
+    }
+    for (const match of value.matchAll(SPOILER_REGEX)) {
+      const from = start + match.index;
+      const to = from + match[0].length;
+      spoilers.push({ outer: [from, to], inner: [from + 2, to - 2] });
+    }
+    if (stray >= 0)
+      open = { outer: start + stray, inner: start + stray + 2, table };
+  }
+  if (lastResort !== undefined) close(lastResort, lastResort);
+  return spoilers;
+}
+
+/**
+ * Whether code holds a marker that may have been meant to come after it: in
+ * text that is only indented, or after a fence that nothing closes, which
+ * makes code of the rest of the message.
+ */
+function tookInMarker(code: Code, source: string): boolean {
+  const { start, end } = code.position ?? {};
+  const lines = source.slice(start?.offset, end?.offset).split('\n');
+  const isClosed =
+    lines.length > 1 && /^[ \t>]*(```|~~~)[`~ \t]*$/.test(lines.at(-1) ?? '');
+  return !isClosed && lines.join('\n').includes('||');
+}
+
+/** Where a block's text has a marker without a partner in it, or -1. */
+function strayMarker(text: string): number {
+  return text
+    .replace(SPOILER_REGEX, (spoiler) => ' '.repeat(spoiler.length))
+    .indexOf('||');
+}
+
+/**
+ * Whether a table's source has a `||`. That is an empty cell, or the marker of
+ * a spoiler around the table: a line right after a table is another row.
+ */
+function hasMarkerInRow(table: Node, source: string): boolean {
+  const { start, end } = table.position ?? {};
+  return source.slice(start?.offset, end?.offset).includes('||');
+}
+
+/**
+ * GFM reads a bare URL up to the next space, with any `||` on the way. Puts a
+ * separator in the source before one that closes a spoiler opened before the
+ * URL, and before those after it. Others may well be part of the URL.
+ */
+function endUrls(
+  text: MessageText,
+  spoilers: Spoiler[],
+  source: string,
+): string {
+  const result: string[] = [];
+  let written = 0;
+  let searched = 0;
+  let next = 0;
+  for (const { link, block } of text.urls) {
+    const [start, end] = text.rangeOf(link);
+    while (next < spoilers.length && spoilers[next].outer[1] <= start) next++;
+    const spoiler = spoilers[next];
+    const closes =
+      spoiler && spoiler.outer[0] < start && spoiler.inner[1] < end;
+    const from = closes ? spoiler.inner[1] - start : end;
+    const value = (link.children[0] as Text).value;
+    // A backslash is never part of a URL.
+    const separate = [...value.matchAll(SOURCE_MARKER_REGEX)].map(
+      (marker) => marker.index >= from || marker[0] !== '||',
+    );
+    if (!separate.includes(true)) continue;
+
+    // A URL found in text that was already parsed has no position.
+    searched = Math.max(searched, block.position?.start.offset ?? 0);
+    SOURCE_MARKER_REGEX.lastIndex =
+      link.position?.start.offset ??
+      source.indexOf(value.match(/^[\w.:/-]+/)?.[0] ?? value, searched);
+    for (const isSeparate of separate) {
+      const marker = SOURCE_MARKER_REGEX.exec(source);
+      if (!marker) break;
+      searched = SOURCE_MARKER_REGEX.lastIndex;
+      if (!isSeparate) continue;
+      result.push(source.slice(written, marker.index), SEPARATOR);
+      written = marker.index;
+    }
+    SOURCE_MARKER_REGEX.lastIndex = 0;
+  }
+  return result.join('') + source.slice(written);
+}
+
+function removeSeparators(node: Node) {
+  const fields = node as unknown as Record<string, unknown>;
+  for (const key of ['value', 'alt', 'url', 'title']) {
+    const value = fields[key];
+    if (typeof value === 'string')
+      fields[key] = value.replaceAll(SEPARATOR, '');
+  }
+}
+
+/** Nodes whose children can't be a spoiler: it goes around them instead. */
+const NO_SPOILER_IN = ['list', 'table', 'tableRow'];
+
+/** Nodes that hold blocks. */
+const BLOCK_PARENTS = ['root', 'blockquote', 'listItem', 'footnoteDefinition'];
+
+/**
+ * Puts the spoilers in the tree, each in the deepest node that can hold all
+ * of it. Only nodes that a spoiler starts or ends inside are split, so the
+ * result is never much larger than the message.
+ */
+function hideSpoilers(
+  tree: Root,
+  { rangeOf, setRange }: MessageText,
+  spoilers: Spoiler[],
+) {
+  /**
+   * Hides `spoilers`, which are all in `parent` and in order. Returns the ones
+   * it can't hold, for the node around it to.
+   */
+  function hide(parent: Parent, spoilers: Spoiler[]): Spoiler[] {
+    let next = 0;
+    const own: Spoiler[] = [];
+    const children = parent.children.map((node): Node => {
+      const [start, end] = rangeOf(node);
+      const inner: Spoiler[] = [];
+      const crossing: Spoiler[] = [];
+      for (; spoilers[next]?.outer[0] < end; next++) {
+        const isInner = isParent(node) && spoilers[next].outer[1] <= end;
+        (isInner ? inner : crossing).push(spoilers[next]);
+      }
+      let result = node;
+      if (inner.length > 0) {
+        result = { ...node };
+        setRange(result, [start, end]);
+        for (const spoiler of hide(result as Parent, inner)) own.push(spoiler);
+      }
+      for (const spoiler of crossing) own.push(spoiler);
+      return result;
+    });
+    parent.children = children as RootContent[];
+    if (own.length === 0 || NO_SPOILER_IN.includes(parent.type)) return own;
+
+    // Four cuts for each: the parts are then, in turn, what is before it, its
+    // marker, the spoiler, its marker, and what is after it.
+    const cuts = own.flatMap(({ outer, inner }) => [
+      outer[0],
+      ...inner,
+      outer[1],
     ]);
-    return cutAt(children, cuts).flatMap((part, i) => {
+    const block = BLOCK_PARENTS.includes(parent.type);
+    parent.children = cutAt(children, cuts).flatMap((part, i): Node[] => {
       if (i % 2 === 1) return [];
       if (i % 4 === 0) return part;
-      const spoiler = {
-        type: 'mezaSpoiler',
-        data: { hName: 'meza-spoiler' },
-        children: part as PhrasingContent[],
-      } satisfies MezaSpoilerNode;
-      ranges.set(spoiler, own[(i - 2) / 4]);
+      const spoiler = spoilerNode(part, block);
+      setRange(spoiler, own[(i - 2) / 4].outer);
       return [spoiler];
-    });
+    }) as RootContent[];
+    return [];
   }
 
   /** Splits `nodes` at ascending offsets, into one list more than those. */
@@ -257,19 +460,20 @@ function hideSpoilers(nodes: PhrasingContent[]): PhrasingContent[] {
       } else if (isParent(node)) {
         let copy: Parent | undefined;
         let copyPart = -1;
-        for (const child of node.children) {
+        node.children.forEach((child, i) => {
           cut(child, (piece) => {
             const [pieceStart, pieceEnd] = rangeOf(piece);
             if (!copy || copyPart !== part) {
               copy = { ...node, children: [] } as Parent;
               copyPart = part;
-              ranges.set(copy, [pieceStart, pieceEnd]);
+              if (isOrderedList(copy)) copy.start = (copy.start ?? 1) + i;
+              setRange(copy, [pieceStart, pieceEnd]);
               add(copy);
             }
             rangeOf(copy)[1] = pieceEnd;
             (copy.children as Node[]).push(piece);
           });
-        }
+        });
       } else {
         // Only text is long enough to be cut.
         const { value } = node as Text;
@@ -277,7 +481,7 @@ function hideSpoilers(nodes: PhrasingContent[]): PhrasingContent[] {
           while (cuts[part] <= from) part++;
           const to = Math.min(cuts[part] ?? end, end);
           const piece = textNode(value.slice(from - start, to - start));
-          ranges.set(piece, [from, to]);
+          setRange(piece, [from, to]);
           add(piece);
           from = to;
         }
@@ -288,9 +492,28 @@ function hideSpoilers(nodes: PhrasingContent[]): PhrasingContent[] {
     return parts;
   }
 
-  nodes.forEach(measure);
-  const spoilers = [...texts.join('').matchAll(SPOILER_REGEX)].map(
-    (match): Range => [match.index, match.index + match[0].length],
-  );
-  return hide(nodes, spoilers) as PhrasingContent[];
+  hide(tree, spoilers);
+}
+
+function isOrderedList(node: Node): node is List {
+  return node.type === 'list' && !!(node as List).ordered;
+}
+
+function spoilerNode(children: Node[], block: boolean): MezaSpoilerNode {
+  const spoiler: MezaSpoilerNode = {
+    type: 'mezaSpoiler',
+    data: { hName: 'meza-spoiler', hProperties: { block } },
+    children: children as RootContent[],
+  };
+  // Footnotes show at the end of the message, so outside of the spoiler.
+  if (block) {
+    visit(spoiler as Node, 'footnoteDefinition', (node) => {
+      const footnote = node as FootnoteDefinition;
+      footnote.children = [
+        spoilerNode(footnote.children, true) as Node as Text as never,
+      ];
+      return SKIP;
+    });
+  }
+  return spoiler;
 }

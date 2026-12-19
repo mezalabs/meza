@@ -58,9 +58,16 @@ describe('markdownParts', () => {
     expect(preview('||a `||` b||')).toBe('[spoiler]');
   });
 
-  it('does not replace unclosed, empty or multiline spoilers', () => {
+  it('does not replace unclosed or empty spoilers', () => {
     expect(preview('||unclosed')).toBe('||unclosed');
     expect(preview('||||')).toBe('||||');
-    expect(preview('||line1\nline2||')).not.toContain('[spoiler]');
+  });
+
+  it('replaces a spoiler over several lines or blocks', () => {
+    expect(preview('a ||line1\nline2|| b')).toBe('a [spoiler] b');
+    expect(preview('a ||one\n\n- two\n\n> three|| b')).toBe(
+      'a \n\n[spoiler]\n\n b',
+    );
+    expect(preview('||\n```\ncode\n```\n||')).toBe('[spoiler]');
   });
 });

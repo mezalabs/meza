@@ -40,6 +40,7 @@ export const MEZA_SANITIZE_SCHEMA = {
     a: ['href', 'title', 'target', 'rel'],
     'meza-emoji': ['emojiId', 'emojiName', 'animated'],
     'meza-mention': ['mentionType', 'mentionId'],
+    'meza-spoiler': ['block'],
   },
   protocols: {
     href: ['http', 'https', 'mailto'],
