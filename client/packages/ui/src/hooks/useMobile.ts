@@ -8,7 +8,8 @@ function subscribe(callback: () => void): () => void {
   return () => mql.removeEventListener('change', callback);
 }
 
-function getSnapshot(): boolean {
+/** Whether the viewport is mobile now; useMobile follows changes. */
+export function isMobileViewport(): boolean {
   return window.matchMedia(MOBILE_QUERY).matches;
 }
 
@@ -22,5 +23,5 @@ function getServerSnapshot(): boolean {
  * Returns `false` during SSR / initial server render for hydration safety.
  */
 export function useMobile(): boolean {
-  return useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
+  return useSyncExternalStore(subscribe, isMobileViewport, getServerSnapshot);
 }

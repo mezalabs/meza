@@ -1,6 +1,6 @@
 import { ChannelType } from '@meza/core';
 import { describe, expect, it } from 'vitest';
-import { channelLinkContent } from './ChannelBadge.tsx';
+import { channelLinkContent } from './tiling.ts';
 
 const text = { id: 't', type: ChannelType.TEXT, voiceTextChannelId: '' };
 const voice = { id: 'v', type: ChannelType.VOICE, voiceTextChannelId: 'vc' };

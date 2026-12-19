@@ -43,10 +43,6 @@ interface Effects {
   consume: (code: number | null) => void;
 }
 
-/** What may follow the `<` of a custom emoji, up to each prefix of it. */
-const EMOJI_PREFIX_RE = /^a?(:([a-z0-9_]{0,32}(:[a-zA-Z0-9]*)?)?)?$/;
-const EMOJI_BODY_RE = /^a?:[a-z0-9_]{2,32}:[a-zA-Z0-9]+$/;
-
 /**
  * Micromark construct that reads a custom emoji as literal text, so the
  * underscores in a name like `_wave_` aren't taken for emphasis.
@@ -54,15 +50,16 @@ const EMOJI_BODY_RE = /^a?:[a-z0-9_]{2,32}:[a-zA-Z0-9]+$/;
 function tokenizeEmoji(effects: Effects, ok: State, nok: State): State {
   let body = '';
   const inside: State = (code) => {
-    if (code === 62 /* > */ && EMOJI_BODY_RE.test(body)) {
+    if (code === 62 /* > */) {
+      if (typeof splitTokens(`<${body}>`)[0] === 'string') return nok(code);
       effects.consume(code);
       effects.exit('data');
       return ok;
     }
     // Negative codes are line endings and tabs.
-    if (code === null || code < 0) return nok(code);
-    body += String.fromCharCode(code);
-    if (!EMOJI_PREFIX_RE.test(body)) return nok(code);
+    const char = code === null || code < 0 ? '' : String.fromCharCode(code);
+    if (!/[\w:]/.test(char)) return nok(code);
+    body += char;
     effects.consume(code);
     return inside;
   };

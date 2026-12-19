@@ -108,11 +108,7 @@ export function PinnedMessagesPanel({
                 )}
               </div>
               <p className="text-xs text-text mt-1 break-words line-clamp-3">
-                {markdown === null ? (
-                  '[Encrypted message]'
-                ) : (
-                  <PlainText markdown={markdown} serverId={serverId} />
-                )}
+                <PlainText markdown={markdown} serverId={serverId} />
               </p>
             </button>
             {canUnpin(msg.authorId) && (

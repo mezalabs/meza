@@ -87,6 +87,16 @@ function extractMentions(text: string) {
   };
 }
 
+/** Inserts a picked emoji: a custom one (`<:name:id>`) as a node. */
+function insertEmoji(editor: ComposerEditorHandle, emoji: string) {
+  const [token] = splitTokens(emoji);
+  if (typeof token === 'object' && token.type === 'emoji') {
+    editor.insertCustomEmoji(token.id, token.name, token.animated);
+  } else {
+    editor.insertText(emoji);
+  }
+}
+
 /** Uploads in flight at once for one message. */
 const UPLOAD_CONCURRENCY = 3;
 
@@ -709,10 +719,14 @@ export function MessageComposer({
   }, []);
 
   // Truncate reply preview text
-  const replyPreviewText = usePlainText(
-    replyingTo ? (messagePreviewMarkdown(replyingTo) ?? '') : '',
-    resolvedServerId,
-  ).slice(0, 100);
+  const replyMarkdown = useMemo(
+    () => (replyingTo ? messagePreviewMarkdown(replyingTo) : ''),
+    [replyingTo],
+  );
+  const replyPreviewText = usePlainText(replyMarkdown, resolvedServerId).slice(
+    0,
+    100,
+  );
 
   const needsEncryption = true;
   const encryptionPending = needsEncryption && !encryptionReady;
@@ -943,18 +957,7 @@ export function MessageComposer({
 
             <EmojiPickerButton
               onSelect={(emoji) => {
-                // Custom emojis come as <:name:id> or <a:name:id> — insert as node
-                const match = emoji.match(/^<(a?):([^:]+):([^>]+)>$/);
-                if (match) {
-                  editorRef.current?.insertCustomEmoji(
-                    match[3],
-                    match[2],
-                    match[1] === 'a',
-                  );
-                } else {
-                  // Unicode emoji — insert as text
-                  editorRef.current?.insertText(emoji);
-                }
+                if (editorRef.current) insertEmoji(editorRef.current, emoji);
               }}
               onClose={() => editorRef.current?.focus()}
               disabled={sending || disabled}
@@ -1091,17 +1094,8 @@ function EmojiPopup({
   const itemsRef = useRef<string[]>([]);
 
   const handleSelect = useCallback(
-    (insertText: string) => {
-      const match = insertText.match(/^<(a?):([^:]+):([^>]+)>$/);
-      if (match) {
-        editorRef.current?.insertCustomEmoji(
-          match[3],
-          match[2],
-          match[1] === 'a',
-        );
-      } else {
-        editorRef.current?.insertText(insertText);
-      }
+    (emoji: string) => {
+      if (editorRef.current) insertEmoji(editorRef.current, emoji);
       closeAutocomplete();
     },
     [editorRef, closeAutocomplete],

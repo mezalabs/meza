@@ -9,8 +9,8 @@ import { useEffect, useMemo } from 'react';
 import { markdownParts } from '../components/shared/markdownParts.ts';
 import {
   joinParts,
-  type MezaToken,
   splitTokens,
+  type TextPart,
   type TokenNames,
 } from '../utils/mezaTokens.ts';
 import { findChannel } from './useChannelById.ts';
@@ -25,13 +25,13 @@ export function storeTokenNames(serverId: string | undefined): TokenNames {
         ? useRoleStore.getState().byServer[serverId]?.find((r) => r.id === id)
             ?.name
         : undefined,
-    channel: (id) => findChannel(useChannelStore.getState().byServer, id)?.name,
+    channel: (id) => findChannel(useChannelStore.getState(), id)?.name,
   };
 }
 
-/** Joins parts with current names, re-rendering when one may have changed. */
+/** Joins parts with current names, re-rendering when the result changes. */
 function useJoinedParts(
-  parts: readonly (string | MezaToken)[],
+  parts: readonly TextPart[],
   serverId: string | undefined,
 ): string {
   const { users, roles, channels } = useMemo(() => {
@@ -43,15 +43,14 @@ function useJoinedParts(
     };
   }, [parts]);
   const hasUsers = users.length > 0;
-  // Subscriptions only, and only to what the text mentions: storeTokenNames
-  // reads the stores.
-  useChannelStore((s) => (channels ? s.byServer : undefined));
-  useRoleStore((s) => (roles && serverId ? s.byServer[serverId] : undefined));
-  useMemberStore((s) =>
-    hasUsers && serverId ? s.byServer[serverId] : undefined,
-  );
-  useUsersStore((s) => (hasUsers ? s.profiles : undefined));
-  useAuthStore((s) => (hasUsers ? s.user : undefined));
+  // Each store the text draws on is watched for a change to the joined
+  // string, not to the store: a busy profile store re-renders nothing else.
+  const read = () => joinParts(parts, storeTokenNames(serverId)).trim();
+  useChannelStore(() => channels && read());
+  useRoleStore(() => roles && read());
+  useMemberStore(() => hasUsers && read());
+  useUsersStore(() => hasUsers && read());
+  useAuthStore(() => hasUsers && read());
 
   useEffect(() => {
     for (const id of users) {
@@ -59,7 +58,7 @@ function useJoinedParts(
     }
   }, [users, serverId]);
 
-  return joinParts(parts, storeTokenNames(serverId)).trim();
+  return read();
 }
 
 /** A message's markdown as one plain string, for a preview. */

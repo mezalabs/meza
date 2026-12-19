@@ -9,6 +9,9 @@ export type MezaToken =
   | { type: 'everyone' }
   | { type: 'emoji'; id: string; name: string; animated: boolean };
 
+/** A run of plain text, or a token. */
+export type TextPart = string | MezaToken;
+
 /**
  * In order: `<@ULID>`, `<@&ULID>` and `<#ULID>` (sigil, id), `@everyone`,
  * `<:name:id>` and `<a:name:id>` (animated, name, id).
@@ -19,8 +22,8 @@ const TOKEN_RE =
 const SIGIL_TYPES = { '@': 'user', '@&': 'role', '#': 'channel' } as const;
 
 /** Splits text into its tokens and the non-empty runs of text around them. */
-export function splitTokens(text: string): (string | MezaToken)[] {
-  const parts: (string | MezaToken)[] = [];
+export function splitTokens(text: string): TextPart[] {
+  const parts: TextPart[] = [];
   let last = 0;
   for (const match of text.matchAll(TOKEN_RE)) {
     const [full, sigil, id, animated, name, emojiId] = match;
@@ -50,7 +53,7 @@ export const UNKNOWN_ROLE = 'unknown role';
 export const UNKNOWN_CHANNEL = 'unknown';
 
 /** A token as plain text: a name or a neutral fallback, never the id. */
-export function tokenLabel(token: MezaToken, names: TokenNames): string {
+function tokenLabel(token: MezaToken, names: TokenNames): string {
   switch (token.type) {
     case 'user':
       return `@${names.user(token.id) || UNKNOWN_USER}`;
@@ -67,7 +70,7 @@ export function tokenLabel(token: MezaToken, names: TokenNames): string {
 
 /** Parts from splitTokens or markdownParts, as one plain string. */
 export function joinParts(
-  parts: readonly (string | MezaToken)[],
+  parts: readonly TextPart[],
   names: TokenNames,
 ): string {
   return parts

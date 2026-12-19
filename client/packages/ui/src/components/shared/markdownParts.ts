@@ -2,7 +2,7 @@ import type { Nodes } from 'mdast';
 import { remark } from 'remark';
 import remarkGfm from 'remark-gfm';
 import stripMarkdownPlugin from 'strip-markdown';
-import type { MezaToken } from '../../utils/mezaTokens.ts';
+import type { TextPart } from '../../utils/mezaTokens.ts';
 import { type MezaTokenNode, remarkMezaTokens } from './remarkMezaTokens.ts';
 
 const processor = remark()
@@ -18,10 +18,10 @@ const SPOILER_STRIP_REGEX = /\|\|.+?\|\|/g;
  * names in; usePlainText does both and keeps the names current.
  * Spoiler content is replaced with [spoiler] to avoid leaking hidden text.
  */
-export function markdownParts(text: string): (string | MezaToken)[] {
+export function markdownParts(text: string): TextPart[] {
   const sanitized = text.replace(SPOILER_STRIP_REGEX, '[spoiler]');
   const tree = processor.runSync(processor.parse(sanitized));
-  const parts: (string | MezaToken)[] = [];
+  const parts: TextPart[] = [];
   // Stripping leaves paragraphs of text and tokens.
   for (const block of tree.children) {
     const inline = inlineParts(block);
@@ -32,7 +32,7 @@ export function markdownParts(text: string): (string | MezaToken)[] {
   return parts;
 }
 
-function inlineParts(node: Nodes | MezaTokenNode): (string | MezaToken)[] {
+function inlineParts(node: Nodes | MezaTokenNode): TextPart[] {
   if (node.type === 'mezaToken') return [node.token];
   if ('value' in node) return node.value ? [node.value] : [];
   if ('children' in node) return node.children.flatMap(inlineParts);

@@ -13,14 +13,14 @@ describe('messagePreviewMarkdown', () => {
     }
   });
 
-  it('is null while encrypted', () => {
+  it('says so while encrypted', () => {
     expect(
       messagePreviewMarkdown({
         type: 0,
         keyVersion: 2,
         encryptedContent: utf8('\u0007ciphertext'),
       }),
-    ).toBeNull();
+    ).toBe('[Encrypted message]');
   });
 
   it("shows a webhook message's text or first embed, not its JSON", () => {

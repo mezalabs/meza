@@ -1,7 +1,7 @@
 import { useAuthStore, useMemberStore, useRoleStore } from '@meza/core';
 import { useNodeViewContext } from '@prosemirror-adapter/react';
 import { memo, useMemo } from 'react';
-import { findDisplayName } from '../../../../hooks/useDisplayName.ts';
+import { useFoundDisplayName } from '../../../../hooks/useDisplayName.ts';
 import { roleColorHex } from '../../../../utils/color.ts';
 import { UNKNOWN_ROLE, UNKNOWN_USER } from '../../../../utils/mezaTokens.ts';
 import type { MentionAttrs } from '../schema';
@@ -37,11 +37,16 @@ const MentionNodeView = memo(function MentionNodeView() {
     return undefined;
   });
 
+  // Not on a loaded server: the profile, fetched if need be.
+  const profileName = useFoundDisplayName(
+    type === 'user' && !displayName ? id : '',
+  );
+
   const label = useMemo(() => {
     if (type === 'everyone') return 'everyone';
     if (type === 'role') return roleInfo?.name || UNKNOWN_ROLE;
-    return displayName || findDisplayName(id) || UNKNOWN_USER;
-  }, [type, id, displayName, roleInfo]);
+    return displayName || profileName || UNKNOWN_USER;
+  }, [type, displayName, profileName, roleInfo]);
 
   const isCurrentUser = type === 'user' && id === currentUserId;
   const colorHex =

@@ -6,16 +6,16 @@ import { type Channel, type ChannelState, useChannelStore } from '@meza/core';
  * channel they aren't in is undefined, like a deleted one.
  */
 export function findChannel(
-  byServer: ChannelState['byServer'],
+  state: Pick<ChannelState, 'byServer' | 'channelToServer'>,
   id: string,
 ): Channel | undefined {
-  for (const channels of Object.values(byServer)) {
-    const channel = channels.find((c) => c.id === id);
-    if (channel) return channel;
-  }
-  return undefined;
+  const serverId = state.channelToServer[id];
+  return serverId
+    ? state.byServer[serverId]?.find((c) => c.id === id)
+    : undefined;
 }
 
-export function useChannelById(id: string): Channel | undefined {
-  return useChannelStore((s) => findChannel(s.byServer, id));
+/** The current name of a channel findChannel finds. */
+export function useChannelName(id: string): string | undefined {
+  return useChannelStore((s) => findChannel(s, id)?.name);
 }

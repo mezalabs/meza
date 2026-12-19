@@ -1,7 +1,6 @@
 import { getMediaURL, useEmojiStore } from '@meza/core';
+import { splitTokens } from '../../utils/mezaTokens.ts';
 import { TwemojiImg } from '../shared/TwemojiImg.tsx';
-
-const CUSTOM_EMOJI_RE = /^<(a?):([a-z0-9_]{2,32}):([a-zA-Z0-9]+)>$/;
 
 interface EmojiDisplayProps {
   emoji: string;
@@ -23,10 +22,13 @@ export function EmojiDisplay({
   imgClassName = 'inline-block h-4.5 w-4.5 object-contain',
   fontSize = 18,
 }: EmojiDisplayProps) {
-  const match = CUSTOM_EMOJI_RE.exec(emoji);
+  const parts = splitTokens(emoji);
+  const token = parts.length === 1 ? parts[0] : undefined;
+  const match =
+    typeof token === 'object' && token.type === 'emoji' ? token : undefined;
   const custom = useEmojiStore((s) => {
     if (!match) return undefined;
-    const id = match[3];
+    const id = match.id;
     // 1. Current server (fast path, most common)
     if (serverId) {
       const found = s.byServer[serverId]?.find((e) => e.id === id);
@@ -46,7 +48,7 @@ export function EmojiDisplay({
   });
 
   if (match) {
-    const [, , name] = match;
+    const { name } = match;
     if (custom) {
       const attachmentId = custom.imageUrl.replace('/media/', '');
       return (

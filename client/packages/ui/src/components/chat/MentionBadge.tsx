@@ -1,5 +1,4 @@
 import { useAuthStore, useRoleStore } from '@meza/core';
-import { useMemo } from 'react';
 import { useDisplayColor } from '../../hooks/useDisplayColor.ts';
 import { useFoundDisplayName } from '../../hooks/useDisplayName.ts';
 import { roleColorHex } from '../../utils/color.ts';
@@ -12,15 +11,13 @@ interface MentionBadgeProps {
   serverId?: string;
 }
 
-const EMPTY_ROLES: ReturnType<
-  typeof useRoleStore.getState
->['byServer'][string] = [];
-
 export function MentionBadge({ type, userId, serverId }: MentionBadgeProps) {
   const currentUserId = useAuthStore((s) => s.user?.id);
 
-  const roles = useRoleStore((s) =>
-    serverId ? (s.byServer[serverId] ?? EMPTY_ROLES) : EMPTY_ROLES,
+  const role = useRoleStore((s) =>
+    type === 'role' && serverId
+      ? s.byServer[serverId]?.find((r) => r.id === userId)
+      : undefined,
   );
 
   const userName = useFoundDisplayName(
@@ -31,14 +28,8 @@ export function MentionBadge({ type, userId, serverId }: MentionBadgeProps) {
     type === 'everyone'
       ? 'everyone'
       : type === 'role'
-        ? roles.find((r) => r.id === userId)?.name || UNKNOWN_ROLE
+        ? role?.name || UNKNOWN_ROLE
         : userName || UNKNOWN_USER;
-
-  const roleColor = useMemo(() => {
-    if (type !== 'role' || !userId) return undefined;
-    const role = roles.find((r) => r.id === userId);
-    return role?.color || undefined;
-  }, [type, userId, roles]);
 
   // User mention color: resolve from highest role (server) or profile (DM)
   const userDisplayColor = useDisplayColor(
@@ -48,7 +39,7 @@ export function MentionBadge({ type, userId, serverId }: MentionBadgeProps) {
 
   const isCurrentUser = type === 'user' && userId === currentUserId;
 
-  const colorHex = roleColor ? roleColorHex(roleColor) : undefined;
+  const colorHex = role ? roleColorHex(role.color) : undefined;
 
   // Determine effective mention color
   const mentionColor =

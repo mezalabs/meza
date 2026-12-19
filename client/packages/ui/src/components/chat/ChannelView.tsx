@@ -1904,10 +1904,11 @@ function ReplyPreviewBar({
   onJump: () => void;
 }) {
   const parentColor = useDisplayColor(parentAuthorId ?? '', serverId);
-  const parentMarkdown = parentMessage
-    ? messagePreviewMarkdown(parentMessage)
-    : '';
-  const parentText = usePlainText(parentMarkdown ?? '', serverId);
+  const parentMarkdown = useMemo(
+    () => (parentMessage ? messagePreviewMarkdown(parentMessage) : ''),
+    [parentMessage],
+  );
+  const snippet = usePlainText(parentMarkdown, serverId).slice(0, 80);
 
   if (!parentMessage) {
     return (
@@ -1918,9 +1919,6 @@ function ReplyPreviewBar({
   }
 
   const parentLabel = parentAuthorName;
-  const snippet = (
-    parentMarkdown === null ? '[Encrypted message]' : parentText
-  ).slice(0, 80);
 
   return (
     <button

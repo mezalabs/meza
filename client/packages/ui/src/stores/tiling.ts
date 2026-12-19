@@ -1,5 +1,7 @@
 import {
   allPaneIds,
+  type Channel,
+  ChannelType,
   type DropPosition,
   movePane as movePaneInTree,
   onServerForgotten,
@@ -13,11 +15,14 @@ import {
   type TreePath,
   updateRatio,
   useAuthStore,
+  useChannelStore,
+  useVoiceStore,
 } from '@meza/core';
 import { nanoid } from 'nanoid';
 import { create } from 'zustand';
 import { immer } from 'zustand/middleware/immer';
-import { useMobile } from '../hooks/useMobile.ts';
+import { findChannel } from '../hooks/useChannelById.ts';
+import { isMobileViewport, useMobile } from '../hooks/useMobile.ts';
 import { useNavigationStore } from './navigation.ts';
 
 export const MAX_PANES = 8;
@@ -328,6 +333,45 @@ export function openServerSettingsPane(serverId: string, section?: string) {
     serverId,
     ...(section ? { section } : {}),
   });
+}
+
+/**
+ * What a channel link opens. A voice channel opens without joining the call.
+ * On a phone its view only exists during the call, so its chat opens instead.
+ */
+export function channelLinkContent(
+  channel: Pick<Channel, 'id' | 'type' | 'voiceTextChannelId'>,
+  isMobile: boolean,
+  connectedChannelId: string | null,
+): PaneContent {
+  if (channel.type !== ChannelType.VOICE)
+    return { type: 'channel', channelId: channel.id };
+  if (
+    isMobile &&
+    connectedChannelId !== channel.id &&
+    channel.voiceTextChannelId
+  )
+    return { type: 'channel', channelId: channel.voiceTextChannelId };
+  return { type: 'voice', channelId: channel.id };
+}
+
+/**
+ * Open a channel the user can see in the focused pane, and select its server
+ * in the sidebar.
+ */
+export function openChannelLink(channelId: string) {
+  const channel = findChannel(useChannelStore.getState(), channelId);
+  if (!channel) return;
+  useNavigationStore.getState().selectServer(channel.serverId);
+  const tiling = useTilingStore.getState();
+  tiling.setPaneContent(
+    tiling.focusedPaneId,
+    channelLinkContent(
+      channel,
+      isMobileViewport(),
+      useVoiceStore.getState().channelId,
+    ),
+  );
 }
 
 /**

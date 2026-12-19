@@ -41,19 +41,12 @@ export function resolveDisplayName(userId: string, serverId?: string): string {
   return findDisplayName(userId, serverId) ?? userId.slice(0, 8);
 }
 
-/** Track in-flight fetches so we don't fire duplicate requests. */
-const fetchingProfiles = new Set<string>();
-/** How long a profile that failed to load (no such user) isn't retried. */
-const PROFILE_RETRY_MS = 60_000;
-
-/** Fetch a profile no store has; its arrival re-renders what reads it. */
+/**
+ * Fetch a profile no store has; its arrival re-renders what reads it.
+ * getProfile shares concurrent requests and remembers "not found".
+ */
 export function fetchMissingProfile(userId: string): void {
-  if (fetchingProfiles.has(userId)) return;
-  fetchingProfiles.add(userId);
-  getProfile(userId).then(
-    () => fetchingProfiles.delete(userId),
-    () => setTimeout(() => fetchingProfiles.delete(userId), PROFILE_RETRY_MS),
-  );
+  getProfile(userId).catch(() => {});
 }
 
 /**
