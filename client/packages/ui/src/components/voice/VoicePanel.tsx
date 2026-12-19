@@ -125,6 +125,9 @@ export function VoicePanel({ channelId, paneId }: VoicePanelProps) {
     lobbyCollapsed,
   });
 
+  // Above a chat the open lobby floats over the messages, which stay put.
+  const [lobbyEl, setLobbyEl] = useState<HTMLDivElement | null>(null);
+
   const showBadge = isConnectedHere || isConnecting;
   const errorBox = error && (
     <div className="rounded-md bg-error/10 px-3 py-2 text-sm text-error">
@@ -167,39 +170,52 @@ export function VoicePanel({ channelId, paneId }: VoicePanelProps) {
     </ControlGroup>
   );
 
+  // Compact strip: who's here and the call controls
+  const strip = (
+    <>
+      {isConnectedHere ? (
+        <CompactConnectedStrip serverId={serverId} />
+      ) : (
+        <CompactDisconnectedStrip
+          channelId={channelId}
+          channelName={channelName}
+          isConnecting={isConnecting}
+          isConnectedElsewhere={isConnectedElsewhere}
+        />
+      )}
+      {/* The lobby's controls, shrunk here so they need no size prop */}
+      <div className="flex shrink-0 items-center gap-1.5 [&_button]:px-2.5 [&_button]:py-1.5 [&_svg]:size-4">
+        {isConnectedHere && <VoiceControls />}
+        {lobbyActions}
+      </div>
+    </>
+  );
+
   return (
     <div
       // Size container, so the share thumbnails can cap their height in cqh
-      className="flex h-full flex-col bg-bg-base [container-type:size]"
+      // and a stacking context of its own, so the lobby's z-index stays inside
+      className="relative isolate flex h-full flex-col bg-bg-base [container-type:size]"
     >
-      {collapsed ? (
-        /* Compact strip: who's here and the call controls */
-        <div className="flex shrink-0 flex-col gap-2 px-3 py-2">
-          <div className="flex items-center gap-2">
-            {isConnectedHere ? (
-              <CompactConnectedStrip serverId={serverId} />
-            ) : (
-              <CompactDisconnectedStrip
-                channelId={channelId}
-                channelName={channelName}
-                isConnecting={isConnecting}
-                isConnectedElsewhere={isConnectedElsewhere}
-              />
-            )}
-            {/* The lobby's controls, shrunk here so they need no size prop */}
-            <div className="flex shrink-0 items-center gap-1.5 [&_button]:px-2.5 [&_button]:py-1.5 [&_svg]:size-4">
-              {isConnectedHere && <VoiceControls />}
-              {lobbyActions}
-            </div>
+      {chatId && (
+        // The strip's row, kept while the open lobby covers it so the chat
+        // below never moves.
+        <div className={`shrink-0 ${collapsed ? '' : 'invisible'}`}>
+          <div className="flex h-13 items-center gap-2 px-3">
+            {collapsed && strip}
           </div>
-          {errorBox}
+          {error && <div className="px-3 pb-2">{errorBox}</div>}
         </div>
-      ) : (
-        /* Voice lobby: above the chat it takes what it needs, up to 60% of
-           the panel, scrolling past that; with no chat below, the whole
+      )}
+      {!collapsed && (
+        /* Voice lobby: with a chat, it floats over the messages and takes what
+           it needs, up to 60% of the panel and short of the composer
+           (useTopOverlay), scrolling past that; with no chat, the whole
            panel. The call controls stay pinned below the scrolling part. */
         <div
-          className={`flex min-h-0 flex-col ${chatId ? 'max-h-[60%] [--share-max-h:28cqh]' : 'flex-1 [--share-max-h:45cqh]'}`}
+          ref={chatId ? setLobbyEl : undefined}
+          data-testid="voice-lobby"
+          className={`flex min-h-0 flex-col ${chatId ? 'absolute inset-x-0 top-0 z-20 max-h-[min(60%,var(--overlay-max-h,60%))] overflow-hidden rounded-b-lg border-b border-border-hover bg-bg-base shadow-xl [--share-max-h:28cqh]' : 'flex-1 [--share-max-h:45cqh]'}`}
         >
           {showBadge && (
             <div className="flex shrink-0 justify-center px-2 pt-2">
@@ -244,7 +260,11 @@ export function VoicePanel({ channelId, paneId }: VoicePanelProps) {
       {/* Companion text chat */}
       {chatId && (
         <div className="flex min-h-0 flex-1 flex-col border-t border-border">
-          <ChannelView channelId={chatId} serverId={serverId} />
+          <ChannelView
+            channelId={chatId}
+            serverId={serverId}
+            topOverlay={lobbyEl}
+          />
         </div>
       )}
     </div>

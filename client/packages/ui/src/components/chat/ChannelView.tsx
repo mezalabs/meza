@@ -118,6 +118,7 @@ import { ReactionBar } from './ReactionBar.tsx';
 import { ReactionsDialog } from './ReactionsDialog.tsx';
 import { GroupedJoinMessage, SystemMessage } from './SystemMessage.tsx';
 import { TypingIndicator } from './TypingIndicator.tsx';
+import { useTopOverlay } from './topOverlay.ts';
 import { WebhookMessage } from './WebhookMessage.tsx';
 import {
   continuesWebhookGroup,
@@ -300,6 +301,8 @@ interface ChannelViewProps {
   showPins?: boolean;
   serverId?: string;
   onTogglePins?: () => void;
+  /** A panel floating over the top of the messages, while it is shown. */
+  topOverlay?: HTMLElement | null;
 }
 
 export function ChannelView({
@@ -308,6 +311,7 @@ export function ChannelView({
   showPins,
   serverId,
   onTogglePins,
+  topOverlay,
 }: ChannelViewProps) {
   const messages = useMessageStore(
     (s) => s.byChannel[channelId] ?? EMPTY_MESSAGES,
@@ -332,6 +336,8 @@ export function ChannelView({
   const newerStatus = useMessageStore((s) => s.paging[channelId]?.newer);
   const currentUser = useAuthStore((s) => s.user);
   const scrollRef = useRef<HTMLDivElement>(null);
+  /** Pixels of the list hidden behind `topOverlay`. */
+  const coveredRef = useRef(0);
   const contentRef = useRef<HTMLDivElement>(null);
   const wasNearBottomRef = useRef(true);
   const history = useHistoryScroll({
@@ -687,7 +693,7 @@ export function ChannelView({
     const containerRect = el.getBoundingClientRect();
     const dividerRect = divider.getBoundingClientRect();
     return (
-      dividerRect.bottom > containerRect.top &&
+      dividerRect.bottom > containerRect.top + coveredRef.current &&
       dividerRect.top < containerRect.bottom
     );
   }, []);
@@ -861,6 +867,13 @@ export function ChannelView({
     s.isChannelDismissed(channelId),
   );
   const channelCW = channel?.contentWarning;
+  const gated = !!channelCW && !cwDismissed;
+  useTopOverlay({
+    overlay: topOverlay,
+    scrollRef,
+    coveredRef,
+    listKey: gated,
+  });
   const spaceDrop = useChatSpaceDrop(channelId);
   const fileDrop = useChatFileDrop({
     channelId,
@@ -871,14 +884,21 @@ export function ChannelView({
     addFilesRef: composerAddFilesRef,
   });
 
-  if (channelCW && !cwDismissed) {
+  if (channelCW && gated) {
     return (
-      <ContentWarningInterstitial
-        channelId={channelId}
-        channelName={channel?.name ?? ''}
-        contentWarning={channelCW}
-        serverId={serverId}
-      />
+      <div className="flex min-h-0 min-w-0 flex-1">
+        <div ref={scrollRef} className="flex flex-1 flex-col overflow-y-auto">
+          <div className="h-(--covered-top,0px) shrink-0" />
+          <div className="flex flex-auto shrink-0">
+            <ContentWarningInterstitial
+              channelId={channelId}
+              channelName={channel?.name ?? ''}
+              contentWarning={channelCW}
+              serverId={serverId}
+            />
+          </div>
+        </div>
+      </div>
     );
   }
 
@@ -895,7 +915,7 @@ export function ChannelView({
           {unreadSnapshot && (
             <button
               type="button"
-              className="absolute top-2 left-1/2 z-10 -translate-x-1/2 rounded-full bg-accent px-4 py-1.5 text-xs font-medium text-black shadow-md hover:bg-accent-hover transition-colors animate-slide-down"
+              className="absolute top-[calc(var(--covered-top,0px)+--spacing(2))] left-1/2 z-10 -translate-x-1/2 rounded-full bg-accent px-4 py-1.5 text-xs font-medium text-black shadow-md hover:bg-accent-hover transition-colors animate-slide-down"
               onClick={() => {
                 const { anchor } = unreadSnapshot;
                 setUnreadSnapshot(null);
@@ -913,7 +933,7 @@ export function ChannelView({
         <div
           ref={scrollRef}
           // overflow-anchor: none, as useHistoryScroll anchors the rows itself.
-          className="flex flex-1 flex-col overflow-y-auto px-4 pt-2 pb-4 [overflow-anchor:none]"
+          className="flex flex-1 flex-col overflow-y-auto px-4 pt-2 pb-4 scroll-pt-(--covered-top) [overflow-anchor:none]"
           onScroll={handleScroll}
           onTouchStart={() => {
             // On mobile, tapping the message list dismisses keyboard and emoji panel
@@ -923,6 +943,8 @@ export function ChannelView({
           }}
           data-testid="message-list"
         >
+          {/* Lets the first messages scroll clear of topOverlay. */}
+          <div className="h-(--covered-top) shrink-0" />
           {isLoading && messages.length === 0 && (
             <div className="flex flex-1 items-center justify-center text-sm text-text-muted">
               Loading messages…
