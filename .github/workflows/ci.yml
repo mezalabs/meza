@@ -12,50 +12,15 @@ concurrency:
 
 permissions:
   contents: read
+  actions: read         # ci-scope looks up pass markers
+  pull-requests: read   # ci-scope lists a PR's files
 
 jobs:
-  # Which parts of the tree a pull request touches. Each heavy job below runs
-  # only when its area changed; pushes to main run everything, which also
-  # refreshes the caches pull requests restore. Workflow changes run
-  # everything too.
-  changes:
-    name: Changed Areas
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      pull-requests: read
-    outputs:
-      server: ${{ steps.scope.outputs.server }}
-      client: ${{ steps.scope.outputs.client }}
-      seed: ${{ steps.scope.outputs.seed }}
-    steps:
-      - id: scope
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR: ${{ github.event.pull_request.number }}
-          REPO: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-          out() { echo "server=$1"; echo "client=$2"; echo "seed=$3"; } >> "$GITHUB_OUTPUT"
-          if [ -z "$PR" ]; then
-            echo "Not a pull request: running every job."
-            out true true true; exit 0
-          fi
-          # Old and new paths, so a rename counts for both areas.
-          gh api --paginate "repos/$REPO/pulls/$PR/files?per_page=100" \
-            --jq '.[] | .filename, (.previous_filename // empty)' > files
-          cat files
-          # The files API lists at most 3000; a PR that large runs everything.
-          if [ "$(wc -l < files)" -ge 3000 ]; then
-            echo "Too many files to scope: running every job."
-            out true true true; exit 0
-          fi
-          has() { grep -qE "^(\.github/|$1)" files && echo true || echo false; }
-          out "$(has '(server|proto|tools)/')" \
-              "$(has '(client|proto|scripts/seed)/')" \
-              "$(has 'scripts/seed/')"
-          cat "$GITHUB_OUTPUT"
-
+  # Each job below except policy starts with .github/actions/ci-scope, which skips the rest
+  # of its steps when the pull request touches none of the job's inputs, or
+  # when main or this PR already passed with exactly those contents. Jobs
+  # decide for themselves, so none waits on another. Pushes to main run
+  # everything, refresh the caches PRs restore and write the pass markers.
   policy:
     name: Policy Checks
     runs-on: ubuntu-latest
@@ -68,6 +33,8 @@ jobs:
         with:
           node-version: 22
 
+      # Not scoped: one of these tests runs every check on the real
+      # repository, so they read files from all over it.
       - name: Test the checks
         run: node --test scripts/policy/policy.test.mjs
 
@@ -78,12 +45,11 @@ jobs:
         run: node scripts/policy/check.mjs --strict --skip codegen
 
   server-test:
-    needs: changes
-    if: needs.changes.outputs.server == 'true'
     name: Server Build & Tests
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      pull-requests: read
       actions: write   # delete superseded Go caches, main only
     timeout-minutes: 15
     defaults:
@@ -93,14 +59,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # The cgo packages link the runner's libvips dynamically, which Go's
-      # cache doesn't see, so its version is part of the cache key: a new
-      # libvips starts cold rather than reusing old imaging results.
-      - name: Install libvips
-        id: vips
+      - id: scope
+        uses: ./.github/actions/ci-scope
+        with:
+          area: server
+          paths: server proto tools
+
+      # libvips installs in the background while Go and its cache restore.
+      - name: Start installing libvips
+        if: steps.scope.outputs.run == 'true'
         run: |
-          sudo apt-get update && sudo apt-get install -y --no-install-recommends libvips-dev
-          echo "version=$(pkg-config --modversion vips)" >> "$GITHUB_OUTPUT"
+          ( sudo apt-get update && sudo apt-get install -y --no-install-recommends libvips-dev
+            echo $? > "$RUNNER_TEMP/apt.rc" ) > "$RUNNER_TEMP/apt.log" 2>&1 &
 
       # setup-go's own cache is one key per go.sum, saved by whichever job
       # finishes first and never updated, so it rarely holds the -race build
@@ -108,35 +78,55 @@ jobs:
       # every run, saved from main only, keyed on the server/ contents so it
       # stays fresh and main merges that don't touch server/ save nothing.
       - uses: actions/setup-go@v5
+        if: steps.scope.outputs.run == 'true'
         with:
           go-version-file: server/go.mod
           cache: false
 
       - name: Restore Go build and test cache
+        if: steps.scope.outputs.run == 'true'
         id: go-cache
         uses: actions/cache/restore@v4
         with:
           path: |
             ~/go/pkg/mod
             ~/.cache/go-build
-          key: go-server-${{ runner.os }}-vips${{ steps.vips.outputs.version }}-${{ hashFiles('server/go.sum') }}-${{ hashFiles('server/**') }}
+          key: go-server-${{ runner.os }}-${{ hashFiles('server/go.sum') }}-${{ hashFiles('server/**') }}
           restore-keys: |
-            go-server-${{ runner.os }}-vips${{ steps.vips.outputs.version }}-${{ hashFiles('server/go.sum') }}-
-            go-server-${{ runner.os }}-vips${{ steps.vips.outputs.version }}-
+            go-server-${{ runner.os }}-${{ hashFiles('server/go.sum') }}-
+            go-server-${{ runner.os }}-
 
-      - name: Go build
-        run: go build ./...
+      # The cgo packages link the runner's libvips dynamically, which Go's
+      # cache can't see. Its version goes into CGO_CFLAGS, which is part of
+      # every cgo package's build ID, so a new libvips rebuilds and retests
+      # them instead of reusing results from the old one.
+      - name: Finish installing libvips
+        if: steps.scope.outputs.run == 'true'
+        run: |
+          while [ ! -f "$RUNNER_TEMP/apt.rc" ]; do sleep 1; done
+          rc=$(cat "$RUNNER_TEMP/apt.rc")
+          [ "$rc" = 0 ] || { cat "$RUNNER_TEMP/apt.log"; exit "$rc"; }
+          echo "CGO_CFLAGS=-O2 -g -DMEZA_LIBVIPS=$(pkg-config --modversion vips)" >> "$GITHUB_ENV"
 
-      - name: Go vet
-        run: go vet ./...
-
+      # Build, vet and test in parallel; each one's output is printed whole.
       # No -count=1: a package whose code, dependencies, environment and
       # files read are unchanged reuses its cached result from main.
-      - name: Go test
-        run: go test -race -timeout=5m ./...
+      - name: Go build, vet and test
+        if: steps.scope.outputs.run == 'true'
+        run: |
+          go build ./...                      > "$RUNNER_TEMP/build.log" 2>&1 & build=$!
+          go vet ./...                        > "$RUNNER_TEMP/vet.log"   2>&1 & vet=$!
+          go test -race -timeout=5m ./...     > "$RUNNER_TEMP/test.log"  2>&1 & test=$!
+          failed=0
+          for check in build vet test; do
+            if wait "${!check}"; then result=pass; else result=FAIL; failed=1; fi
+            echo "::group::go $check: $result"; cat "$RUNNER_TEMP/$check.log"; echo "::endgroup::"
+            [ "$result" = pass ] || echo "::error::go $check failed"
+          done
+          exit "$failed"
 
       - name: Save Go build and test cache
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.go-cache.outputs.cache-hit != 'true'
+        if: steps.scope.outputs.run == 'true' && (github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.go-cache.outputs.cache-hit != 'true')
         uses: actions/cache/save@v4
         with:
           path: |
@@ -148,7 +138,7 @@ jobs:
       # the repository's 10 GB, so drop the ones it supersedes rather than let
       # them push out the pnpm and Gradle caches.
       - name: Delete superseded Go caches
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.go-cache.outputs.cache-hit != 'true'
+        if: steps.scope.outputs.run == 'true' && (github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.go-cache.outputs.cache-hit != 'true')
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -159,9 +149,14 @@ jobs:
               [ "$key" = "$KEEP" ] || gh cache delete "$key" || true
             done
 
+      - name: Record the pass
+        if: steps.scope.outputs.run == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ steps.scope.outputs.marker }}
+          key: ${{ steps.scope.outputs.key }}
+
   server-vuln:
-    needs: changes
-    if: needs.changes.outputs.server == 'true'
     name: Server Dependency Scan
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -172,11 +167,24 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - id: scope
+        uses: ./.github/actions/ci-scope
+        with:
+          area: server-vuln
+          # A dependency scan: on pull requests it reruns when the module
+          # graph or the pinned scanner changes. main scans on every push.
+          paths: server/go.mod server/go.sum tools
+
       # govulncheck type-checks the cgo media packages, which need the headers.
-      - name: Install libvips
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libvips-dev
+      # They install in the background while Go sets up.
+      - name: Start installing libvips
+        if: steps.scope.outputs.run == 'true'
+        run: |
+          ( sudo apt-get update && sudo apt-get install -y --no-install-recommends libvips-dev
+            echo $? > "$RUNNER_TEMP/apt.rc" ) > "$RUNNER_TEMP/apt.log" 2>&1 &
 
       - uses: actions/setup-go@v5
+        if: steps.scope.outputs.run == 'true'
         with:
           go-version-file: server/go.mod
           cache-dependency-path: |
@@ -187,7 +195,15 @@ jobs:
       # summary, a warning annotation and, for pull requests, a PR comment
       # posted by vuln-comment.yml (this job's token can't write on Dependabot
       # or fork PRs).
+      - name: Finish installing libvips
+        if: steps.scope.outputs.run == 'true'
+        run: |
+          while [ ! -f "$RUNNER_TEMP/apt.rc" ]; do sleep 1; done
+          rc=$(cat "$RUNNER_TEMP/apt.rc")
+          [ "$rc" = 0 ] || { cat "$RUNNER_TEMP/apt.log"; exit "$rc"; }
+
       - name: Dependency vulnerability scan
+        if: steps.scope.outputs.run == 'true'
         # govulncheck is pinned in tools/go.mod (a separate module, so it
         # stays out of the graph it scans). Build it with the same Go it uses
         # to load packages.
@@ -218,17 +234,24 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Save PR number for the comment workflow
-        if: github.event_name == 'pull_request'
+        if: steps.scope.outputs.run == 'true' && (github.event_name == 'pull_request')
         env:
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: echo "$PR_NUMBER" > "$RUNNER_TEMP/vuln/pr"
 
       - uses: actions/upload-artifact@v4
-        if: github.event_name == 'pull_request'
+        if: steps.scope.outputs.run == 'true' && (github.event_name == 'pull_request')
         with:
           name: govulncheck-report
           path: ${{ runner.temp }}/vuln/
           retention-days: 3
+
+      - name: Record the pass
+        if: steps.scope.outputs.run == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ steps.scope.outputs.marker }}
+          key: ${{ steps.scope.outputs.key }}
 
   codegen:
     name: Generated Code
@@ -238,35 +261,51 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - id: scope
+        uses: ./.github/actions/ci-scope
+        with:
+          area: codegen
+          paths: proto server client scripts/gen.sh scripts/policy
+
       - uses: actions/setup-go@v5
+        if: steps.scope.outputs.run == 'true'
         with:
           go-version-file: server/go.mod
           cache-dependency-path: server/go.sum
 
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.4.0
+        if: steps.scope.outputs.run == 'true'
         with:
           package_json_file: client/package.json
 
       - uses: actions/setup-node@v4
+        if: steps.scope.outputs.run == 'true'
         with:
           node-version: 22
           cache: pnpm
           cache-dependency-path: client/pnpm-lock.yaml
 
       - name: Install client dependencies (buf, protoc-gen-es)
+        if: steps.scope.outputs.run == 'true'
         working-directory: client
         run: pnpm install --frozen-lockfile
 
       # Runs scripts/gen.sh (task gen) and fails if the output differs from
       # what is committed. Same check as `task check:policy` and pre-push.
       - name: Generated code matches task gen
+        if: steps.scope.outputs.run == 'true'
         env:
           GOTOOLCHAIN: local
         run: node scripts/policy/check.mjs --strict --only codegen
 
+      - name: Record the pass
+        if: steps.scope.outputs.run == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ steps.scope.outputs.marker }}
+          key: ${{ steps.scope.outputs.key }}
+
   client-test:
-    needs: changes
-    if: needs.changes.outputs.client == 'true'
     name: Client Tests
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -277,11 +316,19 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - id: scope
+        uses: ./.github/actions/ci-scope
+        with:
+          area: client
+          paths: client proto scripts/seed
+
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.4.0
+        if: steps.scope.outputs.run == 'true'
         with:
           package_json_file: client/package.json
 
       - uses: actions/setup-node@v4
+        if: steps.scope.outputs.run == 'true'
         with:
           node-version: 22
           cache: pnpm
@@ -290,32 +337,96 @@ jobs:
             scripts/seed/pnpm-lock.yaml
 
       - name: Install dependencies
+        if: steps.scope.outputs.run == 'true'
         run: pnpm install --frozen-lockfile
 
       - name: Install seed dependencies
+        if: steps.scope.outputs.run == 'true'
         working-directory: scripts/seed
         run: pnpm install --frozen-lockfile
 
-      - name: Test
-        run: pnpm test
+      # Everything below runs at once, each with its output printed whole:
+      # - Vitest, the whole suite. (Running only the tests related to a
+      #   change picked 24 of 139 files but saved 1s of 9s: startup dominates.)
+      # - TypeScript across root, e2e, desktop main/preload, landing, seed.
+      # - Biome, warnings fail.
+      # - The desktop main and preload bundles. Packaging (electron-builder)
+      #   is left to desktop-release.yml. The build script also runs
+      #   scripts/verify-bundle.mjs, which fails if electron-vite runs on an
+      #   unsupported Vite or the electron npm package ends up in a bundle.
+      # The web build has its own job: it and Vitest each want every core,
+      # and together on one runner each took twice as long.
+      - name: Test, type check, lint and build
+        if: steps.scope.outputs.run == 'true'
+        run: |
+          log="$RUNNER_TEMP/client"; mkdir -p "$log"
+          pnpm test                                      > "$log/test"    2>&1 & pids[0]=$!
+          pnpm check:all                                 > "$log/check"   2>&1 & pids[1]=$!
+          pnpm lint                                      > "$log/lint"    2>&1 & pids[2]=$!
+          (cd packages/desktop && pnpm run build)        > "$log/desktop" 2>&1 & pids[3]=$!
+          names=("pnpm test" "pnpm check:all" "pnpm lint" "desktop build")
+          files=(test check lint desktop)
+          failed=0
+          for k in 0 1 2 3; do
+            if wait "${pids[$k]}"; then result=pass; else result=FAIL; failed=1; fi
+            echo "::group::${names[$k]}: $result"; cat "$log/${files[$k]}"; echo "::endgroup::"
+            [ "$result" = pass ] || echo "::error::${names[$k]} failed"
+          done
+          exit "$failed"
 
-      - name: Type check (root, e2e, desktop main/preload, landing, seed)
-        run: pnpm check:all
+      - name: Record the pass
+        if: steps.scope.outputs.run == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ steps.scope.outputs.marker }}
+          key: ${{ steps.scope.outputs.key }}
 
-      - name: Lint
-        run: pnpm lint
+  web-build:
+    name: Web Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: client
 
-      # Main and preload bundles only; packaging (electron-builder) is left to
-      # desktop-release.yml. The build script also runs
-      # scripts/verify-bundle.mjs, which fails if electron-vite runs on an
-      # unsupported Vite or the electron npm package ends up in a bundle.
-      - name: Desktop build
-        working-directory: client/packages/desktop
-        run: pnpm run build
+    steps:
+      - uses: actions/checkout@v4
+
+      - id: scope
+        uses: ./.github/actions/ci-scope
+        with:
+          area: web
+          paths: client proto
+
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.4.0
+        if: steps.scope.outputs.run == 'true'
+        with:
+          package_json_file: client/package.json
+
+      - uses: actions/setup-node@v4
+        if: steps.scope.outputs.run == 'true'
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: client/pnpm-lock.yaml
+
+      - name: Install dependencies
+        if: steps.scope.outputs.run == 'true'
+        run: pnpm install --frozen-lockfile
+
+      # The same command Dockerfile.client runs.
+      - name: Build
+        if: steps.scope.outputs.run == 'true'
+        run: pnpm --filter @meza/web... build
+
+      - name: Record the pass
+        if: steps.scope.outputs.run == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ steps.scope.outputs.marker }}
+          key: ${{ steps.scope.outputs.key }}
 
   android-build:
-    needs: changes
-    if: needs.changes.outputs.client == 'true'
     name: Android Build
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -326,44 +437,66 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - id: scope
+        uses: ./.github/actions/ci-scope
+        with:
+          area: android
+          # The native build: the Capacitor shell and the plugins the lockfile
+          # pins. Web changes only change the bundled assets, which Client
+          # Tests builds.
+          paths: client/packages/mobile client/package.json client/pnpm-lock.yaml client/pnpm-workspace.yaml
+
       # Android compiles with JDK 21; JDK 17 fails at assembleDebug.
       - uses: actions/setup-java@v4
+        if: steps.scope.outputs.run == 'true'
         with:
           distribution: temurin
           java-version: 21
 
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.4.0
+        if: steps.scope.outputs.run == 'true'
         with:
           package_json_file: client/package.json
 
       - uses: actions/setup-node@v4
+        if: steps.scope.outputs.run == 'true'
         with:
           node-version: 22
           cache: pnpm
           cache-dependency-path: client/pnpm-lock.yaml
 
       - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.4
+        if: steps.scope.outputs.run == 'true'
 
       - name: Install dependencies
+        if: steps.scope.outputs.run == 'true'
         run: pnpm install --frozen-lockfile
 
-      # The same command Dockerfile.client runs, so this is also the web build.
+      # cap sync copies these into the APK.
       - name: Build web assets
+        if: steps.scope.outputs.run == 'true'
         run: pnpm --filter @meza/web... build
 
       # iOS is not built here (macOS runners); cap sync skips pod install
       # without CocoaPods.
       - name: Sync Capacitor
+        if: steps.scope.outputs.run == 'true'
         working-directory: client/packages/mobile
         run: pnpm exec cap sync
 
       - name: Assemble debug APK
+        if: steps.scope.outputs.run == 'true'
         working-directory: client/packages/mobile/android
         run: ./gradlew assembleDebug
 
+      - name: Record the pass
+        if: steps.scope.outputs.run == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ steps.scope.outputs.marker }}
+          key: ${{ steps.scope.outputs.key }}
+
   seed-db-test:
-    needs: changes
-    if: needs.changes.outputs.seed == 'true'
     name: Seed DB Test
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -371,40 +504,60 @@ jobs:
       run:
         working-directory: scripts/seed
 
-    services:
-      postgres:
-        # Same major as deploy/docker/docker-compose.yml.
-        image: postgres:19-alpine
-        env:
-          POSTGRES_USER: meza
-          POSTGRES_PASSWORD: meza
-          POSTGRES_DB: meza
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U meza"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-
     steps:
       - uses: actions/checkout@v4
 
+      - id: scope
+        uses: ./.github/actions/ci-scope
+        with:
+          area: seed
+          paths: scripts/seed
+
+      # A step rather than a service container, so a skipped run doesn't
+      # wait for Postgres to start. Same major as
+      # deploy/docker/docker-compose.yml.
+      - name: Start PostgreSQL
+        if: steps.scope.outputs.run == 'true'
+        run: |
+          docker run -d --name postgres -p 5432:5432 \
+            -e POSTGRES_USER=meza -e POSTGRES_PASSWORD=meza -e POSTGRES_DB=meza \
+            postgres:19-alpine
+
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.4.0
+        if: steps.scope.outputs.run == 'true'
         with:
           package_json_file: scripts/seed/package.json
 
       - uses: actions/setup-node@v4
+        if: steps.scope.outputs.run == 'true'
         with:
           node-version: 22
           cache: pnpm
           cache-dependency-path: scripts/seed/pnpm-lock.yaml
 
       - name: Install dependencies
+        if: steps.scope.outputs.run == 'true'
         run: pnpm install --frozen-lockfile
 
+      - name: Wait for PostgreSQL
+        if: steps.scope.outputs.run == 'true'
+        run: |
+          for _ in $(seq 60); do
+            docker exec postgres pg_isready -U meza -h 127.0.0.1 && exit 0
+            sleep 1
+          done
+          docker logs postgres; exit 1
+
       - name: Test
+        if: steps.scope.outputs.run == 'true'
         run: pnpm test:db
         env:
           MEZA_POSTGRES_URL: postgres://meza:meza@localhost:5432/meza?sslmode=disable
+
+      - name: Record the pass
+        if: steps.scope.outputs.run == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ steps.scope.outputs.marker }}
+          key: ${{ steps.scope.outputs.key }}
 
