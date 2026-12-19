@@ -35,8 +35,16 @@ type livekitRoomClient interface {
 // Compile-time check that *lksdk.RoomServiceClient satisfies the interface.
 var _ livekitRoomClient = (*lksdk.RoomServiceClient)(nil)
 
+// channelAccessChecker answers who may see a channel and what they may do
+// in it, overrides included: the store the chat service's rules live in.
+type channelAccessChecker interface {
+	HasChannelAccess(ctx context.Context, userID, channelID string) (bool, error)
+	EffectivePermissions(ctx context.Context, userID, channelID string) (int64, error)
+}
+
 type voiceService struct {
 	chatStore   store.ChatStorer
+	access      channelAccessChecker
 	roleStore   store.RoleStorer
 	blockStore  store.BlockStorer
 	lkClient    livekitRoomClient
@@ -63,6 +71,27 @@ func (s *voiceService) previewLimiter(userID string) *rate.Limiter {
 		s.previewLimiters[userID] = lim
 	}
 	return lim
+}
+
+// requireChannelAccess fails unless the user can see the channel (View
+// Channel, and membership for a private one) and, when perm is non-zero,
+// holds perm there with overrides applied. Server membership alone isn't
+// enough: a member denied a channel must not get a token for its room.
+func (s *voiceService) requireChannelAccess(ctx context.Context, userID, channelID string, perm int64) error {
+	ok, err := s.access.HasChannelAccess(ctx, userID, channelID)
+	if err == nil && ok && perm != 0 {
+		var effective int64
+		effective, err = s.access.EffectivePermissions(ctx, userID, channelID)
+		ok = permissions.Has(effective, perm)
+	}
+	if err != nil {
+		slog.Error("check channel access", "err", err, "user", userID, "channel", channelID)
+		return connect.NewError(connect.CodeInternal, errors.New("internal error"))
+	}
+	if !ok {
+		return connect.NewError(connect.CodePermissionDenied, errors.New("you don't have access to this voice channel"))
+	}
+	return nil
 }
 
 func roomName(channelID string) string {
@@ -93,6 +122,9 @@ func (s *voiceService) JoinVoiceChannel(ctx context.Context, req *connect.Reques
 
 	if channel.Type != channelTypeVoice {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("channel is not a voice channel"))
+	}
+	if err := s.requireChannelAccess(ctx, userID, req.Msg.ChannelId, permissions.Connect); err != nil {
+		return nil, err
 	}
 
 	// Resolve screen share permission from roles.
@@ -273,6 +305,9 @@ func (s *voiceService) GetStreamPreviewToken(ctx context.Context, req *connect.R
 
 	if channel.Type != channelTypeVoice {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("channel is not a voice channel"))
+	}
+	if err := s.requireChannelAccess(ctx, userID, req.Msg.ChannelId, 0); err != nil {
+		return nil, err
 	}
 
 	name := roomName(req.Msg.ChannelId)

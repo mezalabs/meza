@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"testing"
 	"time"
 
@@ -372,16 +373,46 @@ func (m *mockLKClient) RemoveParticipant(_ context.Context, req *livekit.RoomPar
 
 // ---------- test helpers ----------
 
+// mockAccess grants channel access and every permission unless a user's
+// access is denied, or perms are set for them.
+type mockAccess struct {
+	mu     sync.Mutex
+	denied map[string]bool
+	perms  map[string]int64
+}
+
+func (m *mockAccess) HasChannelAccess(_ context.Context, userID, _ string) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return !m.denied[userID], nil
+}
+
+func (m *mockAccess) EffectivePermissions(_ context.Context, userID, _ string) (int64, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if p, ok := m.perms[userID]; ok {
+		return p, nil
+	}
+	return permissions.AllPermissions, nil
+}
+
 func setupVoiceTest(t *testing.T) (mezav1connect.VoiceServiceClient, *mockChatStore, *mockLKClient, *mockRoleStore) {
+	client, cs, lk, rs, _ := setupVoiceTestWithAccess(t)
+	return client, cs, lk, rs
+}
+
+func setupVoiceTestWithAccess(t *testing.T) (mezav1connect.VoiceServiceClient, *mockChatStore, *mockLKClient, *mockRoleStore, *mockAccess) {
 	t.Helper()
 
 	chatStore := newMockChatStore()
 	roleStore := newMockRoleStore()
 	blockStore := newMockBlockStore()
 	lkClient := newMockLKClient()
+	access := &mockAccess{denied: map[string]bool{}, perms: map[string]int64{}}
 
 	svc := &voiceService{
 		chatStore:   chatStore,
+		access:      access,
 		roleStore:   roleStore,
 		blockStore:  blockStore,
 		lkClient:    lkClient,
@@ -400,7 +431,59 @@ func setupVoiceTest(t *testing.T) (mezav1connect.VoiceServiceClient, *mockChatSt
 	t.Cleanup(srv.Close)
 
 	client := mezav1connect.NewVoiceServiceClient(http.DefaultClient, srv.URL)
-	return client, chatStore, lkClient, roleStore
+	return client, chatStore, lkClient, roleStore, access
+}
+
+func TestJoinVoiceChannelRequiresChannelAccess(t *testing.T) {
+	client, cs, lk, rs, access := setupVoiceTestWithAccess(t)
+
+	serverID := models.NewID()
+	channelID := models.NewID()
+	hidden := models.NewID()    // denied View Channel (or not in a private channel)
+	noConnect := models.NewID() // sees the channel, denied Connect
+	allowed := models.NewID()
+
+	cs.addServer(&models.Server{ID: serverID, OwnerID: models.NewID()})
+	rs.addRole(&models.Role{ID: serverID, Permissions: permissions.DefaultEveryonePermissions})
+	cs.addChannel(&models.Channel{ID: channelID, ServerID: serverID, Name: "staff", Type: channelTypeVoice})
+	for _, u := range []string{hidden, noConnect, allowed} {
+		cs.addMember(serverID, u)
+	}
+	access.denied[hidden] = true
+	access.perms[noConnect] = permissions.DefaultEveryonePermissions &^ permissions.Connect
+
+	for _, tc := range []struct {
+		name   string
+		userID string
+		want   connect.Code
+	}{
+		{"denied the channel", hidden, connect.CodePermissionDenied},
+		{"denied Connect", noConnect, connect.CodePermissionDenied},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := client.JoinVoiceChannel(context.Background(), testutil.AuthedRequest(t, tc.userID, &v1.JoinVoiceChannelRequest{ChannelId: channelID}))
+			if connect.CodeOf(err) != tc.want {
+				t.Fatalf("JoinVoiceChannel error = %v, want %v", err, tc.want)
+			}
+		})
+	}
+	if lk.rooms["meza-"+channelID] {
+		t.Error("a denied join must not create the room")
+	}
+
+	t.Run("denied the channel gets no stream preview", func(t *testing.T) {
+		_, err := client.GetStreamPreviewToken(context.Background(), testutil.AuthedRequest(t, hidden, &v1.GetStreamPreviewTokenRequest{ChannelId: channelID}))
+		if connect.CodeOf(err) != connect.CodePermissionDenied {
+			t.Fatalf("GetStreamPreviewToken error = %v, want PermissionDenied", err)
+		}
+	})
+
+	t.Run("allowed member joins", func(t *testing.T) {
+		resp, err := client.JoinVoiceChannel(context.Background(), testutil.AuthedRequest(t, allowed, &v1.JoinVoiceChannelRequest{ChannelId: channelID}))
+		if err != nil || resp.Msg.LivekitToken == "" {
+			t.Fatalf("JoinVoiceChannel: %v", err)
+		}
+	})
 }
 
 // ---------- tests ----------
