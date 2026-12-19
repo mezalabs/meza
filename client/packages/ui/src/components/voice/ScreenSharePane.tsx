@@ -25,6 +25,7 @@ import { useEffect, useState } from 'react';
 import { useDisplayName } from '../../hooks/useDisplayName.ts';
 import {
   applyScreenShareAudioVolume,
+  streamVolumeOf,
   useStreamAudioStore,
 } from '../../stores/streamAudio.ts';
 import { useTilingStore } from '../../stores/tiling.ts';
@@ -188,7 +189,7 @@ function StreamAudioControl({
     (s) => !!identity && !!s.listening[identity],
   );
   const volume = useAudioSettingsStore((s) =>
-    identity ? (s.streamVolumes[identity] ?? 1) : 1,
+    identity ? streamVolumeOf(s.streamVolumes, identity) : 1,
   );
 
   // Closing the stream stops listening, so a later share from the same
@@ -203,16 +204,18 @@ function StreamAudioControl({
 
   if (!participant) return null;
 
-  // PersistentVoiceConnection applies volume changes; listening is ours.
   const setListening = (on: boolean) => {
     useStreamAudioStore.getState().setListening(participant.identity, on);
     applyScreenShareAudioVolume(participant);
   };
-  const setVolume = (v: number) =>
+  const setVolume = (v: number) => {
     useAudioSettingsStore.getState().setStreamVolume(participant.identity, v);
+    applyScreenShareAudioVolume(participant);
+  };
 
   const percent = listening ? Math.round(volume * 100) : 0;
   const silent = percent === 0;
+  const label = listening ? 'Mute stream audio' : 'Unmute stream audio';
 
   const toggle = () => {
     // Unmuting a stream left at 0% would still be silent.
@@ -225,8 +228,8 @@ function StreamAudioControl({
       <button
         type="button"
         onClick={toggle}
-        aria-label={listening ? 'Mute stream audio' : 'Unmute stream audio'}
-        title={listening ? 'Mute stream audio' : 'Unmute stream audio'}
+        aria-label={label}
+        title={label}
         className="flex size-hit max-md:size-hit-touch items-center justify-center rounded-sm text-white/80 transition-colors hover:bg-white/10 hover:text-white"
       >
         {silent ? (

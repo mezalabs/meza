@@ -45,6 +45,14 @@ export function screenShareGain(opts: {
   return Math.max(opts.outputVolume * opts.streamVolume, STREAM_SILENT_GAIN);
 }
 
+/** A sharer's stream volume on this device; full until the viewer sets one. */
+export function streamVolumeOf(
+  streamVolumes: Record<string, number>,
+  identity: string,
+): number {
+  return streamVolumes[identity] ?? 1;
+}
+
 /** Apply a remote participant's screen share audio gain from the stores. */
 export function applyScreenShareAudioVolume(participant: RemoteParticipant) {
   const { outputVolume, streamVolumes } = useAudioSettingsStore.getState();
@@ -52,7 +60,7 @@ export function applyScreenShareAudioVolume(participant: RemoteParticipant) {
     listening: !!useStreamAudioStore.getState().listening[participant.identity],
     deafened: useVoiceStore.getState().isDeafened,
     outputVolume,
-    streamVolume: streamVolumes[participant.identity] ?? 1,
+    streamVolume: streamVolumeOf(streamVolumes, participant.identity),
   });
   try {
     participant.setVolume(gain, Track.Source.ScreenShareAudio);
