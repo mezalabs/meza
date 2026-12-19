@@ -161,7 +161,7 @@ find "$CACHE_DIR" -type f -mtime +30 -delete 2>/dev/null &
 wait
 cat "$DIRTY.tracked" "$DIRTY.untracked" > "$DIRTY"
 NODE_ID="node $(tr '\n' ' ' < "$LOG_DIR/node-version")"
-GO_ID="go $(tr '\n' ' ' < "$LOG_DIR/go-env" 2>/dev/null || true)"
+GO_ID="go $(tr '\n' ' ' < "$LOG_DIR/go-env")"
 export NODE_ID GO_ID
 
 # want_key <name> <toolchain var> <path...> declares a check's inputs; then
@@ -206,6 +206,7 @@ compute_keys() {
 # key_of <name>: sets KEY to the check's key, or empty when it has none.
 key_of() { local v="${1//[^a-zA-Z0-9]/_}"; eval "KEY=\${KEY_$v:-}"; }
 cached() { [ "$NO_CACHE" != "1" ] && [ -n "$1" ] && [ -e "$CACHE_DIR/$1" ]; }
+is_cached() { local KEY; key_of "$1"; cached "$KEY"; }
 
 # ─── Affected-only runs ─────────────────────────────────────────────────────
 # A check that isn't cached runs only on what the working tree changed since
@@ -218,11 +219,9 @@ cached() { [ "$NO_CACHE" != "1" ] && [ -n "$1" ] && [ -e "$CACHE_DIR/$1" ]; }
 # isn't what is pushed, so a diff of it means nothing).
 AFFECTED_BASE=""
 if [ "$SCOPE_ALL" = "0" ] && [ -n "${BASE_REF:-}" ]; then
-  for ref in "${REFS[@]}"; do
-    if [ "$ref" = "$HEAD_SHA" ]; then
-      AFFECTED_BASE=$(git merge-base HEAD "$BASE_REF" 2>/dev/null || true)
-    fi
-  done
+  case " ${REFS[*]} " in
+    *" $HEAD_SHA "*) AFFECTED_BASE=$(git merge-base HEAD "$BASE_REF" 2>/dev/null || true) ;;
+  esac
 fi
 
 # Working-tree paths under $1 that differ from the merge base.
@@ -392,7 +391,18 @@ if [ "$RUN_POLICY_TESTS" = "1" ]; then
   start_check "policy-test" "$ROOT" node --test scripts/policy/policy.test.mjs
 fi
 
-is_cached() { local KEY; key_of "$1"; cached "$KEY"; }
+# The client checks start first: go_packages below runs go list in the
+# foreground, and tsc is the longest check.
+if [ "$RUN_CLIENT" = "1" ]; then
+  CLIENT_TEST=(pnpm test)
+  CLIENT_TEST_LABEL="pnpm test"
+  if ! is_cached client-test; then client_test_cmd; fi
+  start_check "client-test" "$ROOT/client" "${CLIENT_TEST[@]}"
+  for c in $CLIENT_CHECKS; do
+    start_check "client-$c" "$ROOT/client" pnpm "$c"
+  done
+  start_check "client-lint" "$ROOT/client" pnpm lint
+fi
 
 if [ "$RUN_SERVER" = "1" ]; then
   GO_PKGS=()
@@ -419,17 +429,6 @@ if [ "$RUN_SERVER" = "1" ]; then
   fi
   # govulncheck is advisory in CI (a warning and a PR comment), so it doesn't
   # block a push either. Run it by hand: go -C tools tool govulncheck -C ../server ./...
-fi
-
-if [ "$RUN_CLIENT" = "1" ]; then
-  CLIENT_TEST=(pnpm test)
-  CLIENT_TEST_LABEL="pnpm test"
-  if ! is_cached client-test; then client_test_cmd; fi
-  start_check "client-test" "$ROOT/client" "${CLIENT_TEST[@]}"
-  for c in $CLIENT_CHECKS; do
-    start_check "client-$c" "$ROOT/client" pnpm "$c"
-  done
-  start_check "client-lint" "$ROOT/client" pnpm lint
 fi
 
 wait

@@ -32,6 +32,8 @@ export function createContext(root, { ref = null } = {}) {
   }
   let files = null;
   let fileSet = null;
+  // One ls-tree answers "is this file in the commit" for every path.
+  const inCommit = (rel) => (fileSet ??= new Set(listFiles())).has(rel);
   const listFiles = () => {
     files ??= git(sha ? ['ls-tree', '-r', '-z', '--name-only', sha] : ['ls-files', '-z'], { encoding: 'utf8' })
       .split('\0')
@@ -51,9 +53,7 @@ export function createContext(root, { ref = null } = {}) {
       const p = join(root, rel);
       return existsSync(p) ? readFileSync(p, 'utf8') : null;
     }
-    // One ls-tree answers "is it in the commit" for every path.
-    fileSet ??= new Set(listFiles());
-    return fileSet.has(rel) ? git(['cat-file', 'blob', `${sha}:${rel}`], { encoding: 'utf8' }) : null;
+    return inCommit(rel) ? git(['cat-file', 'blob', `${sha}:${rel}`], { encoding: 'utf8' }) : null;
   };
   return {
     root,
@@ -67,8 +67,7 @@ export function createContext(root, { ref = null } = {}) {
      */
     readMany(rels) {
       if (!sha) return rels.map(read);
-      fileSet ??= new Set(listFiles());
-      const wanted = rels.filter((rel) => fileSet.has(rel));
+      const wanted = rels.filter(inCommit);
       const out = new Map();
       if (wanted.length) {
         const buf = git(['cat-file', '--batch'], {
