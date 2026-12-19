@@ -14,6 +14,7 @@ import {
   onFailed,
   onNotOffered,
   onOffered,
+  type UpdateCheckResult,
   type UpdateFlow,
   type UpdateStatus,
 } from './updateFlow.js';
@@ -58,7 +59,7 @@ export function initAutoUpdater(win: BrowserWindow): void {
     }
   }
 
-  function fail(err: Error, message: string): void {
+  function fail(err: Error, message: string, during?: 'check'): void {
     const wasInstalling = flow.phase === 'installing';
     flow = onFailed(flow);
     if (wasInstalling) {
@@ -69,36 +70,50 @@ export function initAutoUpdater(win: BrowserWindow): void {
     // An update that is still on offer stays on screen.
     if (flow.phase !== 'none') return;
     // Don't alarm users for transient network issues; the next check retries.
+    // A check the user asked for still reports them, through its result.
     sendStatus(
-      isNetworkError(err) ? { state: 'idle' } : { state: 'error', message },
+      isNetworkError(err)
+        ? { state: 'idle' }
+        : { state: 'error', message, during },
     );
   }
 
   // ── Serialized check guard ──────────────────────────────────────────
 
-  let checkInFlight: Promise<unknown> | null = null;
+  let checkInFlight: Promise<UpdateCheckResult> | null = null;
 
-  async function serializedCheck(): Promise<void> {
-    if (!canCheck(flow)) return;
-    if (checkInFlight) {
-      // If a check is already in flight, wait for it instead of dropping
-      await checkInFlight;
-      return;
-    }
+  async function serializedCheck(): Promise<UpdateCheckResult> {
+    if (!canCheck(flow)) return 'available';
+    // If a check is already in flight, share it instead of starting another
+    if (checkInFlight) return checkInFlight;
     // Don't hide an update that is already on offer while looking again.
     if (flow.phase === 'none') sendStatus({ state: 'checking' });
-    checkInFlight = autoUpdater
-      .checkForUpdates()
-      .catch((err: Error) => {
-        log.error(`Update check failed: ${describeError(err)}`);
-        // update:install stopped waiting for this check; the install goes on.
-        if (flow.phase === 'installing') return;
-        fail(err, 'Update check failed. Will retry later.');
-      })
-      .finally(() => {
-        checkInFlight = null;
-      });
-    await checkInFlight;
+    checkInFlight = runCheck().finally(() => {
+      checkInFlight = null;
+    });
+    return checkInFlight;
+  }
+
+  async function runCheck(): Promise<UpdateCheckResult> {
+    try {
+      const result = await autoUpdater.checkForUpdates();
+      if (!result) {
+        // The updater is off in this build (say, an AppImage run unpacked). It
+        // sends no event, so "checking" has to be cleared here.
+        if (flow.phase === 'none') sendStatus({ state: 'idle' });
+        return 'failed';
+      }
+      return result.isUpdateAvailable || flow.phase !== 'none'
+        ? 'available'
+        : 'current';
+    } catch (err) {
+      log.error(`Update check failed: ${describeError(err)}`);
+      // update:install stopped waiting for this check; the install goes on.
+      if (flow.phase !== 'installing') {
+        fail(err as Error, 'Update check failed. Will retry later.', 'check');
+      }
+      return 'failed';
+    }
   }
 
   // ── electron-updater events ─────────────────────────────────────────
@@ -185,7 +200,7 @@ export function initAutoUpdater(win: BrowserWindow): void {
 
   ipcMain.handle('update:check', async (event) => {
     if (event.sender.id !== win.webContents.id) return;
-    await serializedCheck();
+    return serializedCheck();
   });
 
   // The current status, for a renderer that (re)loads after it was sent.

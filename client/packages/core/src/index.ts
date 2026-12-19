@@ -665,6 +665,7 @@ export * from './tiling/index.ts';
 export type {
   ElectronAPI,
   ScreenSource,
+  UpdateCheckResult,
   UpdateStatus,
   UpdateUrgency,
 } from './types/electron.d.ts';

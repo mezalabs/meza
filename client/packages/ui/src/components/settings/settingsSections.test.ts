@@ -109,8 +109,8 @@ describe('visibleSections (user)', () => {
 
 describe('filterSections', () => {
   it('returns everything for an empty query', () => {
-    expect(filterSections(USER_SECTIONS, '  ')).toHaveLength(
-      USER_SECTIONS.length,
+    expect(filterSections(SERVER_SECTIONS, '  ')).toHaveLength(
+      SERVER_SECTIONS.length,
     );
   });
 
@@ -131,9 +131,10 @@ describe('filterSections', () => {
 
 describe('groupSections', () => {
   it('groups consecutive items and keeps order', () => {
-    const g = groupSections(USER_SECTIONS);
+    const listed = filterSections(USER_SECTIONS, '');
+    const g = groupSections(listed);
     expect(g.map((x) => x.group)).toEqual(['Account', 'App', 'Your content']);
-    expect(g.flatMap((x) => ids(x.items))).toEqual(ids(USER_SECTIONS));
+    expect(g.flatMap((x) => ids(x.items))).toEqual(ids(listed));
   });
 });
 
@@ -142,5 +143,17 @@ describe('resolveSection', () => {
     expect(resolveSection(USER_SECTIONS, 'nope')?.id).toBe('account');
     expect(resolveSection(USER_SECTIONS, 'voice')?.id).toBe('voice');
     expect(resolveSection([], 'voice')).toBeUndefined();
+  });
+});
+
+describe('unlisted pages', () => {
+  it('open by id', () => {
+    expect(resolveSection(USER_SECTIONS, 'about')?.label).toBe('About');
+  });
+
+  it('are left out of the nav until a search finds them', () => {
+    expect(ids(filterSections(USER_SECTIONS, ''))).not.toContain('about');
+    expect(ids(filterSections(USER_SECTIONS, 'version'))).toEqual(['about']);
+    expect(ids(filterSections(USER_SECTIONS, 'update'))).toEqual(['about']);
   });
 });

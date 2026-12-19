@@ -23,6 +23,8 @@ export interface SettingsSectionDef<Id extends string = string> {
   danger?: boolean;
   /** Not listed on touch devices (keyboard shortcuts). */
   desktopOnly?: boolean;
+  /** Left out of the nav: opened from elsewhere, or found by search. */
+  unlisted?: boolean;
 }
 
 export interface SectionAccess {
@@ -66,14 +68,14 @@ function normalize(text: string): string {
 
 /**
  * Pages whose label, group or keywords contain every word of the query.
- * An empty query returns every page.
+ * An empty query returns every page the nav lists.
  */
 export function filterSections<T extends SettingsSectionDef>(
   sections: readonly T[],
   query: string,
 ): T[] {
   const words = normalize(query).split(/\s+/).filter(Boolean);
-  if (words.length === 0) return [...sections];
+  if (words.length === 0) return sections.filter((s) => !s.unlisted);
   return sections.filter((s) => {
     const haystack = normalize(
       [s.label, s.group ?? '', ...(s.keywords ?? [])].join(' '),
@@ -200,6 +202,20 @@ export const USER_SECTIONS = [
     label: 'My Sounds',
     group: 'Your content',
     keywords: ['soundboard', 'upload', 'audio clips'],
+  },
+  {
+    id: 'about',
+    label: 'About',
+    keywords: [
+      'version',
+      'check for updates',
+      'release notes',
+      'changelog',
+      'source code',
+      'report a bug',
+      'license',
+    ],
+    unlisted: true,
   },
 ] as const satisfies readonly SettingsSectionDef[];
 

@@ -1,8 +1,6 @@
 import { type DetectedOS, detectOS, isMobileOS } from '@meza/core';
 import { useEffect, useState } from 'react';
-
-const GITHUB_REPO = 'mezalabs/meza';
-const RELEASES_URL = `https://github.com/${GITHUB_REPO}/releases`;
+import { GITHUB_REPO, RELEASES_URL } from '../../utils/projectLinks.ts';
 
 /** Maps detected OS → asset filename suffix. */
 const OS_ASSET_MAP: Record<string, { suffix: string; label: string }> = {
