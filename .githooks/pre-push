@@ -8,7 +8,8 @@
 # check (scripts/policy/check.mjs, `task check:policy`) when its files changed.
 # The policy checks read each pushed commit itself (--ref), not the working
 # tree. Changes are measured from where the pushed branch forked off the
-# remote's default branch. CI still runs everything.
+# remote's default branch. CI scopes pull requests by area the same way
+# and runs everything on main.
 #
 # MEZA_PREPUSH_ALL=1 git push   runs every check regardless of what changed.
 set -euo pipefail
