@@ -1,5 +1,6 @@
 import type { Channel } from '@meza/core';
 import { CheckIcon } from '@phosphor-icons/react';
+import { TokenText } from '../shared/TokenText.tsx';
 
 interface ChannelsStepProps {
   channels: Channel[];
@@ -80,7 +81,7 @@ export function ChannelsStep({
               </div>
               {ch.topic && (
                 <p className="mt-0.5 text-xs text-text-muted truncate">
-                  {ch.topic}
+                  <TokenText text={ch.topic} serverId={ch.serverId} />
                 </p>
               )}
             </div>

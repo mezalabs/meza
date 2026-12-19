@@ -7,7 +7,8 @@ import {
 import { XIcon } from '@phosphor-icons/react';
 import { useEffect } from 'react';
 import { resolveDisplayName } from '../../hooks/useDisplayName.ts';
-import { stripMarkdown } from '../shared/stripMarkdown.ts';
+import { usePlainText } from '../../hooks/usePlainText.ts';
+import { messagePreviewMarkdown } from './messagePreview.ts';
 
 interface PinnedMessagesPanelProps {
   channelId: string;
@@ -18,7 +19,6 @@ interface PinnedMessagesPanelProps {
   onJumpToMessage: (messageId: string) => void;
 }
 
-const decoder = new TextDecoder();
 const EMPTY_PINS: never[] = [];
 
 export function PinnedMessagesPanel({
@@ -81,15 +81,9 @@ export function PinnedMessagesPanel({
         // Prefer the decrypted version from the message store (keyVersion === 0
         // means already decrypted). Fall back to the pin's own message data.
         const decrypted = messageById?.[msg.id];
-        const content =
-          decrypted && decrypted.keyVersion === 0
-            ? decrypted.encryptedContent
-            : msg.keyVersion === 0
-              ? msg.encryptedContent
-              : null;
-        const text = content
-          ? stripMarkdown(decoder.decode(content))
-          : '[Encrypted message]';
+        const markdown = messagePreviewMarkdown(
+          decrypted?.keyVersion === 0 ? decrypted : msg,
+        );
         const time = msg.createdAt
           ? new Date(Number(msg.createdAt.seconds) * 1000)
           : null;
@@ -114,7 +108,11 @@ export function PinnedMessagesPanel({
                 )}
               </div>
               <p className="text-xs text-text mt-1 break-words line-clamp-3">
-                {text}
+                {markdown === null ? (
+                  '[Encrypted message]'
+                ) : (
+                  <PlainText markdown={markdown} serverId={serverId} />
+                )}
               </p>
             </button>
             {canUnpin(msg.authorId) && (
@@ -145,4 +143,14 @@ export function PinnedMessagesPanel({
       )}
     </div>
   );
+}
+
+function PlainText({
+  markdown,
+  serverId,
+}: {
+  markdown: string;
+  serverId?: string;
+}) {
+  return usePlainText(markdown, serverId);
 }

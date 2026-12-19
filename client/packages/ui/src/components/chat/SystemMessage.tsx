@@ -3,6 +3,7 @@ import * as Popover from '@radix-ui/react-popover';
 import { memo, useMemo, useRef, useState } from 'react';
 import { useDisplayName } from '../../hooks/useDisplayName.ts';
 import { openProfilePane } from '../../stores/tiling.ts';
+import { TokenText } from '../shared/TokenText.tsx';
 
 interface SystemMessageProps {
   type: number;
@@ -103,7 +104,14 @@ function useSystemMessageText(
   // If server rendered a custom template, use it directly.
   const rendered = (content as Record<string, unknown> | null)?.rendered;
   if (typeof rendered === 'string') {
-    return { icon: iconForType(type), node: <span>{rendered}</span> };
+    return {
+      icon: iconForType(type),
+      node: (
+        <span>
+          <TokenText text={rendered} serverId={serverId} />
+        </span>
+      ),
+    };
   }
 
   switch (type) {
@@ -154,7 +162,10 @@ function useSystemMessageText(
               </>
             )}
             {c.reason && (
-              <span className="text-text-subtle"> — {c.reason}</span>
+              <span className="text-text-subtle">
+                {' '}
+                — <TokenText text={c.reason} serverId={serverId} />
+              </span>
             )}
             {c.action === 'timeout' && c.duration_seconds && (
               <span className="text-text-subtle">
@@ -169,15 +180,14 @@ function useSystemMessageText(
     case MessageType.CHANNEL_UPDATE: {
       const c = content as ChannelUpdateContent | null;
       if (!c?.actor_id) return { icon: '\u270E', node: 'Channel was updated' };
-      const what =
-        c.field === 'name'
-          ? `changed the channel name to "${c.new_value}"`
-          : `changed the channel topic to "${c.new_value}"`;
       return {
         icon: '\u270E',
         node: (
           <>
-            <UserName userId={c.actor_id} serverId={serverId} /> {what}
+            <UserName userId={c.actor_id} serverId={serverId} /> changed the
+            channel {c.field === 'name' ? 'name' : 'topic'} to &quot;
+            <TokenText text={c.new_value} serverId={serverId} />
+            &quot;
           </>
         ),
       };

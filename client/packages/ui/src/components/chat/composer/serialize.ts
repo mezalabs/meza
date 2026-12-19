@@ -3,35 +3,12 @@ import type {
   Node as ProseMirrorNode,
   Schema,
 } from 'prosemirror-model';
+import { type MezaToken, splitTokens } from '../../../utils/mezaTokens.ts';
 import type {
   ChannelLinkAttrs,
   CustomEmojiAttrs,
   MentionAttrs,
 } from './schema.ts';
-
-/* ------------------------------------------------------------------ */
-/*  Validation regexes                                                */
-/* ------------------------------------------------------------------ */
-
-export const ULID_RE = /^[0-9A-Z]{26}$/;
-export const EMOJI_NAME_RE = /^[a-z0-9_]{2,32}$/;
-export const EMOJI_ID_RE = /^[a-zA-Z0-9]+$/;
-
-/* ------------------------------------------------------------------ */
-/*  Tokenizer regex (matches wire-format entities)                    */
-/* ------------------------------------------------------------------ */
-
-/**
- * Matches (in order):
- *  1. backtick code spans (group 1)
- *  2. role mention  `<@&ULID>` (group 2)
- *  3. user mention  `<@ULID>`  (group 3)
- *  4. @everyone
- *  5. custom emoji  `<a?:name:id>` (groups 5, 6, 7)
- *  6. channel link  `<#ULID>` (group 8)
- */
-const TOKEN_RE =
-  /(`[^`]*`)|<@&([A-Z0-9]{26})>|<@([A-Z0-9]{26})>|(@everyone)|<(a?):([a-z0-9_]{2,32}):([a-zA-Z0-9]+)>|<#([A-Z0-9]{26})>/g;
 
 /* ------------------------------------------------------------------ */
 /*  serializeDoc                                                      */
@@ -104,95 +81,35 @@ export function serializeFragment(fragment: Fragment): string {
 /*  deserializeText                                                   */
 /* ------------------------------------------------------------------ */
 
-export function deserializeText(text: string, schema: Schema): ProseMirrorNode {
-  const lines = text.split('\n');
-  const paragraphs: ProseMirrorNode[] = [];
+/** A backtick code span, whose tokens stay as typed. */
+const CODE_SPAN_RE = /(`[^`]*`)/;
 
-  for (const line of lines) {
-    const children: ProseMirrorNode[] = [];
-    let lastIndex = 0;
-
-    TOKEN_RE.lastIndex = 0;
-    let match: RegExpExecArray | null = TOKEN_RE.exec(line);
-
-    while (match !== null) {
-      const [
-        fullMatch,
-        codeSpan, // group 1: backtick code span
-        roleId, // group 2: role mention
-        userId, // group 3: user mention
-        everyone, // group 4: @everyone
-        emojiAnim, // group 5: emoji animated prefix
-        emojiName, // group 6: emoji name
-        emojiId, // group 7: emoji id
-        channelId, // group 8: channel link
-      ] = match;
-
-      // Code span: emit as plain text (skip entity parsing)
-      if (codeSpan) {
-        if (match.index > lastIndex) {
-          children.push(schema.text(line.slice(lastIndex, match.index)));
-        }
-        children.push(schema.text(codeSpan));
-        lastIndex = match.index + fullMatch.length;
-        match = TOKEN_RE.exec(line);
-        continue;
-      }
-
-      // Emit any text before this entity
-      if (match.index > lastIndex) {
-        children.push(schema.text(line.slice(lastIndex, match.index)));
-      }
-
-      if (roleId && ULID_RE.test(roleId)) {
-        children.push(
-          schema.nodes.mention.create({ id: roleId, type: 'role' }),
-        );
-      } else if (userId && ULID_RE.test(userId)) {
-        children.push(
-          schema.nodes.mention.create({ id: userId, type: 'user' }),
-        );
-      } else if (everyone) {
-        children.push(
-          schema.nodes.mention.create({ id: '', type: 'everyone' }),
-        );
-      } else if (
-        emojiName !== undefined &&
-        emojiId !== undefined &&
-        EMOJI_NAME_RE.test(emojiName) &&
-        EMOJI_ID_RE.test(emojiId)
-      ) {
-        children.push(
-          schema.nodes.customEmoji.create({
-            id: emojiId,
-            name: emojiName,
-            animated: emojiAnim === 'a',
-          }),
-        );
-      } else if (channelId && ULID_RE.test(channelId)) {
-        children.push(schema.nodes.channelLink.create({ id: channelId }));
-      } else {
-        // Malformed entity: emit as plain text
-        children.push(schema.text(fullMatch));
-      }
-
-      lastIndex = match.index + fullMatch.length;
-      match = TOKEN_RE.exec(line);
+function tokenToNode(token: MezaToken, schema: Schema): ProseMirrorNode {
+  switch (token.type) {
+    case 'channel':
+      return schema.nodes.channelLink.create({ id: token.id });
+    case 'emoji': {
+      const { id, name, animated } = token;
+      return schema.nodes.customEmoji.create({ id, name, animated });
     }
-
-    // Remaining text after last match
-    if (lastIndex < line.length) {
-      children.push(schema.text(line.slice(lastIndex)));
-    }
-
-    paragraphs.push(
-      schema.nodes.paragraph.create(
-        null,
-        children.length > 0 ? children : undefined,
-      ),
-    );
+    case 'everyone':
+      return schema.nodes.mention.create({ id: '', type: 'everyone' });
+    default:
+      return schema.nodes.mention.create({ id: token.id, type: token.type });
   }
+}
 
+export function deserializeText(text: string, schema: Schema): ProseMirrorNode {
+  const paragraphs = text.split('\n').map((line) => {
+    // Splitting on a capture group puts the code spans at odd indexes.
+    const parts = line
+      .split(CODE_SPAN_RE)
+      .flatMap((run, i) => (i % 2 ? [run] : splitTokens(run)));
+    const children = parts.map((p) =>
+      typeof p === 'string' ? schema.text(p) : tokenToNode(p, schema),
+    );
+    return schema.nodes.paragraph.create(null, children);
+  });
   return schema.nodes.doc.create(null, paragraphs);
 }
 

@@ -21,6 +21,7 @@ import {
 } from '@phosphor-icons/react';
 import { memo, useState } from 'react';
 import { MarkdownRenderer } from '../shared/MarkdownRenderer.tsx';
+import { TokenText } from '../shared/TokenText.tsx';
 
 interface WebhookEmbedAuthorData {
   name: string;
@@ -143,11 +144,11 @@ export const WebhookEmbed = memo(function WebhookEmbed({
                 rel="noopener noreferrer"
                 className="min-w-0 break-words text-sm font-semibold text-accent hover:underline"
               >
-                {embed.title}
+                <TokenText text={embed.title ?? ''} serverId={serverId} />
               </a>
             ) : (
               <span className="min-w-0 break-words text-sm font-semibold text-text">
-                {embed.title}
+                <TokenText text={embed.title ?? ''} serverId={serverId} />
               </span>
             )}
           </div>
@@ -173,10 +174,10 @@ export const WebhookEmbed = memo(function WebhookEmbed({
                 className={field.inline ? 'min-w-0' : 'min-w-0 basis-full'}
               >
                 <div className="text-xs font-semibold text-text-muted">
-                  {field.name}
+                  <TokenText text={field.name} serverId={serverId} />
                 </div>
                 <div className="break-words text-sm text-text">
-                  {field.value}
+                  <TokenText text={field.value} serverId={serverId} />
                 </div>
               </div>
             ))}
@@ -202,7 +203,9 @@ export const WebhookEmbed = memo(function WebhookEmbed({
                 aria-hidden="true"
               />
             )}
-            <span className="truncate">{footer}</span>
+            <span className="truncate">
+              <TokenText text={footer} serverId={serverId} />
+            </span>
           </div>
         )}
       </div>

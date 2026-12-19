@@ -1,6 +1,8 @@
 import { useState } from 'react';
+import { TokenText } from '../shared/TokenText.tsx';
 
 interface RulesStepProps {
+  serverId: string;
   rules: string;
   readOnly: boolean;
   acknowledged: boolean;
@@ -9,6 +11,7 @@ interface RulesStepProps {
 }
 
 export function RulesStep({
+  serverId,
   rules,
   readOnly,
   acknowledged,
@@ -29,7 +32,9 @@ export function RulesStep({
             <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-bg-surface text-xs font-medium text-text-subtle">
               {i + 1}
             </span>
-            <span className="pt-0.5">{rule}</span>
+            <span className="pt-0.5">
+              <TokenText text={rule} serverId={serverId} />
+            </span>
           </li>
         ))}
       </ol>

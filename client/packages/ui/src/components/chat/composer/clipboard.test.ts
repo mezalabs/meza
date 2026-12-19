@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   clipboardText,
   decidePaste,
+  insertWireText,
   normalizeNewlines,
   pastedSlice,
   planPaste,
@@ -37,6 +38,22 @@ function paste(state: EditorState, text: string, max = 4000) {
 describe('normalizeNewlines', () => {
   it('turns CRLF and lone CR into LF', () => {
     expect(normalizeNewlines('a\r\nb\rc\nd')).toBe('a\nb\nc\nd');
+  });
+});
+
+describe('insertWireText', () => {
+  it('inserts a custom emoji as a node, with the cursor after it', () => {
+    const state = stateWith('abcd', 2);
+    const tr = insertWireText(state, '<:wave:e1>', 3, 3);
+    expect(serializeDoc(tr.doc)).toBe('ab<:wave:e1>cd');
+    expect(tr.doc.firstChild?.child(1).type.name).toBe('customEmoji');
+    expect(tr.selection.from).toBe(4);
+  });
+
+  it('replaces the range', () => {
+    const tr = insertWireText(stateWith('a:wa b', 4), '👋', 2, 5);
+    expect(serializeDoc(tr.doc)).toBe('a👋 b');
+    expect(tr.selection.from).toBe(4);
   });
 });
 

@@ -24,7 +24,6 @@ import {
   MessageType,
   markStale,
   onKeyboardWillShow,
-  safeParseMessageText,
   toISO,
   useAuthStore,
   useChannelStore,
@@ -72,6 +71,7 @@ import { useDisplayName } from '../../hooks/useDisplayName.ts';
 import { useKeyboardHeight } from '../../hooks/useKeyboardHeight.ts';
 import { useLongPress } from '../../hooks/useLongPress.ts';
 import { useMobile } from '../../hooks/useMobile.ts';
+import { usePlainText } from '../../hooks/usePlainText.ts';
 import { MenuSheet, MoreMenu, ObjectMenu } from '../../menus/ObjectMenu.tsx';
 import { useContentWarningStore } from '../../stores/contentWarnings.ts';
 import { openProfilePane } from '../../stores/tiling.ts';
@@ -86,7 +86,6 @@ import { ProfilePopoverCard } from '../profile/ProfilePopoverCard.tsx';
 import { Avatar } from '../shared/Avatar.tsx';
 import { MarkdownRenderer } from '../shared/MarkdownRenderer.tsx';
 import { ReportModal } from '../shared/ReportModal.tsx';
-import { stripMarkdown } from '../shared/stripMarkdown.ts';
 import { parseRenderableContent } from '../spaces/renderableContent.ts';
 import { SpaceRefCards } from '../spaces/SpaceRefCard.tsx';
 import { useChatSpaceDrop } from '../spaces/spaceDrag.tsx';
@@ -102,6 +101,7 @@ import { MessageMenu, type MessageMenuProps } from './MessageMenu.tsx';
 import { MobileEmojiPanel } from './MobileEmojiPanel.tsx';
 import { messageActions } from './messageActions.ts';
 import { type Focusable, neighborMessageRow } from './messageFocus.ts';
+import { messagePreviewMarkdown } from './messagePreview.ts';
 import { UserMenu } from './UserMenu.tsx';
 import { useChatFileDrop } from './useChatFileDrop.tsx';
 import { useHistoryScroll } from './useHistoryScroll.ts';
@@ -878,6 +878,7 @@ export function ChannelView({
         channelId={channelId}
         channelName={channel?.name ?? ''}
         contentWarning={channelCW}
+        serverId={serverId}
       />
     );
   }
@@ -1903,11 +1904,10 @@ function ReplyPreviewBar({
   onJump: () => void;
 }) {
   const parentColor = useDisplayColor(parentAuthorId ?? '', serverId);
-  const parentText = useMemo(
-    () =>
-      parentMessage ? safeParseMessageText(parentMessage.encryptedContent) : '',
-    [parentMessage],
-  );
+  const parentMarkdown = parentMessage
+    ? messagePreviewMarkdown(parentMessage)
+    : '';
+  const parentText = usePlainText(parentMarkdown ?? '', serverId);
 
   if (!parentMessage) {
     return (
@@ -1918,7 +1918,9 @@ function ReplyPreviewBar({
   }
 
   const parentLabel = parentAuthorName;
-  const snippet = stripMarkdown(parentText).slice(0, 80);
+  const snippet = (
+    parentMarkdown === null ? '[Encrypted message]' : parentText
+  ).slice(0, 80);
 
   return (
     <button

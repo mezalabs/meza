@@ -1,15 +1,18 @@
 import { useContentWarningStore } from '../../stores/contentWarnings.ts';
+import { TokenText } from '../shared/TokenText.tsx';
 
 interface ContentWarningInterstitialProps {
   channelId: string;
   channelName: string;
   contentWarning: string;
+  serverId?: string;
 }
 
 export function ContentWarningInterstitial({
   channelId,
   channelName,
   contentWarning,
+  serverId,
 }: ContentWarningInterstitialProps) {
   const dismiss = useContentWarningStore((s) => s.dismissChannel);
 
@@ -22,7 +25,9 @@ export function ContentWarningInterstitial({
           content warning:
         </p>
         <div className="rounded-md border border-border bg-bg-surface px-4 py-3">
-          <p className="text-sm text-text">{contentWarning}</p>
+          <p className="text-sm text-text">
+            <TokenText text={contentWarning} serverId={serverId} />
+          </p>
         </div>
         <button
           type="button"

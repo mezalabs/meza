@@ -21,6 +21,19 @@ export function pastedSlice(text: string, schema: Schema): Slice {
   return new Slice(doc.content, 1, 1);
 }
 
+/**
+ * Puts text in place of a range, its tokens as nodes: the mobile emoji panel
+ * hands over custom emoji in the wire format.
+ */
+export function insertWireText(
+  state: EditorState,
+  text: string,
+  from: number,
+  to: number,
+): Transaction {
+  return state.tr.replace(from, to, pastedSlice(text, state.schema));
+}
+
 export type PastePlan =
   | { ok: true; tr: Transaction }
   | { ok: false; overBy: number };

@@ -15,7 +15,7 @@ import {
   useState,
 } from 'react';
 import { pastedFiles } from '../../../utils/fileDrop.ts';
-import { clipboardText, decidePaste } from './clipboard.ts';
+import { clipboardText, decidePaste, insertWireText } from './clipboard.ts';
 import { ChannelLinkNodeView } from './nodeviews/ChannelLinkNodeView.tsx';
 import { CustomEmojiNodeView } from './nodeviews/CustomEmojiNodeView.tsx';
 import { MentionNodeView } from './nodeviews/MentionNodeView.tsx';
@@ -545,7 +545,7 @@ export const ComposerEditor = forwardRef<
         // If autocomplete is active, replace the trigger+query range instead of cursor
         const range = autocompleteRangeRef.current;
         const { from, to } = range ?? view.state.selection;
-        const tr = view.state.tr.insertText(text, from, to);
+        const tr = insertWireText(view.state, text, from, to);
         view.dispatch(tr.scrollIntoView());
         if (range) {
           closeAcPlugin(view);

@@ -1,8 +1,9 @@
-import { useAuthStore, useMemberStore, useRoleStore } from '@meza/core';
+import { useAuthStore, useRoleStore } from '@meza/core';
 import { useMemo } from 'react';
 import { useDisplayColor } from '../../hooks/useDisplayColor.ts';
-import { resolveDisplayName } from '../../hooks/useDisplayName.ts';
+import { useFoundDisplayName } from '../../hooks/useDisplayName.ts';
 import { roleColorHex } from '../../utils/color.ts';
+import { UNKNOWN_ROLE, UNKNOWN_USER } from '../../utils/mezaTokens.ts';
 import { MentionMenu } from './ContentMenus.tsx';
 
 interface MentionBadgeProps {
@@ -11,9 +12,6 @@ interface MentionBadgeProps {
   serverId?: string;
 }
 
-const EMPTY_MEMBERS: ReturnType<
-  typeof useMemberStore.getState
->['byServer'][string] = [];
 const EMPTY_ROLES: ReturnType<
   typeof useRoleStore.getState
 >['byServer'][string] = [];
@@ -21,25 +19,20 @@ const EMPTY_ROLES: ReturnType<
 export function MentionBadge({ type, userId, serverId }: MentionBadgeProps) {
   const currentUserId = useAuthStore((s) => s.user?.id);
 
-  const members = useMemberStore((s) =>
-    serverId ? (s.byServer[serverId] ?? EMPTY_MEMBERS) : EMPTY_MEMBERS,
-  );
-
   const roles = useRoleStore((s) =>
     serverId ? (s.byServer[serverId] ?? EMPTY_ROLES) : EMPTY_ROLES,
   );
 
-  const displayName = useMemo(() => {
-    if (type === 'everyone') return 'everyone';
-    if (type === 'role') {
-      if (!userId) return 'unknown role';
-      const role = roles.find((r) => r.id === userId);
-      return role?.name || userId.slice(0, 8);
-    }
-    if (!userId) return 'unknown';
-    const member = members.find((m) => m.userId === userId);
-    return member?.nickname || resolveDisplayName(userId, serverId);
-  }, [type, userId, members, roles, serverId]);
+  const userName = useFoundDisplayName(
+    type === 'user' ? (userId ?? '') : '',
+    serverId,
+  );
+  const displayName =
+    type === 'everyone'
+      ? 'everyone'
+      : type === 'role'
+        ? roles.find((r) => r.id === userId)?.name || UNKNOWN_ROLE
+        : userName || UNKNOWN_USER;
 
   const roleColor = useMemo(() => {
     if (type !== 'role' || !userId) return undefined;
