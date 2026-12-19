@@ -72,9 +72,16 @@ export function remarkMezaSpoiler(this: { parse: (source: string) => Node }) {
       tree.children = (this.parse(source) as Root).children;
       return true;
     };
-    reparse(separateFences(source));
+    const [original, { children }] = [source, tree];
+    const isSeparated = reparse(separateFences(source));
     let text = readText(tree);
     let spoilers = findSpoilers(text, source);
+    if (isSeparated && spoilers.length === 0) {
+      source = original;
+      tree.children = children;
+      text = readText(tree);
+      spoilers = findSpoilers(text, source);
+    }
     if (reparse(endUrls(text, spoilers, source))) {
       visit(tree, removeSeparators);
       text = readText(tree);
@@ -227,15 +234,16 @@ function separateFences(source: string): string {
   function startLine(line: string) {
     const isIndented =
       /^( {4}|\t)/.test(line) && !inList && !lines.at(-1)?.trim();
-    start = isIndented ? undefined : fenceStart(line, lines.length);
-    hasMarker ||= (start ? start.before : line).includes('||');
+    const text = maskCodeSpans(line);
+    start = isIndented ? undefined : fenceStart(line, text, lines.length);
+    hasMarker ||= text.slice(0, start?.before.length).includes('||');
     if (/^[ \t>]*([-*+]|\d{1,9}[.)])[ \t]/.test(line)) inList = true;
     else if (/^\S/.test(line)) inList = false;
     lines.push(line);
   }
 
   for (const line of input) {
-    if (!start) {
+    if (!start || endsContainer(line, start)) {
       startLine(line);
       continue;
     }
@@ -287,12 +295,37 @@ interface FenceStart {
   code: string;
 }
 
-function fenceStart(text: string, line: number): FenceStart | undefined {
+/** Whether a line is after the quote or list item that a fence is in. */
+function endsContainer(line: string, { container, isAfterMarker }: FenceStart) {
+  const prefix = line.match(/^[ \t>]*/)?.[0] ?? '';
+  const quotes = (text: string) => text.split('>').length;
+  if (quotes(prefix) < quotes(container)) return true;
+  const isInItem = /[^ \t>]/.test(container);
+  const isBlank = prefix.length === line.length;
+  // After a marker, the code may have been meant to be in the list.
+  return (
+    isInItem && !isAfterMarker && !isBlank && prefix.length < container.length
+  );
+}
+
+/** Blanks out the code spans in a line, keeping its length. */
+function maskCodeSpans(line: string): string {
+  return line.replace(/(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)/g, (span) =>
+    'x'.repeat(span.length),
+  );
+}
+
+/** `masked` is the text with its code spans blanked out. */
+function fenceStart(
+  text: string,
+  masked: string,
+  line: number,
+): FenceStart | undefined {
   const [container] = text.match(CONTAINER_REGEX) as RegExpMatchArray;
   let at = container.length;
   const isAtStart = /^(```|~~~)/.test(text.slice(at, at + 3));
   if (!isAtStart) {
-    at = Math.max(text.lastIndexOf('```'), text.lastIndexOf('~~~'));
+    at = Math.max(masked.lastIndexOf('```'), masked.lastIndexOf('~~~'));
     if (at < 0) return undefined;
     while (text[at - 1] === text[at]) at--;
   }
@@ -300,8 +333,9 @@ function fenceStart(text: string, line: number): FenceStart | undefined {
   const code = text.slice(at);
   const fence = code.match(/^(?:`+|~+)/)?.[0] ?? '';
   if (code.includes('`', fence.length)) return undefined;
+  const shown = masked.slice(0, at).trimEnd();
   const isInSpoiler =
-    before.trimEnd().endsWith('||') || before.split('||').length % 2 === 0;
+    shown.endsWith('||') || shown.split('||').length % 2 === 0;
   if (!isAtStart && !isInSpoiler) return undefined;
   return { line, container, before, isAfterMarker: !isAtStart, fence, code };
 }
@@ -328,6 +362,9 @@ interface Marker {
   /** As written, inside of one: over several lines, or on one. */
   inside: number;
   insideLine: number;
+  isOperator: boolean;
+  /** Whether there is a space before and after it, on its line. */
+  spaces: [boolean, boolean];
   /** Where the first thing after it starts that isn't a space. */
   next: number;
 }
@@ -339,7 +376,8 @@ const LESS_LIKELY = 4;
 const UNLIKELY = 5;
 /** Not a marker in the text, but one may have been taken into the block. */
 const GUESS = 3;
-const WRONG_SIDE = 13;
+/** Less than a literal one, as two on a line are still a spoiler. */
+const WRONG_SIDE = 10;
 /** To leave a marker as written. */
 const LITERAL = 11;
 /** In a spoiler over several lines: when in doubt, more is hidden. */
@@ -350,16 +388,28 @@ const INSIDE_LINE = 12;
 const LITERAL_OPERATOR = 6;
 const INSIDE_OPERATOR = 3;
 /** The same without spaces: in `||a||b||c||`, two spoilers are more likely. */
-const INSIDE_LINE_GLUED = 6;
+const INSIDE_LINE_GLUED = 7;
+/** At most this for two on a line with spaces inside, as in `a || b ||c`. */
+const SPACED_PAIR = 4;
+/** The same without a space before, as in `a|| b ||c`. */
+const SPACED_PAIR_GLUED = 5;
 /** For a spoiler over several lines. */
 const NEW_LINE = 3;
+
+/** The kind of open spoiler that has a space inside, or may be an operator. */
+const LOOSE = 1;
+
+/** Letters of scripts that put no spaces around words, or so a marker. */
+const UNSPACED_REGEX =
+  /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
 
 /** What it costs to open a spoiler with these next to the marker, or close. */
 function sideCosts(before: string, after: string): [number, number] {
   const starts = before === '\n';
   const ends = after === '\n';
   if (starts && ends) return [POSSIBLE, POSSIBLE];
-  const isWord = (char: string) => /[\p{L}\p{N}]/u.test(char);
+  const isWord = (char: string) =>
+    /[\p{L}\p{N}]/u.test(char) && !UNSPACED_REGEX.test(char);
   const spaceBefore = /\s/.test(before);
   const spaceAfter = /\s/.test(after);
   if (spaceBefore && spaceAfter) {
@@ -374,6 +424,10 @@ function sideCosts(before: string, after: string): [number, number] {
   }
   if (isWord(before)) return [UNLIKELY, isWord(after) ? UNLIKELY : LIKELY];
   return isWord(after) ? [LIKELY, UNLIKELY] : [POSSIBLE, POSSIBLE];
+}
+
+function hasSpaceAt(text: string, index: number): boolean {
+  return /[^\S\n]/.test(text[index] ?? '');
 }
 
 function findMarkers(text: MessageText, source: string): Marker[] {
@@ -396,6 +450,8 @@ function findMarkers(text: MessageText, source: string): Marker[] {
         literal: isSure ? LITERAL : 0,
         inside: isSure ? INSIDE : 0,
         insideLine: isSure ? INSIDE_LINE : 0,
+        isOperator: false,
+        spaces: [false, false],
         next: end,
       });
     };
@@ -415,7 +471,10 @@ function findMarkers(text: MessageText, source: string): Marker[] {
         value[index + 2] ?? '\n',
       );
       const isOperator = open === UNLIKELY && close === UNLIKELY;
-      const isSpaced = /\s/.test(value[index + 2] ?? '');
+      const spaces: Marker['spaces'] = [
+        hasSpaceAt(value, index - 1),
+        hasSpaceAt(value, index + 2),
+      ];
       let next = index + 2;
       while (next < value.length && /\s/.test(value[next])) next++;
       markers.push({
@@ -428,9 +487,11 @@ function findMarkers(text: MessageText, source: string): Marker[] {
         inside: isOperator ? INSIDE_OPERATOR : INSIDE,
         insideLine: !isOperator
           ? INSIDE_LINE
-          : isSpaced
+          : spaces[1]
             ? INSIDE_OPERATOR
             : INSIDE_LINE_GLUED,
+        isOperator,
+        spaces,
         next: start + next,
       });
     }
@@ -461,37 +522,60 @@ function findSpoilers(text: MessageText, source: string): Spoiler[] {
     pairs?: Pairs;
   }
   type OpenReading = Reading & { marker: Marker };
+  type OpenReadings = (OpenReading | undefined)[];
   const cheapest = <T extends Reading>(a: T | undefined, b: T): T =>
     a && a.cost <= b.cost ? a : b;
 
-  // The cheapest way to read what came before a marker, for each state.
+  // The cheapest way to read what came before a marker: with no spoiler open,
+  // and with one. What comes next costs differently in the latter, so there is
+  // one for each kind: on this line or an earlier one, and loose or not.
   let closed: Reading = { cost: 0 };
-  let inLine: OpenReading | undefined;
-  let overLines: OpenReading | undefined;
+  const inLine: OpenReadings = [];
+  const overLines: OpenReadings = [];
+  let line = 0;
   for (const marker of findMarkers(text, source)) {
-    if (inLine && inLine.marker.line !== marker.line) {
-      const cost = inLine.cost + NEW_LINE;
-      overLines = cheapest(overLines, { ...inLine, cost });
-      inLine = undefined;
+    if (marker.line !== line) {
+      line = marker.line;
+      for (const kind of [0, LOOSE]) {
+        const open = inLine[kind];
+        if (!open) continue;
+        const cost = open.cost + NEW_LINE;
+        overLines[kind] = cheapest(overLines[kind], { ...open, cost });
+        inLine[kind] = undefined;
+      }
     }
     let next: Reading = { ...closed, cost: closed.cost + marker.literal };
-    for (const open of [inLine, overLines]) {
-      if (!open) continue;
-      const [start, end] = open.marker.range;
-      // Not around nothing, unless what it opens in has no text to search.
-      if (start !== end && open.marker.next >= marker.range[0]) continue;
-      next = cheapest(
-        {
-          cost: open.cost + marker.close,
-          pairs: { last: [open.marker, marker], before: open.pairs },
-        },
-        next,
-      );
+    for (const readings of [inLine, overLines]) {
+      for (const kind of [0, LOOSE]) {
+        const open = readings[kind];
+        if (!open) continue;
+        const isOver = readings === overLines;
+        const [start, end] = open.marker.range;
+        // Not around nothing, unless what it opens in has no text to search.
+        if (start === end || open.marker.next < marker.range[0]) {
+          let cost = open.cost + marker.close;
+          if (isOver && marker.isOperator) cost += NEW_LINE;
+          const [before, after] = open.marker.spaces;
+          if (!isOver && after && marker.spaces[0]) {
+            const pair = before ? SPACED_PAIR : SPACED_PAIR_GLUED;
+            cost = Math.min(cost, open.cost - open.marker.open + pair);
+          }
+          const last: Pairs['last'] = [open.marker, marker];
+          const reading = { cost, pairs: { last, before: open.pairs } };
+          // When in doubt, the nearest ones on a line, and more over several.
+          next = isOver ? cheapest(reading, next) : cheapest(next, reading);
+        }
+        const inside =
+          marker.isOperator && kind === LOOSE
+            ? marker.literal
+            : isOver
+              ? marker.inside
+              : marker.insideLine;
+        readings[kind] = { ...open, cost: open.cost + inside };
+      }
     }
-    if (overLines)
-      overLines = { ...overLines, cost: overLines.cost + marker.inside };
-    if (inLine) inLine = { ...inLine, cost: inLine.cost + marker.insideLine };
-    inLine = cheapest(inLine, {
+    const kind = marker.isOperator || marker.spaces[1] ? LOOSE : 0;
+    inLine[kind] = cheapest(inLine[kind], {
       ...closed,
       cost: closed.cost + marker.open,
       marker,
@@ -575,7 +659,7 @@ function closingCost(node: Node, source: string): number | undefined {
       // cell.
       const value = read();
       if (/(\n[ \t>]*|\|)\|\|$/.test(value)) return POSSIBLE;
-      return value.includes('||') ? GUESS : undefined;
+      return /^[ \t>]*\|\||\|\|[^|\n]*$/m.test(value) ? GUESS : undefined;
     }
     case 'code': {
       const value = read();

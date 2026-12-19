@@ -371,6 +371,26 @@ describe('remarkMezaSpoiler over several blocks', () => {
     // Code in a list is indented.
     '- P\n  - P\n\n    ||```\n    S\n    ```||\n\nP',
     '10. P\n\n    ||```\n    S\n    ```||\n\nP',
+    // Code spans with the marker of a fence.
+    '||```S```||\n\n```js\nP\n```\nP',
+    '||S ```S``` S||\n\n```\nP\n```\nP',
+    // Letters right outside of a spoiler.
+    '他是||S。||真的\nP是||S||吧',
+    '他是||S凶手。||真的\n死者P是||张S三||吧',
+    'P||S!||P\n\nP || P',
+    // Spaces inside the markers.
+    'P: || S || P: || S ||',
+    '|| S || P || S ||',
+    'P || S ||P, || S ||',
+    'P|| S ||P|| S ||',
+    'P||S||P: || S ||',
+    'P|| S! ||P',
+    // Next to an operator.
+    'P||S|| P || P',
+    'P || S ||P, || P',
+    // A quote or list ends the code in it.
+    '> ```\n> P\n\n||```\nS\n```||\n\nP',
+    '- ```\n  P\n\n||```\nS\n```||\n\nP',
     // A link reference took in the marker.
     '||S\n\n[1]: https://x.test/S||\n\nP',
   ])('hides all of the secret, and nothing else, in %j', (input) => {
@@ -389,6 +409,21 @@ describe('remarkMezaSpoiler over several blocks', () => {
     expect(shown.join(' ')).not.toContain('S');
     expect(hidden.join(' ')).not.toContain('P');
     expect(hidden.join(' ')).toContain('S');
+  });
+
+  it.each([
+    'make || true\nnpm i || true\nrm x || exit 1',
+    'x = a || b\n\ny = a || b\n\nz = a || b\n\nz = a || b',
+    'x||y\nx||y\nx||y',
+    'If a || b, run ```x```\n\n```js\ncode\n```\nend',
+    'Use `a || b` or ```x```\n\n```\ncode\n```\nend',
+    'If a || b, run ```\nx\n```\nend',
+    '||unclosed\n\n| a | b |\n|--|--|\n| x || y |\n\nend',
+  ])('leaves %j as it is', (input) => {
+    const processor = remark().use(remarkGfm).freeze();
+    expect(
+      processor().use(remarkMezaSpoiler).runSync(processor.parse(input), input),
+    ).toEqual(processor.parse(input));
   });
 
   it('shows operators as written', () => {
