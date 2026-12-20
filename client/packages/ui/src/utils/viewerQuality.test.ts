@@ -4,13 +4,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { applyViewerQuality } from './viewerQuality.ts';
 
 /** A share on a line that can't carry it, with few frames on the small layer. */
-function slowShare() {
+function slowShare(layers = 2) {
   let low = false;
   let failing = false;
   const totals = { packetsReceived: 0, packetsLost: 0, framesDecoded: 0 };
   const asked: number[] = [];
+  const qualities: VideoQuality[] = [];
   const publication = {
     simulcasted: true,
+    trackInfo: { layers: Array(layers).fill({}) },
     track: {
       getRTCStatsReport: async () => {
         if (failing) throw new Error('no stats');
@@ -24,6 +26,7 @@ function slowShare() {
     } as object | undefined,
     setVideoQuality: (q: VideoQuality) => {
       low = q === VideoQuality.LOW;
+      qualities.push(q);
     },
     setVideoFPS: (fps: number) => {
       asked.push(fps);
@@ -32,6 +35,7 @@ function slowShare() {
   return {
     publication,
     asked,
+    qualities,
     apply: (q: 'auto' | 'high') =>
       applyViewerQuality(publication as unknown as RemoteTrackPublication, q),
     fail: () => {
@@ -56,6 +60,20 @@ describe('applyViewerQuality', () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.restoreAllMocks();
+  });
+
+  it('tries the middle layer first, if there is one', async () => {
+    const { HIGH, MEDIUM, LOW } = VideoQuality;
+    for (const [layers, expected] of [
+      [2, [HIGH, LOW]],
+      [3, [HIGH, MEDIUM, LOW]],
+    ] as const) {
+      const share = slowShare(layers);
+      share.apply('auto');
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(share.qualities).toEqual(expected);
+      share.apply('high');
+    }
   });
 
   it('ends a nudge at the next sample', async () => {

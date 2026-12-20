@@ -140,6 +140,13 @@ export interface InboundSummary {
   pliCount?: number;
 }
 
+/**
+ * The names LiveKit gives simulcast layers, lowest first, whatever the codec.
+ * Two layers are q and h, so the main one is the last of those present.
+ */
+const RIDS = ['q', 'h', 'f'];
+const rank = (l: OutboundLayerSummary) => RIDS.indexOf(l.rid ?? '');
+
 /** Summarize the outbound side of one sender from two samples `seconds` apart. */
 export function summarizeOutbound(
   before: StatsEntry[],
@@ -271,11 +278,12 @@ export function summarizeOutbound(
       }
     }
   }
-  // Highest layer first. One that is off keeps its last size, so it goes last.
+  // Main layer first, by name: scaled down, it can be narrower than the next.
+  // One that is off goes last.
   summary.layers.sort(
     (a, b) =>
       Number(a.active === false) - Number(b.active === false) ||
-      (b.frameWidth ?? 0) - (a.frameWidth ?? 0),
+      rank(b) - rank(a),
   );
   return summary;
 }

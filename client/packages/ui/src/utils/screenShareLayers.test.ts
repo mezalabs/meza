@@ -51,10 +51,16 @@ const running = (): LayerState => ({ ...initialLayerState(), clockMs: 60_000 });
 
 describe('scalesFor', () => {
   it('never goes below 540 lines', () => {
-    expect(scalesFor(1080)).toEqual([1, 1.5, 2]);
-    expect(scalesFor(2160)).toEqual([1, 1.5, 2, 3, 4]);
-    expect(scalesFor(720)).toEqual([1]);
-    expect(scalesFor(undefined)).toEqual([1]);
+    expect(scalesFor(1080, 1920)).toEqual([1, 1.5, 2]);
+    expect(scalesFor(2160, 3840)).toEqual([1, 1.5, 2, 3, 4]);
+    expect(scalesFor(720, 1280)).toEqual([1]);
+    expect(scalesFor(undefined, undefined)).toEqual([1]);
+  });
+
+  it('keeps a narrow window above the small layer', () => {
+    expect(scalesFor(1080, 500)).toEqual([1]);
+    expect(scalesFor(1080, 540)).toEqual([1]);
+    expect(scalesFor(1080, 608)).toEqual([1, 1.5]);
   });
 });
 
@@ -182,6 +188,14 @@ describe('resolution', () => {
     const from4k = { ...initialLayerState(), scale: 3 };
     const mid = { ...good, captureWidth: 1600, captureHeight: 1200 };
     expect(stepLayers(from4k, mid, ctx).scale).toBe(2);
+  });
+
+  it('never scales a phone-shaped window, and undoes it if it became one', () => {
+    const phone = { captureWidth: 500, captureHeight: 1080 };
+    expect(run({ ...noCpu, ...phone }, 60).scale).toBe(1);
+    expect(run({ ...noUpload, ...phone, targetKbps: 300 }, 60).scale).toBe(1);
+    const scaled = run(noUpload, 2);
+    expect(stepLayers(scaled, { ...good, ...phone }, ctx).scale).toBe(1);
   });
 
   it('keeps its size while the capture size is unknown', () => {

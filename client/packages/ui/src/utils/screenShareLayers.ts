@@ -63,6 +63,11 @@ export const LAYERS = {
   /** Never scale a capture below this height. */
   minHeight: 540,
   /**
+   * Nor to this or less on its short side, which is what the small layer has
+   * (getFallbackLayer). In a tall, narrow window that is the width.
+   */
+  smallLayerSide: 360,
+  /**
    * Encode time per frame, as a share of the frame interval, above which an
    * encoder that is also missing frames is out of CPU. (Hardware encoders
    * work on several frames at once: they can take longer than a frame
@@ -126,11 +131,18 @@ export function initialLayerState(): LayerState {
   };
 }
 
-/** The scales a capture of this height may use, smallest first. */
-export function scalesFor(captureHeight: number | undefined): number[] {
+/** The scales a capture of this size may use, smallest first. */
+export function scalesFor(
+  captureHeight: number | undefined,
+  captureWidth: number | undefined,
+): number[] {
   if (!captureHeight) return [1];
+  const shortSide = Math.min(captureHeight, captureWidth ?? captureHeight);
   return LAYERS.scales.filter(
-    (s) => s === 1 || captureHeight / s >= LAYERS.minHeight,
+    (s) =>
+      s === 1 ||
+      (captureHeight / s >= LAYERS.minHeight &&
+        shortSide / s > LAYERS.smallLayerSide),
   );
 }
 
@@ -192,7 +204,7 @@ export function stepLayers(
   }
 
   // Bitrate.
-  const scales = scalesFor(i.captureHeight);
+  const scales = scalesFor(i.captureHeight, i.captureWidth);
   const at = scales.indexOf(state.scale);
   const pixelRate = (i.captureWidth ?? 0) * (i.captureHeight ?? 0) * fps;
   /** Target bits per pixel at a scale. */

@@ -9,6 +9,9 @@
  * probes with a short burst, takes the big layer again and repeats it. It
  * moves to the small layer within 50 ms of deciding. The viewer sees the
  * packets go missing in the first second, so it decides instead.
+ *
+ * It goes one layer at a time, both ways. With three layers the smallest can
+ * be 3 fps, which is only for a line that can't carry the middle one either.
  */
 
 /** What the viewer received over one sampling interval. */
@@ -20,18 +23,23 @@ export interface ViewerInterval {
 }
 
 export interface ViewerLayerState {
-  low: boolean;
+  /** Layers below the best one. */
+  down: number;
   /** Time on the present layer. */
   layerMs: number;
   lossyMs: number;
-  /** Frame rate seen on the small layer, to compare the big one with. */
+  /** Frame rate seen on a lower layer, to compare the one above with. */
   lowFps: number;
-  /** Whether the big layer is still being tried after the small one. */
+  /** Whether this layer is still being tried after the one below. */
   trying: boolean;
   /** Whether to ask for a low frame rate for a moment (see nudgeAtMs). */
   nudging: boolean;
-  /** Failures so far: each wait on the small layer is longer. */
-  failures: number;
+  /**
+   * Failures so far of each layer, best first: each makes the wait below it
+   * longer. Apart, so that a line too slow for the best layer doesn't keep a
+   * viewer off the middle one.
+   */
+  failures: number[];
 }
 
 export const VIEWER = {
@@ -40,12 +48,14 @@ export const VIEWER = {
   /** Too few packets to judge by. */
   minPackets: 20,
   lossyMs: 900,
-  /** Wait before trying the big layer again, doubling per failure. */
+  /** Loss this soon after moving down is still the layer above's. */
+  settleMs: 1_000,
+  /** Wait before trying the layer above again, doubling per failure. */
   holdMs: 30_000,
   holdCapMs: 600_000,
   /**
    * A try has failed on the first lossy interval, or if by the end the SFU
-   * still only passes on some of the frames.
+   * still only passes on some of the frames: fewer than the layer below had.
    */
   tryMs: 6_000,
   tryFps: 0.6,
@@ -53,10 +63,10 @@ export const VIEWER = {
   /**
    * The SFU still counts the loss from before the move, and can call the line
    * congested again some 2.5 s after it. Then it passes on only a quarter or
-   * half of the small layer's frames, and its probes are too small to get out
+   * half of the lower layer's frames, and its probes are too small to get out
    * of that soon (over 15 s, measured). It stops once a viewer has all they
    * asked for, so ask for a few frames, then for all of them again. At these
-   * times on the small layer, if the frame rate is below nudgeFps; on a
+   * times on a lower layer, if the frame rate is below nudgeFps; on a
    * stream that is that slow itself, it changes nothing to speak of.
    */
   nudgeAtMs: [4_000, 8_000, 16_000],
@@ -65,74 +75,80 @@ export const VIEWER = {
 
 export function initialViewerLayerState(): ViewerLayerState {
   return {
-    low: false,
+    down: 0,
     layerMs: 0,
     lossyMs: 0,
     lowFps: 0,
     trying: false,
     nudging: false,
-    failures: 0,
+    failures: [],
   };
 }
 
-/** Advance by one interval. */
+/** Advance by one interval. `lowest` is how many layers are below the best. */
 export function stepViewerLayer(
   state: ViewerLayerState,
   i: ViewerInterval,
+  lowest = 1,
 ): ViewerLayerState {
   const ms = Math.max(0, i.seconds * 1000);
   const layerMs = state.layerMs + ms;
-
-  if (state.low) {
-    // Smoothed, since it is compared with much later.
-    const lowFps =
-      layerMs <= 2_000 ? i.decodedFps : state.lowFps * 0.8 + i.decodedFps * 0.2;
-    const hold = Math.min(
-      VIEWER.holdMs * 2 ** (state.failures - 1),
-      VIEWER.holdCapMs,
-    );
-    if (layerMs >= hold) {
-      return {
-        ...state,
-        low: false,
-        trying: true,
-        nudging: false,
-        layerMs: 0,
-        lossyMs: 0,
-        lowFps,
-      };
-    }
-    const nudging =
-      i.decodedFps < VIEWER.nudgeFps &&
-      VIEWER.nudgeAtMs.some((at) => state.layerMs < at && layerMs >= at);
-    return { ...state, layerMs, lowFps, nudging };
-  }
+  const { down, trying } = state;
 
   const packets = i.packetsReceived + i.packetsLost;
   const lossy =
-    packets >= VIEWER.minPackets && i.packetsLost / packets >= VIEWER.lossShare;
+    packets >= VIEWER.minPackets &&
+    i.packetsLost / packets >= VIEWER.lossShare &&
+    (down === 0 || trying || layerMs > VIEWER.settleMs);
   const lossyMs = lossy ? state.lossyMs + ms : 0;
-  const tryEnds = state.trying && layerMs >= VIEWER.tryMs;
+  const tryEnds = trying && layerMs >= VIEWER.tryMs;
   const failed =
     lossyMs >= VIEWER.lossyMs ||
-    (state.trying && lossy) ||
+    (trying && lossy) ||
     (tryEnds && i.decodedFps < state.lowFps * VIEWER.tryFps);
-  if (failed) {
+  if (failed && down < lowest) {
+    const failures = [...state.failures];
+    failures[down] = (failures[down] ?? 0) + 1;
     return {
-      ...state,
-      low: true,
-      trying: false,
-      layerMs: 0,
-      lossyMs: 0,
-      lowFps: 0,
-      failures: state.failures + 1,
+      ...initialViewerLayerState(),
+      down: down + 1,
+      failures,
     };
   }
-  return {
+
+  const failures =
+    layerMs >= VIEWER.forgetFailuresMs && state.failures[down]
+      ? state.failures.map((n, layer) => (layer === down ? 0 : n))
+      : state.failures;
+  const next: ViewerLayerState = {
     ...state,
     layerMs,
     lossyMs,
-    trying: state.trying && !tryEnds,
-    failures: layerMs >= VIEWER.forgetFailuresMs ? 0 : state.failures,
+    trying: trying && !tryEnds,
+    nudging: false,
+    failures,
   };
+  // A try is compared with the layer below, so keep that one's frame rate.
+  if (down === 0 || trying) return next;
+
+  // Smoothed, since it is compared with much later.
+  next.lowFps =
+    layerMs <= 2_000 ? i.decodedFps : state.lowFps * 0.8 + i.decodedFps * 0.2;
+  const hold = Math.min(
+    VIEWER.holdMs * 2 ** ((failures[down - 1] ?? 1) - 1),
+    VIEWER.holdCapMs,
+  );
+  if (layerMs >= hold) {
+    return {
+      ...next,
+      down: down - 1,
+      trying: true,
+      layerMs: 0,
+      lossyMs: 0,
+    };
+  }
+  next.nudging =
+    i.decodedFps < VIEWER.nudgeFps &&
+    VIEWER.nudgeAtMs.some((at) => state.layerMs < at && layerMs >= at);
+  return next;
 }
