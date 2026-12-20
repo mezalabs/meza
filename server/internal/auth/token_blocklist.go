@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -29,12 +30,22 @@ func (b *TokenBlocklist) BlockDevice(ctx context.Context, deviceID string, ttl t
 	return b.client.Set(ctx, key, "1", ttl).Err()
 }
 
-// IsDeviceBlocked checks whether a device ID has been revoked.
-// Fails closed: returns true (blocked) if Redis is unreachable, because
-// allowing a potentially-revoked device is worse than a brief rejection.
+// ErrDeviceRevoked means the device is on the blocklist: its session is over.
+var ErrDeviceRevoked = errors.New("device has been revoked")
+
+// ErrBlocklistUnavailable means the blocklist could not be read, so nothing is
+// known about the device. Refuse the request, but as a temporary failure
+// (CodeUnavailable, HTTP 503): clients take "unauthenticated" as a reason to
+// renew or end the session.
+var ErrBlocklistUnavailable = errors.New("authentication temporarily unavailable")
+
+// CheckDevice returns nil if the device may be let in, ErrDeviceRevoked if it
+// has been revoked, or ErrBlocklistUnavailable if Redis can't say. It fails
+// closed: any error means refuse, because letting a possibly revoked device
+// in is worse than a brief rejection.
 // Uses a 100ms deadline to avoid adding perceptible latency on the auth
 // hot path (default go-redis retries would take 3-6 seconds).
-func (b *TokenBlocklist) IsDeviceBlocked(ctx context.Context, deviceID string) bool {
+func (b *TokenBlocklist) CheckDevice(ctx context.Context, deviceID string) error {
 	checkCtx, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
 	defer cancel()
 
@@ -42,7 +53,10 @@ func (b *TokenBlocklist) IsDeviceBlocked(ctx context.Context, deviceID string) b
 	val, err := b.client.Exists(checkCtx, key).Result()
 	if err != nil {
 		slog.Error("device blocklist check failed, failing closed", "err", err, "device", deviceID)
-		return true
+		return ErrBlocklistUnavailable
 	}
-	return val > 0
+	if val > 0 {
+		return ErrDeviceRevoked
+	}
+	return nil
 }

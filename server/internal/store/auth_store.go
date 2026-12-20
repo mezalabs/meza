@@ -129,7 +129,7 @@ func (s *AuthStore) GetUserByID(ctx context.Context, userID string) (*models.Use
 		&connectionsJSON, &u.FriendRequestPrivacy, &u.ProfilePrivacy)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, fmt.Errorf("user not found")
+			return nil, fmt.Errorf("user %w", ErrNotFound)
 		}
 		return nil, fmt.Errorf("query user: %w", err)
 	}
@@ -372,22 +372,29 @@ func (s *AuthStore) DeleteRefreshTokensByDevice(ctx context.Context, userID, dev
 	return nil
 }
 
-func (s *AuthStore) ConsumeRefreshToken(ctx context.Context, tokenHash string) (string, string, error) {
+func (s *AuthStore) RotateRefreshToken(ctx context.Context, oldHash, newHash string, expiresAt time.Time) error {
 	ctx, cancel := context.WithTimeout(ctx, defaultQueryTimeout)
 	defer cancel()
 
-	var userID, deviceID string
-	err := s.pool.QueryRow(ctx,
-		`DELETE FROM refresh_tokens WHERE token_hash = $1 AND expires_at > NOW()
-		 RETURNING user_id, device_id`, tokenHash,
-	).Scan(&userID, &deviceID)
+	// One statement, so one transaction: if the insert fails, the old token
+	// is still there. Of two concurrent rotations the second waits for the
+	// first's delete and then finds no row.
+	tag, err := s.pool.Exec(ctx,
+		`WITH used AS (
+		     DELETE FROM refresh_tokens WHERE token_hash = $1 AND expires_at > NOW()
+		     RETURNING user_id, device_id
+		 )
+		 INSERT INTO refresh_tokens (token_hash, user_id, device_id, expires_at)
+		 SELECT $2, user_id, device_id, $3 FROM used`,
+		oldHash, newHash, expiresAt,
+	)
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return "", "", fmt.Errorf("refresh token not found or expired")
-		}
-		return "", "", fmt.Errorf("consume refresh token: %w", err)
+		return fmt.Errorf("rotate refresh token: %w", err)
 	}
-	return userID, deviceID, nil
+	if tag.RowsAffected() == 0 {
+		return fmt.Errorf("refresh token %w", ErrNotFound)
+	}
+	return nil
 }
 
 func (s *AuthStore) GetKeyBundle(ctx context.Context, userID string) (*models.EncryptedBundle, error) {

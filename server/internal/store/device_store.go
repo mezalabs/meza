@@ -144,7 +144,8 @@ func (s *DeviceStore) DeleteAllOtherDevices(ctx context.Context, userID, current
 	defer cancel()
 
 	rows, err := s.pool.Query(ctx,
-		`DELETE FROM devices WHERE user_id = $1 AND id != $2 RETURNING id`,
+		`WITH tokens AS (DELETE FROM refresh_tokens WHERE user_id = $1 AND device_id != $2)
+		 DELETE FROM devices WHERE user_id = $1 AND id != $2 RETURNING id`,
 		userID, currentDeviceID,
 	)
 	if err != nil {
@@ -171,7 +172,8 @@ func (s *DeviceStore) DeleteDevice(ctx context.Context, userID, deviceID string)
 	defer cancel()
 
 	tag, err := s.pool.Exec(ctx,
-		`DELETE FROM devices WHERE user_id = $1 AND id = $2`,
+		`WITH tokens AS (DELETE FROM refresh_tokens WHERE user_id = $1 AND device_id = $2)
+		 DELETE FROM devices WHERE user_id = $1 AND id = $2`,
 		userID, deviceID,
 	)
 	if err != nil {

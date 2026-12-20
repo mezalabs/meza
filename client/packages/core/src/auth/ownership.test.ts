@@ -430,3 +430,95 @@ it('rekey cannot overwrite a newer cache, and pending old-key writes cannot over
   const { loadChannelKeys } = await import('../crypto/storage.ts');
   expect((await loadChannelKeys())?.encryptedKeys[0]).toBe(4);
 });
+
+// ---- Exchanges that fail without an answer about the token
+
+async function send(session: { owner: string; pairRevision: number }) {
+  const claim = await repo.reserve(session, true);
+  if (claim.kind !== 'send') throw new Error(`expected send: ${claim.kind}`);
+  return claim.ticket;
+}
+
+it('release keeps the session and its keys, and holds every caller off with growing delays', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  try {
+    const session = await login();
+    await storeKeyBundle(new Uint8Array([1]));
+    let longest = 0;
+    for (let i = 0; i < 12; i++) {
+      const at = await repo.release(await send(session));
+      const delay = at - Date.now();
+      const full = Math.min(1000 * 2 ** i, 60_000);
+      expect(delay).toBeGreaterThanOrEqual(full / 2);
+      expect(delay).toBeLessThanOrEqual(full);
+      expect(await repo.reserve(session, true)).toEqual({ kind: 'later', at });
+      longest = Math.max(longest, delay);
+      vi.setSystemTime(at);
+    }
+    expect(longest).toBeGreaterThanOrEqual(30_000);
+    expect((await repo.restore()).status).toBe('active');
+    // A success starts the delays over.
+    const next = await repo.finish(await send(session), rotated);
+    const at = await repo.release(await send(next));
+    expect(at - Date.now()).toBeLessThanOrEqual(1000);
+    // A clock set back doesn't hold the session off for longer.
+    vi.setSystemTime(Date.now() - 3_600_000);
+    expect((await repo.reserve(next, true)).kind).toBe('send');
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('a waiter learns when to retry once the claimant releases', async () => {
+  const session = await login();
+  const ticket = await send(session);
+  const other = await repo.reserve(session, true);
+  if (other.kind !== 'wait') throw new Error('expected wait');
+  const at = await repo.release(ticket);
+  await expect(repo.wait(other.ticket)).rejects.toMatchObject({ at });
+  await expect(repo.release(ticket)).rejects.toThrow('superseded');
+});
+
+it('a claim left by a closed window expires; a late pair from it still counts', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  try {
+    const session = await login();
+    const left = await send(session);
+    vi.setSystemTime(Date.now() + 59_000);
+    expect((await repo.reserve(session, true)).kind).toBe('wait');
+    vi.setSystemTime(Date.now() + 2_000);
+    const taken = await send(session);
+    // The first window was only asleep, and its exchange had succeeded.
+    await expect(repo.finish(left, null)).rejects.toThrow('superseded');
+    await repo.finish(left, rotated);
+    await expect(repo.finish(taken, null)).rejects.toThrow('superseded');
+    const now = await repo.restore();
+    expect(
+      now.status === 'active' &&
+        now.tuple.refreshToken === rotated.refreshToken,
+    ).toBe(true);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('a claim written by an older version, without a time, also expires', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  try {
+    const session = await login();
+    await send(session);
+    const db = await getCryptoDB();
+    const old = await row();
+    delete old.claim.since;
+    const tx = db.transaction('key-bundle', 'readwrite');
+    tx.objectStore('key-bundle').put(old);
+    await new Promise<void>((resolve) => {
+      tx.oncomplete = () => resolve();
+    });
+    expect((await repo.reserve(session, true)).kind).toBe('wait');
+    vi.setSystemTime(Date.now() + 61_000);
+    expect((await repo.reserve(session, true)).kind).toBe('send');
+  } finally {
+    vi.useRealTimers();
+  }
+});

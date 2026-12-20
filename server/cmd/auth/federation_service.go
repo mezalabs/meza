@@ -52,30 +52,40 @@ func (s *federationService) consumeJTI(ctx context.Context, jti string) (bool, e
 }
 
 // checkJTIReplay parses the raw assertion token (unverified) to extract the jti
-// claim and ensures it has not been used before. Returns an error if the jti is
-// missing, empty, or has already been consumed.
+// claim and ensures it has not been used before. Returns a Connect error:
+// CodeUnauthenticated if the jti is missing or empty, CodeAlreadyExists if it
+// has been consumed, CodeUnavailable if Redis can't say.
 func (s *federationService) checkJTIReplay(ctx context.Context, rawToken string) error {
 	parser := jwt.NewParser(jwt.WithoutClaimsValidation())
 	unverified, _, err := parser.ParseUnverified(rawToken, jwt.MapClaims{})
 	if err != nil || unverified == nil {
-		return fmt.Errorf("failed to parse token for jti: %w", err)
+		return connect.NewError(connect.CodeUnauthenticated, fmt.Errorf("invalid federation assertion: failed to parse token for jti: %w", err))
 	}
 	mc, ok := unverified.Claims.(jwt.MapClaims)
 	if !ok {
-		return errors.New("unexpected claims type")
+		return connect.NewError(connect.CodeUnauthenticated, errors.New("invalid federation assertion: unexpected claims type"))
 	}
 	jti, ok := mc["jti"].(string)
 	if !ok || jti == "" {
-		return errors.New("missing or empty jti claim")
+		return connect.NewError(connect.CodeUnauthenticated, errors.New("invalid federation assertion: missing or empty jti claim"))
 	}
 	consumed, err := s.consumeJTI(ctx, jti)
 	if err != nil {
-		return fmt.Errorf("jti replay check: %w", err)
+		slog.Error("reading assertion replay record", "err", err)
+		return connect.NewError(connect.CodeUnavailable, errors.New("temporarily unavailable"))
 	}
 	if !consumed {
-		return errors.New("assertion already consumed")
+		return connect.NewError(connect.CodeAlreadyExists, errors.New("assertion already consumed"))
 	}
 	return nil
+}
+
+// assertionRefusal is the answer to an assertion VerifyAssertion refused.
+func assertionRefusal(err error) error {
+	if errors.Is(err, federation.ErrKeysUnavailable) {
+		return connect.NewError(connect.CodeUnavailable, errors.New("temporarily unavailable"))
+	}
+	return connect.NewError(connect.CodeUnauthenticated, errors.New("invalid federation assertion"))
 }
 
 // sanitizeFederationProfile validates and cleans federation profile claims.
@@ -193,16 +203,13 @@ func (s *federationService) FederationJoin(ctx context.Context, req *connect.Req
 	assertionClaims, err := s.verifier.VerifyAssertion(ctx, req.Msg.AssertionToken)
 	if err != nil {
 		slog.Warn("federation assertion verification failed", "err", err)
-		return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("invalid federation assertion"))
+		return nil, assertionRefusal(err)
 	}
 
 	// Check for assertion replay
 	if err := s.checkJTIReplay(ctx, req.Msg.AssertionToken); err != nil {
 		slog.Error("jti replay check", "err", err)
-		if err.Error() == "assertion already consumed" {
-			return nil, connect.NewError(connect.CodeAlreadyExists, errors.New("assertion already consumed"))
-		}
-		return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("invalid federation assertion: "+err.Error()))
+		return nil, err
 	}
 
 	// Sanitize federation profile claims
@@ -374,16 +381,13 @@ func (s *federationService) FederationRefresh(ctx context.Context, req *connect.
 	assertionClaims, err := s.verifier.VerifyAssertion(ctx, req.Msg.AssertionToken)
 	if err != nil {
 		slog.Warn("federation refresh assertion failed", "err", err)
-		return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("invalid federation assertion"))
+		return nil, assertionRefusal(err)
 	}
 
 	// Check for assertion replay
 	if err := s.checkJTIReplay(ctx, req.Msg.AssertionToken); err != nil {
 		slog.Error("jti replay check", "err", err)
-		if err.Error() == "assertion already consumed" {
-			return nil, connect.NewError(connect.CodeAlreadyExists, errors.New("assertion already consumed"))
-		}
-		return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("invalid federation assertion: "+err.Error()))
+		return nil, err
 	}
 
 	// Cross-check: assertion identity must match the shadow user bound to the refresh token.
@@ -392,6 +396,9 @@ func (s *federationService) FederationRefresh(ctx context.Context, req *connect.
 	shadowUser, err := s.authStore.GetUserByID(ctx, claims.UserID)
 	if err != nil {
 		slog.Error("get shadow user for federation refresh", "err", err, "user", claims.UserID)
+		if !errors.Is(err, store.ErrNotFound) {
+			return nil, connect.NewError(connect.CodeUnavailable, errors.New("temporarily unavailable"))
+		}
 		return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("shadow user not found"))
 	}
 	if !shadowUser.IsFederated {
@@ -407,12 +414,16 @@ func (s *federationService) FederationRefresh(ctx context.Context, req *connect.
 		return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("assertion identity does not match refresh token identity"))
 	}
 
-	// Consume the old refresh token (one-time use / rotation).
+	// Issue a new local token pair and rotate the refresh token (one-time use).
 	// This happens AFTER all validations pass so that a failed validation
 	// does not inadvertently revoke the user's refresh token.
-	oldTokenHash := hashToken(req.Msg.RefreshToken)
-	if _, _, err := s.authStore.ConsumeRefreshToken(ctx, oldTokenHash); err != nil {
-		return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("refresh token not found or expired"))
+	accessToken, refreshToken, err := s.generateLocalTokenPair(claims.UserID, claims.DeviceID)
+	if err != nil {
+		slog.Error("generating federation refresh tokens", "err", err, "user", claims.UserID)
+		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
+	}
+	if err := rotateRefreshToken(ctx, s.authStore, req.Msg.RefreshToken, refreshToken); err != nil {
+		return nil, err
 	}
 
 	// Sanitize federation profile claims
@@ -421,20 +432,6 @@ func (s *federationService) FederationRefresh(ctx context.Context, req *connect.
 	// Update shadow user profile if claims differ
 	if err := s.federationStore.UpdateShadowUserProfile(ctx, claims.UserID, refreshDisplayName, refreshAvatarURL); err != nil {
 		slog.Warn("update shadow user profile on refresh", "err", err, "user", claims.UserID)
-	}
-
-	// Issue new local token pair
-	accessToken, refreshToken, err := s.generateLocalTokenPair(claims.UserID, claims.DeviceID)
-	if err != nil {
-		slog.Error("generating federation refresh tokens", "err", err, "user", claims.UserID)
-		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
-	}
-
-	// Store the new refresh token (completes the rotation)
-	newRefreshHash := hashToken(refreshToken)
-	if err := s.authStore.StoreRefreshToken(ctx, newRefreshHash, claims.UserID, claims.DeviceID, time.Now().Add(30*24*time.Hour)); err != nil {
-		slog.Error("storing federation refresh token", "err", err, "user", claims.UserID)
-		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
 
 	return connect.NewResponse(&v1.FederationRefreshResponse{

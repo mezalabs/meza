@@ -250,19 +250,18 @@ func (m *mockAuthStore) DeleteRefreshTokensByDevice(_ context.Context, userID, d
 	return nil
 }
 
-func (m *mockAuthStore) ConsumeRefreshToken(_ context.Context, tokenHash string) (string, string, error) {
+func (m *mockAuthStore) RotateRefreshToken(_ context.Context, oldHash, newHash string, expiresAt time.Time) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	entry, ok := m.refreshTokens[tokenHash]
-	if !ok {
-		return "", "", fmt.Errorf("refresh token not found")
+	entry, ok := m.refreshTokens[oldHash]
+	if !ok || time.Now().After(entry.expiresAt) {
+		return store.ErrNotFound
 	}
-	delete(m.refreshTokens, tokenHash)
-	if time.Now().After(entry.expiresAt) {
-		return "", "", fmt.Errorf("refresh token expired")
-	}
-	return entry.userID, entry.deviceID, nil
+	delete(m.refreshTokens, oldHash)
+	entry.expiresAt = expiresAt
+	m.refreshTokens[newHash] = entry
+	return nil
 }
 
 func (m *mockAuthStore) GetKeyBundle(_ context.Context, userID string) (*models.EncryptedBundle, error) {

@@ -395,3 +395,51 @@ it('does not retry with an uncommitted spoke rotation', async () => {
       'original',
   ).toBe(true);
 });
+
+it('a spoke outage leaves its membership alone, spaces out refreshes, then recovers', async () => {
+  await addSpoke('original');
+  useFederationStore.getState().updateSpokeStatus(instanceUrl, 'connected');
+  const now = vi.spyOn(Date, 'now');
+  rpc
+    .mockResolvedValueOnce(rejected())
+    .mockResolvedValueOnce(Response.json({ assertionToken: 'fixture' }))
+    .mockResolvedValueOnce(
+      Response.json({ code: 'unavailable' }, { status: 503 }),
+    )
+    .mockResolvedValueOnce(rejected());
+  await expect(leaveSpoke()).rejects.toMatchObject({ code: Code.Unavailable });
+  await expect(leaveSpoke()).rejects.toMatchObject({ code: Code.Unavailable });
+  expect(rpc).toHaveBeenCalledTimes(4); // no second exchange yet
+  expect(useFederationStore.getState().spokes[instanceUrl]).toMatchObject({
+    refreshToken: 'spoke-refresh',
+    status: 'connected',
+    lastError: null,
+  });
+
+  const later = Date.now() + 1001;
+  now.mockImplementation(() => later);
+  rpc
+    .mockResolvedValueOnce(rejected())
+    .mockResolvedValueOnce(Response.json({ assertionToken: 'fixture' }))
+    .mockResolvedValueOnce(rotated())
+    .mockResolvedValueOnce(Response.json({}));
+  await leaveSpoke();
+  now.mockRestore();
+  expect(
+    useFederationStore.getState().spokes[instanceUrl].refreshToken === 'next',
+  ).toBe(true);
+});
+
+it('a spoke that rejects the refresh token is marked as failed', async () => {
+  await addSpoke('original');
+  rpc
+    .mockResolvedValueOnce(rejected())
+    .mockResolvedValueOnce(Response.json({ assertionToken: 'fixture' }))
+    .mockResolvedValueOnce(rejected());
+  await expect(leaveSpoke()).rejects.toMatchObject({
+    code: Code.Unauthenticated,
+  });
+  expect(useFederationStore.getState().spokes[instanceUrl].status).toBe(
+    'error',
+  );
+});

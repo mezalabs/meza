@@ -79,8 +79,8 @@ func (s *dmMockAuthStore) GetSaltByUsername(context.Context, string) ([]byte, er
 func (s *dmMockAuthStore) StoreRefreshToken(context.Context, string, string, string, time.Time) error {
 	return nil
 }
-func (s *dmMockAuthStore) ConsumeRefreshToken(context.Context, string) (string, string, error) {
-	return "", "", nil
+func (s *dmMockAuthStore) RotateRefreshToken(context.Context, string, string, time.Time) error {
+	return nil
 }
 func (s *dmMockAuthStore) DeleteRefreshTokensByUser(context.Context, string) error { return nil }
 func (s *dmMockAuthStore) DeleteRefreshTokensByDevice(context.Context, string, string) error {

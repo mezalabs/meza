@@ -5,6 +5,7 @@ import (
 	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -183,6 +184,10 @@ func (c *JWKSClient) StartBackgroundRefresh(ctx context.Context, originURL strin
 	}()
 }
 
+// ErrKeysUnavailable means the issuer's keys could not be fetched, so nothing
+// is known about the assertion they would verify.
+var ErrKeysUnavailable = errors.New("issuer keys unavailable")
+
 // GetKey returns the Ed25519 public key for the given issuer and key ID.
 func (c *JWKSClient) GetKey(ctx context.Context, issuer, kid string) (ed25519.PublicKey, error) {
 	// Check cache first
@@ -201,7 +206,7 @@ func (c *JWKSClient) GetKey(ctx context.Context, issuer, kid string) (ed25519.Pu
 	// Cache miss — fetch fresh JWKS via singleflight
 	keys, err := c.fetchAndCache(ctx, issuer)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w: %w", ErrKeysUnavailable, err)
 	}
 
 	for _, k := range keys {
