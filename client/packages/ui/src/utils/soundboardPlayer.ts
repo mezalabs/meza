@@ -1,4 +1,9 @@
-import { getMediaURL, useAudioSettingsStore, useVoiceStore } from '@meza/core';
+import {
+  fetchEncryptedMedia,
+  MediaPriority,
+  useAudioSettingsStore,
+  useVoiceStore,
+} from '@meza/core';
 import { LocalAudioTrack, type Room, RoomEvent, Track } from 'livekit-client';
 import { create } from 'zustand';
 import { getVoiceRoom } from './voiceControls.ts';
@@ -78,13 +83,27 @@ function toSpeakers(audio: AudioContext, node: AudioNode) {
 /** Decoded sounds by audio URL; a failed load is dropped so it can retry. */
 const buffers = new Map<string, Promise<AudioBuffer>>();
 
-function loadSound(audioUrl: string): Promise<AudioBuffer> {
+/**
+ * Fetch and decode a sound, once. It downloads from a presigned URL, as all
+ * media does, and not by fetching /media/{id}: that redirects to the bucket,
+ * and from a page on another origin than the API (the desktop app's) the
+ * browser sends the redirected request with Origin: null, which the bucket's
+ * CORS refuses. `priority` places the download in the shared media queue.
+ * Exported for tests.
+ */
+export function loadSound(
+  audioUrl: string,
+  priority: number = MediaPriority.user,
+): Promise<AudioBuffer> {
   let buffer = buffers.get(audioUrl);
   if (!buffer) {
     buffer = (async () => {
-      const res = await fetch(getMediaURL(audioUrl.replace(/^\/media\//, '')));
-      if (!res.ok) throw new Error(`Sound download failed: ${res.status}`);
-      return audioContext().decodeAudioData(await res.arrayBuffer());
+      const bytes = await fetchEncryptedMedia(
+        audioUrl.replace(/^\/media\//, ''),
+        false,
+        { priority },
+      );
+      return audioContext().decodeAudioData(bytes.buffer as ArrayBuffer);
     })();
     buffers.set(audioUrl, buffer);
     buffer.catch(() => buffers.delete(audioUrl));
@@ -281,7 +300,12 @@ export function playClip(
   return () => source.stop();
 }
 
-/** Fetch and decode sounds ahead of a click, so the first play is instant. */
+/**
+ * Fetch and decode sounds ahead of a click, so the first play is instant.
+ * They queue as on-screen thumbnails do, behind anything the user asked for.
+ */
 export function preloadSounds(sounds: readonly PlayableSound[]) {
-  for (const sound of sounds) loadSound(sound.audioUrl).catch(() => {});
+  for (const sound of sounds) {
+    loadSound(sound.audioUrl, MediaPriority.visible).catch(() => {});
+  }
 }
