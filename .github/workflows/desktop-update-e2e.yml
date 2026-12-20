@@ -73,7 +73,7 @@ jobs:
           { echo "to=$to"; echo "from=$from"; } >> "$GITHUB_OUTPUT"
 
   update:
-    name: ${{ matrix.os }} from ${{ matrix.from }}
+    name: ${{ matrix.os }} from ${{ matrix.from }}${{ matrix.scope == 'allusers' && ' (all users)' || '' }}
     needs: plan
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
@@ -82,11 +82,18 @@ jobs:
       matrix:
         os: [macos-latest, windows-latest, ubuntu-latest]
         from: ${{ fromJSON(needs.plan.outputs.from) }}
+        scope: [user]
+        include:
+          # An all-users install from the last wizard installer (#481, #490).
+          - os: windows-latest
+            from: '0.4.15'
+            scope: allusers
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
       TO: ${{ needs.plan.outputs.to }}
       FROM: ${{ matrix.from }}
+      SCOPE: ${{ matrix.scope }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -123,7 +130,7 @@ jobs:
       - name: Update ${{ matrix.from }} to ${{ needs.plan.outputs.to }}
         shell: bash
         run: |
-          scripts/release/update-e2e/e2e.sh "$FROM" staged "$TO"
+          scripts/release/update-e2e/e2e.sh "$FROM" staged "$TO" $SCOPE
           test -f "$RUNNER_TEMP/update-e2e-$FROM/passed"
 
       - name: Logs

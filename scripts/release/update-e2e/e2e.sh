@@ -4,13 +4,16 @@
 # downloaded, verified, installed and reopened at the new version (Linux: only
 # offered, since the app there only tells the user).
 #
-#   scripts/release/update-e2e/e2e.sh <from-version> <staged-dir> <to-version>
+#   scripts/release/update-e2e/e2e.sh <from-version> <staged-dir> <to-version> [allusers]
+#
+# allusers (Windows): install <from-version> for all users, into Program
+# Files, as the wizard up to 0.4.15 could. The update must upgrade it there.
 #
 # <staged-dir> holds the new release's files: latest*.yml and what they name.
 # Served as desktop-v<to-version> on a fake github.com (fake-github.mjs).
 # Needs gh (GH_TOKEN) to download <from-version>.
 set -euo pipefail
-from=$1 staged=$(cd "$2" && pwd) to=$3
+from=$1 staged=$(cd "$2" && pwd) to=$3 scope=${4:-user}
 here=$(cd "$(dirname "$0")" && pwd)
 repo=${GITHUB_REPOSITORY:-mezalabs/meza}
 work=${RUNNER_TEMP:-/tmp}/update-e2e-$from
@@ -38,8 +41,15 @@ case "$(uname -s)" in
   MINGW*|MSYS*|CYGWIN*)
     gh release download "desktop-v$from" -R "$repo" -p "Meza-$from-win-x64.exe"
     # /S: no wizard. The app is not started; the test starts it.
-    powershell -NoProfile -Command "Start-Process -Wait -FilePath '.\\Meza-$from-win-x64.exe' -ArgumentList '/S'"
-    exe=$(ls "$LOCALAPPDATA"/Programs/*/Meza.exe | head -1)
+    flags=/S; [ "$scope" = allusers ] && flags="/S /allusers"
+    powershell -NoProfile -Command "Start-Process -Wait -FilePath '.\\Meza-$from-win-x64.exe' -ArgumentList '$flags'"
+    if [ "$scope" = allusers ]; then
+      exe=$(ls "$PROGRAMFILES"/Meza/Meza.exe 2>/dev/null | head -1)
+      # One-click would add a per-user copy instead of upgrading this one.
+      ! ls "$LOCALAPPDATA"/Programs/*/Meza.exe 2>/dev/null || { echo "::error::per-user copy present"; exit 1; }
+    else
+      exe=$(ls "$LOCALAPPDATA"/Programs/*/Meza.exe 2>/dev/null | head -1)
+    fi
     [ -n "$exe" ] || { echo "::error::Meza $from did not install"; exit 1; }
     log=$APPDATA/@meza/desktop/logs/updater.log
     mode=install extra=()
@@ -74,6 +84,9 @@ case "$(uname -s)" in
     got=$(powershell -NoProfile -Command "(Get-Item '$(cygpath -w "$exe")').VersionInfo.ProductVersion")
     got=${got%$'\r'}; got=${got%.0} # Windows adds a fourth part
     [ "$got" = "$to" ] || { echo "::error::Meza.exe is $got after the update, not $to"; exit 1; }
+    if [ "$scope" = allusers ] && ls "$LOCALAPPDATA"/Programs/*/Meza.exe 2>/dev/null; then
+      echo "::error::the update added a per-user copy instead of upgrading the all-users install"; exit 1
+    fi
     ;;
 esac
 pkill -f "Meza" 2>/dev/null || taskkill //F //IM Meza.exe 2>/dev/null || true
