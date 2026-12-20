@@ -446,6 +446,10 @@ if [ "$RUN_SERVER" = "1" ]; then
     fi
   fi
   if [ "$GO_SCOPE" != "./..." ]; then CACHE_SUFFIX=".$AFFECTED_BASE"; fi
+  GO_BUILD_SCOPE="$GO_SCOPE"
+  if [ "${#GO_BUILD_PKGS[@]}" -ne "${#GO_PKGS[@]}" ]; then
+    GO_BUILD_SCOPE="${#GO_BUILD_PKGS[@]} affected package(s) with non-test files"
+  fi
   if [ "${#GO_PKGS[@]}" -eq 0 ]; then
     start_check "server-vet"   "$ROOT/server" true
     start_check "server-test"  "$ROOT/server" true
@@ -503,7 +507,7 @@ printf "${BOLD}Server${RESET}\n"
 if [ "$RUN_SERVER" = "1" ]; then
   report "server-vet"   "go vet ($GO_SCOPE)"
   report "server-test"  "go test ${GO_TEST_ARGS[*]} ($GO_SCOPE)"
-  report "server-build" "go build ($GO_SCOPE)"
+  report "server-build" "go build ($GO_BUILD_SCOPE)"
 else
   skip "skipped: no changes under server/, proto/ or tools/"
 fi
