@@ -684,6 +684,7 @@ export type {
 } from './utils/channel-move.ts';
 export {
   dropTarget,
+  groupForSidebar,
   isNoopMove,
   keyboardMoveTarget,
   planChannelMove,

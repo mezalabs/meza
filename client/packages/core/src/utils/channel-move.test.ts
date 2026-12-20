@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   dropTarget,
+  groupForSidebar,
   isNoopMove,
   keyboardMoveTarget,
   type MovableChannel,
@@ -214,5 +215,30 @@ describe('keyboardMoveTarget', () => {
     expect(sidebarSections(channels, ['g1', 'g2'], TEXT)[1].channelIds).toEqual(
       ['c', 'd', 'b', 'v1'],
     );
+  });
+});
+
+describe('groupForSidebar', () => {
+  const ids = (list: MovableChannel[] | undefined) => list?.map((c) => c.id);
+  const channels = chans(
+    'a',
+    'v1:g1',
+    'v1t:g1',
+    'b:g1',
+    'c:hidden',
+    'v2:hidden',
+  );
+
+  it('lists a channel whose category the viewer cannot see as ungrouped', () => {
+    const got = groupForSidebar(channels, ['g1']);
+    expect(ids(got.ungroupedText)).toEqual(['a', 'c']);
+    expect(ids(got.ungroupedVoice)).toEqual(['v2']);
+    expect(ids(got.groupedChannels.get('g1'))).toEqual(['v1', 'b']);
+  });
+
+  it('keeps channels in their categories until the categories load', () => {
+    const got = groupForSidebar(channels, undefined);
+    expect(ids(got.ungroupedText)).toEqual(['a']);
+    expect(ids(got.groupedChannels.get('hidden'))).toEqual(['c', 'v2']);
   });
 });

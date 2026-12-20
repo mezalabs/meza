@@ -57,14 +57,6 @@ func (m *hidingOverrides) GetAllOverridesForChannel(_ context.Context, id string
 	return &store.ChannelOverrides{ChannelRoleOverrides: []permissions.Override{{Deny: permissions.ViewChannel}}}, nil
 }
 
-func (m *hidingOverrides) GetAllOverridesForChannels(ctx context.Context, ids []string, roles []string, userID string) (map[string]*store.ChannelOverrides, error) {
-	out := map[string]*store.ChannelOverrides{}
-	for _, id := range ids {
-		out[id], _ = m.GetAllOverridesForChannel(ctx, id, roles, userID)
-	}
-	return out, nil
-}
-
 func (m *hidingOverrides) GetOverridesForChannelGroups(_ context.Context, ids []string, _ []string, _ string) (map[string]*store.ChannelOverrides, error) {
 	out := map[string]*store.ChannelOverrides{}
 	for _, id := range ids {
@@ -140,10 +132,6 @@ func TestTimeoutDoesNotRevealHiddenChannels(t *testing.T) {
 			if err := svc.requireChannelAccess(ctx, ch, memberID); (err == nil) != (want != 0) {
 				t.Errorf("%s: requireChannelAccess(hidden=%v) = %v", when, ch == hidden, err)
 			}
-		}
-		batch, err := svc.resolvePermissionsBatch(ctx, memberID, serverID, []string{open.ID, hidden.ID})
-		if err != nil || batch[open.ID] != wantOpen || batch[hidden.ID] != 0 {
-			t.Errorf("%s: resolvePermissionsBatch = %v, %v", when, batch, err)
 		}
 		groups, err := svc.filterVisibleGroups(ctx, memberID, serverID, []*models.ChannelGroup{openGroup, hiddenGroup})
 		if err != nil || len(groups) != 1 || groups[0] != openGroup {

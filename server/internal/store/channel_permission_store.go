@@ -92,7 +92,7 @@ func (s *ChannelPermissionStore) CanReadChannelHistory(ctx context.Context, user
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 
-	effective, isDM, err := s.resolveEffective(ctx, userID, channelID, false)
+	effective, isDM, err := s.resolveEffective(ctx, userID, channelID)
 	if err != nil || isDM || !permissions.Has(effective, permissions.ReadMessageHistory) {
 		return false, err
 	}
@@ -108,7 +108,7 @@ func (s *ChannelPermissionStore) CanReadChannelHistory(ctx context.Context, user
 func (s *ChannelPermissionStore) EffectivePermissions(ctx context.Context, userID, channelID string) (int64, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	effective, isDM, err := s.resolveEffective(ctx, userID, channelID, true)
+	effective, isDM, err := s.resolveEffective(ctx, userID, channelID)
 	if err != nil || isDM {
 		return 0, err
 	}
@@ -117,10 +117,9 @@ func (s *ChannelPermissionStore) EffectivePermissions(ctx context.Context, userI
 
 // resolveEffective computes a user's effective permissions in a channel.
 // For a DM channel (no channels row) it returns isDM with effective set to
-// ViewChannel when the user participates and 0 otherwise. With
-// membersSeePrivate, membership of a private channel counts as a channel role
-// override allowing ViewChannel.
-func (s *ChannelPermissionStore) resolveEffective(ctx context.Context, userID, channelID string, membersSeePrivate bool) (effective int64, isDM bool, err error) {
+// ViewChannel when the user participates and 0 otherwise. Membership of a
+// private channel counts as a channel role override allowing ViewChannel.
+func (s *ChannelPermissionStore) resolveEffective(ctx context.Context, userID, channelID string) (effective int64, isDM bool, err error) {
 
 	// 1. Get channel metadata + server owner in a single query.
 	var serverID string
@@ -219,7 +218,7 @@ func (s *ChannelPermissionStore) resolveEffective(ctx context.Context, userID, c
 	}
 	input.GroupRoleOverrides = overrides.GroupRoleOverrides
 	input.ChannelRoleOverrides = overrides.ChannelRoleOverrides
-	if membersSeePrivate && privateMember {
+	if privateMember {
 		input.ChannelRoleOverrides = append(input.ChannelRoleOverrides, permissions.Override{Allow: permissions.ViewChannel})
 	}
 	input.GroupUserOverride = overrides.GroupUserOverride

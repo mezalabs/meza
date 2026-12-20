@@ -67,6 +67,9 @@ func (s *chatService) AddChannelMember(ctx context.Context, req *connect.Request
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
 
+	// Membership counts towards their permissions, here and in its text chat.
+	s.permCache.InvalidateUser(ctx, req.Msg.UserId, ch.ServerID)
+
 	// Publish channel member add event.
 	s.publishChannelMemberEvent(ch, req.Msg.UserId, userID, v1.EventType_EVENT_TYPE_CHANNEL_MEMBER_ADD)
 	s.publishCompanionMemberEvent(ctx, ch, req.Msg.UserId, userID, v1.EventType_EVENT_TYPE_CHANNEL_MEMBER_ADD)
@@ -176,6 +179,8 @@ func (s *chatService) RemoveChannelMember(ctx context.Context, req *connect.Requ
 		slog.Error("removing channel member", "err", err, "channel", req.Msg.ChannelId, "user", req.Msg.UserId)
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
+
+	s.permCache.InvalidateUser(ctx, req.Msg.UserId, ch.ServerID)
 
 	// Publish event and refresh subscriptions.
 	s.publishChannelMemberEvent(ch, req.Msg.UserId, userID, v1.EventType_EVENT_TYPE_CHANNEL_MEMBER_REMOVE)

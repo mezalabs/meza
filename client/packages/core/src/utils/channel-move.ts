@@ -34,12 +34,47 @@ export interface SidebarSection {
 
 const VOICE = 2;
 
-function companionIds(channels: readonly MovableChannel[]): Set<string> {
+function companionIds(
+  channels: readonly Pick<MovableChannel, 'voiceTextChannelId'>[],
+): Set<string> {
   const ids = new Set<string>();
   for (const c of channels) {
     if (c.voiceTextChannelId) ids.add(c.voiceTextChannelId);
   }
   return ids;
+}
+
+/**
+ * The channels as the sidebar lists them: ungrouped text and voice, and the
+ * rest by category. Voice channels' companion text channels are left out.
+ *
+ * groupIds are the categories the viewer can see, undefined until they load.
+ * A channel can be visible in a category that isn't (added to a private
+ * channel, say): it is listed as ungrouped, or it would show nowhere.
+ */
+export function groupForSidebar<T extends Omit<MovableChannel, 'position'>>(
+  channels: readonly T[],
+  groupIds: readonly string[] | undefined,
+): {
+  ungroupedText: T[];
+  ungroupedVoice: T[];
+  groupedChannels: Map<string, T[]>;
+} {
+  const companions = companionIds(channels);
+  const ungroupedText: T[] = [];
+  const ungroupedVoice: T[] = [];
+  const groupedChannels = new Map<string, T[]>();
+  for (const c of channels) {
+    if (companions.has(c.id)) continue;
+    const g = c.channelGroupId;
+    if (g && (!groupIds || groupIds.includes(g))) {
+      const list = groupedChannels.get(g);
+      if (list) list.push(c);
+      else groupedChannels.set(g, [c]);
+    } else if (c.type === VOICE) ungroupedVoice.push(c);
+    else ungroupedText.push(c);
+  }
+  return { ungroupedText, ungroupedVoice, groupedChannels };
 }
 
 /**
