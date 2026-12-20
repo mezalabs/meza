@@ -47,10 +47,19 @@ function watchLayer(publication: RemoteTrackPublication): () => void {
   let prev: Totals | undefined;
   let stopped = false;
   let busy = false;
+  let nudged = false;
+
+  /** The server keeps the last frame rate asked for, so always end a nudge. */
+  const nudge = (on: boolean) => {
+    if (on === nudged) return;
+    nudged = on;
+    publication.setVideoFPS(on ? NUDGE_FPS : ALL_FPS);
+  };
 
   const stop = () => {
     stopped = true;
     clearInterval(timer);
+    if (publication.track === track) nudge(false);
   };
 
   const tick = async () => {
@@ -63,7 +72,8 @@ function watchLayer(publication: RemoteTrackPublication): () => void {
       const e = entries.find(
         (s) => s.type === 'inbound-rtp' && s.kind === 'video',
       );
-      if (stopped || !e) return;
+      if (stopped) return;
+      if (!e) return nudge(false);
       const now: Totals = {
         at: performance.now(),
         received: num(e.packetsReceived) ?? 0,
@@ -80,9 +90,7 @@ function watchLayer(publication: RemoteTrackPublication): () => void {
         };
         const was = state;
         state = stepViewerLayer(state, interval);
-        if (state.nudging !== was.nudging) {
-          publication.setVideoFPS(state.nudging ? NUDGE_FPS : ALL_FPS);
-        }
+        nudge(state.nudging);
         if (state.low !== was.low) {
           publication.setVideoQuality(
             state.low ? VideoQuality.LOW : VideoQuality.HIGH,
@@ -95,6 +103,7 @@ function watchLayer(publication: RemoteTrackPublication): () => void {
       prev = now;
     } catch {
       // The receiver can be torn down mid-sample.
+      if (!stopped && publication.track === track) nudge(false);
     } finally {
       busy = false;
     }
