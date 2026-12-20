@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"math/rand/v2"
 	"net/http"
 	"strings"
 	"sync"
@@ -37,6 +38,10 @@ const (
 	unreadCountConcurrency = 10 // max parallel ScyllaDB queries for unread counts
 )
 
+// accessRefreshSpread spreads the refreshes a server-wide access change sets
+// off, so a big server's connections don't all query at once.
+const accessRefreshSpread = 1 * time.Second
+
 type Client struct {
 	UserID   string
 	DeviceID string
@@ -45,6 +50,7 @@ type Client struct {
 	Servers  []string
 	Send     chan []byte
 
+	ctx         context.Context // the connection's; canceled when it closes
 	cancel      context.CancelFunc
 	closeOnce   sync.Once     // guards close(Send)
 	rateLimiter *rate.Limiter // per-connection message rate limiter
@@ -262,6 +268,32 @@ func (gw *Gateway) Start(ctx context.Context) error {
 		if err := gw.subscribeServerBroadcast(subject); err != nil {
 			return err
 		}
+	}
+
+	// Channel access in a server may have changed: re-check which channels
+	// each of its connections gets live events for, so a channel an override
+	// or role change hides stops sending them. Never forwarded to clients.
+	_, err = gw.nc.Subscribe(subjects.ServerAccessWildcard(), func(msg *nats.Msg) {
+		parts := strings.Split(msg.Subject, ".")
+		if len(parts) < 4 {
+			return
+		}
+		gw.mu.RLock()
+		clients := make([]*Client, 0, len(gw.serverClients[parts[3]]))
+		for client := range gw.serverClients[parts[3]] {
+			clients = append(clients, client)
+		}
+		gw.mu.RUnlock()
+		spread := time.Duration(0)
+		if len(clients) > 1 {
+			spread = accessRefreshSpread
+		}
+		for _, client := range clients {
+			gw.debouncedRefreshClientChannels(client, refreshDebounceDelay+time.Duration(rand.Int64N(int64(spread)+1)))
+		}
+	})
+	if err != nil {
+		return fmt.Errorf("subscribe server access wildcard: %w", err)
 	}
 
 	// Per-user read state events — deliver only to the user's own clients.
@@ -507,6 +539,7 @@ func (gw *Gateway) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 		DeviceID:    claims.DeviceID,
 		Conn:        conn,
 		Send:        make(chan []byte, sendBufSize),
+		ctx:         ctx,
 		cancel:      cancel,
 		rateLimiter: rate.NewLimiter(30, 10), // 30 msgs/sec, burst of 10
 	}
@@ -555,7 +588,7 @@ func (gw *Gateway) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		// Empty payload = refresh signal — debounce.
-		gw.debouncedRefreshClientChannels(ctx, client)
+		gw.debouncedRefreshClientChannels(client, refreshDebounceDelay)
 	})
 	if err != nil {
 		slog.Error("subscribe user subscription", "err", err, "user", claims.UserID)
@@ -850,10 +883,10 @@ func (gw *Gateway) inChannel(client *Client, channelID string) bool {
 }
 
 // debouncedRefreshClientChannels coalesces rapid refresh signals using a
-// per-client timer. Actual refresh executes after refreshDebounceDelay of
-// inactivity, preventing 2 heavy PostgreSQL queries per rapid NATS signal
-// (e.g., user added to 10 channels simultaneously).
-func (gw *Gateway) debouncedRefreshClientChannels(ctx context.Context, client *Client) {
+// per-client timer. Actual refresh executes after delay of inactivity,
+// preventing heavy PostgreSQL queries per rapid NATS signal (e.g., user added
+// to 10 channels simultaneously).
+func (gw *Gateway) debouncedRefreshClientChannels(client *Client, delay time.Duration) {
 	client.refreshMu.Lock()
 	defer client.refreshMu.Unlock()
 
@@ -861,8 +894,8 @@ func (gw *Gateway) debouncedRefreshClientChannels(ctx context.Context, client *C
 	if client.refreshTimer != nil {
 		client.refreshTimer.Stop()
 	}
-	client.refreshTimer = time.AfterFunc(refreshDebounceDelay, func() {
-		gw.refreshClientChannels(ctx, client)
+	client.refreshTimer = time.AfterFunc(delay, func() {
+		gw.refreshClientChannels(client.ctx, client)
 	})
 }
 

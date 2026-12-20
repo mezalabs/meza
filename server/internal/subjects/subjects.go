@@ -149,6 +149,20 @@ func ServerChannelGroupWildcard() string {
 	return "meza.server.channelgroup.>"
 }
 
+// Server access subjects: an internal signal, never forwarded to clients,
+// that who has channel access in a server may have changed (an override,
+// a role, a member's roles, a channel's category). Gateways re-check which
+// channels' live events each of the server's connections receives. No
+// payload.
+
+func ServerAccess(serverID string) string {
+	return fmt.Sprintf("meza.server.access.%s", sanitizeID(serverID))
+}
+
+func ServerAccessWildcard() string {
+	return "meza.server.access.>"
+}
+
 // User profile update subjects — gateway fans out to shared-server members.
 
 func UserUpdate(userID string) string {

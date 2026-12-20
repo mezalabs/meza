@@ -77,9 +77,8 @@ type channelGroupGetter interface {
 // by *store.ChatStore; kept off ChatStorer so other services' mocks need not
 // grow.
 type recipientStore interface {
-	// ListChannelAudienceUserIDs returns the members who can see a server
-	// channel: every member for a public channel; channel members and the
-	// owner for a private one (the rule GetUserChannels applies).
+	// ListChannelAudienceUserIDs returns the members with channel access to
+	// a server channel (the rule GetUserChannels applies).
 	ListChannelAudienceUserIDs(ctx context.Context, channelID string) ([]string, error)
 	// ListUserIDsWithAnyRole returns which of userIDs hold at least one of
 	// roleIDs in serverID.

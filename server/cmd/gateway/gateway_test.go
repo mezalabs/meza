@@ -30,6 +30,8 @@ type mockChatStoreGW struct {
 	members  map[string]map[string]bool
 	servers  map[string]*models.Server
 	chans    map[string]*models.Channel
+	// userServers lists the servers ListServers returns for each user.
+	userServers map[string][]string
 }
 
 func newMockChatStoreGW() *mockChatStoreGW {
@@ -38,6 +40,8 @@ func newMockChatStoreGW() *mockChatStoreGW {
 		members:  make(map[string]map[string]bool),
 		servers:  make(map[string]*models.Server),
 		chans:    make(map[string]*models.Channel),
+
+		userServers: make(map[string][]string),
 	}
 }
 
@@ -53,8 +57,14 @@ func (m *mockChatStoreGW) CreateServer(_ context.Context, name, ownerID string, 
 func (m *mockChatStoreGW) GetServer(_ context.Context, serverID string) (*models.Server, error) {
 	return nil, fmt.Errorf("not implemented")
 }
-func (m *mockChatStoreGW) ListServers(_ context.Context, _ string) ([]*models.Server, error) {
-	return nil, nil
+func (m *mockChatStoreGW) ListServers(_ context.Context, userID string) ([]*models.Server, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []*models.Server
+	for _, id := range m.userServers[userID] {
+		out = append(out, &models.Server{ID: id})
+	}
+	return out, nil
 }
 func (m *mockChatStoreGW) ListAllServers(_ context.Context) ([]*models.Server, error) {
 	return nil, nil
@@ -594,5 +604,102 @@ func TestRefreshClientChannelsOnMembershipChange(t *testing.T) {
 	env = readEnvelope(t, conn)
 	if env.Op != v1.GatewayOpCode_GATEWAY_OP_HEARTBEAT_ACK {
 		t.Errorf("expected HEARTBEAT_ACK after old-channel publish, got op=%v", env.Op)
+	}
+}
+
+// expectNoEvent sends a heartbeat and requires the ACK to be the next frame,
+// so nothing published before it reached the client.
+func expectNoEvent(t *testing.T, conn *websocket.Conn, why string) {
+	t.Helper()
+	hb, err := makeEnvelope(v1.GatewayOpCode_GATEWAY_OP_HEARTBEAT, nil)
+	if err != nil {
+		t.Fatalf("make heartbeat envelope: %v", err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := conn.Write(ctx, websocket.MessageBinary, hb); err != nil {
+		t.Fatalf("write heartbeat: %v", err)
+	}
+	if env := readEnvelope(t, conn); env.Op != v1.GatewayOpCode_GATEWAY_OP_HEARTBEAT_ACK {
+		t.Errorf("%s: got op=%v, want only HEARTBEAT_ACK", why, env.Op)
+	}
+}
+
+// waitForChannel waits until the client's subscription to channelID is want.
+func waitForChannel(t *testing.T, gw *Gateway, channelID string, want bool) {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		gw.mu.RLock()
+		got := len(gw.channelClients[channelID]) > 0
+		gw.mu.RUnlock()
+		if got == want {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("subscribed to %s = %v, want %v", channelID, got, want)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// An override that hides a channel from a connected member, and one that
+// shows it again, take effect on the live connection: a server access signal
+// makes the gateway re-check the member's channels, and events from a hidden
+// channel stop arriving.
+func TestServerAccessChangeUpdatesLiveEvents(t *testing.T) {
+	userID := models.NewID()
+	serverID := models.NewID()
+	general, hidden := models.NewID(), models.NewID()
+	srv, nc, gw, mockStore := setupGatewayTest(t, userID, []string{general, hidden})
+	mockStore.mu.Lock()
+	mockStore.userServers[userID] = []string{serverID}
+	mockStore.mu.Unlock()
+
+	conn := dialWS(t, srv, userID)
+	readEnvelope(t, conn) // READY
+
+	// Hide the channel: the store no longer lists it for the user.
+	mockStore.mu.Lock()
+	mockStore.channels[userID] = []string{general}
+	mockStore.mu.Unlock()
+	if err := nc.Publish(subjects.ServerAccess(serverID), nil); err != nil {
+		t.Fatalf("publish server access: %v", err)
+	}
+	nc.Flush()
+	waitForChannel(t, gw, hidden, false)
+
+	if err := nc.Publish(subjects.DeliverChannel(hidden), []byte("typing in hidden")); err != nil {
+		t.Fatalf("publish: %v", err)
+	}
+	nc.Flush()
+	expectNoEvent(t, conn, "event from a hidden channel")
+
+	// The channel they can still see keeps delivering.
+	if err := nc.Publish(subjects.DeliverChannel(general), []byte("hello")); err != nil {
+		t.Fatalf("publish: %v", err)
+	}
+	nc.Flush()
+	if env := readEnvelope(t, conn); env.Op != v1.GatewayOpCode_GATEWAY_OP_EVENT {
+		t.Errorf("op = %v, want EVENT from a visible channel", env.Op)
+	}
+
+	// A signal for a server they are not in changes nothing.
+	mockStore.mu.Lock()
+	mockStore.channels[userID] = []string{general, hidden}
+	mockStore.mu.Unlock()
+	nc.Publish(subjects.ServerAccess(models.NewID()), nil)
+	nc.Flush()
+	time.Sleep(refreshDebounceDelay + accessRefreshSpread + 200*time.Millisecond)
+	waitForChannel(t, gw, hidden, false)
+
+	// Shown again.
+	nc.Publish(subjects.ServerAccess(serverID), nil)
+	nc.Flush()
+	waitForChannel(t, gw, hidden, true)
+	nc.Publish(subjects.DeliverChannel(hidden), []byte("back"))
+	nc.Flush()
+	if env := readEnvelope(t, conn); env.Op != v1.GatewayOpCode_GATEWAY_OP_EVENT {
+		t.Errorf("op = %v, want EVENT once the channel is shown again", env.Op)
 	}
 }

@@ -828,39 +828,26 @@ func (s *ChatStore) ListMembers(ctx context.Context, serverID string, after stri
 	return members, rows.Err()
 }
 
-// ListMemberUserIDs returns just the user IDs for all members of a server.
-// This is much cheaper than ListMembers which JOINs users, roles, etc.
-// ListChannelAudienceUserIDs returns the server members who can see a channel:
-// all of them for a public channel; channel members and the server owner for a
-// private one. Mirrors the visibility rule in GetUserChannels.
+// ListChannelAudienceUserIDs returns the server members with channel access
+// (see ChannelPermissionStore.HasChannelAccess): the same users the gateway
+// delivers the channel's live events to.
 func (s *ChatStore) ListChannelAudienceUserIDs(ctx context.Context, channelID string) ([]string, error) {
-	ctx, cancel := context.WithTimeout(ctx, defaultQueryTimeout)
-	defer cancel()
-
-	rows, err := s.pool.Query(ctx,
-		`SELECT m.user_id FROM channels c
-		 JOIN members m ON m.server_id = c.server_id
-		 JOIN servers sv ON sv.id = c.server_id
-		 WHERE c.id = $1 AND (
-		   c.is_private = false
-		   OR m.user_id = sv.owner_id
-		   OR EXISTS (SELECT 1 FROM channel_members cm WHERE cm.channel_id = c.id AND cm.user_id = m.user_id)
-		 )`, channelID,
-	)
-	if err != nil {
-		return nil, fmt.Errorf("query channel audience: %w", err)
-	}
-	defer rows.Close()
-
+	perms := ChannelPermissionStore{pool: s.pool}
 	var ids []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, fmt.Errorf("scan channel audience user ID: %w", err)
+	cursor := ""
+	for {
+		page, err := perms.channelAccess(ctx, channelID, accessQuery{cursor: cursor, limit: 1000})
+		if err != nil {
+			return nil, fmt.Errorf("query channel audience: %w", err)
 		}
-		ids = append(ids, id)
+		for _, m := range page {
+			ids = append(ids, m.UserID)
+		}
+		if len(page) < 1000 {
+			return ids, nil
+		}
+		cursor = page[len(page)-1].UserID
 	}
-	return ids, rows.Err()
 }
 
 // ListMemberRoleIDsForUser returns the role IDs the user holds in each server,
@@ -942,41 +929,11 @@ func (s *ChatStore) ListMemberUserIDs(ctx context.Context, serverID string) ([]s
 	return ids, rows.Err()
 }
 
+// GetUserChannels returns the channels the user has channel access to, by the
+// rule in ChannelPermissionStore.HasChannelAccess. The gateway delivers live
+// events only for these, so a channel an override hides sends none.
 func (s *ChatStore) GetUserChannels(ctx context.Context, userID string) ([]string, error) {
-	ctx, cancel := context.WithTimeout(ctx, defaultQueryTimeout)
-	defer cancel()
-
-	// Return server channels the user can see, plus DM/group DM channels.
-	// For server channels: include all public channels, but only include
-	// private channels if the user is a channel member or the server owner.
-	// This prevents the gateway from subscribing users to private channels
-	// they lack ViewChannel on, which would leak message metadata.
-	rows, err := s.pool.Query(ctx,
-		`SELECT c.id FROM channels c
-		 JOIN members m ON m.server_id = c.server_id
-		 LEFT JOIN channel_members cm ON cm.channel_id = c.id AND cm.user_id = $1
-		 LEFT JOIN servers s ON s.id = c.server_id
-		 WHERE m.user_id = $1
-		   AND (c.is_private = false OR cm.channel_id IS NOT NULL OR s.owner_id = $1)
-		 UNION
-		 SELECT c.id FROM channels c
-		 JOIN channel_members cm ON cm.channel_id = c.id
-		 WHERE cm.user_id = $1 AND c.type IN (3, 4)`, userID,
-	)
-	if err != nil {
-		return nil, fmt.Errorf("query user channels: %w", err)
-	}
-	defer rows.Close()
-
-	var channelIDs []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, fmt.Errorf("scan channel id: %w", err)
-		}
-		channelIDs = append(channelIDs, id)
-	}
-	return channelIDs, nil
+	return accessibleChannels(ctx, s.pool, userID)
 }
 
 func (s *ChatStore) AddChannelMember(ctx context.Context, channelID, userID string) error {

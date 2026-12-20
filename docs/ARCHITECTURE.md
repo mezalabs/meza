@@ -87,7 +87,7 @@ It supports text messaging, voice, and video — with end-to-end encryption by d
 - Accepts WebSocket connections from clients
 - Authenticates connections via JWT
 - Shards connections: each gateway instance handles a configurable number of connections (target: ~5,000 per shard)
-- Subscribes to NATS subjects for channels/DMs the connected user belongs to
+- Delivers live events only for the channels the user has channel access to (`ViewChannel` after overrides on public channels; membership on private channels and DMs), and re-checks them when permissions change
 - Forwards inbound client messages to the appropriate NATS subject
 - Delivers NATS messages to connected clients
 - Manages heartbeat/keepalive
@@ -195,7 +195,8 @@ meza.
 │   ├── role.{server_id}           # Role create/update/delete
 │   ├── emoji.{server_id}          # Custom emoji events
 │   ├── soundboard.{server_id}     # Soundboard sound events
-│   └── channelgroup.{server_id}   # Channel group events
+│   ├── channelgroup.{server_id}   # Channel group events
+│   └── access.{server_id}         # Internal: channel access may have changed; gateways re-check subscriptions
 ├── user.
 │   ├── readstate.{user_id}        # Read state acknowledgments
 │   └── subscription.{user_id}     # Per-user routing refresh signals + direct events (block/friend/DM)

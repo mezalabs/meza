@@ -708,3 +708,176 @@ func (s *ChannelPermissionStore) isDMParticipant(ctx context.Context, channelID,
 	}
 	return exists, nil
 }
+
+// AccessibleChannels returns every channel the user has channel access to
+// (see HasChannelAccess): server channels by that rule, plus the DMs and
+// group DMs they take part in. It answers for all of the user's servers in
+// a fixed number of queries, so the gateway can use it to decide which
+// channels' live events a connection receives.
+func (s *ChannelPermissionStore) AccessibleChannels(ctx context.Context, userID string) ([]string, error) {
+	return accessibleChannels(ctx, s.pool, userID)
+}
+
+func accessibleChannels(ctx context.Context, pool *pgxpool.Pool, userID string) ([]string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+
+	// The user's memberships: owner, timeout and the permissions of
+	// @everyone and each role they hold.
+	type membership struct {
+		ownerID       string
+		roleIDs       []string // @everyone (the server ID) first
+		perms         permissions.ResolveInput
+		administrator bool
+	}
+	servers := make(map[string]*membership)
+	rows, err := pool.Query(ctx,
+		`SELECT m.server_id, s.owner_id, m.timed_out_until,
+		        COALESCE((SELECT permissions FROM roles WHERE id = m.server_id), 0),
+		        COALESCE(ARRAY_AGG(r.id) FILTER (WHERE r.id IS NOT NULL), '{}'),
+		        COALESCE(ARRAY_AGG(r.permissions) FILTER (WHERE r.id IS NOT NULL), '{}')
+		 FROM members m
+		 JOIN servers s ON s.id = m.server_id
+		 LEFT JOIN member_roles mr ON mr.user_id = m.user_id AND mr.server_id = m.server_id
+		 LEFT JOIN roles r ON r.id = mr.role_id AND r.server_id = mr.server_id
+		 WHERE m.user_id = $1
+		 GROUP BY m.server_id, s.owner_id, m.timed_out_until`,
+		userID,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("list memberships: %w", err)
+	}
+	for rows.Next() {
+		var serverID string
+		var timedOutUntil *time.Time
+		m := &membership{}
+		var roleIDs []string
+		if err := rows.Scan(&serverID, &m.ownerID, &timedOutUntil, &m.perms.EveryonePerms, &roleIDs, &m.perms.RolePerms); err != nil {
+			rows.Close()
+			return nil, fmt.Errorf("scan membership: %w", err)
+		}
+		if timedOutUntil != nil {
+			m.perms.TimedOutUntil = timedOutUntil.Unix()
+		}
+		m.roleIDs = append([]string{serverID}, roleIDs...)
+		base := m.perms.EveryonePerms
+		for _, p := range m.perms.RolePerms {
+			base |= p
+		}
+		m.administrator = permissions.Has(base, permissions.Administrator)
+		servers[serverID] = m
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate memberships: %w", err)
+	}
+
+	serverIDs := make([]string, 0, len(servers))
+	var allRoleIDs []string
+	for id, m := range servers {
+		serverIDs = append(serverIDs, id)
+		allRoleIDs = append(allRoleIDs, m.roleIDs...)
+	}
+
+	// Overrides that apply to the user in those servers: on their roles,
+	// @everyone included, or on them, keyed by channel or category.
+	type scoped struct{ role, user []permissions.Override }
+	overrides := make(map[string]*scoped) // channel or category ID -> overrides
+	if len(serverIDs) > 0 {
+		rows, err = pool.Query(ctx,
+			`SELECT COALESCE(po.channel_id, po.channel_group_id), po.role_id IS NOT NULL, po.allow, po.deny
+			 FROM permission_overrides po
+			 WHERE (po.role_id = ANY($2) OR po.user_id = $1)
+			   AND (po.channel_id IN (SELECT id FROM channels WHERE server_id = ANY($3))
+			        OR po.channel_group_id IN (SELECT id FROM channel_groups WHERE server_id = ANY($3)))`,
+			userID, allRoleIDs, serverIDs,
+		)
+		if err != nil {
+			return nil, fmt.Errorf("list overrides: %w", err)
+		}
+		for rows.Next() {
+			var target string
+			var isRole bool
+			var o permissions.Override
+			if err := rows.Scan(&target, &isRole, &o.Allow, &o.Deny); err != nil {
+				rows.Close()
+				return nil, fmt.Errorf("scan override: %w", err)
+			}
+			sc := overrides[target]
+			if sc == nil {
+				sc = &scoped{}
+				overrides[target] = sc
+			}
+			if isRole {
+				sc.role = append(sc.role, o)
+			} else {
+				sc.user = append(sc.user, o)
+			}
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return nil, fmt.Errorf("iterate overrides: %w", err)
+		}
+	}
+	userOverride := func(target string) *permissions.Override {
+		if sc := overrides[target]; sc != nil && len(sc.user) > 0 {
+			return &sc.user[0] // one user override per target
+		}
+		return nil
+	}
+	roleOverrides := func(target string) []permissions.Override {
+		if sc := overrides[target]; sc != nil {
+			return sc.role
+		}
+		return nil
+	}
+
+	// Every channel in those servers, plus the user's DMs.
+	rows, err = pool.Query(ctx,
+		`SELECT c.id, COALESCE(c.server_id, ''), COALESCE(c.channel_group_id, ''), c.is_private,
+		        EXISTS (SELECT 1 FROM channel_members cm WHERE cm.channel_id = c.id AND cm.user_id = $1)
+		 FROM channels c
+		 WHERE c.server_id = ANY($2)
+		 UNION ALL
+		 SELECT c.id, '', '', false, true
+		 FROM channels c
+		 JOIN channel_members cm ON cm.channel_id = c.id
+		 WHERE cm.user_id = $1 AND c.type IN (3, 4)`,
+		userID, serverIDs,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("list channels: %w", err)
+	}
+	defer rows.Close()
+
+	nowUnix := time.Now().Unix()
+	var result []string
+	for rows.Next() {
+		var channelID, serverID, groupID string
+		var private, channelMember bool
+		if err := rows.Scan(&channelID, &serverID, &groupID, &private, &channelMember); err != nil {
+			return nil, fmt.Errorf("scan channel: %w", err)
+		}
+		m := servers[serverID]
+		var ok bool
+		switch {
+		case m == nil: // a DM or group DM the user takes part in
+			ok = serverID == "" && channelMember
+		case m.ownerID == userID:
+			ok = true
+		case private:
+			ok = channelMember || m.administrator
+		default:
+			in := m.perms
+			in.GroupRoleOverrides = roleOverrides(groupID)
+			in.ChannelRoleOverrides = roleOverrides(channelID)
+			in.GroupUserOverride = userOverride(groupID)
+			in.ChannelUserOverride = userOverride(channelID)
+			ok = permissions.Has(permissions.ResolveEffective(in, nowUnix), permissions.ViewChannel)
+		}
+		if ok {
+			result = append(result, channelID)
+		}
+	}
+	return result, rows.Err()
+}
