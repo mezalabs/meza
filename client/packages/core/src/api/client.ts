@@ -125,6 +125,14 @@ async function refresh(source: Source, protectedCall: boolean) {
     throw err;
   }
 }
+/**
+ * The gateway says the session behind this pair is over. Renewing asks the
+ * auth service: it refuses, which signs every window out, or the session is
+ * fine after all and goes on.
+ */
+export function confirmSessionEnded(source: Source) {
+  void refresh(source, true).catch(() => {});
+}
 export async function refreshAccessToken(token: string) {
   const { owner, pairRevision, refreshToken } = useAuthStore.getState();
   if (!owner || token !== refreshToken)

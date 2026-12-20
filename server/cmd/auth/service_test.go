@@ -294,16 +294,16 @@ func (m *mockAuthStore) GetKeyBundle(_ context.Context, userID string) (*models.
 	}, nil
 }
 
-func (m *mockAuthStore) ChangePassword(_ context.Context, userID, oldAuthKeyHash, newAuthKeyHash string, newSalt []byte, newBundle models.EncryptedBundle) error {
+func (m *mockAuthStore) ChangePassword(_ context.Context, userID, oldAuthKeyHash, newAuthKeyHash string, newSalt []byte, newBundle models.EncryptedBundle, _ string) ([]string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	ad, ok := m.authData[userID]
 	if !ok {
-		return fmt.Errorf("user not found")
+		return nil, fmt.Errorf("user not found")
 	}
 	if ad.AuthKeyHash != oldAuthKeyHash {
-		return fmt.Errorf("invalid old password")
+		return nil, store.ErrCredentialsChanged
 	}
 	ad.AuthKeyHash = newAuthKeyHash
 	ad.Salt = newSalt
@@ -312,7 +312,7 @@ func (m *mockAuthStore) ChangePassword(_ context.Context, userID, oldAuthKeyHash
 	if newBundle.RecoveryVerifierHash != nil {
 		m.verifierHashes[userID] = newBundle.RecoveryVerifierHash
 	}
-	return nil
+	return nil, nil
 }
 
 func (m *mockAuthStore) GetRecoveryBundle(_ context.Context, email string) ([]byte, []byte, []byte, error) {

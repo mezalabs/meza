@@ -49,6 +49,7 @@ export {
   listDevices,
   login,
   logout,
+  type OtherDevices,
   recoverAccount,
   refreshAccessToken,
   register,

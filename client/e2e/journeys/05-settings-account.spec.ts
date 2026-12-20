@@ -201,6 +201,69 @@ test('Journey 5: Settings & Account', async ({ browser }, testInfo) => {
     await erinView.expectMessage(afterRecovery);
   });
 
+  // ---- Chapter: Password Change ----
+  await chapter(erinPage, testInfo, 'Password Change', async () => {
+    const password = 'recovered123'; // set by the recovery above
+    const changed = 'changed12345';
+    const { context: otherCtx, page: otherPage } = await createFreshContext(
+      browser,
+      'erin-other-device',
+    );
+    const other = new AuthPage(otherPage);
+    await other.goto();
+    await other.loginAndWait(erin.email, password);
+
+    const security = async (button: string) => {
+      await settingsButton(erinPage).click();
+      await erinPage
+        .getByRole('button', { name: 'Password & Recovery', exact: true })
+        .click();
+      await erinPage.getByRole('button', { name: button, exact: true }).click();
+    };
+
+    // A new phrase alone leaves the other device signed in.
+    await security('Get New Recovery Phrase');
+    await erinPage.getByPlaceholder('Current password').fill(password);
+    await erinPage
+      .getByRole('button', { name: 'Get New Recovery Phrase', exact: true })
+      .click();
+    await auth.getRecoveryPhraseWords();
+    await expect(erinPage.getByText('Password changed')).toHaveCount(0);
+    await erinPage.getByLabel(/I have saved my recovery phrase/i).check();
+    await erinPage.getByRole('button', { name: 'Done', exact: true }).click();
+    await reloadApp(otherPage);
+
+    // A new password signs it out, without it doing anything.
+    await security('Change Password');
+    await expect(
+      erinPage.getByText('This signs out all your other devices.'),
+    ).toBeVisible();
+    await erinPage.getByPlaceholder('Current password').fill(password);
+    await erinPage
+      .getByPlaceholder('New password', { exact: true })
+      .fill(changed);
+    await erinPage.getByPlaceholder('Confirm new password').fill(changed);
+    await erinPage
+      .getByRole('button', { name: 'Change Password', exact: true })
+      .click();
+    await auth.getRecoveryPhraseWords();
+    await expect(
+      erinPage.getByText('Your other devices are signed out.'),
+    ).toBeVisible();
+    await other.expectForm();
+    await other.loginAndWait(erin.email, changed);
+    await otherCtx.close();
+
+    // This device is still signed in and has its keys.
+    await reloadApp(erinPage);
+    await erinView.selectServer(erinServer);
+    await erinView.selectChannel('general');
+    await erinView.expectMessage(beforeRecovery);
+    const afterChange = `after password change ${ts()}`;
+    await erinView.sendMessage(afterChange);
+    await erinView.expectMessage(afterChange);
+  });
+
   await erinCtx.close();
   reportFailures();
 });

@@ -348,6 +348,13 @@ function hydrateAudioPreferences(prefs: AudioPreferences | undefined) {
   }
 }
 
+/** What a password change did to the account's other devices. */
+export type OtherDevices = 'signed-out' | 'signing-out' | 'kept';
+
+/**
+ * Replace the password, which signs out every other device. With the current
+ * key and salt it only saves the new bundles, and no device is signed out.
+ */
 export async function changePassword(params: {
   oldAuthKey: Uint8Array;
   newAuthKey: Uint8Array;
@@ -357,9 +364,11 @@ export async function changePassword(params: {
   newRecoveryEncryptedKeyBundle: Uint8Array;
   newRecoveryKeyBundleIv: Uint8Array;
   newRecoveryVerifier?: Uint8Array;
-}) {
+}): Promise<OtherDevices> {
   try {
-    await authClient.changePassword(params);
+    const res = await authClient.changePassword(params);
+    if (!res.otherDevicesSignedOut) return 'kept';
+    return res.signOutDelayed ? 'signing-out' : 'signed-out';
   } catch (err) {
     throw new Error(mapAuthError(err), { cause: err });
   }

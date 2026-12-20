@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect"
 	"github.com/alicebob/miniredis/v2"
@@ -79,6 +80,17 @@ func (r *sessionRace) recover(svc *authService) func() error {
 	}
 }
 
+func (r *sessionRace) changePassword(svc *authService) func() error {
+	return func() error {
+		ctx := auth.ContextWithDeviceID(auth.ContextWithUserID(context.Background(), r.userID), "phone")
+		_, err := svc.ChangePassword(ctx, connect.NewRequest(&v1.ChangePasswordRequest{
+			OldAuthKey: []byte("old password"), NewAuthKey: []byte("new password"), NewSalt: []byte{2},
+			NewEncryptedKeyBundle: []byte{2}, NewKeyBundleIv: []byte{2},
+		}))
+		return err
+	}
+}
+
 func (r *sessionRace) count(t *testing.T, query string) int {
 	t.Helper()
 	var n int
@@ -149,4 +161,51 @@ func TestLoginDuringRevokeAllOthers(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Nor may it outlive a password change.
+func TestLoginWithOldPasswordDuringPasswordChange(t *testing.T) {
+	const others = `SELECT (SELECT count(*) FROM refresh_tokens WHERE device_id != 'phone') + (SELECT count(*) FROM devices WHERE id != 'phone')`
+	race := func(t *testing.T, gate string) *sessionRace {
+		r := newSessionRace(t, gate)
+		if err := store.NewAuthStore(r.pool).StoreRefreshToken(context.Background(), "own", r.userID, "phone", time.Now().Add(time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	check := func(t *testing.T, r *sessionRace) {
+		t.Helper()
+		if n := r.count(t, others); n != 0 {
+			t.Errorf("%d devices and sessions left besides the one that changed it", n)
+		}
+		if n := r.count(t, `SELECT count(*) FROM refresh_tokens WHERE token_hash = 'own'`); n != 1 {
+			t.Error("the device that changed the password lost its session")
+		}
+	}
+	t.Run("login first", func(t *testing.T) {
+		r := race(t, gateStoringToken)
+		loginErr, changeErr := r.gate.Race(r.login(r.gated), r.changePassword(r.direct))
+		if loginErr != nil || changeErr != nil {
+			t.Errorf("login: %v, change: %v, want both to succeed", loginErr, changeErr)
+		}
+		check(t, r)
+	})
+	t.Run("change first", func(t *testing.T) {
+		r := race(t, gateDeletingTokens)
+		changeErr, loginErr := r.gate.Race(r.changePassword(r.gated), r.login(r.direct))
+		if changeErr != nil {
+			t.Errorf("change: %v", changeErr)
+		}
+		wantCode(t, "login", loginErr, connect.CodeUnauthenticated)
+		check(t, r)
+	})
+	t.Run("two changes", func(t *testing.T) {
+		r := race(t, gateDeletingTokens)
+		first, second := r.gate.Race(r.changePassword(r.gated), r.changePassword(r.direct))
+		if first != nil {
+			t.Errorf("first change: %v", first)
+		}
+		wantCode(t, "second change", second, connect.CodePermissionDenied)
+		check(t, r)
+	})
 }

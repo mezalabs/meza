@@ -272,13 +272,21 @@ func (gw *Gateway) Start(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("subscribe server access wildcard: %w", err)
 	}
-	// Access signals sent while cut off from NATS are lost.
+	// A device's session has ended: close its open sockets.
+	_, err = gw.nc.Subscribe(subjects.DeviceRevokedWildcard(), func(msg *nats.Msg) {
+		gw.closeDevice(string(msg.Data))
+	})
+	if err != nil {
+		return fmt.Errorf("subscribe device revoked wildcard: %w", err)
+	}
+	// Access and revocation signals sent while cut off from NATS are lost.
 	onReconnect := gw.nc.ReconnectHandler()
 	gw.nc.SetReconnectHandler(func(nc *nats.Conn) {
 		if onReconnect != nil {
 			onReconnect(nc)
 		}
 		gw.refreshAllClients()
+		go gw.closeRevokedDevices(ctx)
 	})
 
 	// Per-user read state events — deliver only to the user's own clients.
@@ -439,6 +447,64 @@ func (gw *Gateway) closeSlowConsumer(client *Client) {
 	client.Conn.Close(websocket.StatusPolicyViolation, "send buffer full")
 }
 
+// sessionEnded is the reason a revoked device's socket is closed or refused
+// with. The client signs out on it (gateway.ts), so use it for nothing else.
+const sessionEnded = "session ended"
+
+// refuse closes a socket whose device or token wasn't let in.
+func refuse(conn *websocket.Conn, err error) {
+	switch {
+	case errors.Is(err, auth.ErrBlocklistUnavailable):
+		// Nothing is wrong with the token; the client should come back.
+		conn.Close(websocket.StatusTryAgainLater, "temporarily unavailable")
+	case errors.Is(err, auth.ErrDeviceRevoked):
+		conn.Close(websocket.StatusPolicyViolation, sessionEnded)
+	default:
+		conn.Close(websocket.StatusPolicyViolation, "authentication failed")
+	}
+}
+
+// checkDevice fails if the device has been revoked, or if that can't be told.
+func (gw *Gateway) checkDevice(ctx context.Context, deviceID string) error {
+	if gw.tokenBlocklist == nil {
+		return nil
+	}
+	return gw.tokenBlocklist.CheckDevice(ctx, deviceID)
+}
+
+// closeDevice closes every open socket of a device whose session has ended.
+func (gw *Gateway) closeDevice(deviceID string) {
+	gw.mu.RLock()
+	defer gw.mu.RUnlock()
+	for _, clients := range gw.userClients {
+		for _, c := range clients {
+			if c.DeviceID == deviceID {
+				slog.Info("device revoked, closing", "user", c.UserID, "device", deviceID)
+				// Close waits for the peer, but nothing is sent after its frame.
+				go refuse(c.Conn, auth.ErrDeviceRevoked)
+			}
+		}
+	}
+}
+
+// closeRevokedDevices closes the sockets of devices revoked while the gateway
+// couldn't be told.
+func (gw *Gateway) closeRevokedDevices(ctx context.Context) {
+	gw.mu.RLock()
+	devices := make(map[string]struct{})
+	for _, clients := range gw.userClients {
+		for _, c := range clients {
+			devices[c.DeviceID] = struct{}{}
+		}
+	}
+	gw.mu.RUnlock()
+	for id := range devices {
+		if errors.Is(gw.checkDevice(ctx, id), auth.ErrDeviceRevoked) {
+			gw.closeDevice(id)
+		}
+	}
+}
+
 // CloseAllConnections sends a close frame to every connected WebSocket client
 // so they can cleanly reconnect to another pod during rolling deployments.
 func (gw *Gateway) CloseAllConnections() {
@@ -495,12 +561,7 @@ func (gw *Gateway) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 	claims, err := gw.authenticateFirstMessage(conn)
 	if err != nil {
 		slog.Warn("websocket auth failed", "err", err, "remote", r.RemoteAddr)
-		if errors.Is(err, auth.ErrBlocklistUnavailable) {
-			// Nothing is wrong with the token; the client should come back.
-			conn.Close(websocket.StatusTryAgainLater, "temporarily unavailable")
-			return
-		}
-		conn.Close(websocket.StatusPolicyViolation, "authentication failed")
+		refuse(conn, err)
 		return
 	}
 
@@ -525,6 +586,14 @@ func (gw *Gateway) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 	// Register the client and its subscription signal before reading what it
 	// may see, so that a change made meanwhile isn't missed.
 	gw.addClient(client)
+
+	// Again, now that closeDevice can find the socket: the device may have been
+	// revoked since authenticateFirstMessage checked it.
+	if err := gw.checkDevice(ctx, client.DeviceID); err != nil {
+		refuse(conn, err)
+		gw.removeClient(client)
+		return
+	}
 
 	// Subscribe to per-user subscription signals.
 	// Empty payload = refresh signal (channel membership changed) — debounce and refresh.
@@ -733,10 +802,8 @@ func (gw *Gateway) authenticateFirstMessage(conn *websocket.Conn) (*auth.Claims,
 	}
 
 	// Check if the device has been revoked (must run even for cached claims)
-	if gw.tokenBlocklist != nil {
-		if err := gw.tokenBlocklist.CheckDevice(ctx, claims.DeviceID); err != nil {
-			return nil, err
-		}
+	if err := gw.checkDevice(ctx, claims.DeviceID); err != nil {
+		return nil, err
 	}
 
 	return claims, nil

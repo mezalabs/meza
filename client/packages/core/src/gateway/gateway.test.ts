@@ -34,11 +34,17 @@ vi.mock('../store/auth.ts', async (importOriginal) => {
     currentAuth: async (owner: string) => {
       auth.assertAttached(owner);
       return {
+        pairRevision: 3,
         tuple: { accessToken: auth.useAuthStore.getState().accessToken },
       };
     },
   };
 });
+const confirmSessionEnded = vi.hoisted(() => vi.fn());
+vi.mock('../api/client.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../api/client.ts')>()),
+  confirmSessionEnded,
+}));
 // Mock the presence API so it never makes real network calls
 // ---------------------------------------------------------------------------
 vi.mock('../api/presence.ts', () => ({
@@ -83,7 +89,7 @@ type MockWebSocket = {
   readyState: number;
   onopen: ((ev: unknown) => void) | null;
   onmessage: ((ev: { data: ArrayBuffer }) => void) | null;
-  onclose: (() => void) | null;
+  onclose: ((ev?: { code: number; reason: string }) => void) | null;
   onerror: (() => void) | null;
   send: ReturnType<typeof vi.fn>;
   close: ReturnType<typeof vi.fn>;
@@ -301,6 +307,24 @@ describe('gateway', () => {
 
       await connect({ owner: 'unit' });
       expect(first.close).toHaveBeenCalled();
+    });
+  });
+
+  it('checks the session only when the server says it has ended', async () => {
+    confirmSessionEnded.mockClear();
+    for (const [code, reason] of [
+      [1006, ''],
+      [1008, 'authentication failed'],
+      [1008, 'send buffer full'],
+      [1013, 'temporarily unavailable'],
+    ] as const)
+      (await connectAndOpen()).onclose?.({ code, reason });
+    expect(confirmSessionEnded).not.toHaveBeenCalled();
+
+    (await connectAndOpen()).onclose?.({ code: 1008, reason: 'session ended' });
+    expect(confirmSessionEnded).toHaveBeenCalledExactlyOnceWith({
+      owner: 'unit',
+      pairRevision: 3,
     });
   });
 

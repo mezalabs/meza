@@ -114,10 +114,9 @@ for (const mode of ['current', 'replacement', 'unverifiable'] as const)
     const saved = page.getByLabel(/I have saved my recovery phrase/i);
     if (mode === 'current') {
       await saved.waitFor();
-      await page
-        .getByRole('status')
-        .filter({ hasText: 'Your new password is active' })
-        .waitFor();
+      await page.getByText('Your new password is active').waitFor();
+      // The fixture's empty reply is that of a server that signs nobody out.
+      await page.getByText('Your other devices are still signed in.').waitFor();
       expect(guidance).toBe(false);
       await saved.check();
       await page.getByRole('button', { name: 'Done', exact: true }).click();

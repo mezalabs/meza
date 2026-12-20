@@ -157,6 +157,9 @@ message UpdateProfileResponse {
   User user = 1;
 }
 
+// Changing the password signs out every other device. To save only a new
+// recovery phrase, send the current key as both keys, with the current salt:
+// no device is signed out then.
 message ChangePasswordRequest {
   bytes old_auth_key = 1;
   bytes new_auth_key = 2;
@@ -169,7 +172,14 @@ message ChangePasswordRequest {
   bytes new_recovery_verifier = 8;
 }
 
-message ChangePasswordResponse {}
+message ChangePasswordResponse {
+  // Every other device's session has ended. False when the password stayed the
+  // same, and from servers that don't sign devices out.
+  bool other_devices_signed_out = 1;
+  // Some of them couldn't be cut off yet and may keep working for a few
+  // minutes. The server keeps trying.
+  bool sign_out_delayed = 2;
+}
 
 message GetKeyBundleRequest {}
 

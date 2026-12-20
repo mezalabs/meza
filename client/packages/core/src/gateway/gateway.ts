@@ -17,6 +17,7 @@ import {
   listEmojis,
   listUserEmojis,
 } from '../api/chat.ts';
+import { confirmSessionEnded } from '../api/client.ts';
 import { getPublicKeys } from '../api/keys.ts';
 import { onGatewayReady } from '../api/message-freshness.ts';
 import { notifyPrefFromProto } from '../api/notification.ts';
@@ -408,6 +409,9 @@ function sendEnvelope(
   ws.send(toBinary(GatewayEnvelopeSchema, env));
 }
 
+/** Why the server closed the socket of a revoked device (server gateway.go). */
+const SESSION_ENDED = 'session ended';
+
 export async function connect({ owner }: { owner: string }) {
   if (!attached(owner)) return;
   // Tear down any prior socket but preserve reconnect state: a connect() that
@@ -449,6 +453,7 @@ export async function connect({ owner }: { owner: string }) {
   }
   socket.binaryType = 'arraybuffer';
   ws = socket;
+  let pairRevision: number | undefined;
 
   socket.onopen = async () => {
     if (gen !== generation || ws !== socket) return;
@@ -456,7 +461,9 @@ export async function connect({ owner }: { owner: string }) {
     // peer may have replaced the login without notifying this document.
     let token: string;
     try {
-      token = (await currentAuth(owner)).tuple.accessToken;
+      const active = await currentAuth(owner);
+      token = active.tuple.accessToken;
+      pairRevision = active.pairRevision;
     } catch {
       if (gen === generation && ws === socket) disconnect();
       return;
@@ -513,6 +520,10 @@ export async function connect({ owner }: { owner: string }) {
       .getState()
       .setLastError(e?.reason || `WebSocket closed (code ${e?.code ?? 1006})`);
     scheduleReconnect();
+    // This device was signed out from elsewhere. Without this it would keep
+    // showing the account until its next request.
+    if (e?.reason === SESSION_ENDED && pairRevision !== undefined)
+      confirmSessionEnded({ owner, pairRevision });
   };
 
   socket.onerror = () => {

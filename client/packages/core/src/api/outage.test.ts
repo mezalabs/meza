@@ -13,7 +13,7 @@ async function tab() {
   const { useAuthStore, hydrateAuth, boundOwner, detachAuth } = await import(
     '../store/auth.ts'
   );
-  const { transport } = await import('./client.ts');
+  const { confirmSessionEnded, transport } = await import('./client.ts');
   await hydrateAuth();
   close.push(() => detachAuth(boundOwner()));
   return {
@@ -22,6 +22,10 @@ async function tab() {
         .getState()
         .setAuth(`${id}-a`, `${id}-r`, user(id), boundOwner()),
     auth: useAuthStore.getState,
+    socketEnded: () => {
+      const { owner, pairRevision } = useAuthStore.getState();
+      confirmSessionEnded({ owner: owner as string, pairRevision });
+    },
     devices: () => createClient(AuthService, transport).listDevices({}),
   };
 }
@@ -121,6 +125,37 @@ it('signs out when the server rejects the refresh token', async () => {
   expect(a.auth().isAuthenticated).toBe(false);
   expect(storage.has('meza-mk')).toBe(false);
   expect((await tab()).auth().isAuthenticated).toBe(false);
+});
+
+// The gateway closed the socket because the device was signed out elsewhere.
+it('signs out every window when the auth service confirms the session ended', async () => {
+  const a = await tab();
+  await a.login('first');
+  const b = await tab();
+  storage.set('meza-mk', 'wrapped master key');
+  server.broken = async () => reply(401, 'unauthenticated');
+  a.socketEnded();
+  b.socketEnded();
+  await vi.waitFor(() => {
+    expect(a.auth().isAuthenticated).toBe(false);
+    expect(b.auth().isAuthenticated).toBe(false);
+  });
+  expect(storage.has('meza-mk')).toBe(false);
+  expect(server.refreshes).toBe(1);
+});
+
+it('stays signed in when the auth service does not confirm it', async () => {
+  const a = await tab();
+  await a.login('first');
+  server.broken = failures.unavailable;
+  a.socketEnded();
+  await vi.waitFor(() => expect(server.refreshes).toBe(1));
+  expect(a.auth().isAuthenticated).toBe(true);
+  server.broken = null;
+  await vi.waitFor(
+    () => expect(a.auth().accessToken === 'second-a').toBe(true),
+    { timeout: 4000 },
+  );
 });
 
 it('tells the caller the server is unavailable, not that the session ended', async () => {

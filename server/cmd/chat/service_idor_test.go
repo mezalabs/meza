@@ -407,7 +407,7 @@ func (s *idorMockAuthStore) DeleteRefreshTokensByDevice(context.Context, string,
 func (s *idorMockAuthStore) GetKeyBundle(context.Context, string) (*models.EncryptedBundle, error) {
 	panic("not implemented")
 }
-func (s *idorMockAuthStore) ChangePassword(context.Context, string, string, string, []byte, models.EncryptedBundle) error {
+func (s *idorMockAuthStore) ChangePassword(context.Context, string, string, string, []byte, models.EncryptedBundle, string) ([]string, error) {
 	panic("not implemented")
 }
 func (s *idorMockAuthStore) GetRecoveryBundle(context.Context, string) ([]byte, []byte, []byte, error) {

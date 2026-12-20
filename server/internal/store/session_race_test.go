@@ -46,6 +46,14 @@ func TestEndingSessionDuringRenewal(t *testing.T) {
 			}
 			return err
 		}, []string{"phone"}},
+		{"change password", func(ctx context.Context, pool *pgxpool.Pool, userID string) error {
+			ended, err := NewAuthStore(pool).ChangePassword(ctx, userID, "h", "new", []byte{1},
+				models.EncryptedBundle{EncryptedKeyBundle: []byte{1}, KeyBundleIV: []byte{1}}, "phone")
+			if err == nil && len(ended) != 2 {
+				return errors.New("want 2 devices ended")
+			}
+			return err
+		}, []string{"phone"}},
 	} {
 		for _, order := range []struct {
 			name, gate   string

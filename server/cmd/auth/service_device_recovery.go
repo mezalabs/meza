@@ -544,7 +544,7 @@ func (s *authService) CompleteDeviceRecovery(ctx context.Context, req *connect.R
 			slog.Error("device recovery account update", "err", err)
 			return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 		}
-		s.blockEndedDevices(ctx, endedDevices)
+		s.blockEndedDevices(ctx, endedDevices...)
 
 		// Create new device + JWT for requesting device
 		platform := r.Platform

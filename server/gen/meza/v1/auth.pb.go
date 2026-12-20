@@ -1261,6 +1261,9 @@ func (x *UpdateProfileResponse) GetUser() *User {
 	return nil
 }
 
+// Changing the password signs out every other device. To save only a new
+// recovery phrase, send the current key as both keys, with the current salt:
+// no device is signed out then.
 type ChangePasswordRequest struct {
 	state                         protoimpl.MessageState `protogen:"open.v1"`
 	OldAuthKey                    []byte                 `protobuf:"bytes,1,opt,name=old_auth_key,json=oldAuthKey,proto3" json:"old_auth_key,omitempty"`
@@ -1363,9 +1366,15 @@ func (x *ChangePasswordRequest) GetNewRecoveryVerifier() []byte {
 }
 
 type ChangePasswordResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Every other device's session has ended. False when the password stayed the
+	// same, and from servers that don't sign devices out.
+	OtherDevicesSignedOut bool `protobuf:"varint,1,opt,name=other_devices_signed_out,json=otherDevicesSignedOut,proto3" json:"other_devices_signed_out,omitempty"`
+	// Some of them couldn't be cut off yet and may keep working for a few
+	// minutes. The server keeps trying.
+	SignOutDelayed bool `protobuf:"varint,2,opt,name=sign_out_delayed,json=signOutDelayed,proto3" json:"sign_out_delayed,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *ChangePasswordResponse) Reset() {
@@ -1396,6 +1405,20 @@ func (x *ChangePasswordResponse) ProtoReflect() protoreflect.Message {
 // Deprecated: Use ChangePasswordResponse.ProtoReflect.Descriptor instead.
 func (*ChangePasswordResponse) Descriptor() ([]byte, []int) {
 	return file_meza_v1_auth_proto_rawDescGZIP(), []int{22}
+}
+
+func (x *ChangePasswordResponse) GetOtherDevicesSignedOut() bool {
+	if x != nil {
+		return x.OtherDevicesSignedOut
+	}
+	return false
+}
+
+func (x *ChangePasswordResponse) GetSignOutDelayed() bool {
+	if x != nil {
+		return x.SignOutDelayed
+	}
+	return false
 }
 
 type GetKeyBundleRequest struct {
@@ -2708,8 +2731,10 @@ const file_meza_v1_auth_proto_rawDesc = "" +
 	"\x11new_key_bundle_iv\x18\x05 \x01(\fR\x0enewKeyBundleIv\x12H\n" +
 	"!new_recovery_encrypted_key_bundle\x18\x06 \x01(\fR\x1dnewRecoveryEncryptedKeyBundle\x12:\n" +
 	"\x1anew_recovery_key_bundle_iv\x18\a \x01(\fR\x16newRecoveryKeyBundleIv\x122\n" +
-	"\x15new_recovery_verifier\x18\b \x01(\fR\x13newRecoveryVerifier\"\x18\n" +
-	"\x16ChangePasswordResponse\"\x15\n" +
+	"\x15new_recovery_verifier\x18\b \x01(\fR\x13newRecoveryVerifier\"{\n" +
+	"\x16ChangePasswordResponse\x127\n" +
+	"\x18other_devices_signed_out\x18\x01 \x01(\bR\x15otherDevicesSignedOut\x12(\n" +
+	"\x10sign_out_delayed\x18\x02 \x01(\bR\x0esignOutDelayed\"\x15\n" +
 	"\x13GetKeyBundleRequest\"l\n" +
 	"\x14GetKeyBundleResponse\x120\n" +
 	"\x14encrypted_key_bundle\x18\x01 \x01(\fR\x12encryptedKeyBundle\x12\"\n" +

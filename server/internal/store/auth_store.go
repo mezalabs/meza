@@ -373,6 +373,32 @@ func lockSessions(ctx context.Context, tx pgx.Tx, where, value string) (userID s
 	return userID, nil
 }
 
+// endSessions signs the user out everywhere except on the kept devices: it
+// deletes the other devices and refresh tokens, and returns the IDs of those
+// devices. Their access and media tokens outlive this, so the caller must
+// block them. Both tables count, because either can have a device the other
+// lacks: federation stores no device, and stale web devices are pruned while
+// their token still works. Call it with the session lock held.
+func endSessions(ctx context.Context, tx pgx.Tx, userID string, keepDeviceIDs ...string) ([]string, error) {
+	if keepDeviceIDs == nil {
+		keepDeviceIDs = []string{} // a NULL array would match no device at all
+	}
+	rows, err := tx.Query(ctx,
+		`WITH tokens AS (DELETE FROM refresh_tokens WHERE user_id = $1 AND device_id != ALL($2) RETURNING device_id),
+		      gone AS (DELETE FROM devices WHERE user_id = $1 AND id != ALL($2) RETURNING id)
+		 SELECT device_id FROM tokens WHERE device_id != '' UNION SELECT id FROM gone`,
+		userID, keepDeviceIDs,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("end sessions: %w", err)
+	}
+	ended, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, fmt.Errorf("end sessions: %w", err)
+	}
+	return ended, nil
+}
+
 func (s *AuthStore) CreateSession(ctx context.Context, device *models.Device, authKeyHash, tokenHash string, expiresAt time.Time) error {
 	ctx, cancel := context.WithTimeout(ctx, defaultQueryTimeout)
 	defer cancel()
@@ -485,29 +511,40 @@ func (s *AuthStore) GetKeyBundle(ctx context.Context, userID string) (*models.En
 	return &bundle, nil
 }
 
-func (s *AuthStore) ChangePassword(ctx context.Context, userID, oldAuthKeyHash, newAuthKeyHash string, newSalt []byte, newBundle models.EncryptedBundle) error {
+func (s *AuthStore) ChangePassword(ctx context.Context, userID, oldAuthKeyHash, newAuthKeyHash string, newSalt []byte, newBundle models.EncryptedBundle, keepDeviceID string) ([]string, error) {
 	ctx, cancel := context.WithTimeout(ctx, defaultQueryTimeout)
 	defer cancel()
 
-	result, err := s.pool.Exec(ctx,
-		`UPDATE user_auth
-		 SET auth_key_hash = $2, salt = $3, encrypted_key_bundle = $4, key_bundle_iv = $5,
-		     recovery_encrypted_key_bundle = $6, recovery_key_bundle_iv = $7,
-		     recovery_verifier_hash = $8, updated_at = now()
-		 WHERE user_id = $1 AND auth_key_hash = $9`,
-		userID, newAuthKeyHash, newSalt,
-		newBundle.EncryptedKeyBundle, newBundle.KeyBundleIV,
-		newBundle.RecoveryEncryptedKeyBundle, newBundle.RecoveryKeyBundleIV,
-		newBundle.RecoveryVerifierHash,
-		oldAuthKeyHash,
-	)
+	var ended []string
+	err := withSessionLock(ctx, s.pool, userByID, userID, func(tx pgx.Tx, _ string) error {
+		result, err := tx.Exec(ctx,
+			`UPDATE user_auth
+			 SET auth_key_hash = $2, salt = $3, encrypted_key_bundle = $4, key_bundle_iv = $5,
+			     recovery_encrypted_key_bundle = $6, recovery_key_bundle_iv = $7,
+			     recovery_verifier_hash = $8, updated_at = now()
+			 WHERE user_id = $1 AND auth_key_hash = $9`,
+			userID, newAuthKeyHash, newSalt,
+			newBundle.EncryptedKeyBundle, newBundle.KeyBundleIV,
+			newBundle.RecoveryEncryptedKeyBundle, newBundle.RecoveryKeyBundleIV,
+			newBundle.RecoveryVerifierHash,
+			oldAuthKeyHash,
+		)
+		if err != nil {
+			return err
+		}
+		if result.RowsAffected() == 0 {
+			return ErrCredentialsChanged
+		}
+		if newAuthKeyHash == oldAuthKeyHash {
+			return nil // same password, new recovery phrase
+		}
+		ended, err = endSessions(ctx, tx, userID, keepDeviceID)
+		return err
+	})
 	if err != nil {
-		return fmt.Errorf("change password: %w", err)
+		return nil, fmt.Errorf("change password: %w", err)
 	}
-	if result.RowsAffected() == 0 {
-		return fmt.Errorf("invalid old password")
-	}
-	return nil
+	return ended, nil
 }
 
 func (s *AuthStore) GetRecoveryBundle(ctx context.Context, email string) ([]byte, []byte, []byte, error) {
@@ -535,8 +572,8 @@ func (s *AuthStore) GetRecoveryBundle(ctx context.Context, email string) ([]byte
 // ErrInvalidRecoveryProof is returned when the recovery verifier does not match.
 var ErrInvalidRecoveryProof = errors.New("invalid recovery proof")
 
-// ErrCredentialsChanged is returned when the password a sign-in was checked
-// against has since been replaced.
+// ErrCredentialsChanged is returned when the password a sign-in or a password
+// change was checked against has since been replaced.
 var ErrCredentialsChanged = errors.New("credentials changed")
 
 func (s *AuthStore) RecoverAccount(ctx context.Context, email, newAuthKeyHash string, newSalt []byte, newBundle models.EncryptedBundle, verifyVerifier func(storedHash []byte) bool, excludeDeviceIDs ...string) (string, []string, error) {
@@ -587,36 +624,9 @@ func (s *AuthStore) RecoverAccount(ctx context.Context, email, newAuthKeyHash st
 		return "", nil, fmt.Errorf("recover account: %w", err)
 	}
 
-	// Invalidate existing sessions by deleting refresh tokens (optionally
-	// excluding specific devices), and report the devices whose sessions end
-	// so the caller can block their still-valid access and media tokens.
-	if excludeDeviceIDs == nil {
-		excludeDeviceIDs = []string{}
-	}
-	rows, err := tx.Query(ctx,
-		`DELETE FROM refresh_tokens WHERE user_id = $1 AND device_id != ALL($2) RETURNING COALESCE(device_id, '')`,
-		userID, excludeDeviceIDs)
+	endedDevices, err := endSessions(ctx, tx, userID, excludeDeviceIDs...)
 	if err != nil {
-		return "", nil, fmt.Errorf("delete refresh tokens during recovery: %w", err)
-	}
-	ended := map[string]struct{}{}
-	for rows.Next() {
-		var deviceID string
-		if err := rows.Scan(&deviceID); err != nil {
-			rows.Close()
-			return "", nil, fmt.Errorf("scan ended device: %w", err)
-		}
-		if deviceID != "" {
-			ended[deviceID] = struct{}{}
-		}
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return "", nil, fmt.Errorf("delete refresh tokens during recovery: %w", err)
-	}
-	endedDevices := make([]string, 0, len(ended))
-	for id := range ended {
-		endedDevices = append(endedDevices, id)
+		return "", nil, err
 	}
 
 	if err := tx.Commit(ctx); err != nil {

@@ -29,6 +29,7 @@ import (
 // outage runs the auth service on real stores whose Postgres and Redis the
 // test can take down and bring back.
 type outage struct {
+	svc     *authService
 	client  mezav1connect.AuthServiceClient
 	pool    *pgxpool.Pool // direct, so it works while the service's is down
 	pg      *flakyProxy
@@ -131,6 +132,7 @@ func newOutage(t *testing.T) *outage {
 
 	svc := newAuthService(store.NewAuthStore(pool), store.NewDeviceStore(pool), testutil.TestHMACSecret, testutil.TestEd25519Keys)
 	svc.tokenBlocklist = auth.NewTokenBlocklist(rdb)
+	svc.blockRetrier = newDeviceBlockRetrier(svc.tokenBlocklist, store.NewDeviceBlockRetryStore(pool))
 	mux := http.NewServeMux()
 	mux.Handle(mezav1connect.NewAuthServiceHandler(svc, connect.WithInterceptors(
 		auth.NewOptionalConnectInterceptor(testutil.TestEd25519Keys.PublicKey, auth.WithTokenBlocklist(svc.tokenBlocklist)))))
@@ -138,6 +140,7 @@ func newOutage(t *testing.T) *outage {
 	t.Cleanup(srv.Close)
 
 	o := &outage{
+		svc:    svc,
 		client: mezav1connect.NewAuthServiceClient(srv.Client(), srv.URL),
 		pool:   direct, pg: proxy, redis: mr, userID: models.NewID(),
 	}
@@ -363,4 +366,17 @@ func TestFederationOutageIsNotARejection(t *testing.T) {
 
 	wantCode(t, "keys unavailable", assertionRefusal(fmt.Errorf("resolve: %w", federation.ErrKeysUnavailable)), connect.CodeUnavailable)
 	wantCode(t, "bad signature", assertionRefusal(errors.New("bad signature")), connect.CodeUnauthenticated)
+}
+
+// setPassword gives the user credentials.
+func (o *outage) setPassword(t *testing.T, authKey string) {
+	t.Helper()
+	hash, err := auth.HashPassword(authKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := o.pool.Exec(context.Background(), `INSERT INTO user_auth (user_id, auth_key_hash, salt, encrypted_key_bundle, key_bundle_iv)
+		VALUES ($1, $2, '\x01', '\x01', '\x01')`, o.userID, hash); err != nil {
+		t.Fatal(err)
+	}
 }

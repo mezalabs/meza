@@ -52,6 +52,7 @@ func TestSubjectFunctionsSanitize(t *testing.T) {
 		{"UserRecovery", UserRecovery, "meza.user.recovery."},
 		{"DeviceConnected", DeviceConnected, "meza.device.connected."},
 		{"DeviceDisconnected", DeviceDisconnected, "meza.device.disconnected."},
+		{"DeviceRevoked", DeviceRevoked, "meza.device.revoked."},
 	}
 
 	for _, tt := range tests {
