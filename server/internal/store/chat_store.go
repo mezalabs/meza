@@ -832,18 +832,19 @@ func (s *ChatStore) ListMembers(ctx context.Context, serverID string, after stri
 // (see ChannelPermissionStore.HasChannelAccess): the same users the gateway
 // delivers the channel's live events to.
 func (s *ChatStore) ListChannelAudienceUserIDs(ctx context.Context, channelID string) ([]string, error) {
+	const pageSize = 1000
 	perms := ChannelPermissionStore{pool: s.pool}
 	var ids []string
 	cursor := ""
 	for {
-		page, err := perms.channelAccess(ctx, channelID, accessQuery{cursor: cursor, limit: 1000})
+		page, err := perms.channelAccess(ctx, channelID, accessQuery{cursor: cursor, limit: pageSize})
 		if err != nil {
 			return nil, fmt.Errorf("query channel audience: %w", err)
 		}
 		for _, m := range page {
 			ids = append(ids, m.UserID)
 		}
-		if len(page) < 1000 {
+		if len(page) < pageSize {
 			return ids, nil
 		}
 		cursor = page[len(page)-1].UserID
@@ -933,7 +934,7 @@ func (s *ChatStore) ListMemberUserIDs(ctx context.Context, serverID string) ([]s
 // rule in ChannelPermissionStore.HasChannelAccess. The gateway delivers live
 // events only for these, so a channel an override hides sends none.
 func (s *ChatStore) GetUserChannels(ctx context.Context, userID string) ([]string, error) {
-	return accessibleChannels(ctx, s.pool, userID)
+	return (&ChannelPermissionStore{pool: s.pool}).AccessibleChannels(ctx, userID)
 }
 
 func (s *ChatStore) AddChannelMember(ctx context.Context, channelID, userID string) error {

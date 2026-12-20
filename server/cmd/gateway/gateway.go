@@ -278,18 +278,19 @@ func (gw *Gateway) Start(ctx context.Context) error {
 		if len(parts) < 4 {
 			return
 		}
+		serverID := parts[3]
 		gw.mu.RLock()
-		clients := make([]*Client, 0, len(gw.serverClients[parts[3]]))
-		for client := range gw.serverClients[parts[3]] {
+		clients := make([]*Client, 0, len(gw.serverClients[serverID]))
+		for client := range gw.serverClients[serverID] {
 			clients = append(clients, client)
 		}
 		gw.mu.RUnlock()
-		spread := time.Duration(0)
-		if len(clients) > 1 {
-			spread = accessRefreshSpread
-		}
 		for _, client := range clients {
-			gw.debouncedRefreshClientChannels(client, refreshDebounceDelay+time.Duration(rand.Int64N(int64(spread)+1)))
+			delay := refreshDebounceDelay
+			if len(clients) > 1 {
+				delay += rand.N(accessRefreshSpread)
+			}
+			gw.debouncedRefreshClientChannels(client, delay)
 		}
 	})
 	if err != nil {

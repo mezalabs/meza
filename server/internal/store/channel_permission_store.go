@@ -715,10 +715,6 @@ func (s *ChannelPermissionStore) isDMParticipant(ctx context.Context, channelID,
 // a fixed number of queries, so the gateway can use it to decide which
 // channels' live events a connection receives.
 func (s *ChannelPermissionStore) AccessibleChannels(ctx context.Context, userID string) ([]string, error) {
-	return accessibleChannels(ctx, s.pool, userID)
-}
-
-func accessibleChannels(ctx context.Context, pool *pgxpool.Pool, userID string) ([]string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 
@@ -726,12 +722,12 @@ func accessibleChannels(ctx context.Context, pool *pgxpool.Pool, userID string) 
 	// @everyone and each role they hold.
 	type membership struct {
 		ownerID       string
-		roleIDs       []string // @everyone (the server ID) first
 		perms         permissions.ResolveInput
 		administrator bool
 	}
 	servers := make(map[string]*membership)
-	rows, err := pool.Query(ctx,
+	var serverIDs, allRoleIDs []string // allRoleIDs includes each @everyone (the server ID)
+	rows, err := s.pool.Query(ctx,
 		`SELECT m.server_id, s.owner_id, m.timed_out_until,
 		        COALESCE((SELECT permissions FROM roles WHERE id = m.server_id), 0),
 		        COALESCE(ARRAY_AGG(r.id) FILTER (WHERE r.id IS NOT NULL), '{}'),
@@ -759,24 +755,15 @@ func accessibleChannels(ctx context.Context, pool *pgxpool.Pool, userID string) 
 		if timedOutUntil != nil {
 			m.perms.TimedOutUntil = timedOutUntil.Unix()
 		}
-		m.roleIDs = append([]string{serverID}, roleIDs...)
-		base := m.perms.EveryonePerms
-		for _, p := range m.perms.RolePerms {
-			base |= p
-		}
+		base := m.perms.EveryonePerms | permissions.Combine(m.perms.RolePerms...)
 		m.administrator = permissions.Has(base, permissions.Administrator)
 		servers[serverID] = m
+		serverIDs = append(serverIDs, serverID)
+		allRoleIDs = append(append(allRoleIDs, serverID), roleIDs...)
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("iterate memberships: %w", err)
-	}
-
-	serverIDs := make([]string, 0, len(servers))
-	var allRoleIDs []string
-	for id, m := range servers {
-		serverIDs = append(serverIDs, id)
-		allRoleIDs = append(allRoleIDs, m.roleIDs...)
 	}
 
 	// Overrides that apply to the user in those servers: on their roles,
@@ -784,7 +771,7 @@ func accessibleChannels(ctx context.Context, pool *pgxpool.Pool, userID string) 
 	type scoped struct{ role, user []permissions.Override }
 	overrides := make(map[string]*scoped) // channel or category ID -> overrides
 	if len(serverIDs) > 0 {
-		rows, err = pool.Query(ctx,
+		rows, err = s.pool.Query(ctx,
 			`SELECT COALESCE(po.channel_id, po.channel_group_id), po.role_id IS NOT NULL, po.allow, po.deny
 			 FROM permission_overrides po
 			 WHERE (po.role_id = ANY($2) OR po.user_id = $1)
@@ -833,7 +820,7 @@ func accessibleChannels(ctx context.Context, pool *pgxpool.Pool, userID string) 
 	}
 
 	// Every channel in those servers, plus the user's DMs.
-	rows, err = pool.Query(ctx,
+	rows, err = s.pool.Query(ctx,
 		`SELECT c.id, COALESCE(c.server_id, ''), COALESCE(c.channel_group_id, ''), c.is_private,
 		        EXISTS (SELECT 1 FROM channel_members cm WHERE cm.channel_id = c.id AND cm.user_id = $1)
 		 FROM channels c
