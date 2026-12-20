@@ -41,6 +41,10 @@ func (s *chatService) AddChannelMember(ctx context.Context, req *connect.Request
 		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("cannot modify DM channel members"))
 	}
 
+	if err := s.rejectCompanionMemberChange(ctx, ch.ID); err != nil {
+		return nil, err
+	}
+
 	// Require ManageChannels permission.
 	_, _, _, permErr := s.requirePermission(ctx, userID, ch.ServerID, permissions.ManageChannels)
 	if permErr != nil {
@@ -65,6 +69,7 @@ func (s *chatService) AddChannelMember(ctx context.Context, req *connect.Request
 
 	// Publish channel member add event.
 	s.publishChannelMemberEvent(ch, req.Msg.UserId, userID, v1.EventType_EVENT_TYPE_CHANNEL_MEMBER_ADD)
+	s.publishCompanionMemberEvent(ctx, ch, req.Msg.UserId, userID, v1.EventType_EVENT_TYPE_CHANNEL_MEMBER_ADD)
 
 	return connect.NewResponse(&v1.AddChannelMemberResponse{}), nil
 }
@@ -149,6 +154,10 @@ func (s *chatService) RemoveChannelMember(ctx context.Context, req *connect.Requ
 		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("cannot modify DM channel members"))
 	}
 
+	if err := s.rejectCompanionMemberChange(ctx, ch.ID); err != nil {
+		return nil, err
+	}
+
 	// Allow self-removal. Otherwise require ManageChannels permission.
 	if req.Msg.UserId != userID {
 		_, _, _, permErr := s.requirePermission(ctx, userID, ch.ServerID, permissions.ManageChannels)
@@ -170,6 +179,7 @@ func (s *chatService) RemoveChannelMember(ctx context.Context, req *connect.Requ
 
 	// Publish event and refresh subscriptions.
 	s.publishChannelMemberEvent(ch, req.Msg.UserId, userID, v1.EventType_EVENT_TYPE_CHANNEL_MEMBER_REMOVE)
+	s.publishCompanionMemberEvent(ctx, ch, req.Msg.UserId, userID, v1.EventType_EVENT_TYPE_CHANNEL_MEMBER_REMOVE)
 
 	return connect.NewResponse(&v1.RemoveChannelMemberResponse{}), nil
 }
@@ -211,6 +221,35 @@ func (s *chatService) removeGroupDMMember(ctx context.Context, ch *models.Channe
 	}
 
 	return connect.NewResponse(&v1.RemoveChannelMemberResponse{}), nil
+}
+
+// rejectCompanionMemberChange refuses to change the members of a voice
+// channel's text chat: they are always the voice channel's.
+func (s *chatService) rejectCompanionMemberChange(ctx context.Context, channelID string) error {
+	isCompanion, err := s.chatStore.IsVoiceTextCompanion(ctx, channelID)
+	if err != nil {
+		slog.Error("checking voice text companion for members", "err", err, "channel", channelID)
+		return connect.NewError(connect.CodeInternal, errors.New("internal error"))
+	}
+	if isCompanion {
+		return connect.NewError(connect.CodeFailedPrecondition, errors.New("change the members of the parent voice channel; its text channel follows"))
+	}
+	return nil
+}
+
+// publishCompanionMemberEvent publishes the member event for a voice channel's
+// text chat too. Clients hand a new member a channel's key on this event, and
+// drop a removed member's, and the chat has a key of its own.
+func (s *chatService) publishCompanionMemberEvent(ctx context.Context, voice *models.Channel, targetID, actorID string, eventType v1.EventType) {
+	if voice.VoiceTextChannelID == "" {
+		return
+	}
+	text, err := s.chatStore.GetChannel(ctx, voice.VoiceTextChannelID)
+	if err != nil {
+		slog.Error("getting companion channel for member event", "err", err, "companion", voice.VoiceTextChannelID)
+		return
+	}
+	s.publishChannelMemberEvent(text, targetID, actorID, eventType)
 }
 
 // publishChannelMemberEvent publishes a channel member add/remove event

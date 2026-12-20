@@ -38,6 +38,11 @@ func NewChannelPermissionStore(pool *pgxpool.Pool) *ChannelPermissionStore {
 //     "Sync permissions", say) gives no access;
 //   - a DM or group DM: its participants.
 //
+// A voice channel's text chat is a channel too, with the same access as the
+// voice channel: the database copies every row the rule reads (privacy,
+// category, overrides, members) from one to the other whenever it changes.
+// See migration 1776600000_voice_text_access.
+//
 // A timeout never changes it: it neither grants nor removes ViewChannel.
 
 // HasChannelAccess reports whether the user may see the channel and hold its

@@ -487,10 +487,17 @@ func (m *mockChatStore) CreateVoiceChannelWithCompanion(_ context.Context, _, _ 
 func (m *mockChatStore) DeleteChannelWithCompanion(_ context.Context, _, _ string) error {
 	return nil
 }
-func (m *mockChatStore) IsVoiceTextCompanion(_ context.Context, _ string) (bool, error) {
+func (m *mockChatStore) IsVoiceTextCompanion(_ context.Context, channelID string) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, ch := range m.channels {
+		if channelID != "" && ch.VoiceTextChannelID == channelID {
+			return true, nil
+		}
+	}
 	return false, nil
 }
-func (m *mockChatStore) UpdateCompanionChannel(_ context.Context, _ string, _, _ *string, _ *string) error {
+func (m *mockChatStore) UpdateCompanionChannel(_ context.Context, _ string, _, _ *string) error {
 	return nil
 }
 func (m *mockChatStore) GetSystemMessageConfig(_ context.Context, _ string) (*models.ServerSystemMessageConfig, error) {
@@ -502,7 +509,7 @@ func (m *mockChatStore) UpsertSystemMessageConfig(_ context.Context, _ string, _
 func (m *mockChatStore) SetPermissionsSynced(_ context.Context, _ string, _ bool) error {
 	return nil
 }
-func (m *mockChatStore) SyncChannelToCategory(_ context.Context, _, _ string) error {
+func (m *mockChatStore) SyncChannelToCategory(_ context.Context, _ string) error {
 	return nil
 }
 func (m *mockChatStore) DeleteChannelGroupWithSnapshot(_ context.Context, _ string) error {

@@ -548,7 +548,9 @@ func (s *ChatStore) IsVoiceTextCompanion(ctx context.Context, channelID string) 
 	return exists, nil
 }
 
-func (s *ChatStore) UpdateCompanionChannel(ctx context.Context, companionID string, name, topic *string, channelGroupID *string) error {
+// UpdateCompanionChannel copies a voice channel's name and topic to its
+// companion text channel. What decides access to it follows on its own.
+func (s *ChatStore) UpdateCompanionChannel(ctx context.Context, companionID string, name, topic *string) error {
 	ctx, cancel := context.WithTimeout(ctx, defaultQueryTimeout)
 	defer cancel()
 
@@ -564,15 +566,6 @@ func (s *ChatStore) UpdateCompanionChannel(ctx context.Context, companionID stri
 	if topic != nil {
 		setClauses = append(setClauses, fmt.Sprintf("topic = $%d", argIdx))
 		args = append(args, *topic)
-		argIdx++
-	}
-	if channelGroupID != nil {
-		setClauses = append(setClauses, fmt.Sprintf("channel_group_id = $%d", argIdx))
-		if *channelGroupID == "" {
-			args = append(args, nil)
-		} else {
-			args = append(args, *channelGroupID)
-		}
 		argIdx++
 	}
 
@@ -598,9 +591,8 @@ func (s *ChatStore) SetPermissionsSynced(ctx context.Context, channelID string, 
 }
 
 // SyncChannelToCategory atomically deletes all channel-level overrides and
-// marks the channel as synced. If companionID is non-empty, the companion
-// channel is also synced in the same transaction.
-func (s *ChatStore) SyncChannelToCategory(ctx context.Context, channelID, companionID string) error {
+// marks the channel as synced.
+func (s *ChatStore) SyncChannelToCategory(ctx context.Context, channelID string) error {
 	ctx, cancel := context.WithTimeout(ctx, defaultQueryTimeout)
 	defer cancel()
 
@@ -617,16 +609,6 @@ func (s *ChatStore) SyncChannelToCategory(ctx context.Context, channelID, compan
 	// Mark as synced.
 	if _, err := tx.Exec(ctx, `UPDATE channels SET permissions_synced = true, updated_at = now() WHERE id = $1`, channelID); err != nil {
 		return fmt.Errorf("set permissions synced: %w", err)
-	}
-
-	// Mirror to companion if applicable.
-	if companionID != "" {
-		if _, err := tx.Exec(ctx, `DELETE FROM permission_overrides WHERE channel_id = $1`, companionID); err != nil {
-			return fmt.Errorf("delete companion overrides: %w", err)
-		}
-		if _, err := tx.Exec(ctx, `UPDATE channels SET permissions_synced = true, updated_at = now() WHERE id = $1`, companionID); err != nil {
-			return fmt.Errorf("set companion synced: %w", err)
-		}
 	}
 
 	return tx.Commit(ctx)
@@ -969,9 +951,13 @@ func (s *ChatStore) RemoveChannelMember(ctx context.Context, channelID, userID s
 		return fmt.Errorf("delete channel member: %w", err)
 	}
 
-	// Clean up key envelopes so removed users don't leave orphaned E2EE data.
+	// Clean up key envelopes so removed users don't leave orphaned E2EE data,
+	// nor for a private voice channel's text chat, which they also lost.
 	_, err = tx.Exec(ctx,
-		`DELETE FROM channel_key_envelopes WHERE channel_id = $1 AND user_id = $2`,
+		`DELETE FROM channel_key_envelopes
+		 WHERE user_id = $2
+		   AND (channel_id = $1 OR channel_id = (
+		     SELECT voice_text_channel_id FROM channels WHERE id = $1 AND is_private))`,
 		channelID, userID,
 	)
 	if err != nil {

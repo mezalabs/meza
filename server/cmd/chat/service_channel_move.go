@@ -85,6 +85,29 @@ func (s *chatService) MoveChannel(ctx context.Context, req *connect.Request[v1.M
 	return connect.NewResponse(&v1.MoveChannelResponse{Channels: out}), nil
 }
 
+// publishCompanionUpdate broadcasts CHANNEL_UPDATE for a voice channel's text
+// chat, after a change that the chat took from the voice channel.
+func (s *chatService) publishCompanionUpdate(ctx context.Context, voice *models.Channel) {
+	if voice.VoiceTextChannelID == "" {
+		return
+	}
+	text, err := s.chatStore.GetChannel(ctx, voice.VoiceTextChannelID)
+	if err != nil {
+		slog.Error("getting companion channel for update event", "err", err, "companion", voice.VoiceTextChannelID)
+		return
+	}
+	s.publishChannelUpdate(text)
+}
+
+// invalidateChannelPermissions drops a channel's cached permissions, and those
+// of its text chat if it is a voice channel.
+func (s *chatService) invalidateChannelPermissions(ctx context.Context, ch *models.Channel) {
+	s.permCache.InvalidateChannel(ctx, ch.ID)
+	if ch.VoiceTextChannelID != "" {
+		s.permCache.InvalidateChannel(ctx, ch.VoiceTextChannelID)
+	}
+}
+
 // publishChannelUpdate broadcasts CHANNEL_UPDATE for a server channel; a
 // private channel's event only reaches members who can see it.
 func (s *chatService) publishChannelUpdate(c *models.Channel) {
