@@ -11,7 +11,7 @@ directories:
 files:
   - out/**/*
 
-afterPack: scripts/check-voice-keys.mjs
+afterPack: scripts/after-pack.mjs
 
 extraResources:
   - from: build/icon.png
@@ -72,6 +72,11 @@ nsis:
 # Linux
 linux:
   executableName: meza
+  # Screen share audio without Meza's own (PipeWire). Outside the asar so it
+  # can run; the app shares without it where it can't.
+  extraResources:
+    - from: native/out/meza-share-audio
+      to: meza-share-audio
   category: Network
   desktop:
     entry: build/linux/meza.desktop

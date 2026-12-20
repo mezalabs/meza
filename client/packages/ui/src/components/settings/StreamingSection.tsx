@@ -177,17 +177,16 @@ export function StreamingSection() {
  * picks, this is the only place to change it.
  */
 function ShareAudioRow() {
-  const { checked, toggle, canExclude } = useShareAudioSetting();
+  const { checked, toggle, canExclude, note } = useShareAudioSetting();
   const echoes = canExclude === false;
+  const description = echoes
+    ? SHARE_AUDIO_WITH_CALL_HINT
+    : 'Shares what your computer plays, such as a game, with your screen. Meza’s own sound (the call and streams you watch) is left out.';
   return (
     <SwitchRow
       id="share-audio-toggle"
       label={echoes ? 'Share audio, including the call' : 'Share audio'}
-      description={
-        echoes
-          ? SHARE_AUDIO_WITH_CALL_HINT
-          : 'Shares what your computer plays, such as a game, with your screen. Meza’s own sound (the call and streams you watch) is left out.'
-      }
+      description={note ? `${description} ${note}` : description}
       checked={checked}
       onChange={toggle}
       disabled={canExclude === null}
