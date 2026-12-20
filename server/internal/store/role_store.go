@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -373,10 +374,10 @@ func (s *RoleStore) setMemberRoles(ctx context.Context, callerID, userID, server
 	}
 
 	// Lock the target's member row (against a concurrent RemoveMember or role
-	// change) and the caller's (so their own roles hold still), in user ID
-	// order so two members changing each other's roles can't deadlock.
+	// change) and the caller's (so their own roles and timeout hold still), in
+	// user ID order so two members changing each other's roles can't deadlock.
 	rows, err = tx.Query(ctx,
-		`SELECT user_id FROM members WHERE server_id = $1 AND user_id = ANY($2)
+		`SELECT user_id, timed_out_until FROM members WHERE server_id = $1 AND user_id = ANY($2)
 		 ORDER BY user_id FOR UPDATE`,
 		serverID, []string{callerID, userID},
 	)
@@ -384,14 +385,18 @@ func (s *RoleStore) setMemberRoles(ctx context.Context, callerID, userID, server
 		return fmt.Errorf("lock members: %w", err)
 	}
 	targetFound := false
+	change := RoleChange{}
 	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
+		var m models.Member
+		if err := rows.Scan(&m.UserID, &m.TimedOutUntil); err != nil {
 			rows.Close()
 			return fmt.Errorf("scan member: %w", err)
 		}
-		if id == userID {
+		if m.UserID == userID {
 			targetFound = true
+		}
+		if m.UserID == callerID {
+			change.CallerTimedOut = m.IsTimedOut(time.Now())
 		}
 	}
 	rows.Close()
@@ -402,7 +407,6 @@ func (s *RoleStore) setMemberRoles(ctx context.Context, callerID, userID, server
 		return fmt.Errorf("member: %w", ErrNotFound)
 	}
 
-	change := RoleChange{}
 	for _, id := range roleIDs {
 		r, ok := byID[id]
 		if !ok || id == serverID {

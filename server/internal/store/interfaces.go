@@ -36,6 +36,8 @@ type RoleChange struct {
 	Caller    []*models.Role // the caller's roles (@everyone is never among them)
 	Held      []*models.Role // the target's roles now
 	Requested []*models.Role // the target's roles after the change
+
+	CallerTimedOut bool // the caller's timeout is running
 }
 
 // UpdateUserParams holds parameters for updating a user's profile.

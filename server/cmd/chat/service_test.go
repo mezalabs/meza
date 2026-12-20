@@ -31,6 +31,7 @@ type mockChatStore struct {
 	servers   map[string]*models.Server
 	channels  map[string]*models.Channel
 	members   map[string]map[string]bool // serverID -> userID -> bool
+	timeouts  map[[2]string]*time.Time   // {serverID, userID} -> until
 	roleStore *mockRoleStore             // for auto-creating @everyone role in CreateServer
 	lastMove  *mockMove
 	// lastTemplate is what the last CreateServerFromTemplate asked for.
@@ -47,6 +48,7 @@ func newMockChatStore(rs *mockRoleStore) *mockChatStore {
 		servers:   make(map[string]*models.Server),
 		channels:  make(map[string]*models.Channel),
 		members:   make(map[string]map[string]bool),
+		timeouts:  make(map[[2]string]*time.Time),
 		roleStore: rs,
 	}
 }
@@ -315,9 +317,10 @@ func (m *mockChatStore) GetMember(_ context.Context, userID, serverID string) (*
 	if members, ok := m.members[serverID]; ok {
 		if members[userID] {
 			return &models.Member{
-				UserID:   userID,
-				ServerID: serverID,
-				JoinedAt: time.Now(),
+				UserID:        userID,
+				ServerID:      serverID,
+				JoinedAt:      time.Now(),
+				TimedOutUntil: m.timeouts[[2]string{serverID, userID}],
 			}, nil
 		}
 	}
@@ -365,7 +368,10 @@ func (m *mockChatStore) RemoveChannelMembersForServer(_ context.Context, _, _ st
 func (m *mockChatStore) ClearChannelMembers(_ context.Context, _ string) error {
 	return nil
 }
-func (m *mockChatStore) SetMemberTimeout(_ context.Context, _, _ string, _ *time.Time) error {
+func (m *mockChatStore) SetMemberTimeout(_ context.Context, serverID, userID string, until *time.Time) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.timeouts[[2]string{serverID, userID}] = until
 	return nil
 }
 func (m *mockChatStore) SetMemberNickname(_ context.Context, _, _, _ string) error {
@@ -1248,6 +1254,13 @@ func setupChatTestServer(t *testing.T) (mezav1connect.ChatServiceClient, *mockCh
 
 // setupModerationTestServer creates a test server with access to all mock stores
 // for testing moderation endpoints (UpdateMember, KickMember, BanMember, etc.).
+// noChannelGroups is a store.ChannelGroupStorer with no categories in it.
+type noChannelGroups struct{ store.ChannelGroupStorer }
+
+func (noChannelGroups) GetChannelGroup(context.Context, string) (*models.ChannelGroup, error) {
+	return nil, store.ErrNotFound
+}
+
 func setupModerationTestServer(t *testing.T) (mezav1connect.ChatServiceClient, *mockChatStore, *mockRoleStore, *mockBanStore) {
 	t.Helper()
 	roleStore := newMockRoleStore()
@@ -1268,6 +1281,7 @@ func setupModerationTestServer(t *testing.T) (mezav1connect.ChatServiceClient, *
 		PinStore:                pinStore,
 		EmojiStore:              emojiStore,
 		MediaStore:              newMockMediaStore(),
+		ChannelGroupStore:       noChannelGroups{},
 		PermissionOverrideStore: &mockPermissionOverrideStore{},
 		NC:                      nc,
 		PermCache:               permissions.NewCache(nil),

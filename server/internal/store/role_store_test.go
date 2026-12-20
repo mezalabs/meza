@@ -190,3 +190,59 @@ func TestSetMemberRolesSeesCommittedRoleEdit(t *testing.T) {
 		t.Errorf("check saw %+v, want the committed edit", r.seen)
 	}
 }
+
+// A caller whose timeout is running is reported as timed out, read under the
+// same lock as their roles: a timeout that is mid-transaction is waited for.
+func TestSetMemberRolesSeesCallerTimeout(t *testing.T) {
+	h := newRoleHarness(t)
+	ctx := context.Background()
+	timedOut := func() bool {
+		t.Helper()
+		var seen RoleChange
+		if err := h.roles.SetMemberRoles(ctx, h.caller, h.target, h.serverID, []string{h.low},
+			func(c RoleChange) error { seen = c; return nil }); err != nil {
+			t.Fatalf("set: %v", err)
+		}
+		return seen.CallerTimedOut
+	}
+	setTimeout := func(userID, until string) {
+		t.Helper()
+		h.exec(t, `UPDATE members SET timed_out_until = now() + $3::interval WHERE server_id = $1 AND user_id = $2`, h.serverID, userID, until)
+	}
+
+	setTimeout(h.target, "1 hour")
+	if timedOut() {
+		t.Error("the target's timeout counted as the caller's")
+	}
+	setTimeout(h.caller, "-1 minute")
+	if timedOut() {
+		t.Error("an expired timeout counted")
+	}
+
+	tx, err := h.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, `UPDATE members SET timed_out_until = now() + interval '1 hour' WHERE server_id = $1 AND user_id = $2`, h.serverID, h.caller); err != nil {
+		t.Fatal(err)
+	}
+	got := make(chan bool, 1)
+	go func() {
+		seen := false
+		_ = h.roles.SetMemberRoles(ctx, h.caller, h.target, h.serverID, nil,
+			func(c RoleChange) error { seen = c.CallerTimedOut; return nil })
+		got <- seen
+	}()
+	select {
+	case <-got:
+		t.Fatal("SetMemberRoles ran past an uncommitted timeout")
+	case <-time.After(200 * time.Millisecond):
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if !<-got {
+		t.Error("the committed timeout was not seen")
+	}
+}

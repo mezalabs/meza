@@ -190,6 +190,8 @@ Permission enforcement follows a 9-step resolution algorithm:
 
 A timeout only ever removes permissions. A channel hidden from a member stays hidden while they are timed out, and one they could see stays visible, so channel keys, media access and gateway subscriptions don't change when a timeout starts or ends.
 
+**Server-level checks** (`requirePermission` in the chat service: kick, ban, timeouts, roles, channels, server settings, invites) use the member's roles, and refuse a member whose timeout is running. So a timed-out moderator can't act against anyone, or lift their own timeout; the owner and administrators are exempt. `SetMemberRoles` checks the timeout again inside its transaction.
+
 **Channel-scoped permissions** (overridable per-channel/category): ManageMessages, ManageEmojis, ManageSoundboard, AddReactions, ViewChannel, SendMessages, Connect, Speak, MentionEveryone, ExemptSlowMode, StreamVideo, EmbedLinks, AttachFiles, ReadMessageHistory, UseExternalEmojis, MuteMembers, DeafenMembers, MoveMembers.
 
 **Server-only permissions** (NOT overridable): Administrator, ManageServer, ManageRoles, ManageChannels, KickMembers, BanMembers, TimeoutMembers, ManageNicknames, ViewAuditLog, ChangeNickname, CreateInvite.

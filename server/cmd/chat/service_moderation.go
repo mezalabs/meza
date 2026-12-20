@@ -350,7 +350,7 @@ func (s *chatService) SetMemberRoles(ctx context.Context, req *connect.Request[v
 }
 
 // authorizeRoleChange is SetMemberRoles' rule for everyone but the owner. The
-// caller needs Manage Roles, and may only touch a member whose every role,
+// caller needs Manage Roles, must not be timed out, and may only touch a member whose every role,
 // held now or requested, they could assign: below their highest role and
 // granting nothing they lack. Checking the held roles too means a caller can't
 // strip a role they couldn't have given by sending a set without it.
@@ -369,6 +369,8 @@ func authorizeRoleChange(c store.RoleChange) error {
 	}
 	if permissions.Has(callerPerms, permissions.Administrator) {
 		callerPerms = permissions.AllPermissions
+	} else if c.CallerTimedOut {
+		return errTimedOut()
 	}
 	for _, r := range c.Held {
 		if r.Position >= callerPos || r.Permissions&^callerPerms != 0 {
