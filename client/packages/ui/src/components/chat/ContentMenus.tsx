@@ -1,7 +1,7 @@
 import {
   type Attachment,
+  fetchEncryptedMedia,
   getAppOrigin,
-  getMediaURL,
   hasPermission,
   Permissions,
   setMemberRoles,
@@ -106,24 +106,18 @@ export interface AttachmentMenuProps {
   kind: 'image' | 'video' | 'file';
 }
 
-async function fetchMedia(id: string): Promise<Blob> {
-  const res = await fetch(getMediaURL(id));
-  if (!res.ok) throw new Error(`media fetch failed: ${res.status}`);
-  return res.blob();
-}
-
 /** PNG is the one image type every browser's clipboard takes. */
 async function attachmentAsPng(
   attachment: Attachment,
   channelId: string,
 ): Promise<Blob> {
-  const source =
+  const bytes =
     attachment.encryptedKey.length > 0
-      ? new Blob(
-          [(await decryptAttachmentBytes(channelId, attachment)) as BlobPart],
-          { type: attachment.contentType },
-        )
-      : await fetchMedia(attachment.id);
+      ? await decryptAttachmentBytes(channelId, attachment)
+      : await fetchEncryptedMedia(attachment.id);
+  const source = new Blob([bytes as BlobPart], {
+    type: attachment.contentType,
+  });
   const bitmap = await createImageBitmap(source);
   const canvas = document.createElement('canvas');
   try {
