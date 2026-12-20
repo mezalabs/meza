@@ -26,6 +26,7 @@ type mockAuthStore struct {
 	salts           map[string][]byte // email -> salt
 	refreshTokens   map[string]refreshEntry
 	verifierHashes  map[string][]byte // userID -> recovery_verifier_hash
+	devices         *mockDeviceStore  // where CreateSession puts devices
 }
 
 type refreshEntry struct {
@@ -41,6 +42,7 @@ func newMockAuthStore() *mockAuthStore {
 		salts:          make(map[string][]byte),
 		refreshTokens:  make(map[string]refreshEntry),
 		verifierHashes: make(map[string][]byte),
+		devices:        newMockDeviceStore(),
 	}
 }
 
@@ -216,6 +218,20 @@ func (m *mockAuthStore) GetSaltByUsername(_ context.Context, username string) ([
 		}
 	}
 	return nil, fmt.Errorf("user not found")
+}
+
+func (m *mockAuthStore) CreateSession(ctx context.Context, device *models.Device, authKeyHash, tokenHash string, expiresAt time.Time) error {
+	m.mu.Lock()
+	ad, ok := m.authData[device.UserID]
+	current := ok && ad.AuthKeyHash == authKeyHash
+	m.mu.Unlock()
+	if !current {
+		return store.ErrCredentialsChanged
+	}
+	if err := m.devices.UpsertDevice(ctx, device); err != nil {
+		return err
+	}
+	return m.StoreRefreshToken(ctx, tokenHash, device.UserID, device.ID, expiresAt)
 }
 
 func (m *mockAuthStore) StoreRefreshToken(_ context.Context, tokenHash, userID, deviceID string, expiresAt time.Time) error {
@@ -435,8 +451,7 @@ func (m *mockDeviceStore) PruneStaleWebDevices(_ context.Context, _ time.Duratio
 func setupTestServer(t *testing.T) (mezav1connect.AuthServiceClient, *mockAuthStore) {
 	t.Helper()
 	mockStore := newMockAuthStore()
-	mockDevices := newMockDeviceStore()
-	svc := newAuthService(mockStore, mockDevices, testutil.TestHMACSecret, testutil.TestEd25519Keys)
+	svc := newAuthService(mockStore, mockStore.devices, testutil.TestHMACSecret, testutil.TestEd25519Keys)
 
 	mux := http.NewServeMux()
 	path, handler := mezav1connect.NewAuthServiceHandler(svc,

@@ -20,6 +20,7 @@ import (
 	v1 "github.com/mezalabs/meza/gen/meza/v1"
 	"github.com/mezalabs/meza/internal/auth"
 	"github.com/mezalabs/meza/internal/models"
+	"github.com/mezalabs/meza/internal/store"
 	"github.com/mezalabs/meza/internal/subjects"
 )
 
@@ -552,25 +553,22 @@ func (s *authService) CompleteDeviceRecovery(ctx context.Context, req *connect.R
 		}
 		deviceID := models.NewID()
 		deviceName := auth.DeviceNameFromUA(req.Header().Get("User-Agent"))
-		if err := s.deviceStore.UpsertDevice(ctx, &models.Device{
-			ID:         deviceID,
-			UserID:     userID,
-			DeviceName: deviceName,
-			Platform:   platform,
-		}); err != nil {
-			slog.Error("create device on device recovery", "err", err, "user", userID)
-			return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
-		}
-
 		accessToken, refreshToken, err := s.generateTokenPair(userID, deviceID)
 		if err != nil {
 			slog.Error("generating tokens for device recovery", "err", err, "user", userID)
 			return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 		}
 
-		refreshHash := hashToken(refreshToken)
-		if err := s.store.StoreRefreshToken(ctx, refreshHash, userID, deviceID, time.Now().Add(30*24*time.Hour)); err != nil {
-			slog.Error("storing refresh token on device recovery", "err", err, "user", userID)
+		if err := s.store.CreateSession(ctx, &models.Device{
+			ID:         deviceID,
+			UserID:     userID,
+			DeviceName: deviceName,
+			Platform:   platform,
+		}, newAuthKeyHash, hashToken(refreshToken), time.Now().Add(30*24*time.Hour)); errors.Is(err, store.ErrCredentialsChanged) {
+			// Another recovery or a password change came in between.
+			return nil, connect.NewError(connect.CodePermissionDenied, errors.New("recovery failed"))
+		} else if err != nil {
+			slog.Error("creating session on device recovery", "err", err, "user", userID)
 			return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 		}
 

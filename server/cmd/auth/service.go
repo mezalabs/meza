@@ -167,28 +167,22 @@ func (s *authService) Register(ctx context.Context, req *connect.Request[v1.Regi
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
 
-	// Create a device record with a name and platform derived from the User-Agent header.
+	// The device's name and platform are derived from the User-Agent header.
 	ua := req.Header().Get("User-Agent")
 	deviceName := auth.DeviceNameFromUA(ua)
-	if err := s.deviceStore.UpsertDevice(ctx, &models.Device{
-		ID:         deviceID,
-		UserID:     userID,
-		DeviceName: deviceName,
-		Platform:   auth.PlatformFromUA(ua),
-	}); err != nil {
-		slog.Error("creating device on register", "err", err, "user", userID)
-		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
-	}
-
 	accessToken, refreshToken, err := s.generateTokenPair(userID, deviceID)
 	if err != nil {
 		slog.Error("generating tokens", "err", err, "user", userID)
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
 
-	refreshHash := hashToken(refreshToken)
-	if err := s.store.StoreRefreshToken(ctx, refreshHash, userID, deviceID, time.Now().Add(30*24*time.Hour)); err != nil {
-		slog.Error("storing refresh token", "err", err, "user", userID)
+	if err := s.store.CreateSession(ctx, &models.Device{
+		ID:         deviceID,
+		UserID:     userID,
+		DeviceName: deviceName,
+		Platform:   auth.PlatformFromUA(ua),
+	}, authKeyHash, hashToken(refreshToken), time.Now().Add(30*24*time.Hour)); err != nil {
+		slog.Error("creating session on register", "err", err, "user", userID)
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
 
@@ -227,28 +221,25 @@ func (s *authService) Login(ctx context.Context, req *connect.Request[v1.LoginRe
 
 	deviceID := models.NewID()
 
-	// Create a device record with a name and platform derived from the User-Agent header.
+	// The device's name and platform are derived from the User-Agent header.
 	ua := req.Header().Get("User-Agent")
 	deviceName := auth.DeviceNameFromUA(ua)
-	if err := s.deviceStore.UpsertDevice(ctx, &models.Device{
-		ID:         deviceID,
-		UserID:     user.ID,
-		DeviceName: deviceName,
-		Platform:   auth.PlatformFromUA(ua),
-	}); err != nil {
-		slog.Error("creating device on login", "err", err, "user", user.ID)
-		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
-	}
-
 	accessToken, refreshToken, err := s.generateTokenPair(user.ID, deviceID)
 	if err != nil {
 		slog.Error("generating tokens", "err", err, "user", user.ID)
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
 
-	refreshHash := hashToken(refreshToken)
-	if err := s.store.StoreRefreshToken(ctx, refreshHash, user.ID, deviceID, time.Now().Add(30*24*time.Hour)); err != nil {
-		slog.Error("storing refresh token", "err", err, "user", user.ID)
+	if err := s.store.CreateSession(ctx, &models.Device{
+		ID:         deviceID,
+		UserID:     user.ID,
+		DeviceName: deviceName,
+		Platform:   auth.PlatformFromUA(ua),
+	}, authData.AuthKeyHash, hashToken(refreshToken), time.Now().Add(30*24*time.Hour)); errors.Is(err, store.ErrCredentialsChanged) {
+		// The password was replaced while this login was being checked.
+		return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("invalid credentials"))
+	} else if err != nil {
+		slog.Error("creating session on login", "err", err, "user", user.ID)
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
 
@@ -973,25 +964,22 @@ func (s *authService) RecoverAccount(ctx context.Context, req *connect.Request[v
 	deviceID := models.NewID()
 	ua := req.Header().Get("User-Agent")
 	deviceName := auth.DeviceNameFromUA(ua)
-	if err := s.deviceStore.UpsertDevice(ctx, &models.Device{
-		ID:         deviceID,
-		UserID:     userID,
-		DeviceName: deviceName,
-		Platform:   auth.PlatformFromUA(ua),
-	}); err != nil {
-		slog.Error("creating device on recovery", "err", err, "user", userID)
-		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
-	}
-
 	accessToken, refreshToken, err := s.generateTokenPair(userID, deviceID)
 	if err != nil {
 		slog.Error("generating tokens for recovery", "err", err, "user", userID)
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
 
-	refreshHash := hashToken(refreshToken)
-	if err := s.store.StoreRefreshToken(ctx, refreshHash, userID, deviceID, time.Now().Add(30*24*time.Hour)); err != nil {
-		slog.Error("storing refresh token on recovery", "err", err, "user", userID)
+	if err := s.store.CreateSession(ctx, &models.Device{
+		ID:         deviceID,
+		UserID:     userID,
+		DeviceName: deviceName,
+		Platform:   auth.PlatformFromUA(ua),
+	}, newAuthKeyHash, hashToken(refreshToken), time.Now().Add(30*24*time.Hour)); errors.Is(err, store.ErrCredentialsChanged) {
+		// Another recovery or a password change came in between.
+		return nil, connect.NewError(connect.CodePermissionDenied, errors.New("recovery failed"))
+	} else if err != nil {
+		slog.Error("creating session on recovery", "err", err, "user", userID)
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
 

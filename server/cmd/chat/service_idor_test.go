@@ -389,6 +389,9 @@ func (s *idorMockAuthStore) GetSalt(context.Context, string) ([]byte, error) {
 func (s *idorMockAuthStore) GetSaltByUsername(context.Context, string) ([]byte, error) {
 	panic("not implemented")
 }
+func (s *idorMockAuthStore) CreateSession(context.Context, *models.Device, string, string, time.Time) error {
+	panic("not implemented")
+}
 func (s *idorMockAuthStore) StoreRefreshToken(context.Context, string, string, string, time.Time) error {
 	panic("not implemented")
 }

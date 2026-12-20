@@ -337,6 +337,7 @@ Use ULIDs (Universally Unique Lexicographically Sortable Identifiers):
 - `RefreshToken` answers `unauthenticated` only when the refresh token is invalid, used or expired, because clients end the session on that. When the database can't say, it answers `unavailable` and clients keep the session (see [CLIENT.md](CLIENT.md#session-renewal))
 - A reply lost after the rotation committed still ends the session: the client retries with a token the server has already used
 - Revoking a device deletes its refresh tokens as well as blocking its access tokens
+- Refresh, sign-in, logout, device revocation and account recovery take a per-user lock (the `users` row) before anything else, so a session can't be renewed or started past the change that ends it. New code that deletes or rotates refresh tokens must use `withSessionLock`. A sign-in whose password was replaced while it was being checked is refused
 - Federation assertion: 60 second TTL, audience-scoped, single-use (JTI replay protection)
 
 ---
