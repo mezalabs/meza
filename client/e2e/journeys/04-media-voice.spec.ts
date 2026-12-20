@@ -183,19 +183,25 @@ test('Journey 4: Media & Voice', async ({ browser }, testInfo) => {
     const trueName = `invoice-${id}fdp.exe`;
     await alice.goto(SERVER, 'general');
     await expect(alicePage.getByTitle('Attach files')).toBeEnabled();
-    const overlay = alicePage.getByTestId('chat-file-drop-overlay');
+    const dropLabel = alicePage.getByText('Drop to attach to #general', {
+      exact: true,
+    });
+    const drafts = alicePage.getByRole('list', { name: 'Attachments' });
+    const draft = (name: string) =>
+      drafts.getByRole('listitem').filter({ hasText: name });
 
-    // Anywhere on the chat, not only the composer, names where files go.
+    // Dragged anywhere over the chat, the composer names where files go.
     await dragOver(alice.messageList, [{ file: note }]);
-    await expect(overlay).toHaveText('Drop to attach to #general');
+    await expect(dropLabel).toBeVisible();
     await dragAway(alice.messageList, [{ file: note }]);
-    await expect(overlay).toBeHidden();
+    await expect(dropLabel).toBeHidden();
 
-    // Text and links aren't files: no overlay, nothing attached.
+    // Text and links aren't files: no label, nothing attached.
     const link = [{ string: 'https://example.com', type: 'text/uri-list' }];
     await dragOver(alice.messageList, link);
-    await expect(overlay).toBeHidden();
+    await expect(dropLabel).toBeHidden();
     await dropOn(alice.messageList, link);
+    await expect(drafts).toHaveCount(0);
 
     // Several files at once; the oversized one and the folder are skipped
     // with a word, the rest wait in the composer.
@@ -212,8 +218,10 @@ test('Journey 4: Media & Voice', async ({ browser }, testInfo) => {
     await expect(
       alicePage.getByText("Folders can't be attached; 1 folder skipped."),
     ).toBeVisible();
-    await expect(alicePage.getByRole('img', { name: image })).toBeVisible();
-    await expect(alicePage.getByText(note)).toBeVisible();
+    // The picture as a thumbnail, the other two as file chips.
+    await expect(draft(image).locator('img')).toBeVisible();
+    await expect(draft(note)).toBeVisible();
+    await expect(drafts.getByRole('listitem')).toHaveCount(3);
     // Nothing goes out until alice sends.
     await expect(alice.messageList.getByText(note)).toHaveCount(0);
 
@@ -221,11 +229,10 @@ test('Journey 4: Media & Voice', async ({ browser }, testInfo) => {
     // channel neither shows nor sends them there, and coming back
     // restores them.
     await alice.selectChannel('private');
-    await expect(alicePage.getByText(note)).toHaveCount(0);
-    await expect(alicePage.getByRole('img', { name: image })).toHaveCount(0);
+    await expect(drafts).toHaveCount(0);
     await alice.selectChannel('general');
-    await expect(alicePage.getByRole('img', { name: image })).toBeVisible();
-    await expect(alicePage.getByText(note)).toBeVisible();
+    await expect(draft(image).locator('img')).toBeVisible();
+    await expect(draft(note)).toBeVisible();
 
     await alice.composer.fill(`dropped files ${id}`);
     await alice.composer.press('Enter');
