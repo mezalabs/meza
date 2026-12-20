@@ -388,6 +388,57 @@ describe('history paging', () => {
     expect(useMessageStore.getState().hasMore.c1).toBe(true);
   });
 
+  describe('after a disconnect', () => {
+    /** Live 0-19, 20-29 sent while disconnected, then live from 30. */
+    const missTen = (to: number) => {
+      const s = useMessageStore.getState();
+      for (let i = 0; i < 20; i++) s.addMessage('c1', pm(i));
+      s.markGaps(); // the socket dropped
+      s.markGaps(); // READY
+      for (let i = 30; i < to; i++) s.addMessage('c1', pm(i));
+      return s;
+    };
+
+    it('paging back loads the messages missed while disconnected', () => {
+      const s = missTen(95);
+      s.hydrateMessages('c1', pmRange(45, 95), true);
+      // What is kept joins up, and paging goes on from its oldest message.
+      expect(windowIds()).toEqual(pmRange(30, 95).map((x) => x.id));
+      expect(useMessageStore.getState().hasMore.c1).toBe(true);
+      s.applyOlderPage('c1', pmRange(0, 30), idOf(30), false);
+      expect(windowIds()).toEqual(pmRange(0, 95).map((x) => x.id));
+    });
+
+    it('opens paging again in a channel that had reached its start', () => {
+      const s = useMessageStore.getState();
+      s.hydrateMessages('c1', pmRange(0, 20), false);
+      missTen(95);
+      s.hydrateMessages('c1', pmRange(45, 95), true);
+      expect(windowIds()[0]).toBe(idOf(30));
+      expect(useMessageStore.getState().hasMore.c1).toBe(true);
+    });
+
+    it('keeps loaded history when the latest page covers the gap', () => {
+      const s = missTen(60);
+      s.hydrateMessages('c1', pmRange(10, 60), true);
+      expect(windowIds()).toEqual(pmRange(0, 60).map((x) => x.id));
+      // Closed: the next page is judged on its own.
+      for (let i = 60; i < 120; i++) s.addMessage('c1', pm(i));
+      s.hydrateMessages('c1', pmRange(70, 120), true);
+      expect(windowIds()).toEqual(pmRange(0, 120).map((x) => x.id));
+    });
+
+    it('minds every disconnect, not only the last', () => {
+      const s = missTen(40);
+      s.markGaps(); // 40-44 missed as well
+      for (let i = 45; i < 80; i++) s.addMessage('c1', pm(i));
+      // Covers the second gap but not the first.
+      s.hydrateMessages('c1', pmRange(30, 80), true);
+      expect(windowIds()).toEqual(pmRange(30, 80).map((x) => x.id));
+      expect(useMessageStore.getState().hasMore.c1).toBe(true);
+    });
+  });
+
   it('hydrateMessages takes the server hasMore when the page replaces the window', () => {
     const s = useMessageStore.getState();
     s.hydrateMessages('c1', pmRange(0, 10), false);

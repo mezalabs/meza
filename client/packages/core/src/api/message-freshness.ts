@@ -11,6 +11,7 @@ import { useMessageStore } from '../store/messages.ts';
  * Anything that could have let an event slip past clears every record: the
  * socket leaving the connected state, and each READY (a fetch that started
  * between the socket opening and READY may predate the subscription).
+ * The windows themselves are marked too (markGaps): they may now have a hole.
  * Memory only; nothing here is persisted.
  */
 
@@ -20,6 +21,7 @@ const fresh = new Set<string>();
 function forgetAll(): void {
   epoch++;
   fresh.clear();
+  useMessageStore.getState().markGaps();
 }
 
 /** Called by the gateway on every READY. */
