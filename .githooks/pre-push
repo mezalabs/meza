@@ -236,33 +236,35 @@ changed_since_base() {
   { git diff --name-only --no-renames "$AFFECTED_BASE" -- "$1"; git ls-files --others --exclude-standard -- "$1"; } | sort -u
 }
 
-# Prints the Go packages to check: ./..., the affected import paths, or
-# nothing when no package changed.
+# Prints the Go packages to check, one per line with a tab and 1 when go
+# build can take it (it has non-test Go files) or 0 when only vet and test
+# can (server/security is only tests): "./...<tab>1", the affected import
+# paths, or nothing when no package changed.
 go_packages() {
-  if [ -z "$AFFECTED_BASE" ]; then echo ./...; return; fi
+  if [ -z "$AFFECTED_BASE" ]; then printf './...\t1\n'; return; fi
   changed_since_base server > "$LOG_DIR/go-changed"
   [ -s "$LOG_DIR/go-changed" ] || return 0
-  (cd "$ROOT/server" && go list -test -f '{{.Dir}}	{{.ImportPath}}	{{join .Deps ","}}' ./...) > "$LOG_DIR/go-list" 2>/dev/null \
-    || { echo ./...; return; }
+  (cd "$ROOT/server" && go list -test -f '{{.Dir}}	{{.ImportPath}}	{{join .Deps ","}}	{{if or .GoFiles .CgoFiles}}1{{end}}' ./...) \
+    > "$LOG_DIR/go-list" 2>/dev/null || { printf './...\t1\n'; return; }
   # The changed paths come in as a file: macOS awk rejects a -v value with a
   # newline in it. If awk fails anyway, check everything.
   awk -F'\t' -v root="$ROOT" '
     function base(p) { sub(/ \[.*\]$/, "", p); sub(/\.test$/, "", p); sub(/_test$/, "", p); return p }
     FILENAME ~ /go-changed$/ { c[++n] = $0; next }
-    { pkgs[++rows] = $2; deps[rows] = $3; if ($2 !~ / |\.test$/) pkg_of[$1] = $2 }
+    { pkgs[++rows] = $2; deps[rows] = $3; if ($2 !~ / |\.test$/) { pkg_of[$1] = $2; build[$2] = ($4 == "1") } }
     END {
       for (i = 1; i <= n; i++) {
         f = c[i]; d = f; sub(/\/[^\/]*$/, "", d)
-        if (f ~ /^server\/go\.(mod|sum)$/ || !((root "/" d) in pkg_of)) { print "./..."; exit }
+        if (f ~ /^server\/go\.(mod|sum)$/ || !((root "/" d) in pkg_of)) { print "./...\t1"; exit }
         hit[pkg_of[root "/" d]] = 1
       }
       for (r = 1; r <= rows; r++) {
         p = base(pkgs[r]); affected = (p in hit)
         m = split(deps[r], ds, ",")
         for (j = 1; j <= m && !affected; j++) if (base(ds[j]) in hit) affected = 1
-        if (affected && !(p in done)) { done[p] = 1; print p }
+        if (affected && !(p in done)) { done[p] = 1; print p "\t" (build[p] ? 1 : 0) }
       }
-    }' "$LOG_DIR/go-changed" "$LOG_DIR/go-list" > "$LOG_DIR/go-pkgs" || { echo ./...; return; }
+    }' "$LOG_DIR/go-changed" "$LOG_DIR/go-list" > "$LOG_DIR/go-pkgs" || { printf './...\t1\n'; return; }
   cat "$LOG_DIR/go-pkgs"
 }
 
@@ -427,11 +429,16 @@ fi
 
 if [ "$RUN_SERVER" = "1" ]; then
   GO_PKGS=()
+  GO_BUILD_PKGS=()   # GO_PKGS minus test-only packages, which go build rejects
   GO_SCOPE="./..."
   if [ "$LIVE_TESTS" = "1" ]; then
     GO_PKGS=(./...)   # a live database or container can change any result
+    GO_BUILD_PKGS=(./...)
   elif ! is_cached server-vet || ! is_cached server-test || ! is_cached server-build; then
-    while IFS= read -r pkg; do GO_PKGS+=("$pkg"); done < <(go_packages)
+    while IFS=$'\t' read -r pkg buildable; do
+      GO_PKGS+=("$pkg")
+      if [ "$buildable" = "1" ]; then GO_BUILD_PKGS+=("$pkg"); fi
+    done < <(go_packages)
     if [ "${#GO_PKGS[@]}" -eq 0 ]; then
       GO_SCOPE="no Go package changed"
     elif [ "${GO_PKGS[0]}" != "./..." ]; then
@@ -439,15 +446,22 @@ if [ "$RUN_SERVER" = "1" ]; then
     fi
   fi
   if [ "$GO_SCOPE" != "./..." ]; then CACHE_SUFFIX=".$AFFECTED_BASE"; fi
+  GO_BUILD_SCOPE="$GO_SCOPE"
+  if [ "${#GO_BUILD_PKGS[@]}" -ne "${#GO_PKGS[@]}" ]; then
+    GO_BUILD_SCOPE="${#GO_BUILD_PKGS[@]} affected package(s) with non-test files"
+  fi
   if [ "${#GO_PKGS[@]}" -eq 0 ]; then
     start_check "server-vet"   "$ROOT/server" true
     start_check "server-test"  "$ROOT/server" true
-    start_check "server-build" "$ROOT/server" true
   else
     start_check "server-vet"   "$ROOT/server" go vet "${GO_PKGS[@]}"
     start_check "server-test"  "$ROOT/server" go test "${GO_TEST_ARGS[@]}" "${GO_PKGS[@]}"
+  fi
+  if [ "${#GO_BUILD_PKGS[@]}" -eq 0 ]; then
+    start_check "server-build" "$ROOT/server" true
+  else
     # -o /dev/null: a single main package would otherwise leave a binary.
-    start_check "server-build" "$ROOT/server" go build -o /dev/null "${GO_PKGS[@]}"
+    start_check "server-build" "$ROOT/server" go build -o /dev/null "${GO_BUILD_PKGS[@]}"
   fi
   CACHE_SUFFIX=""
   # govulncheck is advisory in CI (a warning and a PR comment), so it doesn't
@@ -493,7 +507,7 @@ printf "${BOLD}Server${RESET}\n"
 if [ "$RUN_SERVER" = "1" ]; then
   report "server-vet"   "go vet ($GO_SCOPE)"
   report "server-test"  "go test ${GO_TEST_ARGS[*]} ($GO_SCOPE)"
-  report "server-build" "go build ($GO_SCOPE)"
+  report "server-build" "go build ($GO_BUILD_SCOPE)"
 else
   skip "skipped: no changes under server/, proto/ or tools/"
 fi
