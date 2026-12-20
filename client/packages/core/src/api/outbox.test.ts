@@ -59,6 +59,7 @@ const sentData = (n: number): Uint8Array =>
   postMessage.mock.calls[n][0].encryptedContent;
 const offline = () =>
   ConnectError.from(new TypeError('Failed to fetch'), Code.Unknown);
+const denied = () => new ConnectError('x', Code.PermissionDenied);
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -238,14 +239,43 @@ describe('retryText', () => {
     expect(outbox()).toEqual([]);
   });
 
-  it('does not send blind when the check fails', async () => {
+  it.each([
+    ['offline', offline()],
+    ['server error', new ConnectError('x', Code.Internal)],
+    ['no answer', null],
+  ])('does not send blind when the check fails: %s', async (_, err) => {
     postMessage.mockRejectedValue(offline());
     await deliverText(queue('unsure'));
-    mockClient.getMessages.mockRejectedValue(offline());
-    await retryText(outbox()[0].id);
+    if (err) mockClient.getMessages.mockRejectedValue(err);
+    else mockClient.getMessages.mockReturnValue(new Promise(() => {}));
+    const done = retryText(outbox()[0].id);
+    await vi.advanceTimersByTimeAsync(SEND_TIMEOUT_MS);
+    await done;
     expect(postMessage).toHaveBeenCalledTimes(1);
-    expect(outbox()[0].error).toMatch(/may have been sent/);
+    expect(outbox()[0].status).toBe('failed');
+    expect(outbox()[0].error).toMatch(err ? /may have been sent/ : /too long/);
     expect(outbox()[0].unanswered).toHaveLength(1);
+  });
+
+  it('sends when the person may not read the history to check', async () => {
+    postMessage.mockRejectedValueOnce(offline());
+    postMessage.mockResolvedValueOnce({});
+    await deliverText(queue('no history'));
+    mockClient.getMessages.mockRejectedValue(denied());
+    await retryText(outbox()[0].id);
+    expect(postMessage).toHaveBeenCalledTimes(2);
+    expect(outbox()).toEqual([]);
+  });
+
+  it('says the send was refused when they may not send either', async () => {
+    postMessage.mockRejectedValueOnce(offline());
+    postMessage.mockRejectedValueOnce(denied());
+    await deliverText(queue('no access'));
+    mockClient.getMessages.mockRejectedValue(denied());
+    await retryText(outbox()[0].id);
+    expect(postMessage).toHaveBeenCalledTimes(2);
+    expect(outbox()[0].status).toBe('failed');
+    expect(outbox()[0].error).toMatch(/can’t send messages here/);
   });
 });
 

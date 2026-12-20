@@ -404,7 +404,9 @@ Copy text and Discard.
   all the same. The outbox keeps the attempt's ciphertext, which is unique. If
   it turns up among the channel's messages, the message was sent and leaves the
   outbox. Retry looks for it on the server first, and sends nothing if that
-  check fails.
+  check fails. The exception is a check refused for lack of permission (no Read
+  Message History): Retry then sends, as live messages still reach that person
+  and would have cleared a stored one.
 
 Messages with attachments don't use the outbox: the composer keeps them, with
 their caption, until they are sent.

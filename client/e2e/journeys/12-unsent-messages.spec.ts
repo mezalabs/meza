@@ -4,14 +4,14 @@
  * A text message that fails stays above the composer, with its reply and
  * mention, until it is sent again or discarded, and never replaces what was
  * typed since. One the server stored without its answer arriving is not
- * posted twice.
+ * posted twice, also for someone who may not read the message history.
  *
  * Depends on the actors setup project (alice and bob share Test Server).
  */
 
 import { expect, test } from '../fixtures';
 import { ChannelPage } from '../pages/ChannelPage';
-import { createContext } from './helpers';
+import { coreUrl, createContext } from './helpers';
 
 const SERVER = 'Test Server';
 const CHANNEL = 'general';
@@ -120,6 +120,76 @@ test('Journey 12: Messages that do not send', async ({ browser }) => {
     for (const user of [alice, bob]) {
       await expect(user.messageLocator(`${tag} stored`)).toHaveCount(1);
     }
+  });
+
+  // The server refuses bob the check Retry makes, so it sends. He still gets
+  // live messages, so one that was stored clears itself.
+  await test.step('Retry works without Read Message History', async () => {
+    muted = false;
+    const bobUnsent = bobPage.getByTestId('unsent-message');
+    const bobId = await bobPage.evaluate(
+      async (u) =>
+        (await import(/* @vite-ignore */ u)).useAuthStore.getState().user
+          .id as string,
+      await coreUrl(bobPage),
+    );
+    const channelId = await page.evaluate(
+      async ({ u, bobId, server, channel }) => {
+        const core = await import(/* @vite-ignore */ u);
+        const servers = Object.values(
+          core.useServerStore.getState().servers,
+        ) as { id: string; name: string }[];
+        const id = servers.find((s) => s.name === server)?.id ?? '';
+        const channels = core.useChannelStore.getState().byServer[id] as {
+          id: string;
+          name: string;
+        }[];
+        const channelId = channels.find((c) => c.name === channel)?.id ?? '';
+        await core.setPermissionOverride(
+          channelId,
+          '',
+          0n,
+          core.Permissions.READ_MESSAGE_HISTORY,
+          bobId,
+        );
+        return channelId;
+      },
+      { u: await coreUrl(page), bobId, server: SERVER, channel: CHANNEL },
+    );
+
+    await bobPage.route(SEND, async (r) => {
+      await r.fetch();
+      await r.abort('connectionreset');
+    });
+    await bob.sendMessage(`${tag} echoed`);
+    await alice.expectMessage(`${tag} echoed`);
+    await bob.expectMessage(`${tag} echoed`);
+    await expect(bobUnsent).toHaveCount(0);
+    await bobPage.unroute(SEND);
+
+    await bobPage.route(SEND, (r) => r.abort('internetdisconnected'));
+    await bob.sendMessage(`${tag} never stored`);
+    await expect(bobUnsent).toHaveCount(1);
+    await bobPage.unroute(SEND);
+    const refused = bobPage.waitForResponse(
+      (res) => res.url().includes('/GetMessages') && res.status() === 403,
+    );
+    await bobUnsent.getByRole('button', { name: 'Retry' }).click();
+    await refused;
+    await expect(bobUnsent).toHaveCount(0);
+    await alice.expectMessage(`${tag} never stored`);
+    for (const user of [alice, bob]) {
+      for (const text of ['echoed', 'never stored']) {
+        await expect(user.messageLocator(`${tag} ${text}`)).toHaveCount(1);
+      }
+    }
+    await page.evaluate(
+      async ({ u, channelId, bobId }) => {
+        const core = await import(/* @vite-ignore */ u);
+        await core.deletePermissionOverride(channelId, '', bobId);
+      },
+      { u: await coreUrl(page), channelId, bobId },
+    );
   });
 
   await aliceCtx.close();

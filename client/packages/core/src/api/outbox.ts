@@ -192,7 +192,11 @@ async function attempt(id: string, signal: AbortSignal): Promise<void> {
   }
 }
 
-/** Look on the server for an earlier attempt that did get through. */
+/**
+ * Look on the server for an earlier attempt that did get through. Someone who
+ * may not read the history can't look, so for them there is none: they still
+ * get live messages, which would have cleared a stored one.
+ */
 async function findStored(
   message: OutgoingMessage,
   signal: AbortSignal,
@@ -210,6 +214,9 @@ async function findStored(
       after = last.id;
     }
   } catch (err) {
+    if (err instanceof ConnectError && err.code === Code.PermissionDenied) {
+      return undefined;
+    }
     throw new SendError(
       'It may have been sent already, and checking didn’t work.',
       { cause: err },
