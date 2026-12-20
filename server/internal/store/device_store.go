@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/mezalabs/meza/internal/models"
@@ -25,7 +26,16 @@ func (s *DeviceStore) UpsertDevice(ctx context.Context, device *models.Device) e
 	ctx, cancel := context.WithTimeout(ctx, defaultQueryTimeout)
 	defer cancel()
 
-	_, err := s.pool.Exec(ctx,
+	return upsertDevice(ctx, s.pool, device)
+}
+
+// execer is a pool or a transaction.
+type execer interface {
+	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
+}
+
+func upsertDevice(ctx context.Context, db execer, device *models.Device) error {
+	_, err := db.Exec(ctx,
 		`INSERT INTO devices (id, user_id, device_name, platform, push_endpoint, push_p256dh, push_auth, push_token, push_enabled, device_public_key, device_signature, created_at, updated_at, last_seen_at)
 		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, now(), now(), now())
 		 ON CONFLICT (id)
@@ -143,26 +153,21 @@ func (s *DeviceStore) DeleteAllOtherDevices(ctx context.Context, userID, current
 	ctx, cancel := context.WithTimeout(ctx, defaultQueryTimeout)
 	defer cancel()
 
-	rows, err := s.pool.Query(ctx,
-		`WITH tokens AS (DELETE FROM refresh_tokens WHERE user_id = $1 AND device_id != $2)
-		 DELETE FROM devices WHERE user_id = $1 AND id != $2 RETURNING id`,
-		userID, currentDeviceID,
-	)
+	var ids []string
+	err := withSessionLock(ctx, s.pool, userByID, userID, func(tx pgx.Tx, _ string) error {
+		rows, err := tx.Query(ctx,
+			`WITH tokens AS (DELETE FROM refresh_tokens WHERE user_id = $1 AND device_id != $2)
+			 DELETE FROM devices WHERE user_id = $1 AND id != $2 RETURNING id`,
+			userID, currentDeviceID,
+		)
+		if err != nil {
+			return err
+		}
+		ids, err = pgx.CollectRows(rows, pgx.RowTo[string])
+		return err
+	})
 	if err != nil {
 		return nil, fmt.Errorf("delete all other devices: %w", err)
-	}
-	defer rows.Close()
-
-	var ids []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, fmt.Errorf("scan deleted device id: %w", err)
-		}
-		ids = append(ids, id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("delete all other devices rows: %w", err)
 	}
 	return ids, nil
 }
@@ -171,15 +176,21 @@ func (s *DeviceStore) DeleteDevice(ctx context.Context, userID, deviceID string)
 	ctx, cancel := context.WithTimeout(ctx, defaultQueryTimeout)
 	defer cancel()
 
-	tag, err := s.pool.Exec(ctx,
-		`WITH tokens AS (DELETE FROM refresh_tokens WHERE user_id = $1 AND device_id = $2)
-		 DELETE FROM devices WHERE user_id = $1 AND id = $2`,
-		userID, deviceID,
-	)
+	var deleted int64
+	err := withSessionLock(ctx, s.pool, userByID, userID, func(tx pgx.Tx, _ string) error {
+		tag, err := tx.Exec(ctx,
+			`WITH tokens AS (DELETE FROM refresh_tokens WHERE user_id = $1 AND device_id = $2)
+			 DELETE FROM devices WHERE user_id = $1 AND id = $2`,
+			userID, deviceID,
+		)
+		deleted = tag.RowsAffected()
+		return err
+	})
 	if err != nil {
 		return fmt.Errorf("delete device: %w", err)
 	}
-	if tag.RowsAffected() == 0 {
+	// Checked after the commit: without a device row, its tokens still go.
+	if deleted == 0 {
 		return fmt.Errorf("device not found")
 	}
 	return nil

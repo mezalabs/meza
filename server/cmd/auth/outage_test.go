@@ -307,6 +307,36 @@ func TestFailedStoreKeepsOldRefreshToken(t *testing.T) {
 	}
 }
 
+// The database goes away while the renewal waits for a revocation of another
+// device, or whatever else holds the user's session lock.
+func TestOutageWhileWaitingKeepsOldRefreshToken(t *testing.T) {
+	o := newOutage(t)
+	ctx := context.Background()
+	tx, err := o.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, `SELECT 1 FROM users WHERE id = $1 FOR NO KEY UPDATE`, o.userID); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { _, err := o.rotate(o.refresh); done <- err }()
+	if testutil.WaitBlocked(t, o.pool, 1, done) {
+		t.Fatalf("refresh didn't wait for the lock: %v", <-done)
+	}
+	o.pg.down()
+	wantCode(t, "refresh", <-done, connect.CodeUnavailable)
+
+	o.pg.up()
+	if err := tx.Rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := o.rotate(o.refresh); err != nil {
+		t.Errorf("old refresh token after the outage: %v", err)
+	}
+}
+
 // Federated refresh asks Redis whether the assertion was used before, and the
 // home server for its keys. Failing to ask is not a rejection.
 func TestFederationOutageIsNotARejection(t *testing.T) {

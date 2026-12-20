@@ -75,6 +75,13 @@ type AuthStorer interface {
 	GetUserByUsername(ctx context.Context, username string) (*models.User, *models.AuthData, error)
 	GetSalt(ctx context.Context, email string) ([]byte, error)
 	GetSaltByUsername(ctx context.Context, username string) ([]byte, error)
+	// CreateSession stores a signed-in device and its refresh token together, so
+	// that a revocation sees both or neither. authKeyHash is the one the sign-in
+	// was checked against; if it has been replaced since, nothing is stored and
+	// ErrCredentialsChanged is returned.
+	CreateSession(ctx context.Context, device *models.Device, authKeyHash, tokenHash string, expiresAt time.Time) error
+	// StoreRefreshToken is for sessions without a device row (federation); other
+	// sign-ins use CreateSession.
 	StoreRefreshToken(ctx context.Context, tokenHash, userID, deviceID string, expiresAt time.Time) error
 	// RotateRefreshToken replaces a refresh token with a new one for the same
 	// user and device, atomically: if it fails, the old token still works.

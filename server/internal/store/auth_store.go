@@ -335,11 +335,75 @@ func (s *AuthStore) GetSaltByUsername(ctx context.Context, username string) ([]b
 	return s.getSaltByWhere(ctx, "u.username = $1 AND u.is_federated = false", username)
 }
 
+// Conditions naming one user, for withSessionLock.
+const (
+	userByID           = `u.id = $1`
+	userByEmail        = `u.email = $1`
+	userByRefreshToken = `u.id = (SELECT user_id FROM refresh_tokens WHERE token_hash = $1)`
+)
+
+// withSessionLock runs fn in a transaction that holds the user's session lock:
+// the users row, locked against everything but foreign-key checks. Whatever
+// ends or renews a user's sessions, or starts one next to its device, must
+// hold it. Otherwise a delete that waits for a rotation still has the snapshot
+// from before it and misses the new token.
+//
+// The lock is taken by a statement of its own, and at read committed, so each
+// statement in fn sees everything committed before the lock was granted. It
+// comes before any other lock, so its holders can't deadlock with each other.
+// userID is empty if there is no such user.
+func withSessionLock(ctx context.Context, pool *pgxpool.Pool, where, value string, fn func(tx pgx.Tx, userID string) error) error {
+	return pgx.BeginTxFunc(ctx, pool, sessionTx, func(tx pgx.Tx) error {
+		userID, err := lockSessions(ctx, tx, where, value)
+		if err != nil {
+			return err
+		}
+		return fn(tx, userID)
+	})
+}
+
+var sessionTx = pgx.TxOptions{IsoLevel: pgx.ReadCommitted}
+
+// lockSessions takes the session lock in a sessionTx; see withSessionLock.
+func lockSessions(ctx context.Context, tx pgx.Tx, where, value string) (userID string, err error) {
+	err = tx.QueryRow(ctx, `SELECT u.id FROM users u WHERE `+where+` FOR NO KEY UPDATE`, value).Scan(&userID)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return "", fmt.Errorf("lock user's sessions: %w", err)
+	}
+	return userID, nil
+}
+
+func (s *AuthStore) CreateSession(ctx context.Context, device *models.Device, authKeyHash, tokenHash string, expiresAt time.Time) error {
+	ctx, cancel := context.WithTimeout(ctx, defaultQueryTimeout)
+	defer cancel()
+
+	return withSessionLock(ctx, s.pool, userByID, device.UserID, func(tx pgx.Tx, userID string) error {
+		var current bool
+		if err := tx.QueryRow(ctx,
+			`SELECT EXISTS(SELECT 1 FROM user_auth WHERE user_id = $1 AND auth_key_hash = $2)`,
+			userID, authKeyHash,
+		).Scan(&current); err != nil {
+			return fmt.Errorf("check credentials: %w", err)
+		}
+		if !current {
+			return ErrCredentialsChanged
+		}
+		if err := upsertDevice(ctx, tx, device); err != nil {
+			return err
+		}
+		return insertRefreshToken(ctx, tx, tokenHash, userID, device.ID, expiresAt)
+	})
+}
+
 func (s *AuthStore) StoreRefreshToken(ctx context.Context, tokenHash, userID, deviceID string, expiresAt time.Time) error {
 	ctx, cancel := context.WithTimeout(ctx, defaultQueryTimeout)
 	defer cancel()
 
-	_, err := s.pool.Exec(ctx,
+	return insertRefreshToken(ctx, s.pool, tokenHash, userID, deviceID, expiresAt)
+}
+
+func insertRefreshToken(ctx context.Context, db execer, tokenHash, userID, deviceID string, expiresAt time.Time) error {
+	_, err := db.Exec(ctx,
 		`INSERT INTO refresh_tokens (token_hash, user_id, device_id, expires_at)
 		 VALUES ($1, $2, $3, $4)`,
 		tokenHash, userID, deviceID, expiresAt,
@@ -354,7 +418,10 @@ func (s *AuthStore) DeleteRefreshTokensByUser(ctx context.Context, userID string
 	ctx, cancel := context.WithTimeout(ctx, defaultQueryTimeout)
 	defer cancel()
 
-	_, err := s.pool.Exec(ctx, `DELETE FROM refresh_tokens WHERE user_id = $1`, userID)
+	err := withSessionLock(ctx, s.pool, userByID, userID, func(tx pgx.Tx, _ string) error {
+		_, err := tx.Exec(ctx, `DELETE FROM refresh_tokens WHERE user_id = $1`, userID)
+		return err
+	})
 	if err != nil {
 		return fmt.Errorf("delete refresh tokens: %w", err)
 	}
@@ -365,7 +432,10 @@ func (s *AuthStore) DeleteRefreshTokensByDevice(ctx context.Context, userID, dev
 	ctx, cancel := context.WithTimeout(ctx, defaultQueryTimeout)
 	defer cancel()
 
-	_, err := s.pool.Exec(ctx, `DELETE FROM refresh_tokens WHERE user_id = $1 AND device_id = $2`, userID, deviceID)
+	err := withSessionLock(ctx, s.pool, userByID, userID, func(tx pgx.Tx, _ string) error {
+		_, err := tx.Exec(ctx, `DELETE FROM refresh_tokens WHERE user_id = $1 AND device_id = $2`, userID, deviceID)
+		return err
+	})
 	if err != nil {
 		return fmt.Errorf("delete refresh tokens by device: %w", err)
 	}
@@ -376,25 +446,26 @@ func (s *AuthStore) RotateRefreshToken(ctx context.Context, oldHash, newHash str
 	ctx, cancel := context.WithTimeout(ctx, defaultQueryTimeout)
 	defer cancel()
 
-	// One statement, so one transaction: if the insert fails, the old token
-	// is still there. Of two concurrent rotations the second waits for the
-	// first's delete and then finds no row.
-	tag, err := s.pool.Exec(ctx,
-		`WITH used AS (
-		     DELETE FROM refresh_tokens WHERE token_hash = $1 AND expires_at > NOW()
-		     RETURNING user_id, device_id
-		 )
-		 INSERT INTO refresh_tokens (token_hash, user_id, device_id, expires_at)
-		 SELECT $2, user_id, device_id, $3 FROM used`,
-		oldHash, newHash, expiresAt,
-	)
-	if err != nil {
-		return fmt.Errorf("rotate refresh token: %w", err)
-	}
-	if tag.RowsAffected() == 0 {
-		return fmt.Errorf("refresh token %w", ErrNotFound)
-	}
-	return nil
+	// One transaction: if anything fails, the old token is still there. Of two
+	// concurrent rotations the second waits for the first and then finds no row.
+	return withSessionLock(ctx, s.pool, userByRefreshToken, oldHash, func(tx pgx.Tx, _ string) error {
+		tag, err := tx.Exec(ctx,
+			`WITH used AS (
+			     DELETE FROM refresh_tokens WHERE token_hash = $1 AND expires_at > NOW()
+			     RETURNING user_id, device_id
+			 )
+			 INSERT INTO refresh_tokens (token_hash, user_id, device_id, expires_at)
+			 SELECT $2, user_id, device_id, $3 FROM used`,
+			oldHash, newHash, expiresAt,
+		)
+		if err != nil {
+			return fmt.Errorf("rotate refresh token: %w", err)
+		}
+		if tag.RowsAffected() == 0 {
+			return fmt.Errorf("refresh token %w", ErrNotFound)
+		}
+		return nil
+	})
 }
 
 func (s *AuthStore) GetKeyBundle(ctx context.Context, userID string) (*models.EncryptedBundle, error) {
@@ -464,23 +535,29 @@ func (s *AuthStore) GetRecoveryBundle(ctx context.Context, email string) ([]byte
 // ErrInvalidRecoveryProof is returned when the recovery verifier does not match.
 var ErrInvalidRecoveryProof = errors.New("invalid recovery proof")
 
+// ErrCredentialsChanged is returned when the password a sign-in was checked
+// against has since been replaced.
+var ErrCredentialsChanged = errors.New("credentials changed")
+
 func (s *AuthStore) RecoverAccount(ctx context.Context, email, newAuthKeyHash string, newSalt []byte, newBundle models.EncryptedBundle, verifyVerifier func(storedHash []byte) bool, excludeDeviceIDs ...string) (string, []string, error) {
 	ctx, cancel := context.WithTimeout(ctx, defaultQueryTimeout)
 	defer cancel()
 
-	tx, err := s.pool.Begin(ctx)
+	tx, err := s.pool.BeginTx(ctx, sessionTx)
 	if err != nil {
 		return "", nil, fmt.Errorf("begin tx: %w", err)
 	}
 	defer tx.Rollback(ctx)
 
+	userID, err := lockSessions(ctx, tx, userByEmail, email)
+	if err != nil {
+		return "", nil, err
+	}
+
 	// Verify recovery proof inside the transaction with FOR UPDATE to prevent races.
 	var storedHash []byte
 	err = tx.QueryRow(ctx,
-		`SELECT a.recovery_verifier_hash
-		 FROM user_auth a JOIN users u ON u.id = a.user_id
-		 WHERE u.email = $1
-		 FOR UPDATE`, email,
+		`SELECT recovery_verifier_hash FROM user_auth WHERE user_id = $1 FOR UPDATE`, userID,
 	).Scan(&storedHash)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -493,26 +570,20 @@ func (s *AuthStore) RecoverAccount(ctx context.Context, email, newAuthKeyHash st
 	}
 
 	// Update credentials and key bundle.
-	var userID string
-	err = tx.QueryRow(ctx,
+	_, err = tx.Exec(ctx,
 		`UPDATE user_auth SET
 		     auth_key_hash = $2, salt = $3,
 		     encrypted_key_bundle = $4, key_bundle_iv = $5,
 		     recovery_encrypted_key_bundle = $6, recovery_key_bundle_iv = $7,
 		     recovery_verifier_hash = $8,
 		     updated_at = now()
-		 FROM users u
-		 WHERE user_auth.user_id = u.id AND u.email = $1
-		 RETURNING user_auth.user_id`,
-		email, newAuthKeyHash, newSalt,
+		 WHERE user_id = $1`,
+		userID, newAuthKeyHash, newSalt,
 		newBundle.EncryptedKeyBundle, newBundle.KeyBundleIV,
 		newBundle.RecoveryEncryptedKeyBundle, newBundle.RecoveryKeyBundleIV,
 		newBundle.RecoveryVerifierHash,
-	).Scan(&userID)
+	)
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return "", nil, fmt.Errorf("user not found")
-		}
 		return "", nil, fmt.Errorf("recover account: %w", err)
 	}
 

@@ -76,6 +76,9 @@ func (s *dmMockAuthStore) GetSalt(context.Context, string) ([]byte, error) { ret
 func (s *dmMockAuthStore) GetSaltByUsername(context.Context, string) ([]byte, error) {
 	return nil, nil
 }
+func (s *dmMockAuthStore) CreateSession(context.Context, *models.Device, string, string, time.Time) error {
+	return nil
+}
 func (s *dmMockAuthStore) StoreRefreshToken(context.Context, string, string, string, time.Time) error {
 	return nil
 }
