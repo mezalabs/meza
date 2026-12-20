@@ -1109,7 +1109,7 @@ message PermissionOverrideDeleteEvent {
 
 message PermissionsUpdatedEvent {
   string server_id = 1;
-  string channel_id = 2; // optional — empty means server-level change
+  string channel_id = 2; // no longer set: the event goes to members who may not see the channel
 }
 
 // Server Creation from Template

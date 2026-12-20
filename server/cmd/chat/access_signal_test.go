@@ -6,11 +6,13 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
 
 	v1 "github.com/mezalabs/meza/gen/meza/v1"
 	"github.com/mezalabs/meza/internal/auth"
 	"github.com/mezalabs/meza/internal/models"
 	"github.com/mezalabs/meza/internal/permissions"
+	"github.com/mezalabs/meza/internal/store"
 	"github.com/mezalabs/meza/internal/subjects"
 	"github.com/mezalabs/meza/internal/testutil"
 )
@@ -25,10 +27,14 @@ func TestPublishPermissionsUpdatedSignalsGateways(t *testing.T) {
 	if err != nil {
 		t.Fatalf("subscribe: %v", err)
 	}
+	events, err := nc.SubscribeSync(subjects.ServerRoleWildcard())
+	if err != nil {
+		t.Fatalf("subscribe: %v", err)
+	}
 	svc := &chatService{nc: nc}
 	serverID := models.NewID()
 
-	svc.publishPermissionsUpdated(context.Background(), serverID, models.NewID())
+	svc.publishPermissionsUpdated(serverID)
 	nc.Flush()
 
 	msg, err := sub.NextMsg(2 * time.Second)
@@ -41,11 +47,28 @@ func TestPublishPermissionsUpdatedSignalsGateways(t *testing.T) {
 	if len(msg.Data) != 0 {
 		t.Errorf("payload = %q, want none", msg.Data)
 	}
+	// Everyone in the server gets the event, so it can't name a channel.
+	var event v1.Event
+	if msg, err = events.NextMsg(2 * time.Second); err != nil {
+		t.Fatalf("no PERMISSIONS_UPDATED: %v", err)
+	} else if err := proto.Unmarshal(msg.Data, &event); err != nil {
+		t.Fatal(err)
+	}
+	if p := event.GetPermissionsUpdated(); p.GetServerId() != serverID || p.GetChannelId() != "" {
+		t.Errorf("event = %v, want only the server's ID", p)
+	}
 }
 
-// Creating a channel and changing its privacy are announced by no
-// PERMISSIONS_UPDATED, so they signal the gateways themselves. It is also
-// what subscribes a new channel's creator.
+// newChannelGroups is a store.ChannelGroupStorer that only creates.
+type newChannelGroups struct{ store.ChannelGroupStorer }
+
+func (newChannelGroups) CreateChannelGroup(_ context.Context, g *models.ChannelGroup) (*models.ChannelGroup, error) {
+	return g, nil
+}
+
+// Creating a channel or category and changing a channel's privacy are announced
+// by no PERMISSIONS_UPDATED, so they signal the gateways themselves. It is also
+// what tells the server's members of a new one, and subscribes its creator.
 func TestChannelChangesSignalGateways(t *testing.T) {
 	nc := testutil.StartTestNATS(t)
 	sub, err := nc.SubscribeSync(subjects.ServerAccessWildcard())
@@ -58,6 +81,7 @@ func TestChannelChangesSignalGateways(t *testing.T) {
 		MessageStore:            newMockMessageStore(),
 		RoleStore:               roleStore,
 		PermissionOverrideStore: &mockPermissionOverrideStore{},
+		ChannelGroupStore:       newChannelGroups{},
 		NC:                      nc,
 		PermCache:               permissions.NewCache(nil),
 	})
@@ -88,4 +112,8 @@ func TestChannelChangesSignalGateways(t *testing.T) {
 		t.Fatalf("UpdateChannel: %v", err)
 	}
 	expect("made private")
+	if _, err := svc.CreateChannelGroup(ctx, connect.NewRequest(&v1.CreateChannelGroupRequest{ServerId: serverID, Name: "new"})); err != nil {
+		t.Fatalf("CreateChannelGroup: %v", err)
+	}
+	expect("category created")
 }

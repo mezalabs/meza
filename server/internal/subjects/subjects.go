@@ -59,8 +59,8 @@ func ServerChannelWildcard() string {
 }
 
 // ServerChannelEvent privacy prefix.
-// A 1-byte prefix on ServerChannel NATS messages avoids full protobuf
-// deserialization in the gateway just to check the is_private flag.
+// A 1-byte prefix on ServerChannel NATS messages can name the channel whose
+// subscribers the event is for. Without one the gateway reads it from the event.
 // 0x00 = public channel event, 0x01 = private channel event with channelID.
 
 // EncodeServerChannelEvent prepends a privacy hint byte to the event data.

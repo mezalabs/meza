@@ -25,6 +25,7 @@ import (
 	"github.com/mezalabs/meza/internal/embed"
 	"github.com/mezalabs/meza/internal/models"
 	"github.com/mezalabs/meza/internal/permissions"
+	"github.com/mezalabs/meza/internal/protoconv"
 	"github.com/mezalabs/meza/internal/store"
 	"github.com/mezalabs/meza/internal/subjects"
 )
@@ -577,16 +578,16 @@ func (s *chatService) resolvePermissionsBatch(ctx context.Context, userID, serve
 }
 
 // publishPermissionsUpdated publishes a PERMISSIONS_UPDATED event to notify clients
-// that permissions have changed. channelID may be empty for server-level changes.
-func (s *chatService) publishPermissionsUpdated(_ context.Context, serverID, channelID string) {
+// that permissions have changed. It goes to everyone in the server, so it doesn't
+// say which channel: that could be one they can't see.
+func (s *chatService) publishPermissionsUpdated(serverID string) {
 	event := &v1.Event{
 		Id:        models.NewID(),
 		Type:      v1.EventType_EVENT_TYPE_PERMISSIONS_UPDATED,
 		Timestamp: timestamppb.New(time.Now()),
 		Payload: &v1.Event_PermissionsUpdated{
 			PermissionsUpdated: &v1.PermissionsUpdatedEvent{
-				ServerId:  serverID,
-				ChannelId: channelID,
+				ServerId: serverID,
 			},
 		},
 	}
@@ -932,7 +933,7 @@ func (s *chatService) CreateServerFromTemplate(ctx context.Context, req *connect
 	// Build response.
 	protoChannels := make([]*v1.Channel, len(channels))
 	for i, ch := range channels {
-		protoChannels[i] = channelToProto(ch)
+		protoChannels[i] = protoconv.Channel(ch)
 	}
 	protoRoles := make([]*v1.Role, len(roles))
 	for i, r := range roles {
@@ -940,7 +941,7 @@ func (s *chatService) CreateServerFromTemplate(ctx context.Context, req *connect
 	}
 	protoChannelGroups := make([]*v1.ChannelGroup, len(channelGroups))
 	for i, g := range channelGroups {
-		protoChannelGroups[i] = channelGroupToProto(g)
+		protoChannelGroups[i] = protoconv.ChannelGroup(g)
 	}
 
 	resp := &v1.CreateServerFromTemplateResponse{
@@ -1085,7 +1086,7 @@ func (s *chatService) CreateChannel(ctx context.Context, req *connect.Request[v1
 			Type:      v1.EventType_EVENT_TYPE_CHANNEL_CREATE,
 			Timestamp: timestamppb.New(now),
 			Payload: &v1.Event_ChannelCreate{
-				ChannelCreate: channelToProto(companionCh),
+				ChannelCreate: protoconv.Channel(companionCh),
 			},
 		}
 		if eventData, err := proto.Marshal(companionEvent); err != nil {
@@ -1104,7 +1105,7 @@ func (s *chatService) CreateChannel(ctx context.Context, req *connect.Request[v1
 		Type:      v1.EventType_EVENT_TYPE_CHANNEL_CREATE,
 		Timestamp: timestamppb.New(now),
 		Payload: &v1.Event_ChannelCreate{
-			ChannelCreate: channelToProto(ch),
+			ChannelCreate: protoconv.Channel(ch),
 		},
 	}
 	eventData, err := proto.Marshal(event)
@@ -1115,11 +1116,12 @@ func (s *chatService) CreateChannel(ctx context.Context, req *connect.Request[v1
 		s.nc.Publish(subjects.ServerChannel(req.Msg.ServerId), subjects.EncodeServerChannelEvent(eventData, privateChID))
 	}
 
-	// Everyone with access to the new channel starts receiving its events.
+	// The gateways send the new channel to everyone with access to it, and
+	// start sending them its events.
 	s.publishAccessChanged(req.Msg.ServerId)
 
 	return connect.NewResponse(&v1.CreateChannelResponse{
-		Channel: channelToProto(ch),
+		Channel: protoconv.Channel(ch),
 	}), nil
 }
 
@@ -1624,7 +1626,7 @@ func (s *chatService) ListChannels(ctx context.Context, req *connect.Request[v1.
 	var protoChannels []*v1.Channel
 	for _, ch := range channels {
 		if chPerms, ok := permsMap[ch.ID]; ok && permissions.Has(chPerms, permissions.ViewChannel) {
-			protoChannels = append(protoChannels, channelToProto(ch))
+			protoChannels = append(protoChannels, protoconv.Channel(ch))
 		}
 	}
 
@@ -2078,7 +2080,7 @@ func (s *chatService) UpdateChannel(ctx context.Context, req *connect.Request[v1
 		Type:      v1.EventType_EVENT_TYPE_CHANNEL_UPDATE,
 		Timestamp: timestamppb.New(now),
 		Payload: &v1.Event_ChannelUpdate{
-			ChannelUpdate: channelToProto(updated),
+			ChannelUpdate: protoconv.Channel(updated),
 		},
 	}
 	eventData, err := proto.Marshal(event)
@@ -2116,7 +2118,7 @@ func (s *chatService) UpdateChannel(ctx context.Context, req *connect.Request[v1
 	}
 
 	return connect.NewResponse(&v1.UpdateChannelResponse{
-		Channel: channelToProto(updated),
+		Channel: protoconv.Channel(updated),
 	}), nil
 }
 
@@ -2221,7 +2223,7 @@ func (s *chatService) DeleteChannel(ctx context.Context, req *connect.Request[v1
 		slog.Error("marshaling event", "err", err)
 		// Don't return error - the DB mutation succeeded, event broadcast is best-effort
 	} else {
-		// Delete events always broadcast to all server members.
+		// The channel is gone, so the gateways go by who could see it.
 		s.nc.Publish(subjects.ServerChannel(ch.ServerID), subjects.EncodeServerChannelEvent(eventData, ""))
 	}
 
@@ -3055,41 +3057,6 @@ func serverToProto(s *models.Server) *v1.Server {
 		srv.Rules = *s.Rules
 	}
 	return srv
-}
-
-func channelToProto(c *models.Channel) *v1.Channel {
-	ch := &v1.Channel{
-		Id:        c.ID,
-		ServerId:  c.ServerID,
-		Name:      c.Name,
-		Type:      v1.ChannelType(c.Type),
-		Topic:     c.Topic,
-		Position:  int32(c.Position),
-		IsPrivate: c.IsPrivate,
-		IsDefault: c.IsDefault,
-		CreatedAt: timestamppb.New(c.CreatedAt),
-	}
-	if c.SlowModeSeconds != nil {
-		sm := int32(*c.SlowModeSeconds)
-		ch.SlowModeSeconds = &sm
-	}
-	if c.ChannelGroupID != "" {
-		ch.ChannelGroupId = &c.ChannelGroupID
-	}
-	if c.DMStatus != "" {
-		ch.DmStatus = &c.DMStatus
-	}
-	if c.DMInitiatorID != "" {
-		ch.DmInitiatorId = &c.DMInitiatorID
-	}
-	if c.ContentWarning != "" {
-		ch.ContentWarning = &c.ContentWarning
-	}
-	if c.VoiceTextChannelID != "" {
-		ch.VoiceTextChannelId = &c.VoiceTextChannelID
-	}
-	ch.PermissionsSynced = c.PermissionsSynced
-	return ch
 }
 
 func inviteToProto(inv *models.Invite) *v1.Invite {

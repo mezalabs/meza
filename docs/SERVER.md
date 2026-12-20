@@ -87,19 +87,23 @@ connections and routes messages between clients and NATS.
 
 ### Channel Subscriptions
 
-A client gets live events (messages, typing, reactions, pins, Space updates) only from channels its user has access to, under the same rule as channel keys: `ChannelPermissionStore.AccessibleChannels` is `HasChannelAccess` for many users and channels at once. It takes the same six queries however many servers the user is in. READY's `channel_ids` and `read_states` are limited to those channels too.
+A client gets live events (messages, typing, reactions, pins, Space updates) only from channels its user has access to, under the same rule as channel keys: `ChannelPermissionStore.AccessibleChannels` is `HasChannelAccess` for many users and channels at once. It takes the same seven queries however many servers the user is in. READY's `channel_ids` and `read_states` are limited to those channels too.
 
 Subscriptions follow changes while connected (`server/cmd/gateway/subscriptions.go`):
 
 - **An empty `meza.user.subscription.{user_id}`** (joining or leaving a server, a DM or a private channel) reloads that user's connections.
-- **`meza.server.access.{server_id}`** (overrides, "Sync permissions", role edits, member roles, a channel's category or privacy, a new channel) reloads that server's channels for everyone connected in it, in one batch. It is internal and never forwarded to clients.
+- **`meza.server.access.{server_id}`** (overrides, "Sync permissions", role edits, member roles, a channel's category or privacy, a new channel or category) reloads that server's channels for everyone connected in it, in one batch. It is internal and never forwarded to clients.
 - **A NATS reconnect** reloads every connection, about a thousand a second, since signals sent meanwhile were lost.
 
-A new kind of change to who sees a channel must publish one of the two signals after it commits. Changes within 150ms share a reload, so a hidden channel stops, and a new one starts, within about that time.
+A new kind of change to who sees a channel or category must publish one of the two signals after it commits. Changes within 150ms share a reload, so a hidden channel stops, and a new one starts, within about that time.
 
 If a reload fails, the gateway drops the subscriptions it was checking (the server's channels, or everything for that user), keeps the connection open and retries with backoff; events sent meanwhile are missed until the client next fetches. If the first load at connect fails, it closes the connection and the client reconnects.
 
-Events on the other `meza.server.*` subjects still go to every member of the server: channel names and topics in `CHANNEL_CREATE`/`CHANNEL_UPDATE` for a public channel hidden by an override, category names, and the channel IDs in override and key request events. Private channels' events only reach their subscribers.
+### Channel and Category Visibility
+
+An event on a `meza.server.*` subject that is about one channel or category (create, update, delete, channel members, overrides, key requests) goes only to the members who can see it; the rest go to the whole server (`server/cmd/gateway/visibility.go`). A new kind of event that names a channel or category must be added to `eventTarget` there. `PERMISSIONS_UPDATED` goes to everyone and never says which channel changed.
+
+After each reload the gateway also tells each client what it gained or lost, since the event itself doesn't reach it: `CHANNEL_CREATE` or `CHANNEL_GROUP_CREATE` for one it can now see, `CHANNEL_DELETE` or `CHANNEL_GROUP_DELETE` for one it no longer can. So a client can't tell a deleted channel from a hidden one, and a new channel reaches everyone but its creator about 150ms later. A member who gains or loses more than 64 channels at once gets one `PERMISSIONS_UPDATED` instead and fetches the list. Nothing is sent on connecting, or on joining or leaving a server, and a failed reload doesn't count as a loss.
 
 ### Key Constants
 

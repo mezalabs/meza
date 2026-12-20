@@ -4016,7 +4016,7 @@ export type PermissionsUpdatedEvent = Message<"meza.v1.PermissionsUpdatedEvent">
   serverId: string;
 
   /**
-   * optional — empty means server-level change
+   * no longer set: the event goes to members who may not see the channel
    *
    * @generated from field: string channel_id = 2;
    */

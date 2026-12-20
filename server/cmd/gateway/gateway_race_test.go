@@ -118,7 +118,7 @@ type gatedChatStore struct {
 	release chan struct{}
 }
 
-func (g *gatedChatStore) AccessibleChannels(ctx context.Context, userIDs []string, serverID string) (map[string]map[string]string, error) {
+func (g *gatedChatStore) AccessibleChannels(ctx context.Context, userIDs []string, serverID string) (channels, categories map[string]map[string]string, err error) {
 	if g.armed.CompareAndSwap(true, false) {
 		close(g.entered)
 		<-g.release
