@@ -26,7 +26,6 @@ describe('SendQueue', () => {
     const one = slowSend(queue, 'one', sent);
     const two = slowSend(queue, 'two', sent);
     const three = slowSend(queue, 'three', sent);
-    expect(queue.busy).toBe(true);
 
     // The later ones are ready first; they still go in the order entered.
     three.done();
@@ -36,7 +35,6 @@ describe('SendQueue', () => {
     one.done();
     await Promise.all([one.result, two.result, three.result]);
     expect(sent).toEqual(['one', 'two', 'three']);
-    expect(queue.busy).toBe(false);
   });
 
   it('goes on after a send that failed', async () => {
@@ -55,6 +53,5 @@ describe('SendQueue', () => {
     await expect(failed).rejects.toThrow('offline');
     await next.result;
     expect(sent).toEqual(['next']);
-    expect(queue.busy).toBe(false);
   });
 });

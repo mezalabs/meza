@@ -1,9 +1,11 @@
 import type { EncryptedUploadResult, UploadedFile } from '@meza/core';
 import {
   buildMessageContent,
+  deliverText,
   gatewaySendTyping,
   MAX_SPACE_REFS,
   Permissions,
+  queueText,
   type SpaceEntry,
   sendMessage,
   uploadEncryptedFile,
@@ -143,7 +145,10 @@ export function MessageComposer({
   addFilesRef,
   fileDropLabel,
 }: MessageComposerProps) {
+  // A message with attachments is being sent: its tray can't change, and no
+  // other attachments can be staged. Text never blocks the composer.
   const [sending, setSending] = useState(false);
+  const sendingRef = useRef(false);
   // Everything staged, tagged by channel; only this channel's show or send.
   const [stagedFiles, setPendingFiles] = useState<PendingFile[]>([]);
   /** Space files of this channel, sent as a share card with the message */
@@ -296,7 +301,7 @@ export function MessageComposer({
     const toast = useToastStore.getState().addToast;
     const refused = !mayAttach
       ? 'You can’t attach files here.'
-      : sendQueueRef.current.busy
+      : sendingRef.current
         ? SEND_BUSY
         : disabled
           ? 'Return to the present to attach files.'
@@ -422,6 +427,9 @@ export function MessageComposer({
     useMessageStore.getState().setReplyingTo(channelId, null);
   }
 
+  // The editor clears once this resolves: at once for text, which the outbox
+  // then holds. With attachments it waits for them, and rejects if they or
+  // the message fail, so the editor keeps the caption for another try.
   const handleSend = useCallback(
     async (overrideText?: string) => {
       let text = overrideText ?? '';
@@ -480,23 +488,34 @@ export function MessageComposer({
       const hasRefs = pendingRefs.length > 0;
       if (!text && !hasFiles && !hasRefs) return;
       const queue = sendQueueRef.current;
-      // Text waits its turn. Attachments can't: what is staged may be what
-      // the send under way carries.
-      if (queue.busy && (hasFiles || hasRefs)) {
+      const store = useMessageStore.getState();
+      const replyTo = store.replyingTo[channelId] ?? null;
+      if (!hasFiles && !hasRefs) {
+        // The composer clears straight away, text and reply: the outbox has
+        // them now, and shows the message if it fails.
+        const id = queueText({
+          channelId,
+          text,
+          mentions: extractMentions(text),
+          replyTo,
+        });
+        if (replyTo) store.setReplyingTo(channelId, null);
+        editorRef.current?.focus();
+        queue.turn().then((finished) => deliverText(id).finally(finished));
+        return;
+      }
+      // What is staged may be what the send under way carries.
+      if (sendingRef.current) {
         useToastStore.getState().addToast(SEND_BUSY, 'error');
         throw new Error('Another message is still sending');
       }
-      const store = useMessageStore.getState();
-      const replyTo = store.replyingTo[channelId] ?? null;
-      // The reply goes with the text, which clears straight away. Left until
-      // this is sent, the next message would be taken for a reply too.
-      if (replyTo && !hasFiles) store.setReplyingTo(channelId, null);
-      const finished = await queue.turn();
+      sendingRef.current = true;
       setSending(true);
       const batch = new AbortController();
       sendAbortRef.current = batch;
       const removed = new Set<string>();
       removedMidSendRef.current = removed;
+      const finished = await queue.turn();
 
       try {
         // Encrypt and upload the attachments not already up from an
@@ -648,40 +667,18 @@ export function MessageComposer({
             (r) => !(r.channelId === channelId && sentRefs.has(r.entry.id)),
           ),
         );
-        if (replyTo && hasFiles) {
+        if (replyTo) {
           useMessageStore.getState().setReplyingTo(channelId, null);
         }
-      } catch (err) {
-        if (replyTo && !hasFiles) {
-          const { replyingTo, setReplyingTo } = useMessageStore.getState();
-          if (!replyingTo[channelId]) setReplyingTo(channelId, replyTo);
-        }
-        // Rethrown so the editor keeps the caption for another try; a
-        // text-only send reports its error through the message store.
-        if (hasFiles) throw err;
       } finally {
         sendAbortRef.current = null;
         finished();
-        if (!queue.busy) flushSync(() => setSending(false));
+        sendingRef.current = false;
+        flushSync(() => setSending(false));
         editorRef.current?.focus();
       }
     },
     [channelId, serverId, encrypt, pendingRefs, patchFile],
-  );
-
-  // The editor clears once its onSend resolves. A text-only message shows
-  // at once, so it clears straight away; one with attachments waits for the
-  // uploads, so a failed or cancelled one doesn't lose its caption.
-  const handleEditorSend = useCallback(
-    (wireText: string) => {
-      // Refused when attachments are staged: see handleSend.
-      const refused = sendQueueRef.current.busy && pendingRefs.length > 0;
-      const send = handleSend(wireText);
-      if (refused || stagedIn(pendingFilesRef.current, channelId).length > 0)
-        return send;
-      send.catch(() => {});
-    },
-    [handleSend, channelId, pendingRefs],
   );
 
   const handleTyping = useCallback(() => {
@@ -938,7 +935,7 @@ export function MessageComposer({
                     ref={editorRef}
                     channelId={channelId}
                     padClassName={COMPOSER_TEXT_PAD}
-                    onSend={handleEditorSend}
+                    onSend={handleSend}
                     onCancel={handleCancel}
                     onTyping={handleTyping}
                     onFilesPasted={addFiles}

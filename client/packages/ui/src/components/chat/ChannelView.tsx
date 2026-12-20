@@ -30,6 +30,7 @@ import {
   useGatewayStore,
   useMemberStore,
   useMessageStore,
+  useOutboxStore,
   usePinStore,
   useReadStateStore,
   useRoleStore,
@@ -103,6 +104,7 @@ import { messageActions } from './messageActions.ts';
 import { type Focusable, neighborMessageRow } from './messageFocus.ts';
 import { messagePreviewMarkdown } from './messagePreview.ts';
 import { saveEdit } from './saveEdit.ts';
+import { UnsentMessages } from './UnsentMessages.tsx';
 import { UserMenu } from './UserMenu.tsx';
 import { useChatFileDrop } from './useChatFileDrop.tsx';
 import { useHistoryScroll } from './useHistoryScroll.ts';
@@ -727,11 +729,19 @@ export function ChannelView({
     history.reset();
   }, [channelId]);
 
+  // What of UnsentMessages takes room from the list, as a string to compare.
+  const unsentRoom = useOutboxStore((s) =>
+    s.messages
+      .filter((m) => m.channelId === channelId && m.visible)
+      .map((m) => m.id + m.status)
+      .join(),
+  );
+
   // After the rows change: scroll to a jump target, or keep the view where
   // it was (pinned to the bottom at the live end, otherwise anchored on the
   // rows on screen as pages arrive above), then load more history if the
   // reader is near an end.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: _scrollTick is an intentional trigger to re-run this effect when scrollToMessage is called; messages and the paging statuses trigger it when rows or indicators change
+  // biome-ignore lint/correctness/useExhaustiveDependencies: _scrollTick is an intentional trigger to re-run this effect when scrollToMessage is called; messages and the paging statuses and unsentRoom trigger it when rows, indicators or the room for them change
   useLayoutEffect(() => {
     if (jumpTargetRef.current && scrollRef.current) {
       history.settle();
@@ -744,7 +754,7 @@ export function ChannelView({
       return;
     }
     history.afterRender();
-  }, [messages, _scrollTick, olderStatus, newerStatus, hasOlder]);
+  }, [messages, _scrollTick, olderStatus, newerStatus, hasOlder, unsentRoom]);
 
   const scrollToMessage = useCallback(
     async (messageId: string) => {
@@ -978,6 +988,8 @@ export function ChannelView({
             {error}
           </div>
         )}
+
+        <UnsentMessages channelId={channelId} serverId={serverId} />
 
         {/* Typing indicator */}
         <div className="flex-shrink-0">

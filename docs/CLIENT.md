@@ -386,6 +386,31 @@ those messages again.
   the height above them. The list sets `overflow-anchor: none` and anchors
   itself, as WebKit has no native scroll anchoring.
 
+### Sending text
+
+The composer clears as soon as a text message is entered. From then on the
+outbox (`core/src/store/outbox.ts`, `core/src/api/outbox.ts`) holds it, until
+the server has it. `UnsentMessages` shows the ones that failed, or that take
+longer than `SEND_SLOW_MS`, above the composer of their channel, with Retry,
+Copy text and Discard.
+
+- **Order:** a composer sends one message at a time. One that fails doesn't
+  hold back those behind it, so a retried message lands after them.
+- **Reload:** the outbox is plaintext, so like drafts it stays in memory and a
+  reload loses it. The browser asks before leaving while it holds anything
+  (not in Electron, where that would block quitting).
+- **No answer:** an attempt ends after `SEND_TIMEOUT_MS`. After that, a
+  dropped connection or a server error, the server may have stored the message
+  all the same. The outbox keeps the attempt's ciphertext, which is unique. If
+  it turns up among the channel's messages, the message was sent and leaves the
+  outbox. Retry looks for it on the server first, and sends nothing if that
+  check fails. The exception is a check refused for lack of permission (no Read
+  Message History): Retry then sends, as live messages still reach that person
+  and would have cleared a stored one.
+
+Messages with attachments don't use the outbox: the composer keeps them, with
+their caption, until they are sent.
+
 ---
 
 ## WebSocket Gateway Client

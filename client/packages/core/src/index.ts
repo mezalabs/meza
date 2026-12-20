@@ -228,6 +228,8 @@ export {
   type NotifyPrefPatch,
   updateNotificationPreference,
 } from './api/notification.ts';
+// API — outbox
+export { deliverText, queueText, retryText } from './api/outbox.ts';
 // API — presence
 export {
   clearStatusOverride,
@@ -588,6 +590,7 @@ export type {
   NotificationSettingsState,
 } from './store/notificationSettings.ts';
 export { useNotificationSettingsStore } from './store/notificationSettings.ts';
+export { type OutgoingMessage, useOutboxStore } from './store/outbox.ts';
 export type {
   PermissionOverrideActions,
   PermissionOverrideState,
