@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
@@ -832,23 +833,16 @@ func (s *ChatStore) ListMembers(ctx context.Context, serverID string, after stri
 // (see ChannelPermissionStore.HasChannelAccess): the same users the gateway
 // delivers the channel's live events to.
 func (s *ChatStore) ListChannelAudienceUserIDs(ctx context.Context, channelID string) ([]string, error) {
-	const pageSize = 1000
-	perms := ChannelPermissionStore{pool: s.pool}
-	var ids []string
-	cursor := ""
-	for {
-		page, err := perms.channelAccess(ctx, channelID, accessQuery{cursor: cursor, limit: pageSize})
-		if err != nil {
-			return nil, fmt.Errorf("query channel audience: %w", err)
-		}
-		for _, m := range page {
-			ids = append(ids, m.UserID)
-		}
-		if len(page) < pageSize {
-			return ids, nil
-		}
-		cursor = page[len(page)-1].UserID
+	// One pass, so the channel, role and override lookups run once.
+	members, err := (&ChannelPermissionStore{pool: s.pool}).channelAccess(ctx, channelID, accessQuery{limit: math.MaxInt32})
+	if err != nil {
+		return nil, fmt.Errorf("query channel audience: %w", err)
 	}
+	ids := make([]string, len(members))
+	for i, m := range members {
+		ids[i] = m.UserID
+	}
+	return ids, nil
 }
 
 // ListMemberRoleIDsForUser returns the role IDs the user holds in each server,

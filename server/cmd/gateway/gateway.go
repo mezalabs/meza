@@ -38,9 +38,13 @@ const (
 	unreadCountConcurrency = 10 // max parallel ScyllaDB queries for unread counts
 )
 
-// accessRefreshSpread spreads the refreshes a server-wide access change sets
-// off, so a big server's connections don't all query at once.
-const accessRefreshSpread = 1 * time.Second
+// accessRefreshSpread returns how widely to spread the refreshes a
+// server-wide access change sets off among n connections, so a big server's
+// don't all query at once: about a thousand a second, between one and ten
+// seconds.
+func accessRefreshSpread(n int) time.Duration {
+	return min(max(time.Duration(n)*time.Millisecond, time.Second), 10*time.Second)
+}
 
 type Client struct {
 	UserID   string
@@ -65,7 +69,8 @@ type Client struct {
 
 	// Per-client debounce timer for refreshClientChannels.
 	refreshMu    sync.Mutex
-	refreshTimer *time.Timer
+	refreshTimer *time.Timer // pending refresh, nil once it starts running
+	refreshRunMu sync.Mutex  // held for a whole refreshClientChannels
 
 	// Cached internal token (Fix 4: avoid per-message JWT generation).
 	tokenMu     sync.Mutex
@@ -285,10 +290,11 @@ func (gw *Gateway) Start(ctx context.Context) error {
 			clients = append(clients, client)
 		}
 		gw.mu.RUnlock()
+		spread := accessRefreshSpread(len(clients))
 		for _, client := range clients {
 			delay := refreshDebounceDelay
 			if len(clients) > 1 {
-				delay += rand.N(accessRefreshSpread)
+				delay += rand.N(spread)
 			}
 			gw.debouncedRefreshClientChannels(client, delay)
 		}
@@ -883,19 +889,22 @@ func (gw *Gateway) inChannel(client *Client, channelID string) bool {
 	return false
 }
 
-// debouncedRefreshClientChannels coalesces rapid refresh signals using a
-// per-client timer. Actual refresh executes after delay of inactivity,
-// preventing heavy PostgreSQL queries per rapid NATS signal (e.g., user added
-// to 10 channels simultaneously).
+// debouncedRefreshClientChannels schedules a refresh of the client's
+// channels after delay, coalescing signals that arrive while one is pending
+// (e.g., a user added to 10 channels at once). A pending refresh is never
+// pushed back, so a stream of signals can't put it off indefinitely: it reads
+// the store when it runs, so it sees every change made before then, and a
+// signal arriving while it runs schedules another.
 func (gw *Gateway) debouncedRefreshClientChannels(client *Client, delay time.Duration) {
 	client.refreshMu.Lock()
 	defer client.refreshMu.Unlock()
-
-	// Reset existing timer if present.
 	if client.refreshTimer != nil {
-		client.refreshTimer.Stop()
+		return
 	}
 	client.refreshTimer = time.AfterFunc(delay, func() {
+		client.refreshMu.Lock()
+		client.refreshTimer = nil
+		client.refreshMu.Unlock()
 		gw.refreshClientChannels(client.ctx, client)
 	})
 }
@@ -904,6 +913,11 @@ func (gw *Gateway) debouncedRefreshClientChannels(client *Client, delay time.Dur
 // updates the channel and server registries. Called when the user joins or
 // leaves a server.
 func (gw *Gateway) refreshClientChannels(ctx context.Context, client *Client) {
+	// One refresh per client at a time, so an older read is never applied
+	// over a newer one.
+	client.refreshRunMu.Lock()
+	defer client.refreshRunMu.Unlock()
+
 	// Fetch new channel list outside the lock to avoid holding it during I/O.
 	newChannels, err := gw.chatStore.GetUserChannels(ctx, client.UserID)
 	if err != nil {

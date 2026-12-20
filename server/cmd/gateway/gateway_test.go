@@ -690,7 +690,7 @@ func TestServerAccessChangeUpdatesLiveEvents(t *testing.T) {
 	mockStore.mu.Unlock()
 	nc.Publish(subjects.ServerAccess(models.NewID()), nil)
 	nc.Flush()
-	time.Sleep(refreshDebounceDelay + accessRefreshSpread + 200*time.Millisecond)
+	time.Sleep(refreshDebounceDelay + accessRefreshSpread(1) + 200*time.Millisecond)
 	waitForChannel(t, gw, hidden, false)
 
 	// Shown again.
@@ -702,4 +702,33 @@ func TestServerAccessChangeUpdatesLiveEvents(t *testing.T) {
 	if env := readEnvelope(t, conn); env.Op != v1.GatewayOpCode_GATEWAY_OP_EVENT {
 		t.Errorf("op = %v, want EVENT once the channel is shown again", env.Op)
 	}
+}
+
+// A steady stream of refresh signals can't put a refresh off: a member of a
+// server that keeps changing permissions still loses a channel hidden
+// elsewhere within the first delay.
+func TestRefreshSignalsDoNotStarveRefresh(t *testing.T) {
+	userID := models.NewID()
+	hidden := models.NewID()
+	srv, nc, gw, mockStore := setupGatewayTest(t, userID, []string{hidden})
+	conn := dialWS(t, srv, userID)
+	readEnvelope(t, conn) // READY
+
+	mockStore.mu.Lock()
+	mockStore.channels[userID] = nil
+	mockStore.mu.Unlock()
+
+	deadline := time.Now().Add(refreshDebounceDelay * 6)
+	for time.Now().Before(deadline) {
+		nc.Publish(subjects.UserSubscription(userID), nil)
+		nc.Flush()
+		time.Sleep(refreshDebounceDelay / 3)
+		gw.mu.RLock()
+		gone := len(gw.channelClients[hidden]) == 0
+		gw.mu.RUnlock()
+		if gone {
+			return
+		}
+	}
+	t.Fatal("refresh never ran while signals kept arriving")
 }

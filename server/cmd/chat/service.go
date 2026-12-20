@@ -2022,6 +2022,10 @@ func (s *chatService) UpdateChannel(ctx context.Context, req *connect.Request[v1
 		slog.Error("updating channel", "err", err, "user", userID, "channel", req.Msg.ChannelId)
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
+	// The change is saved: re-check access however the rest goes.
+	if privacyToggled || (channelGroupID != nil && *channelGroupID != ch.ChannelGroupID) {
+		defer s.publishAccessChanged(ch.ServerID)
+	}
 
 	// Handle permissions when channel_group_id changes.
 	if channelGroupID != nil && *channelGroupID != ch.ChannelGroupID {
@@ -2149,10 +2153,6 @@ func (s *chatService) UpdateChannel(ctx context.Context, req *connect.Request[v1
 		}); err != nil {
 			slog.Warn("system message: channel topic update failed", "channel", updated.ID, "err", err)
 		}
-	}
-
-	if privacyToggled || (channelGroupID != nil && *channelGroupID != ch.ChannelGroupID) {
-		s.publishAccessChanged(ch.ServerID)
 	}
 
 	return connect.NewResponse(&v1.UpdateChannelResponse{
