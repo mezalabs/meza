@@ -3,45 +3,31 @@
  *
  * A join message leaves a channel unread; opening the channel or choosing
  * Mark as Read clears it for good, also when a message after it was deleted.
- * Unread messages show as a circle and mentions as a number, on the channel
- * and on its server, also for what arrived while away; reading the channel
+ * Unread messages show as a bright name on the channel and a dot on its server,
+ * and mentions as a number on both, also for what arrived while away; reading the channel
  * clears both on every device.
  *
  * Depends on the actors setup project (alice and bob in Test Server, charlie
  * in no server).
  */
 
-import type { Locator, Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import { expect, test } from '../fixtures';
 import { TEST_SERVER } from '../helpers/auth';
 import { ChannelPage } from '../pages/ChannelPage';
 import {
   channelItem,
   createInvite,
+  expectChannelRead,
+  expectChannelUnread,
+  expectServerMark,
   joinServer,
   openApp,
   reloadApp,
-  serverButton,
 } from '../pages/Shell';
 import { createContext } from './helpers';
 
 const ACK = '/meza.v1.ChatService/AckMessage';
-
-/** The circle for unread messages, or the number of mentions. */
-const ANY_MARK = /^Unread messages$|^\d+ mentions?$/;
-
-function unreadMark(
-  page: Page,
-  channel: string,
-  label: string | RegExp = ANY_MARK,
-): Locator {
-  return channelItem(page, channel).getByLabel(label, { exact: true });
-}
-
-/** A server icon is described by its mark or, without one, by its title. */
-async function expectServerMark(page: Page, server: string, label: string) {
-  await expect(serverButton(page, server)).toHaveAccessibleDescription(label);
-}
 
 /** Run `act`, which marks something read, and wait for the server's answer. */
 async function acknowledged(page: Page, act: () => Promise<void>) {
@@ -55,7 +41,7 @@ async function acknowledged(page: Page, act: () => Promise<void>) {
 /** Stays clear: the server's own count follows each acknowledgement. */
 async function expectStaysRead(page: Page, channel: string) {
   await page.waitForTimeout(1_500);
-  await expect(unreadMark(page, channel)).toHaveCount(0);
+  await expectChannelRead(page, channel);
 }
 
 test('Journey 10: Read state after a join message', async ({ browser }) => {
@@ -87,14 +73,14 @@ test('Journey 10: Read state after a join message', async ({ browser }) => {
   await dialog.getByRole('button', { name: 'Create', exact: true }).click();
   await expect(dialog).toHaveCount(0);
   await alice.selectChannel(elsewhere);
-  await expect(unreadMark(alicePage, 'general')).toHaveCount(0);
+  await expectChannelRead(alicePage, 'general');
 
   // Charlie joins, then bob sends a message and deletes it: the join message
   // is the last one anybody can see.
   await openApp(charliePage);
   await joinServer(charliePage, invite, TEST_SERVER);
   await bob.expectSystemMessage(/charlie joined the server/);
-  await expect(unreadMark(alicePage, 'general')).toBeVisible();
+  await expectChannelUnread(alicePage, 'general');
   const gone = `Gone ${Date.now()}`;
   await bob.sendMessage(gone);
   await bob.expectMessage(gone);
@@ -128,7 +114,7 @@ test('Journey 10: Read state after a join message', async ({ browser }) => {
     await bob.expectMessage(deleted);
     await bob.deleteMessage(deleted);
     await bob.expectNoMessage(deleted);
-    await expect(unreadMark(alicePage, 'general')).toBeVisible();
+    await expectChannelUnread(alicePage, 'general');
     await acknowledged(alicePage, () => alice.selectChannel('general'));
     await alice.expectMessage(seen);
     await alice.selectChannel(elsewhere);
@@ -147,7 +133,7 @@ test('Journey 10: Read state after a join message', async ({ browser }) => {
     await bob.expectMessage(missed);
 
     await openApp(alicePage);
-    await expect(unreadMark(alicePage, elsewhere)).toBeVisible();
+    await expectChannelUnread(alicePage, elsewhere);
     await channelItem(alicePage, elsewhere).click({ button: 'right' });
     await acknowledged(alicePage, () =>
       alicePage.getByRole('menuitem', { name: 'Mark as Read' }).click(),
@@ -157,24 +143,22 @@ test('Journey 10: Read state after a join message', async ({ browser }) => {
     await expectStaysRead(alicePage, elsewhere);
   });
 
-  await test.step('a message is a circle and a mention a number, also after a reload', async () => {
+  await test.step('a message brightens the name and a mention adds a number, also after a reload', async () => {
     await alicePage.goto('about:blank');
     await bob.sendMessage(`Anyone here? ${Date.now()}`);
     await openApp(alicePage);
-    const circle = unreadMark(alicePage, elsewhere, 'Unread messages');
-    await expect(circle).toBeVisible();
-    await expect(circle).toHaveText('');
+    await expectChannelUnread(alicePage, elsewhere);
     await expectServerMark(alicePage, TEST_SERVER, 'Unread messages');
 
     await alicePage.goto('about:blank');
     await bob.mention('alice', `Look at this ${Date.now()}`);
     await openApp(alicePage);
-    await expect(unreadMark(alicePage, elsewhere, '1 mention')).toHaveText('1');
+    await expectChannelUnread(alicePage, elsewhere, '1 mention');
     await expectServerMark(alicePage, TEST_SERVER, '1 mention');
 
     // One that arrives now adds to it.
     await bob.mention('alice', `And at this ${Date.now()}`);
-    await expect(unreadMark(alicePage, elsewhere, '2 mentions')).toBeVisible();
+    await expectChannelUnread(alicePage, elsewhere, '2 mentions');
     await expectServerMark(alicePage, TEST_SERVER, '2 mentions');
   });
 
@@ -184,12 +168,12 @@ test('Journey 10: Read state after a join message', async ({ browser }) => {
       'alice',
     );
     await openApp(otherPage);
-    await expect(unreadMark(otherPage, elsewhere, '2 mentions')).toBeVisible();
+    await expectChannelUnread(otherPage, elsewhere, '2 mentions');
 
     await acknowledged(alicePage, () => alice.selectChannel(elsewhere));
     for (const page of [alicePage, otherPage]) {
-      await expect(unreadMark(page, elsewhere)).toHaveCount(0);
-      await expectServerMark(page, TEST_SERVER, TEST_SERVER);
+      await expectChannelRead(page, elsewhere);
+      await expectServerMark(page, TEST_SERVER, null);
     }
     await reloadApp(otherPage);
     await expectStaysRead(otherPage, elsewhere);

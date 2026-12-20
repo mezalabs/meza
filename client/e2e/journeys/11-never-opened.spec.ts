@@ -2,13 +2,13 @@
  * Journey 11: Channels never opened
  *
  * What arrived in a channel or DM you have never opened shows after a reload,
- * a circle for messages and a number for mentions. What was there before you
+ * its name bright for messages and with a number for mentions. What was there before you
  * joined the server does not. Reading clears it on every device.
  *
  * Depends on the actors setup project (alice and bob signed up).
  */
 
-import type { Locator, Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import { expect, test } from '../fixtures';
 import { ChannelPage } from '../pages/ChannelPage';
 import { DMPage } from '../pages/DMPage';
@@ -16,23 +16,15 @@ import {
   channelItem,
   createInvite,
   createServer,
+  expectChannelRead,
+  expectChannelUnread,
+  expectServerMark,
   joinServer,
   openApp,
   reloadApp,
   serverButton,
 } from '../pages/Shell';
 import { coreUrl, createContext } from './helpers';
-
-/** The circle for unread messages, or the number of mentions. */
-const ANY_MARK = /^Unread messages$|^\d+ mentions?$/;
-
-function mark(
-  page: Page,
-  channel: string,
-  label: string | RegExp = ANY_MARK,
-): Locator {
-  return channelItem(page, channel).getByLabel(label, { exact: true });
-}
 
 async function createChannel(page: Page, name: string) {
   await page.getByLabel('Create text channel').click();
@@ -85,8 +77,8 @@ test('Journey 11: Channels never opened', async ({ browser }) => {
     await reloadApp(bobPage);
     await openServer(bobPage);
     await bobPage.waitForTimeout(1_500);
-    await expect(mark(bobPage, 'news')).toHaveCount(0);
-    await expect(mark(bobPage, 'help')).toHaveCount(0);
+    await expectChannelRead(bobPage, 'news');
+    await expectChannelRead(bobPage, 'help');
   });
 
   await test.step('messages and mentions from while away show', async () => {
@@ -97,12 +89,10 @@ test('Journey 11: Channels never opened', async ({ browser }) => {
     await alice.mention('bob', `For you ${Date.now()}`);
 
     await openApp(bobPage);
-    await expect(serverButton(bobPage, server)).toHaveAccessibleDescription(
-      '1 mention',
-    );
+    await expectServerMark(bobPage, server, '1 mention');
     await openServer(bobPage);
-    await expect(mark(bobPage, 'news')).toHaveAccessibleName('Unread messages');
-    await expect(mark(bobPage, 'help')).toHaveAccessibleName('1 mention');
+    await expectChannelUnread(bobPage, 'news');
+    await expectChannelUnread(bobPage, 'help', '1 mention');
   });
 
   await test.step('reading clears them on every device for good', async () => {
@@ -112,25 +102,30 @@ test('Journey 11: Channels never opened', async ({ browser }) => {
     );
     await openApp(otherPage);
     await openServer(otherPage);
-    await expect(mark(otherPage, 'news')).toBeVisible();
-    await expect(mark(otherPage, 'help')).toBeVisible();
+    await expectChannelUnread(otherPage, 'news');
+    await expectChannelUnread(otherPage, 'help', '1 mention');
 
+    await acknowledged(bobPage, () =>
+      new ChannelPage(bobPage).selectChannel('help'),
+    );
+    // Without the mention, the server still has unread messages.
+    for (const page of [bobPage, otherPage]) {
+      await expectServerMark(page, server, 'Unread messages');
+    }
     await channelItem(bobPage, 'news').click({ button: 'right' });
     await acknowledged(bobPage, () =>
       bobPage.getByRole('menuitem', { name: 'Mark as Read' }).click(),
     );
-    await acknowledged(bobPage, () =>
-      new ChannelPage(bobPage).selectChannel('help'),
-    );
     for (const page of [bobPage, otherPage]) {
-      await expect(mark(page, 'news')).toHaveCount(0);
-      await expect(mark(page, 'help')).toHaveCount(0);
+      await expectServerMark(page, server, null);
+      await expectChannelRead(page, 'news');
+      await expectChannelRead(page, 'help');
     }
     await reloadApp(otherPage);
     await openServer(otherPage);
     await otherPage.waitForTimeout(1_500);
-    await expect(mark(otherPage, 'news')).toHaveCount(0);
-    await expect(mark(otherPage, 'help')).toHaveCount(0);
+    await expectChannelRead(otherPage, 'news');
+    await expectChannelRead(otherPage, 'help');
     await otherCtx.close();
   });
 

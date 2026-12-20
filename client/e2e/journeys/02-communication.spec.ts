@@ -12,6 +12,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { expect, test } from '../fixtures';
 import { ChannelPage } from '../pages/ChannelPage';
+import { expectChannelRead, expectChannelUnread } from '../pages/Shell';
 import { chapter, createContext, reportFailures } from './helpers';
 
 const SERVER = 'Test Server';
@@ -319,17 +320,12 @@ test('Journey 2: Communication', async ({ browser }, testInfo) => {
     // Bob sends a message in general
     await bob.sendMessage(`unread test ${ts()}`);
 
-    // Alice should see unread indicator on general
-    const channelNav = alicePage.locator('nav[aria-label="Channels"]');
-    await expect(
-      channelNav.getByRole('button', { name: /general Unread messages/ }),
-    ).toBeVisible();
+    // Alice should see general turn unread
+    await expectChannelUnread(alicePage, 'general');
 
     // Alice clicks general → unread clears
     await alice.selectChannel('general');
-    await expect(
-      channelNav.getByRole('button', { name: /general Unread messages/ }),
-    ).toHaveCount(0);
+    await expectChannelRead(alicePage, 'general');
   });
 
   // ---- Chapter: Emoji Picker ----
