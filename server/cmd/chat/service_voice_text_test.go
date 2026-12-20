@@ -23,7 +23,7 @@ func TestVoiceTextChatFollowsVoiceChannel(t *testing.T) {
 	roles := newMockRoleStore()
 	chat := newMockChatStore(roles)
 	nc := testutil.StartTestNATS(t)
-	svc := newChatService(chatServiceConfig{
+	svc := newTestChatService(chatServiceConfig{
 		ChatStore:               chat,
 		MessageStore:            newMockMessageStore(),
 		RoleStore:               roles,

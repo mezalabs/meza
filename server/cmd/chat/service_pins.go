@@ -27,13 +27,9 @@ func (s *chatService) PinMessage(ctx context.Context, req *connect.Request[v1.Pi
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("channel_id and message_id are required"))
 	}
 
-	// Verify channel exists and user is a member.
-	ch, isMember, err := s.chatStore.GetChannelAndCheckMembership(ctx, req.Msg.ChannelId, userID)
+	ch, err := s.openChannel(ctx, userID, req.Msg.ChannelId, 0)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.New("channel not found"))
-	}
-	if !isMember {
-		return nil, connect.NewError(connect.CodePermissionDenied, errors.New("not a member of this server"))
+		return nil, err
 	}
 
 	// Fetch the message and verify it exists and is not deleted.
@@ -49,14 +45,8 @@ func (s *chatService) PinMessage(ctx context.Context, req *connect.Request[v1.Pi
 	// Permission: message author can always pin own messages;
 	// otherwise need ManageMessages permission (channel-scoped with overrides).
 	if msg.AuthorID != userID {
-		if ch.ServerID != "" {
-			perms, permErr := s.resolvePermissions(ctx, userID, ch.ServerID, ch.ID)
-			if permErr != nil {
-				return nil, permErr
-			}
-			if !permissions.Has(perms, permissions.ManageMessages) {
-				return nil, connect.NewError(connect.CodePermissionDenied, errors.New("missing permission"))
-			}
+		if err := ch.require(ctx, permissions.ManageMessages); err != nil {
+			return nil, err
 		}
 	}
 
@@ -101,12 +91,9 @@ func (s *chatService) UnpinMessage(ctx context.Context, req *connect.Request[v1.
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("channel_id and message_id are required"))
 	}
 
-	ch, isMember, err := s.chatStore.GetChannelAndCheckMembership(ctx, req.Msg.ChannelId, userID)
+	ch, err := s.openChannel(ctx, userID, req.Msg.ChannelId, 0)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.New("channel not found"))
-	}
-	if !isMember {
-		return nil, connect.NewError(connect.CodePermissionDenied, errors.New("not a member of this server"))
+		return nil, err
 	}
 
 	// Verify message is pinned.
@@ -128,14 +115,8 @@ func (s *chatService) UnpinMessage(ctx context.Context, req *connect.Request[v1.
 	}
 
 	if msg.AuthorID != userID {
-		if ch.ServerID != "" {
-			perms, permErr := s.resolvePermissions(ctx, userID, ch.ServerID, ch.ID)
-			if permErr != nil {
-				return nil, permErr
-			}
-			if !permissions.Has(perms, permissions.ManageMessages) {
-				return nil, connect.NewError(connect.CodePermissionDenied, errors.New("missing permission"))
-			}
+		if err := ch.require(ctx, permissions.ManageMessages); err != nil {
+			return nil, err
 		}
 	}
 
@@ -173,15 +154,7 @@ func (s *chatService) GetPinnedMessages(ctx context.Context, req *connect.Reques
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("channel_id is required"))
 	}
 
-	ch, isMember, err := s.chatStore.GetChannelAndCheckMembership(ctx, req.Msg.ChannelId, userID)
-	if err != nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.New("channel not found"))
-	}
-	if !isMember {
-		return nil, connect.NewError(connect.CodePermissionDenied, errors.New("not a member"))
-	}
-
-	if err := s.requireChannelAccess(ctx, ch, userID); err != nil {
+	if _, err := s.openChannel(ctx, userID, req.Msg.ChannelId, 0); err != nil {
 		return nil, err
 	}
 

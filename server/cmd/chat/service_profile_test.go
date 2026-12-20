@@ -137,7 +137,7 @@ func setupProfileTestServer(t *testing.T) *profileTestEnv {
 	blockStore := newProfileMockBlockStore()
 	nc := testutil.StartTestNATS(t)
 
-	svc := newChatService(chatServiceConfig{
+	svc := newTestChatService(chatServiceConfig{
 		ChatStore:               chatStore,
 		MessageStore:            messageStore,
 		InviteStore:             inviteStore,

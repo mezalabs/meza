@@ -46,18 +46,14 @@ func (s *chatService) spaceCallerFor(ctx context.Context, channelID string, with
 	if channelID == "" {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("channel_id is required"))
 	}
-	notFound := connect.NewError(connect.CodeNotFound, errors.New("channel not found"))
-	ch, isMember, err := s.chatStore.GetChannelAndCheckMembership(ctx, channelID, userID)
-	if err != nil || !isMember {
-		return nil, notFound
+	ch, err := s.openChannel(ctx, userID, channelID, 0)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeNotFound, errors.New("channel not found"))
 	}
-	if s.isServerlessChannel(ch) || ch.Type != channelTypeText {
+	if s.isServerlessChannel(ch.Channel) || ch.Type != channelTypeText {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("spaces are only available in server text channels"))
 	}
-	if err := s.requireChannelAccess(ctx, ch, userID); err != nil {
-		return nil, notFound
-	}
-	perms, err := s.resolvePermissions(ctx, userID, ch.ServerID, ch.ID)
+	perms, err := ch.permissions(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -68,18 +64,13 @@ func (s *chatService) spaceCallerFor(ctx context.Context, channelID string, with
 		CanEnable: hasBit(perms, permissions.ManageChannels),
 	}
 	if withUpload && canView && hasBit(perms, permissions.SendMessages) && hasBit(perms, permissions.AttachFiles) {
-		srv, err := s.chatStore.GetServer(ctx, ch.ServerID)
-		if err != nil {
-			slog.Error("getting server for space upload check", "err", err, "server", ch.ServerID)
-			return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
-		}
-		ack, err := s.checkRulesAcknowledged(ctx, userID, ch.ServerID, srv.RulesRequired)
+		ack, err := ch.rulesAcknowledged(ctx)
 		if err != nil {
 			return nil, err
 		}
 		caps.CanUpload = ack
 	}
-	return &spaceCaller{userID: userID, ch: ch, perms: perms, caps: caps}, nil
+	return &spaceCaller{userID: userID, ch: ch.Channel, perms: perms, caps: caps}, nil
 }
 
 func (c *spaceCaller) requireView() error {

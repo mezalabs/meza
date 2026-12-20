@@ -164,62 +164,6 @@ func (s *PermissionOverrideStore) ListOverridesByTarget(ctx context.Context, tar
 	return overrides, rows.Err()
 }
 
-// GetAllOverridesForChannel returns all overrides for a channel split into
-// group-role, channel-role, group-user, and channel-user categories needed by
-// the permission resolver.
-func (s *PermissionOverrideStore) GetAllOverridesForChannel(ctx context.Context, channelID string, roleIDs []string, userID string) (*ChannelOverrides, error) {
-	ctx, cancel := context.WithTimeout(ctx, defaultQueryTimeout)
-	defer cancel()
-
-	result := &ChannelOverrides{}
-
-	rows, err := s.pool.Query(ctx,
-		`SELECT
-		   CASE WHEN po.channel_group_id IS NOT NULL THEN 'group' ELSE 'channel' END AS scope,
-		   CASE WHEN po.role_id IS NOT NULL THEN 'role' ELSE 'user' END AS kind,
-		   po.allow, po.deny
-		 FROM permission_overrides po
-		 WHERE (
-		     po.channel_id = $1
-		     OR po.channel_group_id = (SELECT channel_group_id FROM channels WHERE id = $1)
-		   )
-		   AND (
-		     po.role_id = ANY($2)
-		     OR po.user_id = $3
-		   )`,
-		channelID, roleIDs, userID,
-	)
-	if err != nil {
-		return nil, fmt.Errorf("get all overrides for channel: %w", err)
-	}
-	defer rows.Close()
-
-	for rows.Next() {
-		var scope, kind string
-		var allow, deny int64
-		if err := rows.Scan(&scope, &kind, &allow, &deny); err != nil {
-			return nil, fmt.Errorf("scan override: %w", err)
-		}
-
-		ovr := permissions.Override{Allow: allow, Deny: deny}
-		if kind == "role" {
-			if scope == "group" {
-				result.GroupRoleOverrides = append(result.GroupRoleOverrides, ovr)
-			} else {
-				result.ChannelRoleOverrides = append(result.ChannelRoleOverrides, ovr)
-			}
-		} else {
-			if scope == "group" {
-				result.GroupUserOverride = &ovr
-			} else {
-				result.ChannelUserOverride = &ovr
-			}
-		}
-	}
-
-	return result, rows.Err()
-}
-
 // GetOverridesForChannelGroups returns all role- and user-scoped overrides
 // targeting each channel group, filtered to rows relevant to the given
 // roleIDs / userID. Only the Group* fields of ChannelOverrides are populated;

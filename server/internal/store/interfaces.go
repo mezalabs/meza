@@ -456,14 +456,19 @@ type PermissionOverrideStorer interface {
 	ListOverridesByTarget(ctx context.Context, targetID string) ([]*models.PermissionOverride, error)
 	DeleteAllChannelOverrides(ctx context.Context, channelID string) error
 	CopyCategoryOverridesToChannel(ctx context.Context, channelGroupID, channelID string) error
-	// GetAllOverridesForChannel returns all overrides for a channel (split by group/channel,
-	// role/user) needed by the centralized permission resolver.
-	GetAllOverridesForChannel(ctx context.Context, channelID string, roleIDs []string, userID string) (*ChannelOverrides, error)
 	// GetOverridesForChannelGroups returns the role- and user-scoped overrides
 	// targeting each channel group, keyed by group ID. Only the Group* fields of
 	// ChannelOverrides are populated. Used to resolve ViewChannel at the
 	// category level so gated categories can be filtered from ListChannelGroups.
 	GetOverridesForChannelGroups(ctx context.Context, groupIDs []string, roleIDs []string, userID string) (map[string]*ChannelOverrides, error)
+}
+
+// ChannelAccessStorer says who may see a channel, and what members' permissions
+// resolve from. ChannelPermissionStore implements it, with the one channel
+// access rule.
+type ChannelAccessStorer interface {
+	GetChannelView(ctx context.Context, channelID, userID string) (*ChannelView, error)
+	PermissionInput(ctx context.Context, userID, serverID, channelID string) (*PermissionInput, error)
 }
 
 // FederationStorer provides access to federation data in Postgres.

@@ -26,7 +26,7 @@ func TestChannelVisibilityMatchesGateway(t *testing.T) {
 	rdb := redis.NewClient(&redis.Options{Addr: miniredis.RunT(t).Addr()})
 	t.Cleanup(func() { _ = rdb.Close() })
 	chat, access := store.NewChatStore(pool), store.NewChannelPermissionStore(pool)
-	svc := newChatService(chatServiceConfig{
+	svc := newTestChatService(chatServiceConfig{
 		Pool:                    pool,
 		ChatStore:               chat,
 		MessageStore:            newMockMessageStore(),

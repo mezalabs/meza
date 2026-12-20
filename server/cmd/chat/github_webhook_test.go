@@ -112,7 +112,7 @@ func setupGitHubWebhookTest(t *testing.T, secret string) *githubTestEnv {
 	messages := newMockMessageStore()
 	hooks := &mockWebhookStore{webhooks: map[string]*models.Webhook{}}
 
-	svc := newChatService(chatServiceConfig{
+	svc := newTestChatService(chatServiceConfig{
 		ChatStore:               newMockChatStore(roleStore),
 		MessageStore:            messages,
 		InviteStore:             newMockInviteStore(),

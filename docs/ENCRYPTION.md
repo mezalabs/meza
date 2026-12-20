@@ -89,7 +89,7 @@ Every channel has a **versioned AES-256-GCM symmetric key**. All users with chan
 
 ### Who may hold a channel key
 
-One rule, **channel access**, decides who may see a channel's messages and hold its key. It matches the chat service's `requireChannelAccess`:
+One rule, **channel access**, decides who may see a channel's messages and hold its key:
 
 | Channel | Channel access |
 |---------|----------------|
@@ -101,7 +101,7 @@ For a private channel, nothing that grants `ViewChannel` widens it: not a role o
 
 A voice channel's text chat is a channel with a key of its own and the same channel access as the voice channel. Postgres copies the voice channel's privacy, category, overrides and members to it in the transaction that changes them (migration `1776600000_voice_text_access`), so a chat can't stay open when its voice channel becomes private.
 
-The server implements the rule once, in `ChannelPermissionStore` (`HasChannelAccess`, `FilterChannelAccess`, `ListChannelAccessMembers`, `AccessibleChannels`, in `server/internal/store/channel_permission_store.go`). The Key Service checks every caller and every envelope recipient against it, media uses it for chat attachments, the gateway for live events, `ListChannels` for the channel list, and `CanReadChannelHistory` is channel access plus `ReadMessageHistory`. The client applies the same rule to private channels before it wraps a key (`crypto/private-channel-recipients.ts`), so a server that lists the wrong recipients can't get a private key out of it.
+The server implements the rule once, in `ChannelPermissionStore` (`HasChannelAccess`, `FilterChannelAccess`, `ListChannelAccessMembers`, `AccessibleChannels`, `GetChannelView`, in `server/internal/store/channel_permission_store.go`). The Key Service checks every caller and every envelope recipient against it, media uses it for chat attachments, the gateway for live events, the chat service before anything done in a channel (`openChannel`), `ListChannels` for the channel list, and `CanReadChannelHistory` is channel access plus `ReadMessageHistory`. The client applies the same rule to private channels before it wraps a key (`crypto/private-channel-recipients.ts`), so a server that lists the wrong recipients can't get a private key out of it.
 
 ### Key Lifecycle
 

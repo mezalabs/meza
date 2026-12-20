@@ -144,7 +144,7 @@ func setupEmojiTestServer(t *testing.T) (mezav1connect.ChatServiceClient, *mockC
 	emojiStore := newStatefulMockEmojiStore()
 	nc := testutil.StartTestNATS(t)
 
-	svc := newChatService(chatServiceConfig{
+	svc := newTestChatService(chatServiceConfig{
 		ChatStore:               chatStore,
 		MessageStore:            messageStore,
 		InviteStore:             inviteStore,

@@ -95,7 +95,7 @@ func (f *privateFixture) listed(t *testing.T, s *ChannelPermissionStore, channel
 
 // Who may hold a private channel's key: its members, the server owner and
 // administrators, as CanReadChannelHistory and the chat service's
-// requireChannelAccess decide. Overrides that grant ViewChannel
+// openChannel decide. Overrides that grant ViewChannel
 // don't reach a private channel, and a timeout changes nothing.
 var wantPrivateHolders = []string{"bob", "frank", "grace", "owner"}
 

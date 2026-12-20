@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"math"
 	"regexp"
-	"slices"
 	"strings"
 	"sync"
 	"unicode/utf8"
@@ -114,6 +113,7 @@ type chatService struct {
 	linkPreviewStore        store.LinkPreviewStorer
 	channelGroupStore       store.ChannelGroupStorer
 	permissionOverrideStore store.PermissionOverrideStorer
+	channelAccess           store.ChannelAccessStorer
 	webhookStore               store.WebhookStorer
 	reportStore                store.ReportStorer
 	spaceStore                 store.SpaceStorer
@@ -146,6 +146,7 @@ type chatServiceConfig struct {
 	LinkPreviewStore        store.LinkPreviewStorer
 	ChannelGroupStore       store.ChannelGroupStorer
 	PermissionOverrideStore store.PermissionOverrideStorer
+	ChannelAccess           store.ChannelAccessStorer
 	WebhookStore            store.WebhookStorer
 	ReportStore             store.ReportStorer
 	SpaceStore              store.SpaceStorer
@@ -178,6 +179,7 @@ func newChatService(cfg chatServiceConfig) *chatService {
 		linkPreviewStore:        cfg.LinkPreviewStore,
 		channelGroupStore:       cfg.ChannelGroupStore,
 		permissionOverrideStore: cfg.PermissionOverrideStore,
+		channelAccess:           cfg.ChannelAccess,
 		webhookStore:            cfg.WebhookStore,
 		reportStore:             cfg.ReportStore,
 		spaceStore:              cfg.SpaceStore,
@@ -191,7 +193,7 @@ func newChatService(cfg chatServiceConfig) *chatService {
 
 func (s *chatService) requireMembership(ctx context.Context, userID, serverID string) error {
 	if serverID == "" {
-		return nil // DM channels have no server; access checked via GetChannelAndCheckMembership
+		return nil // DM channels have no server; access checked via openChannel
 	}
 	isMember, err := s.chatStore.IsMember(ctx, userID, serverID)
 	if err != nil {
@@ -344,150 +346,24 @@ func (s *chatService) resolvePermissions(ctx context.Context, userID, serverID, 
 		return cached, nil
 	}
 
-	// 1. Get server (for owner check).
-	srv, err := s.chatStore.GetServer(ctx, serverID)
+	input, err := s.channelAccess.PermissionInput(ctx, userID, serverID, channelID)
 	if err != nil {
-		slog.Error("getting server for permissions", "err", err, "server", serverID)
+		slog.Error("resolving permissions", "err", err, "user", userID, "server", serverID, "channel", channelID)
 		return 0, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
-
-	// 2. Get @everyone role (id = serverID).
-	everyoneRole, err := s.roleStore.GetRole(ctx, serverID)
-	if err != nil {
-		slog.Error("getting everyone role", "err", err, "server", serverID)
-		return 0, connect.NewError(connect.CodeInternal, errors.New("internal error"))
-	}
-
-	// 3. Get member (for roleIDs + timed_out_until).
-	member, err := s.chatStore.GetMember(ctx, userID, serverID)
-	if err != nil {
-		slog.Error("getting member for permissions", "err", err, "user", userID, "server", serverID)
-		return 0, connect.NewError(connect.CodeInternal, errors.New("internal error"))
-	}
-
-	// 4. Get role permissions for member's assigned roles.
-	var rolePerms []int64
-	if len(member.RoleIDs) > 0 {
-		roles, err := s.roleStore.GetRolesByIDs(ctx, member.RoleIDs, serverID)
-		if err != nil {
-			slog.Error("getting member roles for permissions", "err", err, "user", userID, "server", serverID)
-			return 0, connect.NewError(connect.CodeInternal, errors.New("internal error"))
-		}
-		rolePerms = make([]int64, len(roles))
-		for i, r := range roles {
-			rolePerms[i] = r.Permissions
-		}
-	}
-
-	// Build timeout value.
-	var timedOutUntil int64
-	if member.TimedOutUntil != nil {
-		timedOutUntil = member.TimedOutUntil.Unix()
-	}
-
-	input := permissions.ResolveInput{
-		EveryonePerms: everyoneRole.Permissions,
-		RolePerms:     rolePerms,
-		IsOwner:       srv.OwnerID == userID,
-		TimedOutUntil: timedOutUntil,
-	}
-
-	// 5. If channelID provided, get overrides (both role and user-level).
-	if channelID != "" {
-		// Include @everyone role ID (= serverID) in override lookup.
-		allRoleIDs := append([]string{serverID}, member.RoleIDs...)
-		overrides, err := s.permissionOverrideStore.GetAllOverridesForChannel(ctx, channelID, allRoleIDs, userID)
-		if err != nil {
-			slog.Error("getting overrides for permissions", "err", err, "channel", channelID)
-			return 0, connect.NewError(connect.CodeInternal, errors.New("internal error"))
-		}
-
-		input.GroupRoleOverrides = overrides.GroupRoleOverrides
-		input.ChannelRoleOverrides = overrides.ChannelRoleOverrides
-		input.GroupUserOverride = overrides.GroupUserOverride
-		input.ChannelUserOverride = overrides.ChannelUserOverride
-		if err := s.countPrivateMember(ctx, &input, channelID, userID); err != nil {
-			slog.Error("counting private channel membership for permissions", "err", err, "channel", channelID)
-			return 0, connect.NewError(connect.CodeInternal, errors.New("internal error"))
-		}
-	}
-
-	result := permissions.ResolveEffective(input, time.Now().Unix())
+	result := permissions.ResolveEffective(input.ResolveInput, time.Now().Unix())
 	s.permCache.Set(ctx, userID, serverID, channelID, result)
 	return result, nil
 }
 
-// resolvePermissionSources computes permission source attribution for a user.
-// This re-fetches the same data as resolvePermissions but passes it through
-// AttributeSources instead of ResolveEffective.
+// resolvePermissionSources says where each permission resolvePermissions
+// computes comes from.
 func (s *chatService) resolvePermissionSources(ctx context.Context, userID, serverID, channelID string) ([]*v1.PermissionSource, error) {
-	// 1. Get server (for owner check).
-	srv, err := s.chatStore.GetServer(ctx, serverID)
+	input, err := s.channelAccess.PermissionInput(ctx, userID, serverID, channelID)
 	if err != nil {
-		return nil, fmt.Errorf("get server: %w", err)
+		return nil, err
 	}
-
-	// 2. Get @everyone role.
-	everyoneRole, err := s.roleStore.GetRole(ctx, serverID)
-	if err != nil {
-		return nil, fmt.Errorf("get everyone role: %w", err)
-	}
-
-	// 3. Get member.
-	member, err := s.chatStore.GetMember(ctx, userID, serverID)
-	if err != nil {
-		return nil, fmt.Errorf("get member: %w", err)
-	}
-
-	// 4. Get role permissions + names.
-	var rolePerms []int64
-	var roleNames []string
-	if len(member.RoleIDs) > 0 {
-		roles, err := s.roleStore.GetRolesByIDs(ctx, member.RoleIDs, serverID)
-		if err != nil {
-			return nil, fmt.Errorf("get member roles: %w", err)
-		}
-		rolePerms = make([]int64, len(roles))
-		roleNames = make([]string, len(roles))
-		for i, r := range roles {
-			rolePerms[i] = r.Permissions
-			roleNames[i] = r.Name
-		}
-	}
-
-	var timedOutUntil int64
-	if member.TimedOutUntil != nil {
-		timedOutUntil = member.TimedOutUntil.Unix()
-	}
-
-	input := permissions.AttributeSourcesInput{
-		ResolveInput: permissions.ResolveInput{
-			EveryonePerms: everyoneRole.Permissions,
-			RolePerms:     rolePerms,
-			IsOwner:       srv.OwnerID == userID,
-			TimedOutUntil: timedOutUntil,
-		},
-		EveryoneName: "@everyone",
-		RoleNames:    roleNames,
-	}
-
-	// 5. Channel overrides.
-	if channelID != "" {
-		allRoleIDs := append([]string{serverID}, member.RoleIDs...)
-		overrides, err := s.permissionOverrideStore.GetAllOverridesForChannel(ctx, channelID, allRoleIDs, userID)
-		if err != nil {
-			return nil, fmt.Errorf("get overrides: %w", err)
-		}
-		input.GroupRoleOverrides = overrides.GroupRoleOverrides
-		input.ChannelRoleOverrides = overrides.ChannelRoleOverrides
-		input.GroupUserOverride = overrides.GroupUserOverride
-		input.ChannelUserOverride = overrides.ChannelUserOverride
-		if err := s.countPrivateMember(ctx, &input.ResolveInput, channelID, userID); err != nil {
-			return nil, err
-		}
-	}
-
-	sources := permissions.AttributeSources(input, time.Now().Unix())
+	sources := permissions.AttributeSources(input.AttributeSourcesInput, time.Now().Unix())
 
 	// Convert to proto.
 	protoSources := make([]*v1.PermissionSource, len(sources))
@@ -500,28 +376,6 @@ func (s *chatService) resolvePermissionSources(ctx context.Context, userID, serv
 		}
 	}
 	return protoSources, nil
-}
-
-// countPrivateMember lets a member of a private channel past its @everyone
-// ViewChannel deny, as a channel role allow would: being added to the channel
-// is what shows it to them. A user override denying ViewChannel still wins. The
-// voice service resolves the same way (store's EffectivePermissions).
-func (s *chatService) countPrivateMember(ctx context.Context, input *permissions.ResolveInput, channelID, userID string) error {
-	ch, err := s.chatStore.GetChannel(ctx, channelID)
-	if err != nil {
-		return fmt.Errorf("get channel: %w", err)
-	}
-	if !ch.IsPrivate {
-		return nil
-	}
-	isMember, err := s.chatStore.IsChannelMember(ctx, channelID, userID)
-	if err != nil {
-		return fmt.Errorf("check channel member: %w", err)
-	}
-	if isMember {
-		input.ChannelRoleOverrides = append(slices.Clone(input.ChannelRoleOverrides), permissions.Override{Allow: permissions.ViewChannel})
-	}
-	return nil
 }
 
 // publishPermissionsUpdated publishes a PERMISSIONS_UPDATED event to notify clients
@@ -565,71 +419,6 @@ func (s *chatService) getEffectivePosition(ctx context.Context, userID, serverID
 		}
 	}
 	return maxPos, nil
-}
-
-// requireChannelAccess checks that the user can access a channel, by the rule in
-// store.ChannelPermissionStore.
-// For public channels, uses ViewChannel permission resolution.
-// For private channels, requires channel membership, server owner, or Administrator.
-// DM/group DM access is verified separately by GetChannelAndCheckMembership.
-func (s *chatService) requireChannelAccess(ctx context.Context, ch *models.Channel, userID string) error {
-	if s.isServerlessChannel(ch) {
-		return nil // DM/group DM access is verified by GetChannelAndCheckMembership
-	}
-
-	// Private channels gate on channel membership (+ owner/admin bypass).
-	if ch.IsPrivate {
-		isChanMember, err := s.chatStore.IsChannelMember(ctx, ch.ID, userID)
-		if err != nil {
-			slog.Error("checking channel membership", "err", err, "user", userID, "channel", ch.ID)
-			return connect.NewError(connect.CodeInternal, errors.New("internal error"))
-		}
-		if isChanMember {
-			return nil
-		}
-
-		// Check if server owner.
-		srv, err := s.chatStore.GetServer(ctx, ch.ServerID)
-		if err != nil {
-			slog.Error("getting server for channel access", "err", err, "server", ch.ServerID)
-			return connect.NewError(connect.CodeInternal, errors.New("internal error"))
-		}
-		if srv.OwnerID == userID {
-			return nil
-		}
-
-		// Check if user has Administrator permission, through @everyone too.
-		everyone, err := s.roleStore.GetRole(ctx, ch.ServerID) // shares the server's ID
-		if err != nil {
-			slog.Error("getting everyone role for channel access", "err", err, "server", ch.ServerID)
-			return connect.NewError(connect.CodeInternal, errors.New("internal error"))
-		}
-		roles, err := s.roleStore.GetMemberRoles(ctx, userID, ch.ServerID)
-		if err != nil {
-			slog.Error("getting member roles for channel access", "err", err, "user", userID)
-			return connect.NewError(connect.CodeInternal, errors.New("internal error"))
-		}
-		combined := everyone.Permissions
-		for _, r := range roles {
-			combined |= r.Permissions
-		}
-		if permissions.Has(combined, permissions.Administrator) {
-			return nil
-		}
-
-		return connect.NewError(connect.CodePermissionDenied, errors.New("no access to this channel"))
-	}
-
-	// Public channels use ViewChannel permission resolution.
-	resolved, err := s.resolvePermissions(ctx, userID, ch.ServerID, ch.ID)
-	if err != nil {
-		slog.Error("resolving permissions for channel access", "err", err, "user", userID, "channel", ch.ID)
-		return connect.NewError(connect.CodeInternal, errors.New("internal error"))
-	}
-	if !permissions.Has(resolved, permissions.ViewChannel) {
-		return connect.NewError(connect.CodePermissionDenied, errors.New("no access to this channel"))
-	}
-	return nil
 }
 
 // mediaPathRe is the only form a server icon or banner URL may take: the
@@ -1097,17 +886,13 @@ func (s *chatService) SendMessage(ctx context.Context, req *connect.Request[v1.S
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("message content too large"))
 	}
 
-	// Combined channel lookup + membership check in a single query
-	ch, isMember, err := s.chatStore.GetChannelAndCheckMembership(ctx, req.Msg.ChannelId, userID)
+	ch, err := s.openChannel(ctx, userID, req.Msg.ChannelId, permissions.SendMessages)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.New("channel not found"))
-	}
-	if !isMember {
-		return nil, connect.NewError(connect.CodePermissionDenied, errors.New("not a member of this server"))
+		return nil, err
 	}
 
 	// DM-specific guards: block check and pending/declined status.
-	if s.isDMChannel(ch) {
+	if s.isDMChannel(ch.Channel) {
 		otherID, err := s.chatStore.GetDMOtherParticipantID(ctx, ch.ID, userID)
 		if err != nil {
 			slog.Error("getting DM other participant", "err", err, "channel", ch.ID)
@@ -1134,39 +919,16 @@ func (s *chatService) SendMessage(ctx context.Context, req *connect.Request[v1.S
 		}
 	}
 
-	// Check private channel access.
-	if err := s.requireChannelAccess(ctx, ch, userID); err != nil {
-		return nil, err
+	if len(req.Msg.AttachmentIds) > 0 {
+		if err := ch.require(ctx, permissions.AttachFiles); err != nil {
+			return nil, err
+		}
 	}
-
-	// Permission + rules checks (server channels only; DMs skip).
-	var channelPerms int64
-	if ch.ServerID != "" {
-		srv, srvErr := s.chatStore.GetServer(ctx, ch.ServerID)
-		if srvErr != nil {
-			slog.Error("getting server for permission/rules check", "err", srvErr, "server", ch.ServerID)
-			return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
-		}
-
-		resolved, permErr := s.resolvePermissions(ctx, userID, ch.ServerID, ch.ID)
-		if permErr != nil {
-			return nil, permErr
-		}
-		channelPerms = resolved
-		if !permissions.Has(channelPerms, permissions.SendMessages) {
-			return nil, connect.NewError(connect.CodePermissionDenied, errors.New("missing SendMessages permission"))
-		}
-		if len(req.Msg.AttachmentIds) > 0 && !permissions.Has(channelPerms, permissions.AttachFiles) {
-			return nil, connect.NewError(connect.CodePermissionDenied, errors.New("missing AttachFiles permission"))
-		}
-
-		// Check rules acknowledgement if required.
-		if ack, ackErr := s.checkRulesAcknowledged(ctx, userID, ch.ServerID, srv.RulesRequired); ackErr != nil {
-			return nil, ackErr
-		} else if !ack {
-			return nil, connect.NewError(connect.CodePermissionDenied,
-				errors.New("you must acknowledge server rules before sending messages"))
-		}
+	if ack, err := ch.rulesAcknowledged(ctx); err != nil {
+		return nil, err
+	} else if !ack {
+		return nil, connect.NewError(connect.CodePermissionDenied,
+			errors.New("you must acknowledge server rules before sending messages"))
 	}
 
 	// Defense-in-depth: reject plaintext (keyVersion=0) on encrypted channels.
@@ -1235,7 +997,11 @@ func (s *chatService) SendMessage(ctx context.Context, req *connect.Request[v1.S
 		}
 	}
 
-	mentions, err := sanitizeMentions(req.Msg, userID, ch.ServerID != "", channelPerms)
+	perms, err := ch.permissions(ctx)
+	if err != nil {
+		return nil, err
+	}
+	mentions, err := sanitizeMentions(req.Msg, userID, ch.ServerID != "", perms)
 	if err != nil {
 		return nil, err
 	}
@@ -1325,7 +1091,7 @@ func (s *chatService) SendMessage(ctx context.Context, req *connect.Request[v1.S
 
 	// Publish delivery event to NATS for gateway fan-out.
 	// Skip broadcast for declined DM channels (silent sender UX: messages stored but not delivered).
-	skipBroadcast := s.isDMChannel(ch) && ch.DMStatus == "declined"
+	skipBroadcast := s.isDMChannel(ch.Channel) && ch.DMStatus == "declined"
 	event := &v1.Event{
 		Id:        models.NewID(),
 		Type:      v1.EventType_EVENT_TYPE_MESSAGE_CREATE,
@@ -1362,44 +1128,16 @@ func (s *chatService) GetMessages(ctx context.Context, req *connect.Request[v1.G
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("channel_id is required"))
 	}
 
-	ch, isMember, err := s.chatStore.GetChannelAndCheckMembership(ctx, req.Msg.ChannelId, userID)
+	ch, err := s.openChannel(ctx, userID, req.Msg.ChannelId, permissions.ReadMessageHistory)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.New("channel not found"))
-	}
-	if !isMember {
-		return nil, connect.NewError(connect.CodePermissionDenied, errors.New("not a member"))
-	}
-
-	// Check private channel access (server channels only; DMs already verified via channel_members).
-	if err := s.requireChannelAccess(ctx, ch, userID); err != nil {
 		return nil, err
 	}
 
-	// Permission checks (server channels only; DMs skip).
-	if ch.ServerID != "" {
-		srv, srvErr := s.chatStore.GetServer(ctx, ch.ServerID)
-		if srvErr != nil {
-			slog.Error("getting server for permission/rules check", "err", srvErr, "server", ch.ServerID)
-			return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
-		}
-
-		perms, permErr := s.resolvePermissions(ctx, userID, ch.ServerID, ch.ID)
-		if permErr != nil {
-			return nil, permErr
-		}
-		if !permissions.Has(perms, permissions.ViewChannel) {
-			return nil, connect.NewError(connect.CodePermissionDenied, errors.New("missing ViewChannel permission"))
-		}
-		if !permissions.Has(perms, permissions.ReadMessageHistory) {
-			return nil, connect.NewError(connect.CodePermissionDenied, errors.New("missing ReadMessageHistory permission"))
-		}
-
-		// Enforce rules acknowledgement before reading messages.
-		if ack, ackErr := s.checkRulesAcknowledged(ctx, userID, ch.ServerID, srv.RulesRequired); ackErr != nil {
-			return nil, ackErr
-		} else if !ack {
-			return connect.NewResponse(&v1.GetMessagesResponse{}), nil
-		}
+	// Enforce rules acknowledgement before reading messages.
+	if ack, err := ch.rulesAcknowledged(ctx); err != nil {
+		return nil, err
+	} else if !ack {
+		return connect.NewResponse(&v1.GetMessagesResponse{}), nil
 	}
 
 	// Validate mutual exclusivity of cursors
@@ -1589,16 +1327,13 @@ func (s *chatService) EditMessage(ctx context.Context, req *connect.Request[v1.E
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("message content too large"))
 	}
 
-	ch, isMember, err := s.chatStore.GetChannelAndCheckMembership(ctx, req.Msg.ChannelId, userID)
+	ch, err := s.openChannel(ctx, userID, req.Msg.ChannelId, 0)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.New("channel not found"))
-	}
-	if !isMember {
-		return nil, connect.NewError(connect.CodePermissionDenied, errors.New("not a member of this server"))
+		return nil, err
 	}
 
 	// DM block guard: prevent blocked users from editing messages.
-	if s.isDMChannel(ch) {
+	if s.isDMChannel(ch.Channel) {
 		otherID, err := s.chatStore.GetDMOtherParticipantID(ctx, ch.ID, userID)
 		if err != nil {
 			slog.Error("getting DM other participant for edit", "err", err, "channel", ch.ID)
@@ -1617,10 +1352,6 @@ func (s *chatService) EditMessage(ctx context.Context, req *connect.Request[v1.E
 		}
 	}
 
-	if err := s.requireChannelAccess(ctx, ch, userID); err != nil {
-		return nil, err
-	}
-
 	msg, err := s.messageStore.GetMessage(ctx, req.Msg.ChannelId, req.Msg.MessageId)
 	if err != nil {
 		slog.Error("getting message", "err", err, "user", userID, "channel", req.Msg.ChannelId)
@@ -1637,16 +1368,8 @@ func (s *chatService) EditMessage(ctx context.Context, req *connect.Request[v1.E
 	}
 
 	// Timed-out users lose SendMessages, so they cannot edit either.
-	var channelPerms int64
-	if ch.ServerID != "" {
-		resolved, permErr := s.resolvePermissions(ctx, userID, ch.ServerID, ch.ID)
-		if permErr != nil {
-			return nil, permErr
-		}
-		channelPerms = resolved
-		if !permissions.Has(channelPerms, permissions.SendMessages) {
-			return nil, connect.NewError(connect.CodePermissionDenied, errors.New("missing SendMessages permission"))
-		}
+	if err := ch.require(ctx, permissions.SendMessages); err != nil {
+		return nil, err
 	}
 
 	// Defense-in-depth: reject plaintext (keyVersion=0) on encrypted channels.
@@ -1661,7 +1384,11 @@ func (s *chatService) EditMessage(ctx context.Context, req *connect.Request[v1.E
 		}
 	}
 
-	mentions, err := sanitizeMentions(req.Msg, userID, ch.ServerID != "", channelPerms)
+	perms, err := ch.permissions(ctx)
+	if err != nil {
+		return nil, err
+	}
+	mentions, err := sanitizeMentions(req.Msg, userID, ch.ServerID != "", perms)
 	if err != nil {
 		return nil, err
 	}
@@ -1726,14 +1453,8 @@ func (s *chatService) DeleteMessage(ctx context.Context, req *connect.Request[v1
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("channel_id and message_id are required"))
 	}
 
-	ch, isMember, err := s.chatStore.GetChannelAndCheckMembership(ctx, req.Msg.ChannelId, userID)
+	ch, err := s.openChannel(ctx, userID, req.Msg.ChannelId, 0)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.New("channel not found"))
-	}
-	if !isMember {
-		return nil, connect.NewError(connect.CodePermissionDenied, errors.New("not a member of this server"))
-	}
-	if err := s.requireChannelAccess(ctx, ch, userID); err != nil {
 		return nil, err
 	}
 
@@ -1747,16 +1468,12 @@ func (s *chatService) DeleteMessage(ctx context.Context, req *connect.Request[v1
 	}
 	if msg.AuthorID != userID {
 		// Allow users with MANAGE_MESSAGES permission to delete others' messages.
-		// Use resolvePermissions for channel-scoped override awareness.
-		if ch.ServerID != "" {
-			perms, permErr := s.resolvePermissions(ctx, userID, ch.ServerID, ch.ID)
-			if permErr != nil {
-				return nil, permErr
-			}
-			if !permissions.Has(perms, permissions.ManageMessages) {
-				return nil, connect.NewError(connect.CodePermissionDenied, errors.New("not the message author"))
-			}
-		} else {
+		// In a DM nobody may.
+		canManage, err := ch.can(ctx, permissions.ManageMessages)
+		if err != nil {
+			return nil, err
+		}
+		if !canManage {
 			return nil, connect.NewError(connect.CodePermissionDenied, errors.New("not the message author"))
 		}
 	}
@@ -2748,44 +2465,16 @@ func (s *chatService) GetReplies(ctx context.Context, req *connect.Request[v1.Ge
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("channel_id and message_id are required"))
 	}
 
-	ch, err := s.chatStore.GetChannel(ctx, req.Msg.ChannelId)
+	ch, err := s.openChannel(ctx, userID, req.Msg.ChannelId, permissions.ReadMessageHistory)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.New("channel not found"))
-	}
-
-	if err := s.requireMembership(ctx, userID, ch.ServerID); err != nil {
 		return nil, err
 	}
 
-	if err := s.requireChannelAccess(ctx, ch, userID); err != nil {
+	// Enforce rules acknowledgement before reading replies.
+	if ack, err := ch.rulesAcknowledged(ctx); err != nil {
 		return nil, err
-	}
-
-	// Permission checks (server channels only; DMs skip).
-	if ch.ServerID != "" {
-		srv, srvErr := s.chatStore.GetServer(ctx, ch.ServerID)
-		if srvErr != nil {
-			slog.Error("getting server for permission/rules check", "err", srvErr, "server", ch.ServerID)
-			return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
-		}
-
-		perms, permErr := s.resolvePermissions(ctx, userID, ch.ServerID, ch.ID)
-		if permErr != nil {
-			return nil, permErr
-		}
-		if !permissions.Has(perms, permissions.ViewChannel) {
-			return nil, connect.NewError(connect.CodePermissionDenied, errors.New("missing ViewChannel permission"))
-		}
-		if !permissions.Has(perms, permissions.ReadMessageHistory) {
-			return nil, connect.NewError(connect.CodePermissionDenied, errors.New("missing ReadMessageHistory permission"))
-		}
-
-		// Enforce rules acknowledgement before reading replies.
-		if ack, ackErr := s.checkRulesAcknowledged(ctx, userID, ch.ServerID, srv.RulesRequired); ackErr != nil {
-			return nil, ackErr
-		} else if !ack {
-			return connect.NewResponse(&v1.GetRepliesResponse{}), nil
-		}
+	} else if !ack {
+		return connect.NewResponse(&v1.GetRepliesResponse{}), nil
 	}
 
 	limit := int(req.Msg.GetLimit())
@@ -2825,44 +2514,16 @@ func (s *chatService) GetMessagesByIDs(ctx context.Context, req *connect.Request
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("max 50 message IDs"))
 	}
 
-	ch, err := s.chatStore.GetChannel(ctx, req.Msg.ChannelId)
+	ch, err := s.openChannel(ctx, userID, req.Msg.ChannelId, permissions.ReadMessageHistory)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.New("channel not found"))
-	}
-
-	if err := s.requireMembership(ctx, userID, ch.ServerID); err != nil {
 		return nil, err
 	}
 
-	if err := s.requireChannelAccess(ctx, ch, userID); err != nil {
+	// Enforce rules acknowledgement before reading messages.
+	if ack, err := ch.rulesAcknowledged(ctx); err != nil {
 		return nil, err
-	}
-
-	// Permission checks (server channels only; DMs skip).
-	if ch.ServerID != "" {
-		srv, srvErr := s.chatStore.GetServer(ctx, ch.ServerID)
-		if srvErr != nil {
-			slog.Error("getting server for permission/rules check", "err", srvErr, "server", ch.ServerID)
-			return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
-		}
-
-		perms, permErr := s.resolvePermissions(ctx, userID, ch.ServerID, ch.ID)
-		if permErr != nil {
-			return nil, permErr
-		}
-		if !permissions.Has(perms, permissions.ViewChannel) {
-			return nil, connect.NewError(connect.CodePermissionDenied, errors.New("missing ViewChannel permission"))
-		}
-		if !permissions.Has(perms, permissions.ReadMessageHistory) {
-			return nil, connect.NewError(connect.CodePermissionDenied, errors.New("missing ReadMessageHistory permission"))
-		}
-
-		// Enforce rules acknowledgement before reading messages.
-		if ack, ackErr := s.checkRulesAcknowledged(ctx, userID, ch.ServerID, srv.RulesRequired); ackErr != nil {
-			return nil, ackErr
-		} else if !ack {
-			return connect.NewResponse(&v1.GetMessagesByIDsResponse{}), nil
-		}
+	} else if !ack {
+		return connect.NewResponse(&v1.GetMessagesByIDsResponse{}), nil
 	}
 
 	msgMap, err := s.messageStore.GetMessagesByIDs(ctx, req.Msg.ChannelId, req.Msg.MessageIds)

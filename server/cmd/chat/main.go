@@ -124,6 +124,7 @@ func main() {
 		LinkPreviewStore:        linkPreviewStore,
 		ChannelGroupStore:       channelGroupStore,
 		PermissionOverrideStore: permissionOverrideStore,
+		ChannelAccess:           store.NewChannelPermissionStore(pool),
 		WebhookStore:            webhookStore,
 		ReportStore:             reportStore,
 		SpaceStore:              store.NewSpaceStore(pool),

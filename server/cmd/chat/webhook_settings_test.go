@@ -206,7 +206,7 @@ func setupWebhookRPCTest(t *testing.T) (client mezav1connect.ChatServiceClient, 
 	messages = newMockMessageStore()
 	hooks = &mockWebhookStore{webhooks: map[string]*models.Webhook{}}
 
-	svc := newChatService(chatServiceConfig{
+	svc := newTestChatService(chatServiceConfig{
 		ChatStore:               chatStore,
 		MessageStore:            messages,
 		InviteStore:             newMockInviteStore(),

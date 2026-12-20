@@ -458,7 +458,7 @@ func setupIDORTestServer(t *testing.T) *idorTestEnv {
 	authStore := newIDORMockAuthStore()
 	nc := testutil.StartTestNATS(t)
 
-	svc := newChatService(chatServiceConfig{
+	svc := newTestChatService(chatServiceConfig{
 		ChatStore:               chatStore,
 		MessageStore:            messageStore,
 		InviteStore:             inviteStore,

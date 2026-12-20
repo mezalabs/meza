@@ -200,6 +200,16 @@ func (s *chatService) removeGroupDMMember(ctx context.Context, ch *models.Channe
 		if ch.DMInitiatorID == callerID {
 			return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("group DM creator must transfer ownership before leaving"))
 		}
+		// Leaving twice is fine, but must not tell the group again: nor may
+		// someone who was never in it.
+		isMember, err := s.chatStore.IsChannelMember(ctx, ch.ID, callerID)
+		if err != nil {
+			slog.Error("checking group DM membership", "err", err, "channel", ch.ID, "user", callerID)
+			return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
+		}
+		if !isMember {
+			return connect.NewResponse(&v1.RemoveChannelMemberResponse{}), nil
+		}
 	} else {
 		// Only the creator can remove others.
 		if ch.DMInitiatorID != callerID {
@@ -332,16 +342,7 @@ func (s *chatService) ListChannelMembers(ctx context.Context, req *connect.Reque
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("channel_id is required"))
 	}
 
-	ch, isMember, err := s.chatStore.GetChannelAndCheckMembership(ctx, req.Msg.ChannelId, userID)
-	if err != nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.New("channel not found"))
-	}
-	if !isMember {
-		return nil, connect.NewError(connect.CodePermissionDenied, errors.New("not a member"))
-	}
-
-	// Require channel access for server channels (private channel check).
-	if err := s.requireChannelAccess(ctx, ch, userID); err != nil {
+	if _, err := s.openChannel(ctx, userID, req.Msg.ChannelId, 0); err != nil {
 		return nil, err
 	}
 

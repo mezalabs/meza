@@ -84,7 +84,7 @@ func TestTimeoutDoesNotRevealHiddenChannels(t *testing.T) {
 	openGroup := &models.ChannelGroup{ID: models.NewID(), ServerID: serverID}
 	hiddenGroup := &models.ChannelGroup{ID: models.NewID(), ServerID: serverID}
 
-	svc := newChatService(chatServiceConfig{
+	svc := newTestChatService(chatServiceConfig{
 		ChatStore:               chatStore,
 		MessageStore:            newMockMessageStore(),
 		InviteStore:             newMockInviteStore(),
@@ -129,8 +129,8 @@ func TestTimeoutDoesNotRevealHiddenChannels(t *testing.T) {
 			if granted != want {
 				t.Errorf("%s: sources(hidden=%v) grant %d, want %d", when, ch == hidden, granted, want)
 			}
-			if err := svc.requireChannelAccess(ctx, ch, memberID); (err == nil) != (want != 0) {
-				t.Errorf("%s: requireChannelAccess(hidden=%v) = %v", when, ch == hidden, err)
+			if _, err := svc.openChannel(ctx, memberID, ch.ID, 0); (err == nil) != (want != 0) {
+				t.Errorf("%s: openChannel(hidden=%v) = %v", when, ch == hidden, err)
 			}
 		}
 		groups, err := svc.filterVisibleGroups(ctx, memberID, serverID, []*models.ChannelGroup{openGroup, hiddenGroup})

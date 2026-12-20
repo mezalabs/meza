@@ -27,17 +27,9 @@ func (s *chatService) AckMessage(ctx context.Context, req *connect.Request[v1.Ac
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("channel_id is required"))
 	}
 
-	// Verify channel exists and user is a member.
-	ch, isMember, err := s.chatStore.GetChannelAndCheckMembership(ctx, req.Msg.ChannelId, userID)
-	if err != nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.New("channel not found"))
-	}
-	if !isMember {
-		return nil, connect.NewError(connect.CodePermissionDenied, errors.New("not a member of this server"))
-	}
-
 	// The answer says how far the channel goes and how much is unread.
-	if err := s.requireChannelAccess(ctx, ch, userID); err != nil {
+	ch, err := s.openChannel(ctx, userID, req.Msg.ChannelId, 0)
+	if err != nil {
 		return nil, err
 	}
 
@@ -79,7 +71,7 @@ func (s *chatService) AckMessage(ctx context.Context, req *connect.Request[v1.Ac
 		// Non-fatal: return 0 count rather than failing the RPC.
 	} else {
 		readState.UnreadCount = unread.Count
-		if mentions, err := s.countMentions(ctx, ch, userID, unread); err != nil {
+		if mentions, err := s.countMentions(ctx, ch.Channel, userID, unread); err != nil {
 			slog.Error("counting unread mentions", "err", err, "user", userID, "channel", req.Msg.ChannelId)
 		} else {
 			readState.MentionCount = &mentions
