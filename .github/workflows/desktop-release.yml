@@ -25,6 +25,7 @@ on:
       - 'client/**'
       - '!client/packages/mobile/**'
       - '.github/workflows/desktop-release.yml'
+      - '.github/workflows/desktop-update-e2e.yml'
       - 'scripts/release/**'
   workflow_dispatch:
     inputs:
@@ -43,6 +44,9 @@ on:
         description: 'Look up and download the prebuild for this tree as a tag would, without releasing'
         type: boolean
         default: false
+      update_from:
+        description: 'Versions the update test installs first, e.g. ["0.4.17"] (default the newest published). For when that release cannot update itself; a promoted prebuild was tested from the default.'
+        required: false
 
 # A running prebuild on main is never cancelled: it may be the one a release
 # is about to promote. A newer push replaces one still waiting.
@@ -159,14 +163,6 @@ jobs:
         env:
           VERSION: ${{ steps.key.outputs.version }}
         run: scripts/release/desktop-files.sh artifacts release-files "$VERSION"
-
-      # A prebuild is only trusted after its own run passed these and the
-      # update test, but the files are checked again as they are released.
-      - name: Check the update feeds
-        if: steps.lookup.outputs.run && env.PROMOTE == 'true'
-        env:
-          VERSION: ${{ steps.key.outputs.version }}
-        run: node scripts/release/verify-desktop-feeds.mjs release-files "$VERSION"
 
       - name: Create GitHub release
         if: steps.lookup.outputs.run && env.IS_TAG == 'true'
@@ -553,8 +549,8 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-  # The files a release ships, checked: every update feed must name files
-  # that exist here with the same sha512 and size, for this version.
+  # The files a release ships, checked by desktop-files.sh: every update feed
+  # must name files that exist here with the same sha512 and size.
   stage:
     name: Stage release files
     needs: [plan, build, mac-feed]
@@ -578,11 +574,6 @@ jobs:
           VERSION: ${{ needs.plan.outputs.version }}
         run: scripts/release/desktop-files.sh artifacts release-files "$VERSION"
 
-      - name: Check the update feeds
-        env:
-          VERSION: ${{ needs.plan.outputs.version }}
-        run: node scripts/release/verify-desktop-feeds.mjs release-files "$VERSION"
-
       - uses: actions/upload-artifact@v4
         timeout-minutes: 10
         with:
@@ -601,6 +592,7 @@ jobs:
     with:
       to: ${{ needs.plan.outputs.version }}
       artifact: release-files-desktop
+      from: ${{ inputs.update_from }}
 
   release:
     name: Create Release

@@ -2,7 +2,7 @@
 // Drives one installed Meza through a real update, against fake-github.mjs.
 //
 //   run.mjs --exe <app executable> --log <updater.log> --to <version>
-//           --mode install|detect [--github-port 47443] [--cdp-port 9339]
+//           --mode install|detect --github-port <n> --app-output <file> [--cdp-port 9339]
 //           [-- <extra app args>]
 //
 // install: the update must download and verify ("ready"), then
@@ -24,15 +24,24 @@ const { values: opts, positionals: extra } = parseArgs({
     log: { type: 'string' },
     to: { type: 'string' },
     mode: { type: 'string', default: 'install' },
-    'github-port': { type: 'string', default: '47443' },
+    'github-port': { type: 'string' },
     'cdp-port': { type: 'string', default: '9339' },
-    'app-output': { type: 'string', default: 'app-output.log' },
+    'app-output': { type: 'string' },
   },
   allowPositionals: true,
 });
 const { exe, log, to, mode } = opts;
-if (!exe || !log || !to || !['install', 'detect'].includes(mode)) {
-  console.error('usage: run.mjs --exe <path> --log <path> --to <version> --mode install|detect');
+if (
+  !exe ||
+  !log ||
+  !to ||
+  !opts['github-port'] ||
+  !opts['app-output'] ||
+  !['install', 'detect'].includes(mode)
+) {
+  console.error(
+    'usage: run.mjs --exe <path> --log <path> --to <version> --mode install|detect --github-port <n> --app-output <file>',
+  );
   process.exit(2);
 }
 const cdpPort = opts['cdp-port'];

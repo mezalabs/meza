@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Copies the desktop release files out of downloaded build artifacts and
-# checks they are exactly the set a release ships, for one version.
+# checks they are exactly the set a release ships, for one version, and that
+# the update feeds match them.
 #   scripts/release/desktop-files.sh <artifacts-dir> <out-dir> <version>
 set -euo pipefail
 src=$1 out=$2 v=$3
@@ -17,8 +18,7 @@ Meza-$v-mac-arm64.dmg Meza-$v-mac-arm64.zip Meza-$v-mac-x64.dmg Meza-$v-mac-x64.
 Meza-$v-win-x64.exe"
 diff <(echo $expected | tr ' ' '\n' | sort) <(ls "$out" | sort) ||
   { echo "::error::Release files differ from the expected set (< expected, > found)"; exit 1; }
-for feed in "$out"/latest*.yml; do
-  grep -qx "version: $v" "$feed" || { echo "::error::$(basename "$feed") is not for $v"; exit 1; }
-done
+# Every feed names files that exist here, with matching sha512 and size.
+node "$(dirname "$0")/verify-desktop-feeds.mjs" "$out" "$v"
 grep -qx 'minimumSystemVersion: "22.0.0"' "$out/latest-mac.yml" ||
   { echo "::error::latest-mac.yml lost its macOS floor"; exit 1; }

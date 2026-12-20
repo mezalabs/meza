@@ -27,7 +27,11 @@ node "$here/fake-github.mjs" "$staged" "desktop-v$to" "$port" cert.pem key.pem >
 server=$!
 trap 'rc=$?; kill $server 2>/dev/null || true; echo "--- requests"; cat "$work/github.log"; exit $rc' EXIT
 
-case "$(uname -s)" in
+# A per-user copy, which one-click adds next to an all-users install it ignores.
+per_user_copy() { ls "$LOCALAPPDATA"/Programs/*/Meza.exe 2>/dev/null; }
+
+os=$(uname -s) wrap=()
+case "$os" in
   Darwin)
     arch=$(uname -m); [ "$arch" = x86_64 ] && arch=x64
     gh release download "desktop-v$from" -R "$repo" -p "Meza-$from-mac-$arch.zip"
@@ -46,9 +50,9 @@ case "$(uname -s)" in
     if [ "$scope" = allusers ]; then
       exe=$(ls "$PROGRAMFILES"/Meza/Meza.exe 2>/dev/null | head -1)
       # One-click would add a per-user copy instead of upgrading this one.
-      ! ls "$LOCALAPPDATA"/Programs/*/Meza.exe 2>/dev/null || { echo "::error::per-user copy present"; exit 1; }
+      ! per_user_copy || { echo "::error::per-user copy present"; exit 1; }
     else
-      exe=$(ls "$LOCALAPPDATA"/Programs/*/Meza.exe 2>/dev/null | head -1)
+      exe=$(per_user_copy | head -1)
     fi
     [ -n "$exe" ] || { echo "::error::Meza $from did not install"; exit 1; }
     log=$APPDATA/@meza/desktop/logs/updater.log
@@ -60,21 +64,17 @@ case "$(uname -s)" in
     exe=$work/Meza-$from-linux-x86_64.AppImage
     export APPIMAGE_EXTRACT_AND_RUN=1 # no FUSE on runners
     log=$HOME/.config/@meza/desktop/logs/updater.log
-    mode=detect extra=(--no-sandbox)
+    mode=detect extra=(--no-sandbox) wrap=(xvfb-run -a)
     ;;
 esac
 
 echo "Meza $from installed at $exe; updating to $to"
 run=(node "$here/run.mjs" --exe "$exe" --log "$log" --to "$to" --mode "$mode"
   --github-port "$port" --app-output "$work/app-output.log" -- ${extra[@]+"${extra[@]}"})
-if [ "$(uname -s)" = Linux ]; then
-  xvfb-run -a "${run[@]}"
-else
-  "${run[@]}"
-fi
+${wrap[@]+"${wrap[@]}"} "${run[@]}"
 
 # The reopened app, by its files.
-case "$(uname -s)" in
+case "$os" in
   Darwin)
     got=$(defaults read /Applications/Meza.app/Contents/Info.plist CFBundleShortVersionString)
     [ "$got" = "$to" ] || { echo "::error::Meza.app is $got after the update, not $to"; exit 1; }
@@ -84,12 +84,12 @@ case "$(uname -s)" in
     got=$(powershell -NoProfile -Command "(Get-Item '$(cygpath -w "$exe")').VersionInfo.ProductVersion")
     got=${got%$'\r'}; got=${got%.0} # Windows adds a fourth part
     [ "$got" = "$to" ] || { echo "::error::Meza.exe is $got after the update, not $to"; exit 1; }
-    if [ "$scope" = allusers ] && ls "$LOCALAPPDATA"/Programs/*/Meza.exe 2>/dev/null; then
+    if [ "$scope" = allusers ] && per_user_copy; then
       echo "::error::the update added a per-user copy instead of upgrading the all-users install"; exit 1
     fi
     ;;
 esac
 pkill -f "Meza" 2>/dev/null || taskkill //F //IM Meza.exe 2>/dev/null || true
-echo "PASS: $from -> $to on $(uname -s)"
+echo "PASS: $from -> $to on $os"
 # The workflow checks for this file, so a script that stops early can't pass.
 touch "$work/passed"

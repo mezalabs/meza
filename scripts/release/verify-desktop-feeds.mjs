@@ -9,8 +9,15 @@
 // in the dir whose sha512 and size match; and each feed names what the app on
 // that platform installs from (electron-updater picks by name).
 import { createHash } from 'node:crypto';
-import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
+import {
+  createReadStream,
+  existsSync,
+  readFileSync,
+  realpathSync,
+  statSync,
+} from 'node:fs';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 const FEEDS = {
   'latest.yml': (v) => [`Meza-${v}-win-x64.exe`],
@@ -100,8 +107,9 @@ export async function verifyFeeds(dir, version) {
         problems.push(`${where}: no such release file`);
         continue;
       }
-      if (!entry.legacy && Number(entry.size) !== statSync(file).size) {
-        problems.push(`${where}: size ${entry.size}, file is ${statSync(file).size}`);
+      const { size } = statSync(file);
+      if (!entry.legacy && Number(entry.size) !== size) {
+        problems.push(`${where}: size ${entry.size}, file is ${size}`);
       }
       if (entry.sha512 !== (await hashOf(file))) {
         problems.push(`${where}: sha512 does not match the file`);
@@ -111,7 +119,8 @@ export async function verifyFeeds(dir, version) {
   return problems;
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+// Compared as URLs, so a path with spaces, a symlink or Windows still runs it.
+if (import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   const [dir, version] = process.argv.slice(2);
   if (!version) {
     console.error('usage: verify-desktop-feeds.mjs <release-files-dir> <version>');

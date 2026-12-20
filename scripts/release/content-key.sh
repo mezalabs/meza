@@ -6,8 +6,9 @@
 #   scripts/release/content-key.sh desktop|mobile
 set -euo pipefail
 case "${1:-}" in
-  desktop) other=client/packages/mobile/ ;;
-  mobile) other=client/packages/desktop/ ;;
+  # Desktop's release gate also runs its update test.
+  desktop) other=client/packages/mobile/ gate=(.github/workflows/desktop-update-e2e.yml) ;;
+  mobile) other=client/packages/desktop/ gate=() ;;
   *) echo "usage: $0 desktop|mobile" >&2; exit 2 ;;
 esac
 # Stage the working tree in a copy of the index, so the real one is untouched
@@ -21,6 +22,6 @@ cp -p "$(git rev-parse --git-path index)" "$index"
 export GIT_INDEX_FILE=$index
 git add -u -- client
 tree=$(git write-tree)
-git ls-tree -r "$tree" -- client ".github/workflows/$1-release.yml" scripts/release |
+git ls-tree -r "$tree" -- client ".github/workflows/$1-release.yml" ${gate[@]+"${gate[@]}"} scripts/release |
   grep -vF "	$other" |
   git hash-object --stdin
