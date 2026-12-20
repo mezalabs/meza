@@ -22,7 +22,7 @@ MSYS_NO_PATHCONV=1 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=
   -addext "subjectAltName=DNS:github.com" -keyout key.pem -out cert.pem
 node "$here/fake-github.mjs" "$staged" "desktop-v$to" "$port" cert.pem key.pem > github.log 2>&1 &
 server=$!
-trap 'kill $server 2>/dev/null || true; echo "--- requests"; cat "$work/github.log"' EXIT
+trap 'rc=$?; kill $server 2>/dev/null || true; echo "--- requests"; cat "$work/github.log"; exit $rc' EXIT
 
 case "$(uname -s)" in
   Darwin)
@@ -56,7 +56,7 @@ esac
 
 echo "Meza $from installed at $exe; updating to $to"
 run=(node "$here/run.mjs" --exe "$exe" --log "$log" --to "$to" --mode "$mode"
-  --github-port "$port" --app-output "$work/app-output.log" -- "${extra[@]}")
+  --github-port "$port" --app-output "$work/app-output.log" -- ${extra[@]+"${extra[@]}"})
 if [ "$(uname -s)" = Linux ]; then
   xvfb-run -a "${run[@]}"
 else
@@ -78,3 +78,5 @@ case "$(uname -s)" in
 esac
 pkill -f "Meza" 2>/dev/null || taskkill //F //IM Meza.exe 2>/dev/null || true
 echo "PASS: $from -> $to on $(uname -s)"
+# The workflow checks for this file, so a script that stops early can't pass.
+touch "$work/passed"

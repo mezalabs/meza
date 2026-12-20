@@ -122,7 +122,9 @@ jobs:
 
       - name: Update ${{ matrix.from }} to ${{ needs.plan.outputs.to }}
         shell: bash
-        run: scripts/release/update-e2e/e2e.sh "$FROM" staged "$TO"
+        run: |
+          scripts/release/update-e2e/e2e.sh "$FROM" staged "$TO"
+          test -f "$RUNNER_TEMP/update-e2e-$FROM/passed"
 
       - name: Logs
         if: failure()
