@@ -24,6 +24,13 @@ const starvedGame = every({ captureFps: 22, demand: 1.1, flatShare: 0.01 });
 const staticText = every({ captureFps: 2, demand: 0.02 });
 const typing = every({ captureFps: 8, demand: 0.05 });
 const scrolling = every({ captureFps: 30, demand: 1.6, flatShare: 0.88 });
+/** A dark or flat game on a machine that can't keep up at full size. */
+const flatStarved = every({
+  captureFps: 22,
+  demand: 1.1,
+  flatShare: 0.55,
+  outOfCpu: true,
+});
 const mouseOverText = every({ captureFps: 30, demand: 0.1, flatShare: 0.87 });
 
 /** Feed [interval, seconds] runs; returns the final state and the switches. */
@@ -153,6 +160,75 @@ describe('stepAuto', () => {
     // 12 minutes of it: out and back once or twice, then it stays smooth.
     expect(switches.length).toBeLessThanOrEqual(7);
     expect(AUTO.exitCapMs).toBeGreaterThan(8_000);
+  });
+
+  it('goes smooth for a flat game too, once the CPU stays short', () => {
+    const { switches } = run([[flatStarved, 10]]);
+    expect(switches).toHaveLength(1);
+    expect(switches[0]).toMatchObject({ to: 'smoothness', reason: 'cpu' });
+    expect(switches[0].atMs).toBe(AUTO.struggleMs);
+  });
+
+  it('also when the encoder catches up now and then', () => {
+    const { state } = run(
+      Array.from({ length: 10 }).flatMap((): [AutoInterval, number][] => [
+        [flatStarved, 2],
+        [{ ...flatStarved, outOfCpu: false }, 0.5],
+      ]),
+    );
+    expect(state.priority).toBe('smoothness');
+  });
+
+  it('keeps a flat game on a machine that keeps up sharp', () => {
+    const { switches } = run([[{ ...flatStarved, outOfCpu: false }, 600]]);
+    expect(switches).toEqual([]);
+  });
+
+  it('stays sharp for text a slow machine can show: still, typed, scrolled in bursts', () => {
+    const slow = (i: AutoInterval) => ({ ...i, outOfCpu: true });
+    expect(
+      run([
+        [slow(staticText), 60],
+        [slow(typing), 60],
+      ]).switches,
+    ).toEqual([]);
+    expect(
+      run(
+        Array.from({ length: 40 }).flatMap((): [AutoInterval, number][] => [
+          [slow(scrolling), 2],
+          [staticText, 2],
+        ]),
+      ).switches,
+    ).toEqual([]);
+  });
+
+  it('a dark scene does not end smoothness while short of CPU', () => {
+    const dark = [
+      flatStarved,
+      every({ captureFps: 30, demand: 0.1, flatShare: 0.9, outOfCpu: true }),
+    ];
+    for (const scene of dark) {
+      const { switches } = run([
+        [starvedGame, 30],
+        [scene, 300],
+      ]);
+      expect(switches).toHaveLength(1);
+    }
+    // On a machine with room there is nothing to lose by going sharp.
+    const { state } = run([
+      [game, 30],
+      [{ ...dark[1], outOfCpu: false }, 6],
+    ]);
+    expect(state.priority).toBe('sharpness');
+  });
+
+  it('text still ends smoothness on a slow machine once it stops moving', () => {
+    const { state, switches } = run([
+      [flatStarved, 30],
+      [{ ...staticText, outOfCpu: true }, 5],
+    ]);
+    expect(state.priority).toBe('sharpness');
+    expect(switches.map((s) => s.reason)).toEqual(['cpu', 'still']);
   });
 
   it('a neutral interval breaks a run of movement', () => {

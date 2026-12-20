@@ -49,6 +49,28 @@ export function getSimulcastLayers(key: ScreenSharePresetKey): VideoPreset[] {
   return SIMULCAST_LAYER_MAP[key].map(getScreenSharePreset);
 }
 
+/**
+ * The layer sent beside the share for viewers whose download can't carry it:
+ * 360p at up to 30 fps, at most 0.6 Mbps and a quarter of the share's own
+ * bitrate. LiveKit's default is half size and 1.25 Mbps for a 1080p share,
+ * which a streamer with 4 Mbps can't spare. Undefined for shares that small
+ * already, which keep LiveKit's default.
+ */
+export function getFallbackLayer(
+  key: ScreenSharePresetKey,
+): VideoPreset | undefined {
+  if (key === 'h360fps15' || key === 'h360fps3') return undefined;
+  const { maxBitrate, maxFramerate, priority } =
+    getScreenSharePreset(key).encoding;
+  return new VideoPreset(
+    640,
+    360,
+    maxBitrate > 0 ? Math.min(600_000, maxBitrate / 4) : 600_000,
+    Math.min(30, maxFramerate || 30),
+    priority,
+  );
+}
+
 const userAgent = typeof navigator !== 'undefined' ? navigator.userAgent : '';
 
 const isSafari = /^((?!chrome|android).)*safari/i.test(userAgent);
@@ -81,12 +103,15 @@ export function initialTrackHint(mode: ContentHint): TrackContentHint {
  * Codec for a screen share, or undefined for LiveKit's default (VP8).
  *
  * Chromium on Windows has no hardware VP8 encoder, so VP8 encodes in
- * software (libvpx) on the same cores a game is using. H.264 goes through
- * Media Foundation to the GPU's fixed-function encoder (NVENC, Quick Sync,
- * AMF) when one exists, and falls back to OpenH264, which costs about what
- * libvpx does. LiveKit's E2EE worker supports H.264 (it leaves NAL headers
- * clear; same key and AES-GCM as VP8). Every browser Meza supports decodes
- * it. Firefox is left on the default: its encoder path differs.
+ * software (libvpx) on the same cores a game is using. H.264 can go through
+ * Media Foundation to the GPU (NVENC, Quick Sync, AMF), but probably doesn't
+ * today: LiveKit only negotiates constrained baseline (42e01f), which
+ * Chromium 156's hardware encoders leave out by default. Then it is OpenH264,
+ * in software, at about libvpx's cost. "Measure stream" reports which it was
+ * (encoderImplementation, powerEfficientEncoder). LiveKit's E2EE worker
+ * supports H.264 (it leaves NAL headers clear; same key and AES-GCM as VP8).
+ * Every browser Meza supports decodes it. Firefox is left on the default:
+ * its encoder path differs.
  */
 export function preferredScreenShareCodec(
   ua: string,
@@ -110,6 +135,21 @@ function codecOverride(): VideoCodec | undefined {
     return v === 'vp8' || v === 'h264' ? v : undefined;
   } catch {
     return undefined;
+  }
+}
+
+/**
+ * Hidden switch to compare with and without, or turn it off if it misbehaves:
+ * localStorage['meza:stream_adapt'] = 'off' stops the app from changing a
+ * share's resolution. Read when a share starts.
+ */
+const ADAPT_OVERRIDE_KEY = 'meza:stream_adapt';
+
+export function adaptsScreenShare(): boolean {
+  try {
+    return globalThis.localStorage?.getItem(ADAPT_OVERRIDE_KEY) !== 'off';
+  } catch {
+    return true;
   }
 }
 
@@ -170,6 +210,10 @@ export function buildPublishOptions(
 ): TrackPublishOptions {
   const preset = getScreenSharePreset(state.preset);
   const videoCodec = codecOverride() ?? preferredScreenShareCodec(ua, h264);
+  const fallback = getFallbackLayer(state.preset);
+  const layers = state.simulcast
+    ? getSimulcastLayers(state.preset)
+    : fallback && [fallback];
 
   return {
     ...SCREEN_SHARE_AUDIO_PUBLISH,
@@ -178,14 +222,10 @@ export function buildPublishOptions(
       initialTrackHint(state.contentHint),
     ),
     ...(videoCodec ? { videoCodec } : {}),
-    // Always on: LiveKit can't add a layer to a live share. Without
-    // "Multi-quality broadcasting" this publishes LiveKit's default pair,
-    // the share plus a half-size fallback, and screenShareController sends
-    // the fallback only while the streamer has CPU and upload to spare.
+    // The SFU can't re-encode encrypted video, so a viewer on a slow line
+    // needs a smaller layer to exist. LiveKit can't add one to a live share.
     simulcast: true,
-    ...(state.simulcast
-      ? { screenShareSimulcastLayers: getSimulcastLayers(state.preset) }
-      : {}),
+    ...(layers ? { screenShareSimulcastLayers: layers } : {}),
   };
 }
 

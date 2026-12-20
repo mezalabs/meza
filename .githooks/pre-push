@@ -386,7 +386,7 @@ if [ "$RUN_CLIENT" = "1" ]; then
   for c in $CLIENT_CHECKS; do
     case "$c" in
       check:landing) want_key "client-$c" NODE_ID client/packages/landing \
-                       client/package.json client/pnpm-lock.yaml client/pnpm-workspace.yaml client/.npmrc ;;
+                       client/package.json client/pnpm-lock.yaml client/pnpm-workspace.yaml client/patches client/.npmrc ;;
       check:seed|check:all) want_key "client-$c" NODE_ID client scripts/seed ;;
       *)             want_key "client-$c" NODE_ID client ;;
     esac

@@ -3,6 +3,7 @@ import type { ScreenSource } from '@meza/core';
 import { useStreamSettingsStore, useToastStore } from '@meza/core';
 import { type LocalParticipant, ParticipantEvent, Track } from 'livekit-client';
 import { useCallback, useRef, useState } from 'react';
+import { notePublishing } from '../utils/publishedShare.ts';
 import {
   audioFallbackNotice,
   classifyScreenShareError,
@@ -76,6 +77,7 @@ async function startScreenShare(
   excludeSystemAudio = false,
 ): Promise<void> {
   const state = useStreamSettingsStore.getState();
+  notePublishing(state);
   let captureFailed = false;
   const onMediaDevicesError = () => {
     captureFailed = true;

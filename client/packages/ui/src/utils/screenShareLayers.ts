@@ -1,10 +1,10 @@
 /**
- * What a live screen share encodes: how far the picture is scaled down, and
- * whether the low-quality fallback layer is sent too. Pure, like
+ * What size a live screen share's main layer is encoded at. Pure, like
  * screenShareAuto.ts; screenShareController.ts applies the result with
  * sender.setParameters, which needs no renegotiation.
  *
- * libwebrtc adapts resolution by itself, but not in time for a game:
+ * libwebrtc adapts resolution by itself, but not in time for a game. With
+ * the software VP8 encoder Meza uses outside Windows:
  *
  * - Its CPU check wants about 120 encoded frames of evidence. An encoder
  *   managing 8 fps needs 15 s for that, per step.
@@ -13,10 +13,6 @@
  *   drops most of its frames.
  *
  * Scaling only happens for smoothness. Sharpness always keeps every pixel.
- *
- * The fallback layer is for viewers whose download can't carry the main one:
- * the SFU can't re-encode, so without it they get nothing. It costs the
- * streamer CPU and upload, so it is sent only when both have room.
  */
 
 /** One sampling interval, reduced to what the decision needs. */
@@ -28,42 +24,37 @@ export interface LayerInterval {
   /** Top layer. */
   encodedFps?: number;
   avgEncodeMs?: number;
+  /** Whether the encoder is hardware (powerEfficientEncoder). */
+  hardware?: boolean;
   targetKbps?: number;
-  /** Bandwidth estimate for the whole connection. */
-  availableKbps?: number;
 }
 
 export interface LayerContext {
   /** Whether the resolution may be lowered (smoothness). */
   mayScale: boolean;
   targetFps: number;
-  /** Bitrate cap of the main layer. */
-  topKbps: number;
-  /** Bitrate cap of the fallback layer, or undefined if there is none. */
-  fallbackKbps?: number;
 }
 
 export interface LayerState {
   /** scaleResolutionDownBy for the main layer. */
   scale: number;
-  fallback: boolean;
+  /** Whether lack of CPU is (part of) why it is scaled down. */
+  scaledForCpu: boolean;
   clockMs: number;
+  /** Time since the share started or last changed size. */
+  settledMs: number;
   /** How long the encoder has been too slow. */
   slowMs: number;
   /** How long the bitrate has been too low for this resolution. */
   starvedMs: number;
   /** How long a higher resolution would have fitted. */
   roomMs: number;
-  /** How long the fallback layer has (not) fitted, while it is off (on). */
-  fallbackMs: number;
   /**
-   * After the encoder was too slow, when to try more pixels, or the fallback
-   * layer, again; and how often that has happened (each wait is longer).
+   * After the encoder was too slow, when to try more pixels again; and how
+   * often that has happened (each wait is longer).
    */
   scaleHoldUntilMs: number;
   scaleFailures: number;
-  fallbackHoldUntilMs: number;
-  fallbackFailures: number;
 }
 
 export const LAYERS = {
@@ -74,44 +65,64 @@ export const LAYERS = {
   /**
    * Encode time per frame, as a share of the frame interval, above which an
    * encoder that is also missing frames is out of CPU. (Hardware encoders
-   * can take longer than a frame interval and still keep up.)
+   * work on several frames at once: they can take longer than a frame
+   * interval and still keep up.)
    */
   slowLoad: 0.85,
+  /** Encoded share of the captured frames that counts as keeping up. */
   slowRatio: 0.85,
-  /** Load at which there is room for more pixels, or another layer. */
-  roomForPixels: 0.35,
-  roomForFallback: 0.6,
+  /**
+   * An encoder is slow for a while after starting or changing size, and
+   * recovers by itself if there is CPU: with four cores 1080p30 began at 16
+   * to 22 fps and was at 28 within 5 to 9 s. Without, it stays at 6 to 8. So
+   * the first moments count for nothing, being a little slow counts only
+   * later, and encoding under half the frames counts double.
+   */
+  settleMs: 1_500,
+  settleMildMs: 5_000,
+  severeRatio: 0.5,
+  slowDownMs: 2_500,
   /**
    * Target bits per pixel needed to hold a resolution. Measured with VP8 on
    * a game-like scene: at 0.037 the quantizer sits at its worst and frames
    * are dropped; at 0.053 neither happens.
    */
   minBpp: 0.045,
+  /**
+   * The bandwidth estimate starts low and climbs, so early on a bitrate this
+   * high is enough for any resolution. On an unlimited line it began at
+   * 3.8-4.6 Mbps and passed 5.6, what 1080p60 needs, after about four
+   * seconds. A line that starts lower is a slow one.
+   */
+  rampKbps: 3_500,
+  rampMs: 5_000,
   /** Margin on minBpp before going up, so it doesn't come straight back. */
   upMargin: 1.35,
-  downMs: 900,
+  starvedDownMs: 1_500,
   upMs: 6_000,
-  fallbackOnMs: 1_500,
-  fallbackOffMs: 900,
-  /** Estimate needed to add the fallback layer, over the sum of the caps. */
-  fallbackHeadroom: 1.05,
-  cpuHoldMs: 60_000,
+  /** When only the bitrate was short: the estimate says when that is over. */
+  upFromStarvedMs: 2_500,
+  /**
+   * What a bigger picture will cost can't be told from a smaller one, so an
+   * encoder that keeps up gets to try. After a try that proves too much, the
+   * next waits this long, doubling each time; a long good spell resets that.
+   */
+  cpuHoldMs: 15_000,
   cpuHoldCapMs: 600_000,
+  forgetFailuresMs: 300_000,
 } as const;
 
 export function initialLayerState(): LayerState {
   return {
     scale: 1,
-    fallback: false,
+    scaledForCpu: false,
     clockMs: 0,
+    settledMs: 0,
     slowMs: 0,
     starvedMs: 0,
     roomMs: 0,
-    fallbackMs: 0,
     scaleHoldUntilMs: 0,
     scaleFailures: 0,
-    fallbackHoldUntilMs: 0,
-    fallbackFailures: 0,
   };
 }
 
@@ -123,6 +134,29 @@ export function scalesFor(captureHeight: number | undefined): number[] {
   );
 }
 
+/** Frame rate the encoder is asked for, and how it copes with it. */
+function encoderLoad(i: LayerInterval, targetFps: number) {
+  const fps = Math.min(targetFps, i.captureFps ?? targetFps);
+  const load =
+    i.avgEncodeMs === undefined || fps <= 0
+      ? undefined
+      : (i.avgEncodeMs * fps) / 1000;
+  const keepsUp =
+    i.encodedFps !== undefined && i.encodedFps >= fps * LAYERS.slowRatio;
+  return { fps, load, keepsUp };
+}
+
+/** Whether frames are being missed for lack of encoder speed. */
+export function isEncoderSlow(i: LayerInterval, targetFps: number): boolean {
+  const { load, keepsUp } = encoderLoad(i, targetFps);
+  return (
+    load !== undefined &&
+    load > LAYERS.slowLoad &&
+    i.encodedFps !== undefined &&
+    !keepsUp
+  );
+}
+
 /** Advance by one interval. */
 export function stepLayers(
   state: LayerState,
@@ -131,58 +165,35 @@ export function stepLayers(
 ): LayerState {
   const ms = Math.max(0, i.seconds * 1000);
   const clockMs = state.clockMs + ms;
-  const next: LayerState = { ...state, clockMs };
+  const settledMs = state.settledMs + ms;
+  const next: LayerState = { ...state, clockMs, settledMs };
+  const resize = (scale: number, scaledForCpu: boolean): LayerState => ({
+    ...next,
+    scale,
+    scaledForCpu: scaledForCpu && scale > 1,
+    settledMs: 0,
+    slowMs: 0,
+    starvedMs: 0,
+    roomMs: 0,
+  });
 
-  const fps = Math.min(ctx.targetFps, i.captureFps ?? ctx.targetFps);
-  const load =
-    i.avgEncodeMs === undefined || fps <= 0
-      ? undefined
-      : (i.avgEncodeMs * fps) / 1000;
-  const slow =
-    load !== undefined &&
-    load > LAYERS.slowLoad &&
-    i.encodedFps !== undefined &&
-    i.encodedFps < fps * LAYERS.slowRatio;
-  next.slowMs = slow ? state.slowMs + ms : 0;
-  const tooSlow = next.slowMs >= LAYERS.downMs;
-  /** When CPU-heavier steps may be tried again after this failure. */
-  const holdUntil = (failures: number) =>
-    clockMs + Math.min(LAYERS.cpuHoldMs * 2 ** failures, LAYERS.cpuHoldCapMs);
-
-  // The fallback layer, the first thing to go.
-  if (ctx.fallbackKbps === undefined) {
-    next.fallback = false;
-  } else {
-    const need = ctx.topKbps + ctx.fallbackKbps;
-    const available = i.availableKbps ?? 0;
-    if (state.fallback) {
-      next.fallbackMs = available < need ? state.fallbackMs + ms : 0;
-      if (tooSlow || next.fallbackMs >= LAYERS.fallbackOffMs) {
-        if (tooSlow) {
-          next.fallbackHoldUntilMs = holdUntil(state.fallbackFailures);
-          next.fallbackFailures = state.fallbackFailures + 1;
-          next.slowMs = 0;
-        }
-        return { ...next, fallback: false, fallbackMs: 0 };
-      }
-    } else {
-      const fits =
-        clockMs >= state.fallbackHoldUntilMs &&
-        // The fallback is half size, so it is no use beside a share that is.
-        state.scale < 2 &&
-        load !== undefined &&
-        load <= LAYERS.roomForFallback &&
-        available >= need * LAYERS.fallbackHeadroom;
-      next.fallbackMs = fits ? state.fallbackMs + ms : 0;
-      if (next.fallbackMs >= LAYERS.fallbackOnMs) {
-        return { ...next, fallback: true, fallbackMs: 0 };
-      }
-    }
+  // Encoder speed. Counts down as it counts up, so one good half second in a
+  // bad spell doesn't start it over, nor a bad one in a good spell decide it.
+  const { fps, load, keepsUp } = encoderLoad(i, ctx.targetFps);
+  const slow = isEncoderSlow(i, ctx.targetFps);
+  const severe = slow && (i.encodedFps ?? 0) < fps * LAYERS.severeRatio;
+  const counts =
+    settledMs > (severe ? LAYERS.settleMs : LAYERS.settleMildMs) && slow;
+  next.slowMs = counts
+    ? state.slowMs + (severe ? 2 * ms : ms)
+    : Math.max(0, state.slowMs - ms);
+  if (state.scale === 1 && settledMs >= LAYERS.forgetFailuresMs) {
+    next.scaleFailures = 0;
   }
 
-  // Resolution.
+  // Bitrate.
   const scales = scalesFor(i.captureHeight);
-  const at = Math.max(0, scales.indexOf(state.scale));
+  const at = scales.indexOf(state.scale);
   const pixelRate = (i.captureWidth ?? 0) * (i.captureHeight ?? 0) * fps;
   /** Target bits per pixel at a scale. */
   const bppAt = (scale: number) =>
@@ -190,46 +201,61 @@ export function stepLayers(
       ? undefined
       : (i.targetKbps * 1000 * scale ** 2) / pixelRate;
   const bpp = bppAt(state.scale);
+  const climbing =
+    clockMs <= LAYERS.rampMs && (i.targetKbps ?? 0) >= LAYERS.rampKbps;
   next.starvedMs =
-    bpp !== undefined && bpp < LAYERS.minBpp ? state.starvedMs + ms : 0;
+    bpp !== undefined && bpp < LAYERS.minBpp && !climbing
+      ? state.starvedMs + ms
+      : 0;
 
   // Counting goes on while sharp, so a switch to smooth acts on it at once.
-  if (!ctx.mayScale) return { ...next, scale: 1, roomMs: 0 };
+  if (!ctx.mayScale) {
+    return { ...next, scale: 1, scaledForCpu: false, roomMs: 0 };
+  }
+
+  // A captured window that got smaller can rule the present size out.
+  if (at < 0) {
+    if (!i.captureHeight) return next;
+    const allowed = scales.filter((s) => s <= state.scale);
+    return resize(allowed[allowed.length - 1], state.scaledForCpu);
+  }
 
   const lower = scales.slice(at + 1);
   if (lower.length > 0) {
     // Out of CPU: one step, since contention makes the cost hard to predict.
-    if (tooSlow) {
+    if (next.slowMs >= LAYERS.slowDownMs) {
+      const hold = LAYERS.cpuHoldMs * 2 ** next.scaleFailures;
       return {
-        ...next,
-        scale: lower[0],
-        slowMs: 0,
-        starvedMs: 0,
-        roomMs: 0,
-        scaleHoldUntilMs: holdUntil(state.scaleFailures),
-        scaleFailures: state.scaleFailures + 1,
+        ...resize(lower[0], true),
+        scaleHoldUntilMs: clockMs + Math.min(hold, LAYERS.cpuHoldCapMs),
+        scaleFailures: next.scaleFailures + 1,
       };
     }
     // Out of bits: straight to the first size they are enough for.
-    if (next.starvedMs >= LAYERS.downMs) {
+    if (next.starvedMs >= LAYERS.starvedDownMs) {
       const scale =
         lower.find((s) => (bppAt(s) ?? 0) >= LAYERS.minBpp) ??
         lower[lower.length - 1];
-      return { ...next, scale, starvedMs: 0, roomMs: 0 };
+      return resize(scale, state.scaledForCpu);
     }
   }
 
   const above = at > 0 ? scales[at - 1] : undefined;
   const bppAbove = above === undefined ? undefined : bppAt(above);
-  const fits =
-    clockMs >= state.scaleHoldUntilMs &&
-    load !== undefined &&
-    load <= LAYERS.roomForPixels &&
+  // A hardware encoder's time per frame is mostly latency: no limit on it.
+  const hasRoom =
+    keepsUp &&
+    (i.hardware || (load !== undefined && load <= LAYERS.slowLoad)) &&
     bppAbove !== undefined &&
     bppAbove >= LAYERS.minBpp * LAYERS.upMargin;
-  next.roomMs = fits ? state.roomMs + ms : 0;
-  if (above !== undefined && next.roomMs >= LAYERS.upMs) {
-    return { ...next, scale: above, roomMs: 0 };
+  next.roomMs = hasRoom ? state.roomMs + ms : 0;
+  if (
+    above !== undefined &&
+    next.roomMs >=
+      (state.scaledForCpu ? LAYERS.upMs : LAYERS.upFromStarvedMs) &&
+    clockMs >= state.scaleHoldUntilMs
+  ) {
+    return resize(above, state.scaledForCpu);
   }
   return next;
 }

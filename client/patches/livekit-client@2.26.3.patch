@@ -1,0 +1,56 @@
+diff --git a/dist/livekit-client.esm.mjs b/dist/livekit-client.esm.mjs
+index c3d05d7ecbc16937f4be4db27d2dac3a7c9b89a8..009340660c98e488e9f529a95c0dfa91a504133f 100644
+--- a/dist/livekit-client.esm.mjs
++++ b/dist/livekit-client.esm.mjs
+@@ -20256,7 +20256,10 @@ function computeTrackStartBitrate(trackbr, connectionSetupTimeMs) {
+   }
+   const calculated = Math.min(Math.round(trackbr.maxbr * startBitrateMultiplier), trackbr.maxbr);
+   if (trackbr.isScreenShare) {
+-    return calculated;
++    // Meza: 1 Mbps, like cameras. libwebrtc probes at 3 and 6 times this, so a
++    // fast line still gets there in half a second; starting at the target left
++    // viewers on slow lines without a picture for seconds.
++    return Math.min(calculated, 1000);
+   }
+   const cap = Math.min(computeStartBitrateCap(connectionSetupTimeMs), connectionEffectiveTypeStartBitrateCap());
+   return Math.min(calculated, cap);
+@@ -20364,19 +20367,27 @@ function computeConnectionStartBitrate(media, trackBitrates, connectionSetupTime
+  * @internal
+  */
+ function applyVideoStartBitrate(media, codecPayload, startBitrate) {
+-  const fmtp = media.fmtp.find(entry => entry.payload === codecPayload);
+-  if (fmtp) {
+-    // A payload type is shared across the bundle, so a value written for one section is
+-    // already the connection-level one; leave it rather than rewrite it.
+-    if (!fmtp.config.includes('x-google-start-bitrate')) {
+-      fmtp.config += ";x-google-start-bitrate=".concat(startBitrate);
++  var _a;
++  // Meza: on every payload of the codec, not only the first. libwebrtc reads the
++  // hint from the negotiated one, and Chromium offers H.264 42001f first while
++  // the server answers with 42e01f, so the hint was lost.
++  const codec = (_a = media.rtp.find(rtp => rtp.payload === codecPayload)) === null || _a === void 0 ? void 0 : _a.codec;
++  const payloads = media.rtp.filter(rtp => rtp.codec === codec).map(rtp => rtp.payload);
++  for (const payload of payloads.length > 0 ? payloads : [codecPayload]) {
++    const fmtp = media.fmtp.find(entry => entry.payload === payload);
++    if (fmtp) {
++      // A payload type is shared across the bundle, so a value written for one section is
++      // already the connection-level one; leave it rather than rewrite it.
++      if (!fmtp.config.includes('x-google-start-bitrate')) {
++        fmtp.config += ";x-google-start-bitrate=".concat(startBitrate);
++      }
++    } else {
++      // VP8 and some codecs may not have an existing fmtp line.
++      media.fmtp.push({
++        payload,
++        config: "x-google-start-bitrate=".concat(startBitrate)
++      });
+     }
+-  } else {
+-    // VP8 and some codecs may not have an existing fmtp line.
+-    media.fmtp.push({
+-      payload: codecPayload,
+-      config: "x-google-start-bitrate=".concat(startBitrate)
+-    });
+   }
+   return true;
+ }

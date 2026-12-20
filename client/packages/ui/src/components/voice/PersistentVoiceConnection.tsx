@@ -61,8 +61,9 @@ import {
   bufferScreenShare,
   useStreamAudioStore,
 } from '../../stores/streamAudio.ts';
+import { publishedShare } from '../../utils/publishedShare.ts';
 import { controlScreenShare } from '../../utils/screenShareController.ts';
-import { viewerQualityToVideoQuality } from '../../utils/streamPresets.ts';
+import { applyViewerQuality } from '../../utils/viewerQuality.ts';
 import {
   getVoiceRoom,
   restoreVoiceControls,
@@ -269,13 +270,8 @@ function VoiceEventHandler() {
         applySoundboardVolume(participant);
       }
       if (track.source === Track.Source.ScreenShare) {
-        if (publication.simulcasted) {
-          const { defaultQuality } = useStreamSettingsStore.getState();
-          const quality = viewerQualityToVideoQuality(defaultQuality);
-          if (quality !== null) {
-            publication.setVideoQuality(quality);
-          }
-        }
+        const { defaultQuality } = useStreamSettingsStore.getState();
+        applyViewerQuality(publication, defaultQuality);
       }
     };
 
@@ -716,10 +712,30 @@ function useLocalScreenShareTrack(): LocalVideoTrack | undefined {
 function StreamSettingsSync() {
   const contentHint = useStreamSettingsStore((s) => s.contentHint);
   const track = useLocalScreenShareTrack();
+  const room = useRoomContext();
+
+  // How long the call has run matters to a share's first seconds.
+  const connectedAt = useRef<number | null>(null);
+  useEffect(() => {
+    const note = () => {
+      connectedAt.current = performance.now();
+    };
+    if (room.state === 'connected') note();
+    room.on(RoomEvent.Connected, note);
+    return () => {
+      room.off(RoomEvent.Connected, note);
+    };
+  }, [room]);
 
   // A new share starts a new log.
   useEffect(() => {
-    if (track) useScreenShareModeStore.getState().clearLog();
+    if (!track) return;
+    const since = connectedAt.current;
+    useScreenShareModeStore
+      .getState()
+      .clearLog(
+        since === null ? null : Math.round((performance.now() - since) / 1000),
+      );
   }, [track]);
 
   useEffect(() => {
@@ -727,8 +743,10 @@ function StreamSettingsSync() {
       useScreenShareModeStore.getState().setEffective(null, false);
       return;
     }
-    // Quality and layers are fixed when the share starts.
-    const { preset, simulcast } = useStreamSettingsStore.getState();
+    const { preset, simulcast } = publishedShare(
+      track,
+      useStreamSettingsStore.getState(),
+    );
     return controlScreenShare(track, { mode: contentHint, preset, simulcast });
   }, [track, contentHint]);
 

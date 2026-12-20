@@ -1,30 +1,53 @@
 import { describe, expect, it } from 'vitest';
-import { encodingsFor } from './screenShareController.ts';
+import { initialAutoState, stepAuto } from './screenShareAuto.ts';
+import {
+  initialLayerState,
+  isEncoderSlow,
+  type LayerInterval,
+  stepLayers,
+} from './screenShareLayers.ts';
 
-describe('encodingsFor', () => {
-  // As LiveKit publishes them: lowest first.
-  const pair: RTCRtpEncodingParameters[] = [
-    { rid: 'q', active: true, maxBitrate: 1_250_000, scaleResolutionDownBy: 2 },
-    { rid: 'h', active: true, maxBitrate: 5_000_000, scaleResolutionDownBy: 1 },
-  ];
-
-  it('scales the main layer and switches the fallback', () => {
-    expect(
-      encodingsFor(pair, { hint: 'motion', scale: 1.5, fallback: false }),
-    ).toEqual([
-      { ...pair[0], active: false },
-      { ...pair[1], scaleResolutionDownBy: 1.5 },
-    ]);
-    expect(pair[0].active).toBe(true);
-  });
-
-  it('leaves the other layers alone for multi-quality broadcasting', () => {
-    expect(encodingsFor(pair, { hint: 'detail', scale: 1 })).toEqual(pair);
-  });
-
-  it('scales a single layer', () => {
-    expect(
-      encodingsFor([{ active: true }], { hint: 'motion', scale: 2 }),
-    ).toEqual([{ active: true, scaleResolutionDownBy: 2 }]);
+describe('Auto and layers together', () => {
+  it('a flat game on a busy computer settles at smooth', () => {
+    // Keeps up at 720p only; 55% of the picture is one colour throughout.
+    let auto = initialAutoState();
+    let layers = initialLayerState();
+    let switches = 0;
+    let droppingSeconds = 0;
+    for (let t = 0; t < 1_200; t += 0.5) {
+      const fits = layers.scale > 1;
+      const i: LayerInterval = {
+        seconds: 0.5,
+        captureFps: 30,
+        captureWidth: 1920,
+        captureHeight: 1080,
+        encodedFps: fits ? 30 : 8,
+        avgEncodeMs: fits ? 9 : 120,
+        targetKbps: 5_000,
+      };
+      const r = stepAuto(
+        auto,
+        {
+          seconds: 0.5,
+          captureFps: 30,
+          demand: 0.9,
+          flatShare: 0.55,
+          outOfCpu: layers.scaledForCpu || isEncoderSlow(i, 30),
+        },
+        30,
+      );
+      auto = r.state;
+      if (r.switched) switches++;
+      layers = stepLayers(layers, i, {
+        mayScale: auto.priority === 'smoothness',
+        targetFps: 30,
+      });
+      if (!fits) droppingSeconds += 0.5;
+    }
+    expect(auto.priority).toBe('smoothness');
+    expect(switches).toBe(1);
+    // The first few seconds, then a three-second try at full size after each
+    // of the doubling holds: 15 s, 30 s and so on.
+    expect(droppingSeconds).toBeLessThan(30);
   });
 });

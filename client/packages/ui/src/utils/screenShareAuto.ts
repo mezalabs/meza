@@ -17,6 +17,10 @@
  * - The picture must not be mostly one colour (flatShare.ts). Scrolling text
  *   looks like a game in the stats, but it keeps its background.
  * - The run of movement must be unbroken for a moment.
+ * - Some games are mostly one colour too: dark ones, space, flat 2D, loading
+ *   screens. They only need help when the computer can't keep up, so a
+ *   sustained lack of CPU is a second, slower way in. Until it ends, only a
+ *   screen that really stops moving leads back.
  * - Each return makes the next one wait longer, so a game with menus and
  *   loading screens can't make it flap.
  */
@@ -38,9 +42,14 @@ export interface AutoInterval {
   demand?: number;
   /** Share of the picture in its most common colour, where it was sampled. */
   flatShare?: number;
+  /**
+   * Whether frames are being dropped for lack of CPU, or would be at full
+   * size (the resolution is lowered because of it).
+   */
+  outOfCpu?: boolean;
 }
 
-export type AutoReason = 'motion' | 'still';
+export type AutoReason = 'motion' | 'cpu' | 'still';
 
 export interface AutoSwitch {
   /** Milliseconds since Auto started for this share. */
@@ -59,6 +68,8 @@ export interface AutoState {
   sinceMs: number;
   /** How long the current unbroken run of movement has lasted. */
   movingMs: number;
+  /** Time short of CPU while sharp, less the time that wasn't. */
+  struggleMs: number;
   /** How long the current unbroken run of stillness has lasted. */
   stillMs: number;
   /** Returns to sharpness so far; each one lengthens the next. */
@@ -90,6 +101,11 @@ export const AUTO = {
    */
   startEnterMs: 900,
   startMs: 3_000,
+  /**
+   * Lack of CPU, whatever the picture, before switching to smoothness.
+   * Longer than people scroll without a pause.
+   */
+  struggleMs: 5_000,
   /** Stillness before coming back; doubles per return, up to the cap. */
   exitMs: 4_000,
   exitCapMs: 32_000,
@@ -103,6 +119,7 @@ export function initialAutoState(): AutoState {
     clockMs: 0,
     sinceMs: 0,
     movingMs: 0,
+    struggleMs: 0,
     stillMs: 0,
     returns: 0,
   };
@@ -125,11 +142,14 @@ export function classifyInterval(
 ): IntervalVerdict {
   if (!(i.seconds > 0) || i.captureFps === undefined) return 'neutral';
   if (i.captureFps < motionFpsFor(targetFps)) return 'still';
-  if ((i.flatShare ?? 0) >= AUTO.documentFlatShare) return 'still';
+  // Frames keep coming and the computer can't keep up with them: a dark or
+  // plain scene is no reason to go back to dropping them.
+  const still = i.outOfCpu ? 'neutral' : 'still';
+  if ((i.flatShare ?? 0) >= AUTO.documentFlatShare) return still;
   // Frames were captured but none encoded: nothing to judge them by.
   if (i.demand === undefined) return 'neutral';
   if (i.demand >= AUTO.movingDemand) return 'moving';
-  return i.demand <= AUTO.stillDemand ? 'still' : 'neutral';
+  return i.demand <= AUTO.stillDemand ? still : 'neutral';
 }
 
 function exitNeededMs(returns: number): number {
@@ -145,10 +165,15 @@ export function stepAuto(
   const ms = Math.max(0, interval.seconds * 1000);
   const verdict = classifyInterval(interval, targetFps);
   const clockMs = state.clockMs + ms;
+  const struggling =
+    interval.outOfCpu === true &&
+    (interval.captureFps ?? 0) >= motionFpsFor(targetFps);
   const next: AutoState = {
     ...state,
     clockMs,
     movingMs: verdict === 'moving' ? state.movingMs + ms : 0,
+    // Counts down as well: an encoder at its limit keeps up now and then.
+    struggleMs: Math.max(0, state.struggleMs + (struggling ? ms : -ms)),
     stillMs: verdict === 'still' ? state.stillMs + ms : 0,
   };
 
@@ -156,20 +181,29 @@ export function stepAuto(
   if (toSmooth && clockMs - state.sinceMs >= AUTO.forgetReturnsMs) {
     next.returns = 0;
   }
+  const moved =
+    next.movingMs >=
+    (clockMs <= AUTO.startMs ? AUTO.startEnterMs : AUTO.enterMs);
   const due = toSmooth
-    ? next.movingMs >=
-      (clockMs <= AUTO.startMs ? AUTO.startEnterMs : AUTO.enterMs)
+    ? moved || next.struggleMs >= AUTO.struggleMs
     : next.stillMs >= exitNeededMs(next.returns);
   if (!due) return { state: next };
 
   const to: AutoPriority = toSmooth ? 'smoothness' : 'sharpness';
-  const seconds = ((toSmooth ? next.movingMs : next.stillMs) / 1000).toFixed(1);
+  const fps = Math.round(interval.captureFps ?? 0);
+  const s = (runMs: number) => `${(runMs / 1000).toFixed(1)} s`;
+  const [reason, detail]: [AutoReason, string] = !toSmooth
+    ? ['still', `screen still, or showing text, for ${s(next.stillMs)}`]
+    : moved
+      ? ['motion', `screen moving at ${fps} fps for ${s(next.movingMs)}`]
+      : ['cpu', `out of CPU at ${fps} fps for ${s(next.struggleMs)}`];
   return {
     state: {
       ...next,
       priority: to,
       sinceMs: clockMs,
       movingMs: 0,
+      struggleMs: 0,
       stillMs: 0,
       returns: toSmooth ? next.returns : next.returns + 1,
     },
@@ -177,10 +211,8 @@ export function stepAuto(
       atMs: clockMs,
       from: state.priority,
       to,
-      reason: toSmooth ? 'motion' : 'still',
-      detail: toSmooth
-        ? `screen moving at ${Math.round(interval.captureFps as number)} fps for ${seconds} s`
-        : `screen still, or showing text, for ${seconds} s`,
+      reason,
+      detail,
     },
   };
 }

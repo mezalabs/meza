@@ -20,15 +20,33 @@ export interface ShareSample {
   availableKbps?: number;
   qp?: number;
   encodeMs?: number;
-  /** What the app chose: scaleResolutionDownBy and the fallback layer. */
+  /** Whether the encoder is hardware. */
+  hardware?: boolean;
+  /** scaleResolutionDownBy the app chose, and whether the sender has it. */
   scale: number;
-  fallback: boolean;
+  scaleConfirmed: boolean;
   /** See flatShare.ts: high means the screen looks like a document. */
   flatShare?: number;
   limit?: string;
+  /** Since the previous sample, on the main layer. */
+  framesEncoded?: number;
+  keyFrames?: number;
+  hugeFrames?: number;
+  plis?: number;
+  firs?: number;
+  /** The small layer beside it. */
+  lowKbps?: number;
+  lowFps?: number;
+  rttMs?: number;
+  lost?: number;
+  transport?: string;
+  candidateType?: string;
 }
 
 const MAX_SWITCHES = 50;
+/** The first 30 seconds at two a second, and half an hour at one per 5 s. */
+const FULL_SAMPLES = 60;
+const MAX_SAMPLES = 420;
 
 interface ScreenShareModeState {
   /** The hint on the live screen share, or null when not sharing. */
@@ -37,13 +55,15 @@ interface ScreenShareModeState {
   auto: boolean;
   /** Auto's switches during this share, oldest first. */
   switches: LoggedAutoSwitch[];
-  /** The share's first seconds, kept for reports made later. */
-  start: ShareSample[];
+  /** The share's first seconds and its recent past, for reports made later. */
+  samples: ShareSample[];
+  /** Seconds in the call before the share started. */
+  inCallSeconds: number | null;
   setEffective: (effective: TrackContentHint | null, auto: boolean) => void;
   logSwitch: (s: LoggedAutoSwitch) => void;
-  logStart: (s: ShareSample) => void;
+  logSample: (s: ShareSample) => void;
   /** Start a new share's log. */
-  clearLog: () => void;
+  clearLog: (inCallSeconds: number | null) => void;
 }
 
 /** Runtime state of the local screen share's mode. Not persisted. */
@@ -52,12 +72,24 @@ export const useScreenShareModeStore = create<ScreenShareModeState>()(
     effective: null,
     auto: false,
     switches: [],
-    start: [],
+    samples: [],
+    inCallSeconds: null,
     setEffective: (effective, auto) => set({ effective, auto }),
     logSwitch: (s) =>
       set((st) => ({ switches: [...st.switches, s].slice(-MAX_SWITCHES) })),
-    logStart: (s) => set((st) => ({ start: [...st.start, s] })),
-    clearLog: () => set({ switches: [], start: [] }),
+    logSample: (s) =>
+      set(({ samples }) => ({
+        samples:
+          samples.length < MAX_SAMPLES
+            ? [...samples, s]
+            : [
+                ...samples.slice(0, FULL_SAMPLES),
+                ...samples.slice(FULL_SAMPLES + 1),
+                s,
+              ],
+      })),
+    clearLog: (inCallSeconds) =>
+      set({ switches: [], samples: [], inCallSeconds }),
   }),
 );
 
