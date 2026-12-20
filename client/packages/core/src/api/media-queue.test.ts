@@ -100,6 +100,71 @@ describe('makeMediaQueue', () => {
     visible.finish();
   });
 
+  it('raises a waiting task, and never lowers one', async () => {
+    const queue = makeMediaQueue(1);
+    const started: string[] = [];
+    const { visible, user } = MediaPriority;
+    const blocker = deferredTask(started, 'blocker');
+    queue(blocker.fn, { key: 'blocker', priority: visible });
+    await tick();
+    const a = deferredTask(started, 'a');
+    const b = deferredTask(started, 'b');
+    const c = deferredTask(started, 'c');
+    queue(a.fn, { key: 'a', priority: visible });
+    queue(b.fn, { key: 'b', priority: visible });
+    queue(c.fn, { key: 'c', priority: user });
+    queue.raise('b', user);
+    queue.raise('b', visible);
+    queue.raise('c', visible);
+    queue.raise('blocker', user); // already running
+    queue.raise('unknown', user);
+    for (const t of [blocker, b, c, a]) {
+      t.finish();
+      await tick();
+    }
+    expect(started).toEqual(['blocker', 'b', 'c', 'a']);
+  });
+
+  it('counts a raised background task as foreground', async () => {
+    const queue = makeMediaQueue(6);
+    const started: string[] = [];
+    const visible = deferredTask(started, 'visible');
+    const raised = deferredTask(started, 'raised');
+    const near = deferredTask(started, 'near');
+    queue(visible.fn, { priority: MediaPriority.visible });
+    queue(near.fn, { priority: MediaPriority.near });
+    queue(raised.fn, { key: 'raised', priority: MediaPriority.near });
+    await tick();
+    expect(started).toEqual(['visible']);
+    // A slot is free, so it starts at once rather than when the image is done.
+    queue.raise('raised', MediaPriority.user);
+    await tick();
+    expect(started).toEqual(['visible', 'raised']);
+    // The other prefetch waits for both.
+    visible.finish();
+    await tick();
+    expect(started).toEqual(['visible', 'raised']);
+    raised.finish();
+    await tick();
+    expect(started).toEqual(['visible', 'raised', 'near']);
+    near.finish();
+  });
+
+  it('leaves the count alone when a running background task is raised', async () => {
+    const queue = makeMediaQueue(6);
+    const started: string[] = [];
+    const running = deferredTask(started, 'running');
+    const near = deferredTask(started, 'near');
+    queue(running.fn, { key: 'running', priority: MediaPriority.near });
+    await tick();
+    queue.raise('running', MediaPriority.user);
+    queue(near.fn, { priority: MediaPriority.near });
+    await tick();
+    expect(started).toEqual(['running', 'near']);
+    running.finish();
+    near.finish();
+  });
+
   it('drops a waiting task whose signal aborts, without running it', async () => {
     const queue = makeMediaQueue(1);
     const started: string[] = [];

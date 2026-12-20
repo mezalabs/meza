@@ -164,6 +164,7 @@ describe('fetchEncryptedMedia', () => {
       });
       expect(Array.from(bytes)).toEqual([1, 2, 3]);
       expect(mockEnqueueMedia).toHaveBeenCalledWith(expect.any(Function), {
+        key: 'att1:thumb',
         priority: 2,
         signal: controller.signal,
       });

@@ -122,6 +122,9 @@ export async function completeUpload(
 const DOWNLOAD_URL_MAX_AGE_MS = 20 * 60_000;
 const downloadURLs = new Map<string, { url: string; at: number }>();
 
+const mediaKey = (attachmentId: string, thumbnail: boolean) =>
+  `${attachmentId}:${thumbnail ? 'thumb' : 'full'}`;
+
 /** Forget remembered download URLs (session teardown, tests). */
 export function clearDownloadURLs(): void {
   downloadURLs.clear();
@@ -132,7 +135,7 @@ export async function getDownloadURL(
   thumbnail = false,
   signal?: AbortSignal,
 ): Promise<string> {
-  const key = `${attachmentId}:${thumbnail ? 'thumb' : 'full'}`;
+  const key = mediaKey(attachmentId, thumbnail);
   const known = downloadURLs.get(key);
   if (known && Date.now() - known.at < DOWNLOAD_URL_MAX_AGE_MS) {
     return known.url;
@@ -161,13 +164,15 @@ export async function fetchEncryptedMedia(
   opts: MediaTaskOptions = {},
 ): Promise<Uint8Array> {
   const { signal } = opts;
+  const key = mediaKey(attachmentId, thumbnail);
+  const queueOpts = { ...opts, key };
   return enqueueMedia(async () => {
     let url = await getDownloadURL(attachmentId, thumbnail, signal);
     let response = await fetch(url, { signal });
     if (response.status === 403) {
       // A remembered URL can be refused (expired, or signed by a server
       // that has since rotated keys): ask for a new one, once.
-      downloadURLs.delete(`${attachmentId}:${thumbnail ? 'thumb' : 'full'}`);
+      downloadURLs.delete(key);
       url = await getDownloadURL(attachmentId, thumbnail, signal);
       response = await fetch(url, { signal });
     }
@@ -181,7 +186,19 @@ export async function fetchEncryptedMedia(
       );
     }
     return new Uint8Array(await response.arrayBuffer());
-  }, opts);
+  }, queueOpts);
+}
+
+/**
+ * Raise a fetchEncryptedMedia request that is still waiting to `priority`.
+ * Does nothing once it has started, or if it is already as urgent.
+ */
+export function raiseMediaPriority(
+  attachmentId: string,
+  thumbnail: boolean,
+  priority: number,
+): void {
+  enqueueMedia.raise(mediaKey(attachmentId, thumbnail), priority);
 }
 
 /**
