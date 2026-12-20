@@ -66,7 +66,9 @@ describe('loadSound', () => {
     const bytes = new Uint8Array([1, 2, 3]);
     vi.mocked(fetchEncryptedMedia).mockResolvedValue(bytes);
     await loadSound('/media/sound1');
-    expect(fetchEncryptedMedia).toHaveBeenCalledWith('sound1');
+    expect(fetchEncryptedMedia).toHaveBeenCalledWith('sound1', false, {
+      priority: 0,
+    });
     expect(fetch).not.toHaveBeenCalled();
     expect(decodeAudioData).toHaveBeenCalledWith(bytes.buffer);
   });
