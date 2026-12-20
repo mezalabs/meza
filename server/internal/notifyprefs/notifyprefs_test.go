@@ -169,3 +169,48 @@ func TestMobilePlatform(t *testing.T) {
 		}
 	}
 }
+
+func TestCountMentions(t *testing.T) {
+	u := models.Unread{Count: 6, Mentions: []models.UnreadMention{
+		{Direct: true},
+		{Everyone: true},
+		{Everyone: true, RoleIDs: []string{"mods"}},
+		{RoleIDs: []string{"mods", "artists"}},
+		{RoleIDs: []string{"artists"}},
+	}}
+	mine := []string{"mods"}
+	cases := []struct {
+		name string
+		s    Scoped
+		isDM bool
+		want int32
+	}{
+		{"name, everyone and own roles; once per message", Scoped{}, false, 4},
+		{"everyone suppressed", Scoped{Server: &models.NotificationPreference{SuppressEveryone: true}}, false, 3},
+		{"roles suppressed", Scoped{Server: &models.NotificationPreference{SuppressRoles: true}}, false, 3},
+		{"muted: by name only", Scoped{Channel: mutedUntil(nil)}, false, 1},
+		{"a mute that ended", Scoped{Channel: mutedUntil(at(-time.Minute))}, false, 4},
+		{"set to nothing", Scoped{Channel: level("nothing")}, false, 0},
+		{"DM: every message", Scoped{}, true, 6},
+		{"muted DM", Scoped{Channel: mutedUntil(nil)}, true, 1},
+	}
+	for _, tc := range cases {
+		if got := CountMentions(Resolve(tc.s, now), tc.isDM, mine, u); got != tc.want {
+			t.Errorf("%s: %d mentions, want %d", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestScopedFor(t *testing.T) {
+	row := func(scopeType, id string) *models.NotificationPreference {
+		return &models.NotificationPreference{ScopeType: scopeType, ScopeID: id}
+	}
+	global, server, category, channel := row("global", ""), row("server", "s"), row("category", "g"), row("channel", "c")
+	all := []*models.NotificationPreference{row("server", "x"), global, server, category, channel, row("channel", "x")}
+	if got := ScopedFor(all, "s", "g", "c"); got != (Scoped{Global: global, Server: server, Category: category, Channel: channel}) {
+		t.Errorf("server channel: %+v", got)
+	}
+	if got := ScopedFor(all, "", "", "dm"); got != (Scoped{Global: global}) {
+		t.Errorf("DM: %+v", got)
+	}
+}

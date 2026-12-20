@@ -1,6 +1,6 @@
 import { forgetChannelKeys } from '../crypto/channel-keys.ts';
 import { useChannelGroupStore } from './channel-groups.ts';
-import { useChannelStore } from './channels.ts';
+import { serverChannelIds, useChannelStore } from './channels.ts';
 import { useEmojiStore } from './emojis.ts';
 import { useMemberStore } from './members.ts';
 import { useReadStateStore } from './read-state.ts';
@@ -27,7 +27,7 @@ export function onServerForgotten(cb: ForgottenListener): () => void {
  */
 export function forgetServer(serverId: string) {
   const channelIds = new Set(
-    (useChannelStore.getState().byServer[serverId] ?? []).map((ch) => ch.id),
+    serverChannelIds(useChannelStore.getState(), serverId),
   );
   forgetChannelKeys([...channelIds]);
   useServerStore.getState().removeServer(serverId);

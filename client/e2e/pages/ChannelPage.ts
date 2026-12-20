@@ -108,6 +108,19 @@ export class ChannelPage {
   }
 
   /**
+   * Send "@name text", picking the user from the list "@" opens. It shows
+   * display names, which journeys change; any part of one will do.
+   */
+  async mention(name: string, text: string) {
+    await this.waitForEncryption();
+    await this.composer.press('@');
+    await this.page.locator('.absolute.z-50').getByText(name).first().click();
+    await this.composer.pressSequentially(` ${text}`);
+    await this.composer.press('Enter');
+    await this.expectMessage(text);
+  }
+
+  /**
    * Paste `text` into the composer the way a user does: through the
    * clipboard and Ctrl+V. Unlike fill(), it keeps line breaks and tabs.
    */

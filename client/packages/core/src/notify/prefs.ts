@@ -3,7 +3,7 @@ import {
   type NotifyPrefPatch,
   updateNotificationPreference,
 } from '../api/notification.ts';
-import { useChannelStore } from '../store/channels.ts';
+import { type ChannelPlace, useChannelStore } from '../store/channels.ts';
 import { useNotificationPrefsStore } from '../store/notificationPrefs.ts';
 import {
   decideNotify,
@@ -18,11 +18,7 @@ import {
   type ScopedPrefs,
 } from './rules.ts';
 
-/** Where a channel sits: its server and category, or neither for a DM. */
-export interface ChannelPlace {
-  serverId?: string;
-  categoryId?: string;
-}
+export type { ChannelPlace };
 
 // channelId -> place, rebuilt when the channel store's byServer changes.
 let placeIndexFor: unknown;
@@ -30,7 +26,7 @@ let placeIndex = new Map<string, ChannelPlace>();
 
 /** Finds a server channel's server and category; DMs come back empty. */
 export function channelPlace(channelId: string): ChannelPlace {
-  const { byServer } = useChannelStore.getState();
+  const { byServer, readyPlaces } = useChannelStore.getState();
   if (placeIndexFor !== byServer) {
     placeIndex = new Map();
     for (const [serverId, channels] of Object.entries(byServer)) {
@@ -43,7 +39,7 @@ export function channelPlace(channelId: string): ChannelPlace {
     }
     placeIndexFor = byServer;
   }
-  return placeIndex.get(channelId) ?? {};
+  return placeIndex.get(channelId) ?? readyPlaces[channelId] ?? {};
 }
 
 /** The rows that apply to a scope, from the most to the least specific. */

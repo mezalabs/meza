@@ -428,6 +428,7 @@ type idorTestEnv struct {
 	roleStore      *mockRoleStore
 	reactionStore  *idorMockReactionStore
 	readStateStore *idorMockReadStateStore
+	prefStore      *mockPrefStore
 	friendStore    *idorMockFriendStore
 	soundStore     *idorMockSoundboardStore
 	emojiStore     *statefulMockEmojiStore
@@ -445,6 +446,7 @@ func setupIDORTestServer(t *testing.T) *idorTestEnv {
 	pinStore := newMockPinStore()
 	reactionStore := newIDORMockReactionStore()
 	readStateStore := newIDORMockReadStateStore()
+	prefStore := &mockPrefStore{}
 	friendStore := newIDORMockFriendStore()
 	blockStore := &idorMockBlockStore{}
 	soundStore := newIDORMockSoundboardStore()
@@ -463,6 +465,7 @@ func setupIDORTestServer(t *testing.T) *idorTestEnv {
 		SoundboardStore:         soundStore,
 		ReactionStore:           reactionStore,
 		ReadStateStore:          readStateStore,
+		NotificationPrefStore:   prefStore,
 		FriendStore:             friendStore,
 		BlockStore:              blockStore,
 		AuthStore:               authStore,
@@ -488,6 +491,7 @@ func setupIDORTestServer(t *testing.T) *idorTestEnv {
 		roleStore:      roleStore,
 		reactionStore:  reactionStore,
 		readStateStore: readStateStore,
+		prefStore:      prefStore,
 		friendStore:    friendStore,
 		soundStore:     soundStore,
 		emojiStore:     emojiStore,

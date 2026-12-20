@@ -691,17 +691,24 @@ func (m *mockMessageStore) LatestMessageID(_ context.Context, channelID string) 
 	return latest, nil
 }
 
-func (m *mockMessageStore) CountMessagesAfter(_ context.Context, channelID, after string) (int32, error) {
+func (m *mockMessageStore) UnreadAfter(_ context.Context, channelID, after, userID string) (models.Unread, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	var count int32
+	var unread models.Unread
 	for _, msg := range m.messages[channelID] {
-		if msg.MessageID > after && msg.Type == 0 && !msg.Deleted {
-			count++
+		if msg.MessageID <= after || msg.Type != 0 || msg.Deleted || msg.AuthorID == userID {
+			continue
+		}
+		unread.Count++
+		direct := slices.Contains(msg.MentionedUserIDs, userID)
+		if direct || msg.MentionEveryone || len(msg.MentionedRoleIDs) > 0 {
+			unread.Mentions = append(unread.Mentions, models.UnreadMention{
+				Direct: direct, Everyone: msg.MentionEveryone, RoleIDs: msg.MentionedRoleIDs,
+			})
 		}
 	}
-	return count, nil
+	return unread, nil
 }
 
 // mockInviteStore implements store.InviteStorer for testing.

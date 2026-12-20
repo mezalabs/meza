@@ -116,6 +116,7 @@ func main() {
 		SoundboardStore:         soundboardStore,
 		ReactionStore:           reactionStore,
 		ReadStateStore:          readStateStore,
+		NotificationPrefStore:   store.NewNotificationPreferenceStore(pool),
 		AuthStore:               authStore,
 		BlockStore:              blockStore,
 		FriendStore:             friendStore,

@@ -4,12 +4,28 @@ import { immer } from 'zustand/middleware/immer';
 interface ReadStateData {
   lastReadMessageId: string;
   unreadCount: number;
-  /** Tracks @mentions, @everyone, and DM messages — not just mentions. */
+  /**
+   * The unread messages that count as mentions (notify/rules.ts); in a DM,
+   * every one. The server's count, plus what arrived live since.
+   */
   mentionOrDmCount: number;
 }
 
 export interface ReadStateState {
   byChannel: Record<string, ReadStateData>;
+}
+
+/**
+ * The mention count after an update from the server. Older servers send none,
+ * which says nothing about mentions: what was counted live stays.
+ */
+function nextMentions(
+  known: ReadStateData | undefined,
+  unreadCount: number,
+  mentionCount: number | undefined,
+): number {
+  if (unreadCount === 0) return 0;
+  return mentionCount ?? known?.mentionOrDmCount ?? 0;
 }
 
 export interface ReadStateActions {
@@ -18,12 +34,14 @@ export interface ReadStateActions {
       channelId: string;
       lastReadMessageId: string;
       unreadCount: number;
+      mentionCount?: number;
     }>,
   ) => void;
   updateReadState: (
     channelId: string,
     lastReadMessageId: string,
     unreadCount: number,
+    mentionCount?: number,
   ) => void;
   /**
    * Apply what the server says. Ignored when it is about an older message
@@ -34,6 +52,7 @@ export interface ReadStateActions {
     channelId: string,
     lastReadMessageId: string,
     unreadCount: number,
+    mentionCount?: number,
   ) => void;
   /** Forget channels that are gone, so they no longer count toward a badge. */
   removeChannels: (channelIds: Iterable<string>) => void;
@@ -54,40 +73,55 @@ export const useReadStateStore = create<ReadStateState & ReadStateActions>()(
       set((state) => {
         // Replace the entire map so stale counts from a previous gateway
         // connection (within the same page session) are cleared.
-        // mentionOrDmCount is client-side only — preserve across reconnects
-        // so the badge doesn't flicker to 0 and rebuild.
         const fresh: Record<string, ReadStateData> = {};
         for (const s of states) {
           fresh[s.channelId] = {
             lastReadMessageId: s.lastReadMessageId,
             unreadCount: s.unreadCount,
-            mentionOrDmCount:
-              s.unreadCount === 0
-                ? 0
-                : (state.byChannel[s.channelId]?.mentionOrDmCount ?? 0),
+            mentionOrDmCount: nextMentions(
+              state.byChannel[s.channelId],
+              s.unreadCount,
+              s.mentionCount,
+            ),
           };
         }
         state.byChannel = fresh;
       });
     },
 
-    updateReadState: (channelId, lastReadMessageId, unreadCount) => {
+    updateReadState: (
+      channelId,
+      lastReadMessageId,
+      unreadCount,
+      mentionCount,
+    ) => {
       set((state) => {
         state.byChannel[channelId] = {
           lastReadMessageId,
           unreadCount,
-          mentionOrDmCount:
-            unreadCount === 0
-              ? 0
-              : (state.byChannel[channelId]?.mentionOrDmCount ?? 0),
+          mentionOrDmCount: nextMentions(
+            state.byChannel[channelId],
+            unreadCount,
+            mentionCount,
+          ),
         };
       });
     },
 
-    applyServerReadState: (channelId, lastReadMessageId, unreadCount) => {
+    applyServerReadState: (
+      channelId,
+      lastReadMessageId,
+      unreadCount,
+      mentionCount,
+    ) => {
       const known = get().byChannel[channelId]?.lastReadMessageId ?? '';
       if (lastReadMessageId < known) return;
-      get().updateReadState(channelId, lastReadMessageId, unreadCount);
+      get().updateReadState(
+        channelId,
+        lastReadMessageId,
+        unreadCount,
+        mentionCount,
+      );
     },
 
     removeChannels: (channelIds) => {

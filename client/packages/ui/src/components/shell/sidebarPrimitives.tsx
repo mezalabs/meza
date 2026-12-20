@@ -154,6 +154,101 @@ export function CornerBadge({
   );
 }
 
+/**
+ * Unread messages that aren't for you in particular: a plain circle, in the
+ * box a one-digit CountBadge takes so the two line up.
+ */
+export function UnreadDot() {
+  return (
+    <span
+      role="img"
+      aria-label="Unread messages"
+      className="flex size-4 shrink-0 items-center justify-center"
+    >
+      <span className="size-2 rounded-full bg-text" />
+    </span>
+  );
+}
+
+export function mentionsLabel(count: number): string {
+  return count === 1 ? '1 mention' : `${count} mentions`;
+}
+
+/** What a channel row shows: the number of mentions, else a circle. */
+export function UnreadMark({
+  unread,
+  mentions,
+}: {
+  unread: boolean;
+  mentions: number;
+}) {
+  if (mentions > 0) {
+    return <CountBadge count={mentions} label={mentionsLabel(mentions)} />;
+  }
+  return unread ? <UnreadDot /> : null;
+}
+
+const RAIL_MARK =
+  'pointer-events-none absolute rounded-full ring-2 ring-bg-overlay';
+
+/** A number on the corner of a server rail tile. */
+export function RailCount({
+  id,
+  count,
+  max,
+  label,
+}: {
+  id?: string;
+  count: number;
+  max: number;
+  label: string;
+}) {
+  return (
+    <span
+      id={id}
+      role="img"
+      aria-label={label}
+      className={`${RAIL_MARK} -bottom-1 -right-1 flex h-4 min-w-4 items-center justify-center bg-accent px-1 text-[10px] font-bold leading-none text-black`}
+    >
+      {count > max ? `${max}+` : count}
+    </span>
+  );
+}
+
+/**
+ * UnreadMark for a server's rail tile. `id` lets the tile's button name it
+ * as its description.
+ */
+export function RailUnreadMark({
+  id,
+  unread,
+  mentions,
+}: {
+  id: string;
+  unread: boolean;
+  mentions: number;
+}) {
+  if (mentions > 0) {
+    return (
+      <RailCount
+        id={id}
+        count={mentions}
+        max={99}
+        label={mentionsLabel(mentions)}
+      />
+    );
+  }
+  if (!unread) return null;
+  return (
+    <span
+      id={id}
+      role="img"
+      aria-label="Unread messages"
+      className={`${RAIL_MARK} -bottom-0.5 -right-0.5 size-2.5 bg-text`}
+    />
+  );
+}
+
 /** Unread / request count pill. */
 export function CountBadge({
   count,

@@ -2,7 +2,9 @@ package store
 
 import (
 	"context"
+	"fmt"
 	"os"
+	"reflect"
 	"testing"
 	"time"
 
@@ -34,7 +36,7 @@ func newScyllaMessageStore(t *testing.T) *MessageStore {
 // A deleted message stays as a row but is never sent to a client, so it can't
 // be read. Counting it left a channel unread however often it was opened, with
 // whatever came before it (here a join message) as the last message on screen.
-func TestScyllaCountMessagesAfterSkipsDeleted(t *testing.T) {
+func TestScyllaUnreadAfterSkipsDeleted(t *testing.T) {
 	s := newScyllaMessageStore(t)
 	ctx := context.Background()
 	channelID := models.NewID()
@@ -54,12 +56,12 @@ func TestScyllaCountMessagesAfterSkipsDeleted(t *testing.T) {
 	}
 	expect := func(after string, want int32) {
 		t.Helper()
-		got, err := s.CountMessagesAfter(ctx, channelID, after)
+		got, err := s.UnreadAfter(ctx, channelID, after, "reader")
 		if err != nil {
-			t.Fatalf("CountMessagesAfter: %v", err)
+			t.Fatalf("UnreadAfter: %v", err)
 		}
-		if got != want {
-			t.Errorf("unread = %d, want %d", got, want)
+		if got.Count != want {
+			t.Errorf("unread = %d, want %d", got.Count, want)
 		}
 	}
 
@@ -86,6 +88,59 @@ func TestScyllaCountMessagesAfterSkipsDeleted(t *testing.T) {
 		t.Fatalf("last visible message isn't the join message: %+v", visible)
 	}
 	expect(join, 0)
+}
+
+// Mentions come from the same rows as the count, and the newest rows win when
+// there are more than one read covers.
+func TestScyllaUnreadAfterMentions(t *testing.T) {
+	s := newScyllaMessageStore(t)
+	ctx := context.Background()
+	channelID := models.NewID()
+	insert := func(i int, msg models.Message) {
+		t.Helper()
+		msg.ChannelID, msg.MessageID, msg.CreatedAt = channelID, fmt.Sprintf("%05d", i), time.Now()
+		if msg.AuthorID == "" {
+			msg.AuthorID = "other"
+		}
+		if err := s.InsertMessage(ctx, &msg); err != nil {
+			t.Fatalf("InsertMessage: %v", err)
+		}
+	}
+	insert(1, models.Message{MentionedUserIDs: []string{"reader"}})
+	insert(2, models.Message{MentionedUserIDs: []string{"someone", "reader"}})
+	insert(3, models.Message{MentionEveryone: true, MentionedRoleIDs: []string{"mods"}})
+	insert(4, models.Message{MentionedRoleIDs: []string{"artists"}})
+	insert(5, models.Message{MentionedUserIDs: []string{"someone"}})
+	insert(6, models.Message{AuthorID: "reader", MentionEveryone: true})
+	insert(7, models.Message{MentionedUserIDs: []string{"reader"}})
+	if err := s.DeleteMessage(ctx, channelID, "00007"); err != nil {
+		t.Fatalf("DeleteMessage: %v", err)
+	}
+
+	got, err := s.UnreadAfter(ctx, channelID, "00001", "reader")
+	if err != nil {
+		t.Fatalf("UnreadAfter: %v", err)
+	}
+	want := models.Unread{Count: 4, Mentions: []models.UnreadMention{
+		{RoleIDs: []string{"artists"}},
+		{Everyone: true, RoleIDs: []string{"mods"}},
+		{Direct: true},
+	}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("unread = %+v, want %+v", got, want)
+	}
+
+	for i := 10; i < 10+unreadLimit; i++ {
+		insert(i, models.Message{})
+	}
+	insert(5000, models.Message{MentionedUserIDs: []string{"reader"}})
+	got, err = s.UnreadAfter(ctx, channelID, "", "reader")
+	if err != nil {
+		t.Fatalf("UnreadAfter: %v", err)
+	}
+	if got.Count != unreadLimit || len(got.Mentions) != 1 || !got.Mentions[0].Direct {
+		t.Errorf("unread = %d with mentions %+v, want %d with the newest", got.Count, got.Mentions, unreadLimit)
+	}
 }
 
 func TestScyllaLatestMessageID(t *testing.T) {

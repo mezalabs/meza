@@ -138,7 +138,7 @@ function useMutedChannel(channelId: string, place: ChannelPlace): boolean {
   );
 }
 
-/** The unread count a sidebar row shows: mentions only while muted. */
+/** The unread messages a sidebar row marks: mentions only while muted. */
 export function useVisibleUnread(
   channelId: string,
   place: ChannelPlace,
@@ -158,6 +158,16 @@ export function useVisibleUnreadSum(channelIds: readonly string[]): number {
   return useReadStateStore((s) =>
     channelIds.reduce(
       (sum, id) => sum + visibleUnreadCount(id, s.byChannel[id]),
+      0,
+    ),
+  );
+}
+
+/** How many unread messages in these channels are mentions, muted or not. */
+export function useMentionSum(channelIds: readonly string[]): number {
+  return useReadStateStore((s) =>
+    channelIds.reduce(
+      (sum, id) => sum + (s.byChannel[id]?.mentionOrDmCount ?? 0),
       0,
     ),
   );

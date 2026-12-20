@@ -23,6 +23,7 @@ import (
 	"github.com/mezalabs/meza/gen/meza/v1/mezav1connect"
 	"github.com/mezalabs/meza/internal/auth"
 	"github.com/mezalabs/meza/internal/models"
+	"github.com/mezalabs/meza/internal/notifyprefs"
 	"github.com/mezalabs/meza/internal/store"
 	"github.com/mezalabs/meza/internal/subjects"
 	"github.com/nats-io/nats.go"
@@ -102,6 +103,7 @@ type Gateway struct {
 	chatStore         store.ChatStorer
 	access            channelAccess
 	readStateStore    store.ReadStateStorer
+	prefStore         preferenceLister
 	messageStore      store.MessageStorer
 	chatClient        mezav1connect.ChatServiceClient
 	nc                *nats.Conn
@@ -138,14 +140,20 @@ type memberRoleLister interface {
 
 var _ memberRoleLister = (*store.ChatStore)(nil)
 
+// preferenceLister lists every notification setting a user has.
+type preferenceLister interface {
+	GetPreferences(ctx context.Context, userID string) ([]*models.NotificationPreference, error)
+}
+
 // NewGatewayWithOrigins creates a Gateway with pre-parsed origin patterns.
-func NewGatewayWithOrigins(chatStore store.ChatStorer, access channelAccess, readStateStore store.ReadStateStorer, messageStore store.MessageStorer, chatClient mezav1connect.ChatServiceClient, nc *nats.Conn, origins []string, tokenBlocklist *auth.TokenBlocklist) *Gateway {
+func NewGatewayWithOrigins(chatStore store.ChatStorer, access channelAccess, readStateStore store.ReadStateStorer, prefStore preferenceLister, messageStore store.MessageStorer, chatClient mezav1connect.ChatServiceClient, nc *nats.Conn, origins []string, tokenBlocklist *auth.TokenBlocklist) *Gateway {
 	return &Gateway{
 		originPatterns: origins,
 		tokenBlocklist: tokenBlocklist,
 		chatStore:      chatStore,
 		access:         access,
 		readStateStore: readStateStore,
+		prefStore:      prefStore,
 		messageStore:   messageStore,
 		chatClient:     chatClient,
 		nc:             nc,
@@ -634,12 +642,44 @@ func (gw *Gateway) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 	channels := maps.Clone(client.Channels)
 	gw.mu.RUnlock()
 
+	// The user's own role IDs per server, so the client can tell when a role
+	// mention is for them (notification sounds, badges, desktop notifications)
+	// in servers whose member list it has not loaded. Optional: stores that
+	// cannot list them leave it out and the client treats role mentions as
+	// ordinary messages there.
+	var memberRoles map[string][]string
+	if lister, ok := gw.chatStore.(memberRoleLister); ok {
+		if mr, err := lister.ListMemberRoleIDsForUser(ctx, claims.UserID); err != nil {
+			slog.Error("list member roles for ready", "err", err, "user", claims.UserID)
+		} else {
+			memberRoles = mr
+		}
+	}
+
+	// Where each server channel is. A client loads a server's channels only
+	// when it is opened; this says which server a read state or a message
+	// belongs to before that, and which category's settings apply.
+	categories := gw.channelCategories(ctx, claims.UserID, channels)
+	serverChannels := make(map[string]map[string][]string) // server -> category ("" for none) -> channels
+	for id, serverID := range channels {
+		if serverID == "" {
+			continue
+		}
+		if serverChannels[serverID] == nil {
+			serverChannels[serverID] = make(map[string][]string)
+		}
+		category := categories[id]
+		serverChannels[serverID][category] = append(serverChannels[serverID][category], id)
+	}
+
 	// Compute read states with unread counts for the READY payload.
 	// Parallelized with bounded concurrency to avoid N+1 ScyllaDB queries.
 	type readyReadState struct {
 		ChannelID         string `json:"channel_id"`
 		LastReadMessageID string `json:"last_read_message_id"`
 		UnreadCount       int32  `json:"unread_count"`
+		// Left out when unknown, which a client must not take for zero.
+		MentionCount *int32 `json:"mention_count,omitempty"`
 	}
 	var readStates []readyReadState
 	if states, err := gw.readStateStore.GetReadStates(ctx, claims.UserID); err != nil {
@@ -660,46 +700,38 @@ func (gw *Gateway) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 
+		unreads := make([]*models.Unread, len(states)) // nil where the count failed
 		g, gctx := errgroup.WithContext(ctx)
 		g.SetLimit(unreadCountConcurrency)
 		for i, rs := range states {
 			i, rs := i, rs // capture loop variables
 			g.Go(func() error {
-				count, err := gw.messageStore.CountMessagesAfter(gctx, rs.ChannelID, rs.LastReadMessageID)
+				unread, err := gw.messageStore.UnreadAfter(gctx, rs.ChannelID, rs.LastReadMessageID, claims.UserID)
 				if err != nil {
 					slog.Error("count unread for ready", "err", err, "user", claims.UserID, "channel", rs.ChannelID)
-					count = 0
+					return nil // don't fail the group; zero is acceptable fallback
 				}
-				readStates[i].UnreadCount = count
-				return nil // don't fail the group; zero is acceptable fallback
+				readStates[i].UnreadCount = unread.Count
+				unreads[i] = &unread
+				return nil
 			})
 		}
 		g.Wait()
-	}
-
-	// The user's own role IDs per server, so the client can tell when a role
-	// mention is for them (notification sounds, badges, desktop notifications)
-	// in servers whose member list it has not loaded. Optional: stores that
-	// cannot list them leave it out and the client treats role mentions as
-	// ordinary messages there.
-	var memberRoles map[string][]string
-	if lister, ok := gw.chatStore.(memberRoleLister); ok {
-		if mr, err := lister.ListMemberRoleIDsForUser(ctx, claims.UserID); err != nil {
-			slog.Error("list member roles for ready", "err", err, "user", claims.UserID)
-		} else {
-			memberRoles = mr
+		for i, n := range gw.countMentions(ctx, claims.UserID, states, unreads, channels, categories, memberRoles) {
+			readStates[i].MentionCount = n
 		}
 	}
 
 	// Send READY — V1 simplification: payload is JSON text encoded as bytes
 	// inside the protobuf envelope (same JSON-in-protobuf pattern as IDENTIFY).
-	// Contains { user_id, channel_ids, read_states, member_roles } for the
-	// client's initial state.
+	// Contains { user_id, channel_ids, server_channels, read_states,
+	// member_roles } for the client's initial state.
 	readyPayload, _ := json.Marshal(map[string]any{
-		"user_id":      claims.UserID,
-		"channel_ids":  slices.Collect(maps.Keys(channels)),
-		"read_states":  readStates,
-		"member_roles": memberRoles,
+		"user_id":         claims.UserID,
+		"channel_ids":     slices.Collect(maps.Keys(channels)),
+		"server_channels": serverChannels,
+		"read_states":     readStates,
+		"member_roles":    memberRoles,
 	})
 	readyEnvelope, err := makeEnvelope(v1.GatewayOpCode_GATEWAY_OP_READY, readyPayload)
 	if err != nil {
@@ -736,6 +768,76 @@ func (gw *Gateway) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 
 	wg.Wait()
 	gw.removeClient(client)
+}
+
+// channelCategories returns the category of each of the server channels that
+// has one, or nil if they can't be read.
+func (gw *Gateway) channelCategories(ctx context.Context, userID string, servers map[string]string) map[string]string {
+	ids := make([]string, 0, len(servers))
+	for id, serverID := range servers {
+		if serverID != "" {
+			ids = append(ids, id)
+		}
+	}
+	categories := make(map[string]string, len(ids))
+	if len(ids) == 0 {
+		return categories
+	}
+	channels, _, err := gw.access.GetChannelsAndCategories(ctx, ids, nil)
+	if err != nil {
+		slog.Error("get channel categories for ready", "err", err, "user", userID)
+		return nil
+	}
+	for _, ch := range channels {
+		if ch.ChannelGroupID != "" {
+			categories[ch.ID] = ch.ChannelGroupID
+		}
+	}
+	return categories
+}
+
+// countMentions says, for each read state, how many of the unread messages
+// count as mentions of the user; nil where that can't be told. servers,
+// categories and roles are the user's, by channel and by server; nil
+// categories or roles are unknown. The settings are read once for all
+// channels, and only when some unread message may be a mention.
+func (gw *Gateway) countMentions(ctx context.Context, userID string, states []models.ReadState, unreads []*models.Unread, servers, categories map[string]string, roles map[string][]string) []*int32 {
+	counts := make([]*int32, len(states))
+	var ask []int // channels whose answer depends on the settings
+	for i, u := range unreads {
+		if u == nil {
+			continue
+		}
+		if u.Count == 0 || (servers[states[i].ChannelID] != "" && len(u.Mentions) == 0) {
+			counts[i] = new(int32)
+			continue
+		}
+		ask = append(ask, i)
+	}
+	if len(ask) == 0 {
+		return counts
+	}
+
+	prefs, err := gw.prefStore.GetPreferences(ctx, userID)
+	if err != nil {
+		slog.Error("get notification preferences for ready", "err", err, "user", userID)
+		return counts
+	}
+	now := time.Now()
+	for _, i := range ask {
+		channelID := states[i].ChannelID
+		serverID := servers[channelID]
+		if serverID != "" {
+			byRole := slices.ContainsFunc(unreads[i].Mentions, func(m models.UnreadMention) bool { return len(m.RoleIDs) > 0 })
+			if categories == nil || (roles == nil && byRole) {
+				continue
+			}
+		}
+		r := notifyprefs.Resolve(notifyprefs.ScopedFor(prefs, serverID, categories[channelID], channelID), now)
+		n := notifyprefs.CountMentions(r, serverID == "", roles[serverID], *unreads[i])
+		counts[i] = &n
+	}
+	return counts
 }
 
 // authenticateFirstMessage reads the first WebSocket message and expects an

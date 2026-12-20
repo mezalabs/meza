@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -114,6 +115,73 @@ func TestReadyLeavesOutHiddenReadStates(t *testing.T) {
 	}
 	if len(ready.ReadStates) != 1 || ready.ReadStates[0].ChannelID != open {
 		t.Errorf("read_states = %v, want only the open channel", ready.ReadStates)
+	}
+}
+
+// READY says how many unread messages mention the user, by their roles and
+// settings, so that mentions from while they were away are known.
+func TestReadyCountsMentions(t *testing.T) {
+	userID, serverID := models.NewID(), models.NewID()
+	direct, quiet, plain, dm := models.NewID(), models.NewID(), models.NewID(), models.NewID()
+	channels := []string{direct, quiet, plain, dm}
+	srv, _, gw, mock := setupGatewayTest(t, userID, channels)
+	mock.userServers[userID] = []string{serverID}
+	mock.channelServers = map[string]string{direct: serverID, quiet: serverID, plain: serverID, dm: ""}
+	mock.chans[quiet] = &models.Channel{ID: quiet, ServerID: serverID, ChannelGroupID: "muted-category"}
+	mock.chans[direct] = &models.Channel{ID: direct, ServerID: serverID}
+	gw.readStateStore = &fixedReadStates{channelIDs: channels}
+	everyone := models.UnreadMention{Everyone: true}
+	gw.messageStore = &mockMessageStoreGW{unread: map[string]models.Unread{
+		direct: {Count: 5, Mentions: []models.UnreadMention{{Direct: true}, everyone}},
+		quiet:  {Count: 3, Mentions: []models.UnreadMention{{Direct: true}, everyone}},
+		plain:  {Count: 4},
+		dm:     {Count: 2},
+	}}
+	prefs := &mockPrefsGW{prefs: []*models.NotificationPreference{
+		{ScopeType: models.NotifyScopeCategory, ScopeID: "muted-category", Muted: true},
+	}}
+	gw.prefStore = prefs
+	var places map[string]map[string][]string
+
+	ready := func() map[string]*int32 {
+		t.Helper()
+		var payload struct {
+			ReadStates []struct {
+				ChannelID    string `json:"channel_id"`
+				MentionCount *int32 `json:"mention_count"`
+			} `json:"read_states"`
+			ServerChannels map[string]map[string][]string `json:"server_channels"`
+		}
+		if err := json.Unmarshal(readEnvelope(t, dialWS(t, srv, userID)).Payload, &payload); err != nil {
+			t.Fatal(err)
+		}
+		places = payload.ServerChannels
+		got := map[string]*int32{}
+		for _, rs := range payload.ReadStates {
+			got[rs.ChannelID] = rs.MentionCount
+		}
+		return got
+	}
+	got := ready()
+	for ch, want := range map[string]int32{direct: 2, quiet: 1, plain: 0, dm: 2} {
+		if n := got[ch]; n == nil || *n != want {
+			t.Errorf("mention_count of %s = %v, want %d", ch, n, want)
+		}
+	}
+
+	// Where the channels are, for a client that hasn't loaded the server.
+	if got := places[serverID]; len(places) != 1 || len(got[""]) != 2 || !slices.Equal(got["muted-category"], []string{quiet}) {
+		t.Errorf("server_channels = %v", places)
+	}
+
+	// Unknown is left out, not sent as zero.
+	prefs.err = errors.New("postgres is down")
+	got = ready()
+	if got[direct] != nil || got[dm] != nil {
+		t.Error("settings unknown: mention_count sent anyway")
+	}
+	if n := got[plain]; n == nil || *n != 0 {
+		t.Error("no message mentions anyone: want mention_count 0")
 	}
 }
 

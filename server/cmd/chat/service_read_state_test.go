@@ -2,14 +2,33 @@ package main
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"connectrpc.com/connect"
 
 	v1 "github.com/mezalabs/meza/gen/meza/v1"
 	"github.com/mezalabs/meza/internal/models"
+	"github.com/mezalabs/meza/internal/notifyprefs"
+	"github.com/mezalabs/meza/internal/store"
 	"github.com/mezalabs/meza/internal/testutil"
 )
+
+// mockPrefStore answers every user and channel with the same settings.
+type mockPrefStore struct {
+	store.NotificationPreferenceStorer
+	scoped notifyprefs.Scoped
+	err    error
+	calls  int
+}
+
+func (s *mockPrefStore) GetScopedPreferencesForUsers(_ context.Context, userIDs []string, _, _, _ string) (map[string]*notifyprefs.Scoped, error) {
+	s.calls++
+	if s.err != nil {
+		return nil, s.err
+	}
+	return map[string]*notifyprefs.Scoped{userIDs[0]: &s.scoped}, nil
+}
 
 func ackFor(t *testing.T, env *idorTestEnv, userID, channelID, messageID string) *v1.ReadState {
 	t.Helper()
@@ -76,5 +95,47 @@ func TestAckMessage_PrivateChannelNeedsAccess(t *testing.T) {
 	_, err = env.client.AckMessage(ctx, testutil.AuthedRequest(t, memberID, &v1.AckMessageRequest{ChannelId: private.ID}))
 	if connect.CodeOf(err) != connect.CodePermissionDenied {
 		t.Errorf("code = %v, want PermissionDenied", connect.CodeOf(err))
+	}
+}
+
+// Reading part of a channel leaves the mentions after that point, by the
+// user's settings. Their own messages count as nothing.
+func TestAckMessage_CountsMentionsLeft(t *testing.T) {
+	env := setupIDORTestServer(t)
+	ctx := context.Background()
+	ownerID, otherID := models.NewID(), models.NewID()
+	_, channelID := createServerWithMember(t, env, ownerID)
+	for _, msg := range []*models.Message{
+		{MessageID: "01", AuthorID: otherID, MentionedUserIDs: []string{ownerID}},
+		{MessageID: "02", AuthorID: otherID, MentionedUserIDs: []string{ownerID}},
+		{MessageID: "03", AuthorID: otherID, MentionEveryone: true},
+		{MessageID: "04", AuthorID: otherID, MentionedUserIDs: []string{otherID}},
+		{MessageID: "05", AuthorID: ownerID, MentionEveryone: true},
+	} {
+		msg.ChannelID = channelID
+		env.messageStore.InsertMessage(ctx, msg)
+	}
+	check := func(after string, unread, mentions int32) {
+		t.Helper()
+		rs := ackFor(t, env, ownerID, channelID, after)
+		if rs.UnreadCount != unread || rs.MentionCount == nil || *rs.MentionCount != mentions {
+			t.Errorf("after %s: %v, want %d unread, %d mentions", after, rs, unread, mentions)
+		}
+	}
+	check("01", 3, 2)
+	env.prefStore.scoped.Server = &models.NotificationPreference{SuppressEveryone: true}
+	check("01", 3, 1)
+
+	// Unknown is left out, not sent as zero.
+	env.prefStore.err = errors.New("postgres is down")
+	if rs := ackFor(t, env, ownerID, channelID, "01"); rs.UnreadCount != 3 || rs.MentionCount != nil {
+		t.Errorf("settings unknown: %v, want 3 unread and no mention count", rs)
+	}
+
+	// Nothing unread needs no settings.
+	calls := env.prefStore.calls
+	check("05", 0, 0)
+	if env.prefStore.calls != calls {
+		t.Error("read the settings with nothing unread")
 	}
 }

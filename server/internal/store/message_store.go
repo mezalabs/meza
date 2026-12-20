@@ -292,31 +292,45 @@ func (s *MessageStore) LatestMessageID(_ context.Context, channelID string) (str
 	return id, nil
 }
 
-// CountMessagesAfter counts what a reader who stopped at afterMessageID has
-// left to read. Only messages a client can be sent count: a deleted one never
-// reaches it, so nothing the reader does could clear it.
-func (s *MessageStore) CountMessagesAfter(_ context.Context, channelID, afterMessageID string) (int32, error) {
-	iter := s.session.Query(
-		`SELECT message_type, deleted FROM meza.messages
-		 WHERE channel_id = ? AND message_id > ?
-		 ORDER BY message_id ASC
-		 LIMIT 1000`,
-		channelID, afterMessageID,
-	).Consistency(gocql.One).Iter()
+// unreadLimit bounds how many rows UnreadAfter reads per channel. It takes the
+// newest, so a fresh mention counts however much is unread before it.
+const unreadLimit = 1000
 
-	var count int32
+// UnreadAfter reports what userID, who stopped reading at afterMessageID, has
+// left to read. Only messages from others that a client can be sent count: a
+// deleted one never reaches it, so nothing the reader does could clear it.
+func (s *MessageStore) UnreadAfter(ctx context.Context, channelID, afterMessageID, userID string) (models.Unread, error) {
+	iter := s.session.Query(
+		`SELECT author_id, message_type, deleted, mentioned_user_ids, mentioned_role_ids, mention_everyone
+		 FROM meza.messages
+		 WHERE channel_id = ? AND message_id > ?
+		 LIMIT ?`,
+		channelID, afterMessageID, unreadLimit,
+	).WithContext(ctx).Consistency(gocql.One).Iter()
+
+	var unread models.Unread
+	var authorID string
 	var msgType uint32
-	var deleted bool
-	for iter.Scan(&msgType, &deleted) {
+	var deleted, everyone bool
+	var userIDs, roleIDs []string
+	for iter.Scan(&authorID, &msgType, &deleted, &userIDs, &roleIDs, &everyone) {
 		// Exclude system messages from unread counts.
-		if msgType == 0 && !deleted {
-			count++
+		if msgType == 0 && !deleted && authorID != userID {
+			unread.Count++
+			direct := slices.Contains(userIDs, userID)
+			if direct || everyone || len(roleIDs) > 0 {
+				unread.Mentions = append(unread.Mentions, models.UnreadMention{
+					Direct: direct, Everyone: everyone, RoleIDs: roleIDs,
+				})
+			}
 		}
+		// A fresh slice for the next row: roleIDs may be kept above.
+		userIDs, roleIDs = nil, nil
 	}
 	if err := iter.Close(); err != nil {
-		return 0, fmt.Errorf("counting messages after %s: %w", afterMessageID, err)
+		return models.Unread{}, fmt.Errorf("reading messages after %s: %w", afterMessageID, err)
 	}
-	return count, nil
+	return unread, nil
 }
 
 func (s *MessageStore) GetMessagesByIDs(_ context.Context, channelID string, messageIDs []string) (map[string]*models.Message, error) {

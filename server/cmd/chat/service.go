@@ -106,6 +106,7 @@ type chatService struct {
 	soundboardStore         store.SoundboardStorer
 	reactionStore           store.ReactionStorer
 	readStateStore          store.ReadStateStorer
+	notificationPrefStore   store.NotificationPreferenceStorer
 	authStore               store.AuthStorer
 	blockStore              store.BlockStorer
 	friendStore             store.FriendStorer
@@ -137,6 +138,7 @@ type chatServiceConfig struct {
 	SoundboardStore         store.SoundboardStorer
 	ReactionStore           store.ReactionStorer
 	ReadStateStore          store.ReadStateStorer
+	NotificationPrefStore   store.NotificationPreferenceStorer
 	AuthStore               store.AuthStorer
 	BlockStore              store.BlockStorer
 	FriendStore             store.FriendStorer
@@ -168,6 +170,7 @@ func newChatService(cfg chatServiceConfig) *chatService {
 		soundboardStore:         cfg.SoundboardStore,
 		reactionStore:           cfg.ReactionStore,
 		readStateStore:          cfg.ReadStateStore,
+		notificationPrefStore:   cfg.NotificationPrefStore,
 		authStore:               cfg.AuthStore,
 		blockStore:              cfg.BlockStore,
 		friendStore:             cfg.FriendStore,

@@ -296,7 +296,9 @@ func (m *mockReadStateStoreGW) MarkServerAsRead(_ context.Context, _ string, _ [
 }
 
 // mockMessageStoreGW implements store.MessageStorer for gateway tests.
-type mockMessageStoreGW struct{}
+type mockMessageStoreGW struct {
+	unread map[string]models.Unread // channelID -> what UnreadAfter answers
+}
 
 func (m *mockMessageStoreGW) InsertMessage(_ context.Context, _ *models.Message) error { return nil }
 func (m *mockMessageStoreGW) GetMessage(_ context.Context, _, _ string) (*models.Message, error) {
@@ -318,8 +320,8 @@ func (m *mockMessageStoreGW) GetMessagesByIDs(_ context.Context, _ string, _ []s
 func (m *mockMessageStoreGW) LatestMessageID(_ context.Context, _ string) (string, error) {
 	return "", nil
 }
-func (m *mockMessageStoreGW) CountMessagesAfter(_ context.Context, _, _ string) (int32, error) {
-	return 0, nil
+func (m *mockMessageStoreGW) UnreadAfter(_ context.Context, channelID, _, _ string) (models.Unread, error) {
+	return m.unread[channelID], nil
 }
 func (m *mockMessageStoreGW) InsertReplyIndex(_ context.Context, _, _, _, _ string, _ time.Time) error {
 	return nil
@@ -327,6 +329,15 @@ func (m *mockMessageStoreGW) InsertReplyIndex(_ context.Context, _, _, _, _ stri
 func (m *mockMessageStoreGW) DeleteReplyIndex(_ context.Context, _, _, _ string) error { return nil }
 func (m *mockMessageStoreGW) GetReplies(_ context.Context, _, _ string, _ int) ([]*models.ReplyEntry, int, error) {
 	return nil, 0, nil
+}
+
+type mockPrefsGW struct {
+	prefs []*models.NotificationPreference
+	err   error
+}
+
+func (m *mockPrefsGW) GetPreferences(context.Context, string) ([]*models.NotificationPreference, error) {
+	return m.prefs, m.err
 }
 
 func setupGatewayTest(t *testing.T, userID string, channelIDs []string) (*httptest.Server, *nats.Conn, *Gateway, *mockChatStoreGW) {
@@ -339,7 +350,7 @@ func setupGatewayTest(t *testing.T, userID string, channelIDs []string) (*httpte
 	// Dummy chat client (won't be used in most tests)
 	chatClient := mezav1connect.NewChatServiceClient(http.DefaultClient, "http://localhost:1")
 
-	gw := NewGatewayWithOrigins(chatStore, chatStore, &mockReadStateStoreGW{}, &mockMessageStoreGW{}, chatClient, nc, []string{"*"}, nil)
+	gw := NewGatewayWithOrigins(chatStore, chatStore, &mockReadStateStoreGW{}, &mockPrefsGW{}, &mockMessageStoreGW{}, chatClient, nc, []string{"*"}, nil)
 	gw.ed25519Keys = testutil.TestEd25519Keys
 	gw.verificationCache = auth.NewVerificationCache()
 	ctx, cancel := context.WithCancel(context.Background())
