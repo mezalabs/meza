@@ -401,6 +401,35 @@ func TestPinsAndReactionsNeedHistory(t *testing.T) {
 	}
 }
 
+// Listing a channel's or category's overrides is for those who can set them,
+// which the settings screen already asks for: Manage Roles and, for a channel,
+// seeing it. A DM has no overrides, and answers as a target that doesn't exist.
+func TestListPermissionOverrides(t *testing.T) {
+	w := newAccessWorld(t)
+	public, private, category := w.text("public", false), w.text("private", true), w.category("category")
+	w.overrideRole(public, w.roleID, permissions.AddReactions, 0)
+	dm := w.dm("member", "other", "active")
+	notFound := `not_found "target not found"`
+	for _, tc := range []struct{ target, caller, want string }{
+		{models.NewID(), "member", notFound},
+		{dm, "member", notFound},
+		{dm, "stranger", notFound},
+		{public, "stranger", `permission_denied "not a member of this server"`},
+		{public, "member", `permission_denied "missing permission"`},
+		{category, "member", `permission_denied "missing permission"`},
+		{private, "moderator", `permission_denied "no access to this channel"`},
+		{public, "moderator", "ok"},
+		{category, "moderator", "ok"},
+		{private, "admin", "ok"},
+		{private, "owner", "ok"},
+	} {
+		_, err := w.svc.ListPermissionOverrides(w.as(tc.caller), connect.NewRequest(&v1.ListPermissionOverridesRequest{TargetId: tc.target}))
+		if got := outcome(err); got != tc.want {
+			t.Errorf("ListPermissionOverrides(%s) as %s = %s, want %s", map[string]string{public: "public", private: "private", category: "category", dm: "DM"}[tc.target], tc.caller, got, tc.want)
+		}
+	}
+}
+
 func outcome(err error) string {
 	if err == nil {
 		return "ok"

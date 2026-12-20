@@ -491,12 +491,21 @@ func (s *chatService) ListPermissionOverrides(ctx context.Context, req *connect.
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("target_id is required"))
 	}
 
-	serverID, _, err := s.resolveTargetServerID(ctx, req.Msg.TargetId)
-	if err != nil {
+	// Listing is for those who may set them, as the settings screen is: Manage
+	// Roles and, for a channel, seeing it. A DM has none, and answers as a
+	// target that doesn't exist.
+	serverID, isGroup, err := s.resolveTargetServerID(ctx, req.Msg.TargetId)
+	if err != nil || serverID == "" {
 		return nil, connect.NewError(connect.CodeNotFound, errors.New("target not found"))
 	}
-
-	if err := s.requireMembership(ctx, userID, serverID); err != nil {
+	if isGroup {
+		if err := s.requireMembership(ctx, userID, serverID); err != nil {
+			return nil, err
+		}
+	} else if _, err := s.openChannel(ctx, userID, req.Msg.TargetId, 0); err != nil {
+		return nil, err
+	}
+	if _, _, _, err := s.requirePermission(ctx, userID, serverID, permissions.ManageRoles); err != nil {
 		return nil, err
 	}
 
