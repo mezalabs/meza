@@ -2,11 +2,13 @@ package store
 
 import (
 	"context"
+	"errors"
 	"io/fs"
 	"sync"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/mezalabs/meza/internal/models"
 	"github.com/mezalabs/meza/internal/permissions"
@@ -24,6 +26,7 @@ type voiceFixture struct {
 	access          *ChannelPermissionStore
 	voiceID, textID string
 	alice, bob      string
+	roleID          string // set by withRole
 }
 
 func newVoiceFixture(t *testing.T) *voiceFixture {
@@ -319,4 +322,186 @@ func TestVoiceTextAccess_ConcurrentChanges(t *testing.T) {
 	})
 	wg.Wait()
 	f.requireSameRows(t, "after concurrent changes")
+}
+
+// Pairs of changes that touch a voice channel's rows and its chat's must take
+// them in one order, or two at nearly the same moment deadlock and one of the
+// requests fails. The chat sorts before its voice channel here, which is the
+// order a write to the voice channel doesn't follow by itself.
+func TestVoiceTextAccess_NoDeadlocks(t *testing.T) {
+	ctx := context.Background()
+	for _, tt := range []struct {
+		name  string
+		setup func(f *voiceFixture, group string) error // before every round
+		a, b  func(f *voiceFixture, group string, i int) error
+	}{
+		{"move and privacy", nil, moveOther, togglePrivate},
+		{"move and update", nil, moveOther, func(f *voiceFixture, group string, i int) error {
+			to := []string{group, ""}[i%2]
+			_, err := f.chat.UpdateChannel(ctx, f.voiceID, nil, nil, nil, nil, nil, nil, &to, nil)
+			return err
+		}},
+		{"move and override", nil, moveOther, setRoleOverride},
+		{"move and member", nil, moveOther, toggleMember},
+		{"move and unsync", intoCategory, moveOther, func(f *voiceFixture, _ string, _ int) error {
+			return f.chat.SetPermissionsSynced(ctx, f.voiceID, false)
+		}},
+		{"move and sync", intoCategoryWithOverride, moveOther, syncToCategory},
+		{"privacy and sync", intoCategoryWithOverride, togglePrivate, syncToCategory},
+		{"category delete and override", intoCategory, deleteCategory, setRoleOverride},
+		{"category delete and privacy", intoCategory, deleteCategory, togglePrivate},
+		{"category delete and move", intoCategory, deleteCategory, func(f *voiceFixture, group string, _ int) error {
+			_, err := f.chat.MoveChannel(ctx, f.serverID, f.channelID, group, "", true)
+			return err
+		}},
+		{"leaving the server and member", addAlice, func(f *voiceFixture, _ string, _ int) error {
+			return f.chat.RemoveChannelMembersForServer(ctx, f.alice, f.serverID)
+		}, func(f *voiceFixture, _ string, _ int) error {
+			return f.chat.RemoveChannelMember(ctx, f.voiceID, f.alice)
+		}},
+		{"onboarding and member", func(f *voiceFixture, _ string) error {
+			return f.chat.RemoveChannelMember(ctx, f.voiceID, f.alice)
+		}, func(f *voiceFixture, _ string, _ int) error {
+			_, _, _, err := f.chat.CompleteOnboarding(ctx, f.alice, f.serverID, []string{f.textID, f.voiceID}, nil)
+			return err
+		}, func(f *voiceFixture, _ string, _ int) error {
+			return f.chat.AddChannelMember(ctx, f.voiceID, f.alice)
+		}},
+		{"role delete and override", withOverride, func(f *voiceFixture, _ string, _ int) error {
+			return NewRoleStore(f.pool).DeleteRole(ctx, f.roleID)
+		}, func(f *voiceFixture, _ string, i int) error {
+			if i%2 == 0 {
+				return f.overrides.DeleteOverride(ctx, f.voiceID, f.roleID)
+			}
+			return setRoleOverride(f, "", i)
+		}},
+		{"channel delete and privacy", freshVoiceChannel, deleteVoice, togglePrivate},
+		{"channel delete and override", freshVoiceChannel, deleteVoice, setRoleOverride},
+		{"channel delete and move", freshVoiceChannel, deleteVoice, moveOther},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newVoiceFixture(t)
+			f.exec(t, `UPDATE channels SET position = CASE id WHEN $1 THEN 0 WHEN $2 THEN 1 ELSE 2 END`, f.textID, f.channelID)
+			deadlocks := 0
+			for i := range 40 {
+				if err := withRole(f); err != nil {
+					t.Fatal(err)
+				}
+				group := models.NewID()
+				f.exec(t, `INSERT INTO channel_groups (id, server_id, name, position) VALUES ($1, $2, 'cat', 0)`, group, f.serverID)
+				f.exec(t, `INSERT INTO permission_overrides (id, channel_group_id, role_id, deny) VALUES ($1, $1, $2, 1)`, group, f.roleID)
+				if tt.setup != nil {
+					if err := tt.setup(f, group); err != nil {
+						t.Fatalf("setup: %v", err)
+					}
+				}
+				errs := make(chan error, 2)
+				start := make(chan struct{})
+				for _, op := range []func(*voiceFixture, string, int) error{tt.a, tt.b} {
+					go func() {
+						<-start
+						errs <- op(f, group, i)
+					}()
+				}
+				close(start)
+				for range 2 {
+					// Any other error is one change finding the other's done,
+					// such as an override of a role that is gone.
+					var pgErr *pgconn.PgError
+					if err := <-errs; errors.As(err, &pgErr) && pgErr.Code == "40P01" {
+						deadlocks++
+					}
+				}
+				if deadlocks > 2 { // each takes a second to detect
+					break
+				}
+			}
+			if deadlocks > 0 {
+				t.Errorf("%d deadlocks", deadlocks)
+			}
+		})
+	}
+}
+
+// moveOther moves a channel that has nothing to do with the voice channel,
+// which locks every channel in the server all the same.
+func moveOther(f *voiceFixture, _ string, i int) error {
+	before := []string{"", f.voiceID}[i%2]
+	_, err := f.chat.MoveChannel(context.Background(), f.serverID, f.channelID, "", before, true)
+	return err
+}
+
+func togglePrivate(f *voiceFixture, _ string, i int) error {
+	private := i%2 == 0
+	_, err := f.chat.UpdateChannelPrivacy(context.Background(), f.voiceID, nil, nil, nil, &private, nil, nil, nil, nil,
+		!private, f.serverID, permissions.ViewChannel)
+	return err
+}
+
+func setRoleOverride(f *voiceFixture, _ string, i int) error {
+	_, err := f.overrides.SetOverride(context.Background(), &models.PermissionOverride{
+		ID: models.NewID(), ChannelID: f.voiceID, RoleID: f.roleID, Deny: int64(2) << (i % 4),
+	})
+	return err
+}
+
+func toggleMember(f *voiceFixture, _ string, i int) error {
+	if i%2 == 0 {
+		return f.chat.AddChannelMember(context.Background(), f.voiceID, f.alice)
+	}
+	return f.chat.RemoveChannelMember(context.Background(), f.voiceID, f.alice)
+}
+
+func addAlice(f *voiceFixture, _ string) error {
+	return f.chat.AddChannelMember(context.Background(), f.voiceID, f.alice)
+}
+
+func syncToCategory(f *voiceFixture, _ string, _ int) error {
+	return f.chat.SyncChannelToCategory(context.Background(), f.voiceID)
+}
+
+func deleteCategory(f *voiceFixture, group string, _ int) error {
+	return f.chat.DeleteChannelGroupWithSnapshot(context.Background(), group)
+}
+
+func deleteVoice(f *voiceFixture, _ string, _ int) error {
+	return f.chat.DeleteChannelWithCompanion(context.Background(), f.voiceID, f.textID)
+}
+
+// intoCategory puts the voice channel in the category, synced, with no
+// overrides of its own.
+func intoCategory(f *voiceFixture, group string) error {
+	ctx := context.Background()
+	if _, err := f.pool.Exec(ctx, `DELETE FROM permission_overrides WHERE channel_id = $1`, f.voiceID); err != nil {
+		return err
+	}
+	_, err := f.pool.Exec(ctx, `UPDATE channels SET channel_group_id = $2, permissions_synced = true WHERE id = $1`, f.voiceID, group)
+	return err
+}
+
+func intoCategoryWithOverride(f *voiceFixture, group string) error {
+	if err := intoCategory(f, group); err != nil {
+		return err
+	}
+	return setRoleOverride(f, "", 0)
+}
+
+// withRole gives the fixture a new role.
+func withRole(f *voiceFixture) error {
+	f.roleID = models.NewID()
+	_, err := f.pool.Exec(context.Background(),
+		`INSERT INTO roles (id, server_id, name, position) SELECT $1, $2, 'r', max(position) + 1 FROM roles WHERE server_id = $2`,
+		f.roleID, f.serverID)
+	return err
+}
+
+func withOverride(f *voiceFixture, _ string) error { return setRoleOverride(f, "", 0) }
+
+func freshVoiceChannel(f *voiceFixture, _ string) error {
+	voice, text, err := f.chat.CreateVoiceChannelWithCompanion(context.Background(), f.serverID, models.NewID(), false, "")
+	if err != nil {
+		return err
+	}
+	f.voiceID, f.textID = voice.ID, text.ID
+	return setRoleOverride(f, "", 0)
 }

@@ -120,12 +120,15 @@ func (s *ChatStore) MoveChannel(ctx context.Context, serverID, channelID, groupI
 		}
 	}
 
+	if err := lockChannels(ctx, tx, `server_id = $1`, serverID); err != nil {
+		return nil, err
+	}
 	rows, err := tx.Query(ctx,
 		`SELECT id, COALESCE(server_id, ''), name, type, topic, position, is_private, slow_mode_seconds, is_default, COALESCE(channel_group_id, ''), dm_status, COALESCE(dm_initiator_id, ''), content_warning, COALESCE(voice_text_channel_id, ''), permissions_synced, created_at
 		 FROM channels
 		 WHERE server_id = $1
 		 ORDER BY position, created_at, id
-		 FOR UPDATE`, serverID,
+		 FOR NO KEY UPDATE`, serverID,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("lock channels: %w", err)
