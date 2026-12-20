@@ -2,13 +2,14 @@ import {
   decryptFile,
   fetchEncryptedMedia,
   getMediaURL,
+  isCapacitor,
   unwrapFileKey,
   useToastStore,
 } from '@meza/core';
-import { saveBlob } from '../components/spaces/spaceDownload.ts';
 import { useDangerousDownloadStore } from '../stores/dangerousDownload.ts';
 import type { ViewerAttachment } from '../stores/imageViewer.ts';
 import { isDangerousFile } from './dangerousFiles.ts';
+import { saveFile } from './saveFile.ts';
 
 /** Fetch, unwrap and decrypt an attachment, on this device. */
 export async function decryptAttachmentBytes(
@@ -32,7 +33,9 @@ export function downloadAttachment(
 ): void {
   const run = async () => {
     try {
-      if (attachment.encryptedKey.length === 0) {
+      const encrypted = attachment.encryptedKey.length > 0;
+      // The apps can't save from a URL; they fetch the bytes like the rest.
+      if (!encrypted && !isCapacitor()) {
         window.open(
           getMediaURL(attachment.id),
           '_blank',
@@ -40,8 +43,10 @@ export function downloadAttachment(
         );
         return;
       }
-      const bytes = await decryptAttachmentBytes(channelId, attachment);
-      saveBlob(
+      const bytes = encrypted
+        ? await decryptAttachmentBytes(channelId, attachment)
+        : await fetchEncryptedMedia(attachment.id);
+      await saveFile(
         new Blob([bytes as BlobPart], { type: 'application/octet-stream' }),
         attachment.filename,
       );

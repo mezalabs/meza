@@ -211,6 +211,9 @@ importers:
       '@capacitor/core':
         specifier: 7.6.11
         version: 7.6.11
+      '@capacitor/filesystem':
+        specifier: 7.1.9
+        version: 7.1.9(@capacitor/core@7.6.11)
       '@capacitor/haptics':
         specifier: 7.0.5
         version: 7.0.5(@capacitor/core@7.6.11)
@@ -220,6 +223,9 @@ importers:
       '@capacitor/push-notifications':
         specifier: 7.0.7
         version: 7.0.7(@capacitor/core@7.6.11)
+      '@capacitor/share':
+        specifier: 7.0.4
+        version: 7.0.4(@capacitor/core@7.6.11)
       '@capacitor/splash-screen':
         specifier: 7.0.5
         version: 7.0.5(@capacitor/core@7.6.11)
@@ -366,6 +372,15 @@ importers:
       '@capacitor/app':
         specifier: 7.1.2
         version: 7.1.2(@capacitor/core@7.6.11)
+      '@capacitor/core':
+        specifier: 7.6.11
+        version: 7.6.11
+      '@capacitor/filesystem':
+        specifier: 7.1.9
+        version: 7.1.9(@capacitor/core@7.6.11)
+      '@capacitor/share':
+        specifier: 7.0.4
+        version: 7.0.4(@capacitor/core@7.6.11)
       '@jitsi/rnnoise-wasm':
         specifier: ^0.2.1
         version: 0.2.1
@@ -396,9 +411,15 @@ importers:
       '@capacitor/core':
         specifier: 7.6.11
         version: 7.6.11
+      '@capacitor/filesystem':
+        specifier: 7.1.9
+        version: 7.1.9(@capacitor/core@7.6.11)
       '@capacitor/push-notifications':
         specifier: 7.0.7
         version: 7.0.7(@capacitor/core@7.6.11)
+      '@capacitor/share':
+        specifier: 7.0.4
+        version: 7.0.4(@capacitor/core@7.6.11)
       '@capacitor/status-bar':
         specifier: 7.0.6
         version: 7.0.6(@capacitor/core@7.6.11)
@@ -873,6 +894,11 @@ packages:
   '@capacitor/core@7.6.11':
     resolution: {integrity: sha512-A5nsGGrbne4G067p67H+wT0Nu46kIuWC8vMm0fButl8R7ia7x+j+pwAjEVfkz7ilPu6C0Ab3gwNhLIWp0kLXfQ==}
 
+  '@capacitor/filesystem@7.1.9':
+    resolution: {integrity: sha512-HBr3NwENo/Fm7Cmm6Cvps255OIdgQ2VXtSNZK+2Nkw0Y7EMid9y5AS9XfEzGmsC7MXbC6Hx2yXV/hvnuifsSXA==}
+    peerDependencies:
+      '@capacitor/core': '>=7.0.0'
+
   '@capacitor/haptics@7.0.5':
     resolution: {integrity: sha512-ujXuUkL8UG1YLhuJo/q+jiHr0K5JmclGZHmV1RttmiUBRG1XpC4Fc4gXUJyEX+6IoyfwWhgtPvJFRUB31HYnRQ==}
     peerDependencies:
@@ -893,6 +919,11 @@ packages:
     peerDependencies:
       '@capacitor/core': '>=7.0.0'
 
+  '@capacitor/share@7.0.4':
+    resolution: {integrity: sha512-wNXxmXUcChrtbZ5jQv8scFIbIGKo3rk6B7qpWySxfUhYJP5NANgAqQ9Z69m0k/zYsucdh66SBU7XW1ykd9aUug==}
+    peerDependencies:
+      '@capacitor/core': '>=7.0.0'
+
   '@capacitor/splash-screen@7.0.5':
     resolution: {integrity: sha512-bPG2SamFL7VT5I3XsgsGgJhkiyxq3OXCOVKEDupSieVdtEiG7j2vLbSD0xL+91zteF/qLuxsjbugGy5LD8mS2A==}
     peerDependencies:
@@ -902,6 +933,9 @@ packages:
     resolution: {integrity: sha512-7AVqj46b26QikImQzWfsJmzG8NUJZBGkrVSuoeTo+SX/YH3hXH0MqwwFgMqMGHfa/BICDgSvTjM9miVFlq0+RQ==}
     peerDependencies:
       '@capacitor/core': '>=7.0.0'
+
+  '@capacitor/synapse@1.0.4':
+    resolution: {integrity: sha512-/C1FUo8/OkKuAT4nCIu/34ny9siNHr9qtFezu4kxm6GY1wNFxrCFWjfYx5C1tUhVGz3fxBABegupkpjXvjCHrw==}
 
   '@capawesome/capacitor-badge@7.0.1':
     resolution: {integrity: sha512-jhVieRRVLgGO1NU7PW8uWZmf3WD4IsYUlkrJ82KuoRgLFx1tbJGwHU1ro0sUJmEwfLO9vldhBnJJ/J5nHrjbQQ==}
@@ -6117,6 +6151,11 @@ snapshots:
     dependencies:
       tslib: 2.8.1
 
+  '@capacitor/filesystem@7.1.9(@capacitor/core@7.6.11)':
+    dependencies:
+      '@capacitor/core': 7.6.11
+      '@capacitor/synapse': 1.0.4
+
   '@capacitor/haptics@7.0.5(@capacitor/core@7.6.11)':
     dependencies:
       '@capacitor/core': 7.6.11
@@ -6133,6 +6172,10 @@ snapshots:
     dependencies:
       '@capacitor/core': 7.6.11
 
+  '@capacitor/share@7.0.4(@capacitor/core@7.6.11)':
+    dependencies:
+      '@capacitor/core': 7.6.11
+
   '@capacitor/splash-screen@7.0.5(@capacitor/core@7.6.11)':
     dependencies:
       '@capacitor/core': 7.6.11
@@ -6140,6 +6183,8 @@ snapshots:
   '@capacitor/status-bar@7.0.6(@capacitor/core@7.6.11)':
     dependencies:
       '@capacitor/core': 7.6.11
+
+  '@capacitor/synapse@1.0.4': {}
 
   '@capawesome/capacitor-badge@7.0.1(@capacitor/core@7.6.11)':
     dependencies:

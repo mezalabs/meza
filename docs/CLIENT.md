@@ -170,6 +170,10 @@ Mobile and native builds need more than sync:
 - `cap sync` exits 0 without Xcode or CocoaPods. On iOS it just skips
   `pod install`, so a clean sync doesn't show the app builds.
 - Android compiles with **JDK 21**; JDK 17 fails at `assembleDebug`.
+- Downloads all go through `saveFile` (`packages/ui/src/utils/saveFile.ts`).
+  The native web views silently ignore `<a download>`, so the apps write
+  through `@capacitor/filesystem`: to Downloads on Android 11 and later, to a
+  temporary file offered in the share sheet on iOS and older Android.
 - Platform floors are deliberate. Capacitor stays on 7.x to keep iOS 14 and
   Android API 23, so don't assume iOS 15+ Web APIs (for example Web Locks).
   `packages/web/vite.config.ts` pins `build.target` to Safari 14 / iOS 14
