@@ -173,7 +173,7 @@ function EditorBody({
     if (!sound) return;
     setBusy(true);
     try {
-      await deleteSound(sound.id);
+      await deleteSound(sound.id, sound.serverId);
       onOpenChange(false);
     } catch (err) {
       setError(settingsErrorMessage(err, "Couldn't delete this sound."));

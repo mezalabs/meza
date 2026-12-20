@@ -886,6 +886,48 @@ describe('sound API', () => {
     expect(useSoundStore.getState().byServer.s1?.[0].name).toBe('horn');
   });
 
+  it('deleteSound removes a personal sound from the store', async () => {
+    const { deleteSound } = await import('./chat.ts');
+    useSoundStore
+      .getState()
+      .setPersonalSounds([
+        { id: 'snd1', serverId: '', name: 'beep' } as never,
+        { id: 'snd2', serverId: '', name: 'boop' } as never,
+      ]);
+    mockClient.deleteSound.mockResolvedValue({});
+
+    await deleteSound('snd1', '');
+    expect(useSoundStore.getState().personal.map((s) => s.id)).toEqual([
+      'snd2',
+    ]);
+  });
+
+  it('deleteSound removes a server sound from the store', async () => {
+    const { deleteSound } = await import('./chat.ts');
+    useSoundStore
+      .getState()
+      .setServerSounds('s1', [
+        { id: 'snd1', serverId: 's1', name: 'airhorn' } as never,
+      ]);
+    mockClient.deleteSound.mockResolvedValue({});
+
+    await deleteSound('snd1', 's1');
+    expect(useSoundStore.getState().byServer.s1).toEqual([]);
+  });
+
+  it('deleteSound keeps the sound when the server refuses', async () => {
+    const { deleteSound } = await import('./chat.ts');
+    useSoundStore
+      .getState()
+      .setPersonalSounds([{ id: 'snd1', serverId: '', name: 'beep' } as never]);
+    mockClient.deleteSound.mockRejectedValue(
+      new ConnectError('denied', Code.PermissionDenied),
+    );
+
+    await expect(deleteSound('snd1', '')).rejects.toThrow();
+    expect(useSoundStore.getState().personal).toHaveLength(1);
+  });
+
   it('deleteSound wraps error', async () => {
     const { deleteSound } = await import('./chat.ts');
     mockClient.deleteSound.mockRejectedValue(
