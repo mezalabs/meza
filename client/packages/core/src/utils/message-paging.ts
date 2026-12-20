@@ -99,6 +99,16 @@ export function trimWindow<T>(
 }
 
 /**
+ * Where a window may be missing messages: live ones sent while the gateway
+ * was disconnected never arrived. Holds the newest message loaded at the
+ * first and the last disconnect since the window was last fetched.
+ */
+export interface WindowGap {
+  first: string;
+  last: string;
+}
+
+/**
  * Merge a freshly fetched latest page (entering a channel, a reconnect) into
  * the window the store already holds.
  *
@@ -109,6 +119,9 @@ export function trimWindow<T>(
  *   reaches into the page (it holds the page's oldest message), so there is
  *   no gap. That keeps the history the reader already scrolled back through.
  *   Otherwise the page replaces them.
+ * - A window with a `gap` the page doesn't cover has a hole paging would
+ *   never fill, as it only asks for what comes before the oldest message. So
+ *   of its older messages only those after the gap are kept (`cut`).
  * - Window messages inside the page's range that the page lacks were deleted
  *   meanwhile and go.
  */
@@ -116,20 +129,29 @@ export function mergeLatest<T extends HasId>(
   window: readonly T[],
   page: readonly T[],
   pending: readonly T[] = [],
-): { messages: T[]; keptOlder: boolean } {
+  gap?: WindowGap,
+): { messages: T[]; keptOlder: boolean; cut: boolean } {
   const fetched = sortUnique(page);
   if (fetched.length === 0) {
     // Nothing to anchor on: keep what we have, plus anything buffered.
-    return { messages: appendLive(window, pending), keptOlder: true };
+    return {
+      messages: appendLive(window, pending),
+      keptOlder: true,
+      cut: false,
+    };
   }
   const first = fetched[0].id;
   const last = fetched[fetched.length - 1].id;
+  const cut = !!gap && first > gap.first;
   const keptOlder = window.some((m) => m.id === first);
-  const older = keptOlder ? window.filter((m) => m.id < first) : [];
+  const older = keptOlder
+    ? window.filter((m) => m.id < first && !(cut && m.id <= gap.last))
+    : [];
   const newer = window.filter((m) => m.id > last);
   return {
     messages: appendLive([...older, ...fetched], [...newer, ...pending]),
     keptOlder: keptOlder && older.length > 0,
+    cut,
   };
 }
 

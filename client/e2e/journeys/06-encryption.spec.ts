@@ -2,16 +2,17 @@
  * Journey 6: Encryption
  *
  * Tests E2EE robustness: message content parsing, key distribution,
- * page refresh persistence, rapid bursts, new-member bidirectional key
- * availability, and scrolling back through history across a key rotation.
+ * page refresh persistence, rapid bursts (on a slow connection too),
+ * new-member bidirectional key availability, and scrolling back through
+ * history across a key rotation and after a lost connection.
  *
  * Depends on the actors setup project (setup/actors.setup.ts: alice and bob registered, server + channels exist).
  */
 
-import type { Locator, Page } from '@playwright/test';
+import type { Locator, Page, WebSocketRoute } from '@playwright/test';
 import { expect, test } from '../fixtures';
 import { ChannelPage } from '../pages/ChannelPage';
-import { reloadApp } from '../pages/Shell';
+import { channelItem, reloadApp } from '../pages/Shell';
 import { chapter, coreUrl, createContext, reportFailures } from './helpers';
 
 const SERVER = 'Test Server';
@@ -120,6 +121,18 @@ async function scrollToTopAndNoteRow(list: Locator) {
   });
 }
 
+/** Scroll up, loading page after page, to the channel's first message. */
+async function scrollToStart(page: Page, list: Locator) {
+  await expect(async () => {
+    await list.evaluate((el) => {
+      el.scrollTop = 0;
+    });
+    await expect(page.getByTestId('channel-start')).toBeVisible({
+      timeout: 1_000,
+    });
+  }).toPass({ timeout: 60_000 });
+}
+
 async function rowOffset(list: Locator, id: string) {
   return list.evaluate((el, id) => {
     const row = el.querySelector(`[data-message-id="${CSS.escape(id)}"]`);
@@ -171,6 +184,10 @@ test('Journey 6: Encryption', async ({ browser }, testInfo) => {
     const msgs = Array.from({ length: 3 }, (_, i) => `History ${i} ${ts()}`);
     for (const m of msgs) {
       await alice.sendMessage(m);
+    }
+    // Sent at all: one missing here was lost before it reached the server.
+    for (const m of msgs) {
+      await alice.expectMessage(m);
     }
 
     // Bob should see all messages as readable text
@@ -234,6 +251,30 @@ test('Journey 6: Encryption', async ({ browser }, testInfo) => {
     await bob.expectNoRawJson();
   });
 
+  // The composer clears at once, so the next message can be entered before
+  // the last one has reached the server. None may be lost, nor overtake.
+  await chapter(
+    alicePage,
+    testInfo,
+    'Quick messages on a slow connection',
+    async () => {
+      const route = '**/meza.v1.ChatService/SendMessage';
+      await alicePage.route(route, async (r) => {
+        await new Promise((done) => setTimeout(done, 400));
+        await r.continue();
+      });
+      const tag = `Quick${ts()}`;
+      const msgs = [`${tag} one`, `${tag} two`, `${tag} three`];
+      for (const m of msgs) {
+        await alice.sendMessage(m);
+      }
+      for (const user of [alice, bob]) {
+        await expect(user.messageLocator(tag)).toHaveText(msgs);
+      }
+      await alicePage.unroute(route);
+    },
+  );
+
   // ---- Chapter 6: Bidirectional key availability ----
   await chapter(
     bobPage,
@@ -267,34 +308,85 @@ test('Journey 6: Encryption', async ({ browser }, testInfo) => {
       expect(await rotateKey(alicePage, SERVER, channelId)).toBeGreaterThan(1);
       await postNumbered(alicePage, channelId, tag, 110, 220);
 
+      // The gateway already gave Bob most of these as they were sent. Loading
+      // the app again leaves only what he fetches.
+      await reloadApp(bobPage);
+      await bob.selectServer(SERVER);
       await bob.selectChannel(name);
       await bob.expectMessage(`${tag} 219`);
       const list = bob.messageList;
       const rows = list.getByText(new RegExp(`^${tag} \\d{3}$`));
       // Only the latest page is loaded at first.
+      await expect(rows).toHaveCount(50);
       await expect(bob.messageLocator(`${tag} 000`)).toHaveCount(0);
 
       // Near the top, the next page loads above without moving the rows
       // on screen.
-      const before = await rows.count();
       const anchor = await scrollToTopAndNoteRow(list);
       expect(anchor).not.toBeNull();
-      await expect(rows).toHaveCount(before + 50);
+      await expect(rows).toHaveCount(100);
       const offset = await rowOffset(list, anchor?.id ?? '');
       expect(Math.abs((offset ?? 1e9) - (anchor?.offset ?? 0))).toBeLessThan(2);
 
       // Keep going to the start of the channel.
-      await expect(async () => {
-        await list.evaluate((el) => {
-          el.scrollTop = 0;
-        });
-        await expect(bobPage.getByTestId('channel-start')).toBeVisible({
-          timeout: 1_000,
-        });
-      }).toPass({ timeout: 60_000 });
+      await scrollToStart(bobPage, list);
       await bob.expectMessage(`${tag} 000`);
       // All 220, both key versions, decrypted.
       await expect(rows).toHaveCount(220);
+      await bob.expectNoRawJson();
+    },
+  );
+
+  // ---- Chapter 8: Messages missed while the connection was down ----
+  // Bob's app holds a channel's live messages from before and after it lost
+  // the connection, but not those in between. They must load all the same.
+  await chapter(
+    bobPage,
+    testInfo,
+    'Scroll back over a lost connection',
+    async () => {
+      let online = true;
+      const sockets: WebSocketRoute[] = [];
+      await bobPage.routeWebSocket(/\/ws$/, (ws) => {
+        if (online) {
+          ws.connectToServer();
+          sockets.push(ws);
+        } else {
+          ws.close();
+        }
+      });
+      await reloadApp(bobPage);
+      await bob.selectServer(SERVER);
+      await bob.selectChannel(CHANNEL);
+      const url = await coreUrl(bobPage);
+      const gatewayStatus = () =>
+        bobPage.evaluate(async (u) => {
+          const core = await import(/* @vite-ignore */ u);
+          return core.useGatewayStore.getState().status as string;
+        }, url);
+      await expect.poll(gatewayStatus).toBe('connected');
+
+      const name = `gap-${ts()}`;
+      const tag = `Gap${ts()}`;
+      const channelId = await createTextChannel(alicePage, SERVER, name);
+      // Listed for Bob, so he gets its messages live.
+      await expect(channelItem(bobPage, name)).toBeVisible();
+      await postNumbered(alicePage, channelId, tag, 0, 20);
+      online = false;
+      for (const ws of sockets) await ws.close();
+      await expect.poll(gatewayStatus).not.toBe('connected');
+      await postNumbered(alicePage, channelId, tag, 20, 30);
+      online = true;
+      await expect.poll(gatewayStatus, { timeout: 45_000 }).toBe('connected');
+      // More than a page, so the latest one doesn't reach back to the gap.
+      await postNumbered(alicePage, channelId, tag, 30, 95);
+
+      await bob.selectChannel(name);
+      await bob.expectMessage(`${tag} 094`);
+      await scrollToStart(bobPage, bob.messageList);
+      await expect(
+        bob.messageList.getByText(new RegExp(`^${tag} \\d{3}$`)),
+      ).toHaveCount(95);
       await bob.expectNoRawJson();
     },
   );

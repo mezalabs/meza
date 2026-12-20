@@ -7,7 +7,9 @@ import {
   joinOlder,
   MESSAGE_WINDOW_MAX,
   mergeLatest,
+  newestMessageId,
   trimWindow,
+  type WindowGap,
 } from '../utils/message-paging.ts';
 
 /** A direction of history paging that is loading, or failed and awaits a retry. */
@@ -32,6 +34,8 @@ export interface MessageState {
   jumpEpoch: Record<string, number>;
   /** Paging older / newer history, per channel. Absent when idle. */
   paging: Record<string, { older?: PagingStatus; newer?: PagingStatus }>;
+  /** Windows that may miss messages sent while disconnected (markGaps). */
+  gaps: Record<string, WindowGap>;
   isLoading: Record<string, boolean>;
   error: Record<string, string>;
   /** 'live' = at conversation tail (default), 'historical' = viewing old messages after jump */
@@ -55,6 +59,12 @@ export interface MessageActions {
     messages: Message[],
     hasMore?: boolean,
   ) => void;
+  /**
+   * The gateway connection was lost or replaced: messages may have been
+   * missed after the newest one each window holds. The channel's next latest
+   * page (hydrateMessages) closes the gap or drops what is before it.
+   */
+  markGaps: () => void;
   /**
    * Replace the window with history around a message (a jump). The window
    * may stop short of either end, so both directions are open for paging and
@@ -187,6 +197,7 @@ export const useMessageStore = create<MessageState & MessageActions>()(
     hasMoreAfter: {},
     jumpEpoch: {},
     paging: {},
+    gaps: {},
     isLoading: {},
     error: {},
     viewMode: {},
@@ -198,6 +209,7 @@ export const useMessageStore = create<MessageState & MessageActions>()(
         const messages = carryDecrypted(fetched, state.byId[channelId]);
         state.byChannel[channelId] = messages;
         state.byId[channelId] = buildByIdIndex(messages);
+        delete state.gaps[channelId];
         delete state.isLoading[channelId];
       });
     },
@@ -212,7 +224,12 @@ export const useMessageStore = create<MessageState & MessageActions>()(
         // flight, messages buffered in historical mode, and the older
         // history already scrolled through when it joins the page (see
         // mergeLatest).
-        const merged = mergeLatest(existing, fetched, pending);
+        const merged = mergeLatest(
+          existing,
+          fetched,
+          pending,
+          state.gaps[channelId],
+        );
         const { kept, dropped } = trimWindow(
           merged.messages,
           MESSAGE_WINDOW_MAX,
@@ -220,10 +237,11 @@ export const useMessageStore = create<MessageState & MessageActions>()(
         );
         state.byChannel[channelId] = kept;
         state.byId[channelId] = buildByIdIndex(kept);
+        delete state.gaps[channelId];
         delete state.pendingMessages[channelId];
         delete state.isLoading[channelId];
         delete state.hasMoreAfter[channelId];
-        if (dropped.length > 0) {
+        if (dropped.length > 0 || (merged.cut && merged.keptOlder)) {
           state.hasMore[channelId] = true;
         } else if (merged.keptOlder) {
           // The kept prefix's own hasMore stands. A prefix built from live
@@ -237,11 +255,23 @@ export const useMessageStore = create<MessageState & MessageActions>()(
       });
     },
 
+    markGaps: () => {
+      set((state) => {
+        for (const [channelId, window] of Object.entries(state.byChannel)) {
+          const last = newestMessageId(window);
+          if (!last) continue;
+          const first = state.gaps[channelId]?.first ?? last;
+          state.gaps[channelId] = { first, last };
+        }
+      });
+    },
+
     setAroundWindow: (channelId, raw) => {
       set((state) => {
         const messages = carryDecrypted(raw, state.byId[channelId]);
         state.byChannel[channelId] = messages;
         state.byId[channelId] = buildByIdIndex(messages);
+        delete state.gaps[channelId];
         delete state.isLoading[channelId];
         delete state.paging[channelId];
         // The server's hasMore for an around fetch only says both halves
@@ -475,6 +505,7 @@ export const useMessageStore = create<MessageState & MessageActions>()(
         delete state.hasMore[channelId];
         delete state.hasMoreAfter[channelId];
         delete state.paging[channelId];
+        delete state.gaps[channelId];
         delete state.viewMode[channelId];
         // Clear pending buffer — the re-fetch from getMessages will pick up
         // any messages that arrived while in historical mode.
@@ -513,6 +544,7 @@ export const useMessageStore = create<MessageState & MessageActions>()(
         state.hasMoreAfter = {};
         state.jumpEpoch = {};
         state.paging = {};
+        state.gaps = {};
         state.isLoading = {};
         state.error = {};
         state.viewMode = {};

@@ -49,6 +49,17 @@ describe('message freshness', () => {
     expect(isLatestFresh(CH)).toBe(false);
   });
 
+  it('marks the windows a disconnect may have left with a hole', () => {
+    const message = { id: 'm1', channelId: CH } as never;
+    useMessageStore.getState().addMessage(CH, message);
+    expect(useMessageStore.getState().gaps[CH]).toBeUndefined();
+    useGatewayStore.getState().setStatus('reconnecting');
+    expect(useMessageStore.getState().gaps[CH]).toEqual({
+      first: 'm1',
+      last: 'm1',
+    });
+  });
+
   it('does not count a fetch that spanned a disconnect', () => {
     const done = beginLatestFetch(CH);
     useGatewayStore.getState().setStatus('reconnecting');

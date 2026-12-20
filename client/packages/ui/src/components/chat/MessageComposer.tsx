@@ -67,6 +67,7 @@ import { MentionAutocomplete } from './MentionAutocomplete.tsx';
 import type { Focusable } from './messageFocus.ts';
 import { messagePreviewMarkdown } from './messagePreview.ts';
 import { SlashCommandAutocomplete } from './SlashCommandAutocomplete.tsx';
+import { SendQueue } from './sendQueue.ts';
 import { StagedStash, stagedIn } from './stagedAttachments.ts';
 
 // Lazy-load ProseMirror chunk (~50KB gzipped)
@@ -84,6 +85,8 @@ function insertEmoji(editor: ComposerEditorHandle, emoji: string) {
 
 /** Uploads in flight at once for one message. */
 const UPLOAD_CONCURRENCY = 3;
+
+const SEND_BUSY = 'Wait for your message to finish sending.';
 
 /** A Space file staged as a share card, tagged like a PendingFile. */
 interface PendingRef {
@@ -160,7 +163,7 @@ export function MessageComposer({
     range: null,
   });
   const [acSelectedIndex, setAcSelectedIndex] = useState(0);
-  const sendingRef = useRef(false);
+  const sendQueueRef = useRef(new SendQueue());
   /** Cancels the send in flight: its uploads, and the send itself. */
   const sendAbortRef = useRef<AbortController | null>(null);
   /**
@@ -293,8 +296,8 @@ export function MessageComposer({
     const toast = useToastStore.getState().addToast;
     const refused = !mayAttach
       ? 'You can’t attach files here.'
-      : sendingRef.current
-        ? 'Wait for your message to finish sending.'
+      : sendQueueRef.current.busy
+        ? SEND_BUSY
         : disabled
           ? 'Return to the present to attach files.'
           : encryptionPending
@@ -475,8 +478,20 @@ export function MessageComposer({
       const files = stagedIn(pendingFilesRef.current, channelId);
       const hasFiles = files.length > 0;
       const hasRefs = pendingRefs.length > 0;
-      if ((!text && !hasFiles && !hasRefs) || sendingRef.current) return;
-      sendingRef.current = true;
+      if (!text && !hasFiles && !hasRefs) return;
+      const queue = sendQueueRef.current;
+      // Text waits its turn. Attachments can't: what is staged may be what
+      // the send under way carries.
+      if (queue.busy && (hasFiles || hasRefs)) {
+        useToastStore.getState().addToast(SEND_BUSY, 'error');
+        throw new Error('Another message is still sending');
+      }
+      const store = useMessageStore.getState();
+      const replyTo = store.replyingTo[channelId] ?? null;
+      // The reply goes with the text, which clears straight away. Left until
+      // this is sent, the next message would be taken for a reply too.
+      if (replyTo && !hasFiles) store.setReplyingTo(channelId, null);
+      const finished = await queue.turn();
       setSending(true);
       const batch = new AbortController();
       sendAbortRef.current = batch;
@@ -611,7 +626,7 @@ export function MessageComposer({
           nonce: '',
           plaintext,
           uploadedFiles: uploadedFiles.length > 0 ? uploadedFiles : undefined,
-          replyToId: replyingTo?.id,
+          replyToId: replyTo?.id,
           ...extractMentions(text),
         });
 
@@ -633,21 +648,25 @@ export function MessageComposer({
             (r) => !(r.channelId === channelId && sentRefs.has(r.entry.id)),
           ),
         );
-        if (replyingTo) {
+        if (replyTo && hasFiles) {
           useMessageStore.getState().setReplyingTo(channelId, null);
         }
       } catch (err) {
+        if (replyTo && !hasFiles) {
+          const { replyingTo, setReplyingTo } = useMessageStore.getState();
+          if (!replyingTo[channelId]) setReplyingTo(channelId, replyTo);
+        }
         // Rethrown so the editor keeps the caption for another try; a
         // text-only send reports its error through the message store.
         if (hasFiles) throw err;
       } finally {
         sendAbortRef.current = null;
-        sendingRef.current = false;
-        flushSync(() => setSending(false));
+        finished();
+        if (!queue.busy) flushSync(() => setSending(false));
         editorRef.current?.focus();
       }
     },
-    [channelId, serverId, encrypt, pendingRefs, replyingTo, patchFile],
+    [channelId, serverId, encrypt, pendingRefs, patchFile],
   );
 
   // The editor clears once its onSend resolves. A text-only message shows
@@ -655,11 +674,14 @@ export function MessageComposer({
   // uploads, so a failed or cancelled one doesn't lose its caption.
   const handleEditorSend = useCallback(
     (wireText: string) => {
+      // Refused when attachments are staged: see handleSend.
+      const refused = sendQueueRef.current.busy && pendingRefs.length > 0;
       const send = handleSend(wireText);
-      if (stagedIn(pendingFilesRef.current, channelId).length > 0) return send;
+      if (refused || stagedIn(pendingFilesRef.current, channelId).length > 0)
+        return send;
       send.catch(() => {});
     },
-    [handleSend, channelId],
+    [handleSend, channelId, pendingRefs],
   );
 
   const handleTyping = useCallback(() => {

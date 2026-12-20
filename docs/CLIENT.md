@@ -367,6 +367,11 @@ paging up a long way leaves the present: the channel goes to historical
 mode, live messages are buffered, and paging back down (or Return to
 Present) returns to it.
 
+Live messages sent while the gateway was disconnected never arrive, so a
+disconnect marks every window (`markGaps`). The next latest page either
+reaches back past the mark or drops what is before it, and paging loads
+those messages again.
+
 - `core/src/utils/message-paging.ts`: the pure parts (joining a page onto
   the window, dedupe, trimming, merging a refetched latest page, which pages
   a scroll position calls for, scroll anchoring). Unit-tested.
