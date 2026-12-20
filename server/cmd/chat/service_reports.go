@@ -482,8 +482,9 @@ func (s *chatService) routeReport(ctx context.Context, reporterID, targetUserID,
 		return ""
 	}
 	// Carve-out: reports against MANAGE_REPORTS holders bypass server queue
-	// to prevent mod-on-mod retaliation.
-	if s.hasPermission(ctx, targetUserID, serverID, permissions.ManageReports) {
+	// to prevent mod-on-mod retaliation. A timeout doesn't lift it: the target
+	// could dismiss the report themselves once it ends.
+	if perms, err := s.rolePermissions(ctx, targetUserID, serverID); err == nil && permissions.Has(perms, permissions.ManageReports) {
 		return ""
 	}
 	return serverID

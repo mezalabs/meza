@@ -220,7 +220,14 @@ func (s *chatService) isServerlessChannel(ch *models.Channel) bool {
 	return ch.ServerID == ""
 }
 
+// errTimedOut refuses a server-level power to a member who is timed out.
+func errTimedOut() error {
+	return connect.NewError(connect.CodePermissionDenied, errors.New("you are timed out in this server"))
+}
+
 // requirePermission checks that the caller has the given permission in the server.
+// A timed-out caller has none, whatever their roles; the owner and
+// administrators are exempt, as in permissions.ResolveEffective.
 // Returns the caller's maximum role position (for hierarchy checks), the caller's
 // combined permissions, and the server.
 func (s *chatService) requirePermission(ctx context.Context, userID, serverID string, perm int64) (int, int64, *models.Server, error) {
@@ -251,6 +258,16 @@ func (s *chatService) requirePermission(ctx context.Context, userID, serverID st
 	if !permissions.Has(combined, perm) {
 		return 0, 0, nil, connect.NewError(connect.CodePermissionDenied, errors.New("missing permission"))
 	}
+	if !permissions.Has(combined, permissions.Administrator) {
+		member, err := s.chatStore.GetMember(ctx, userID, serverID)
+		if err != nil {
+			slog.Error("getting member for timeout check", "err", err, "user", userID, "server", serverID)
+			return 0, 0, nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
+		}
+		if member.IsTimedOut(time.Now()) {
+			return 0, 0, nil, errTimedOut()
+		}
+	}
 	return maxPos, combined, srv, nil
 }
 
@@ -265,11 +282,11 @@ func (s *chatService) hasPermission(ctx context.Context, userID, serverID string
 	return permissions.Has(combined, perm)
 }
 
-// getEffectivePermissions returns the combined permission bitfield for a user in a server
+// rolePermissions returns the combined permission bitfield for a user in a server
 // by OR-ing all their role permissions. Server owners receive AllPermissions.
-// Unlike requirePermission, this does not check for a specific permission — it returns
-// the full combined bitfield. On internal errors, it returns 0 and an error.
-func (s *chatService) getEffectivePermissions(ctx context.Context, userID, serverID string) (int64, error) {
+// It says what their roles are worth, timed out or not: to let someone act, use
+// requirePermission, which honours timeouts. On internal errors, it returns 0 and an error.
+func (s *chatService) rolePermissions(ctx context.Context, userID, serverID string) (int64, error) {
 	roles, err := s.roleStore.GetMemberRoles(ctx, userID, serverID)
 	if err != nil {
 		slog.Error("getting member roles", "err", err, "user", userID, "server", serverID)

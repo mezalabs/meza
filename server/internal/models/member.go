@@ -13,3 +13,9 @@ type Member struct {
 	OnboardingCompletedAt *time.Time
 	RulesAcknowledgedAt   *time.Time
 }
+
+// IsTimedOut reports whether the member's timeout is still running, to the
+// second, as permissions.ResolveEffective decides it.
+func (m *Member) IsTimedOut(now time.Time) bool {
+	return m.TimedOutUntil != nil && now.Unix() < m.TimedOutUntil.Unix()
+}
