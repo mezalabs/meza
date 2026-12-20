@@ -6,6 +6,7 @@ import {
   decryptFile,
   fetchEncryptedMedia,
   getMediaURL,
+  isCapacitor,
   isSessionReady,
   onSessionReady,
   peekBlobURL,
@@ -30,12 +31,14 @@ import { useLoadPriority } from '../../hooks/useLoadPriority.ts';
 import { useContentWarningStore } from '../../stores/contentWarnings.ts';
 import { useDangerousDownloadStore } from '../../stores/dangerousDownload.ts';
 import { useImageViewerStore } from '../../stores/imageViewer.ts';
+import { downloadAttachment } from '../../utils/attachmentFile.ts';
 import { isDangerousFile } from '../../utils/dangerousFiles.ts';
 import {
   attachmentPreviewPlan,
   splitAttachmentsForDisplay,
 } from '../../utils/filePreview.ts';
 import { imageBoxStyle } from '../../utils/imageBox.ts';
+import { saveFile } from '../../utils/saveFile.ts';
 import { AttachmentMenu, InnerMenu } from './ContentMenus.tsx';
 import { mosaicLayout } from './mediaLayout.ts';
 import { ProgressiveImage } from './ProgressiveImage.tsx';
@@ -386,7 +389,13 @@ function VideoAttachment({ attachment }: { attachment: Attachment }) {
   );
 }
 
-function FileAttachment({ attachment }: { attachment: Attachment }) {
+function FileAttachment({
+  attachment,
+  channelId,
+}: {
+  attachment: Attachment;
+  channelId: string;
+}) {
   const src = getMediaURL(attachment.id);
   const requestDangerousDownload = useDangerousDownloadStore((s) => s.request);
 
@@ -396,6 +405,12 @@ function FileAttachment({ attachment }: { attachment: Attachment }) {
       target="_blank"
       rel="noopener noreferrer"
       onClick={(e) => {
+        // The mobile apps can't save from a link.
+        if (isCapacitor()) {
+          e.preventDefault();
+          downloadAttachment(channelId, attachment);
+          return;
+        }
         // Native anchor handles safe files (preserves middle-click etc.); for
         // risky types, intercept and re-open from the confirm button — that
         // click is a fresh user gesture, so window.open isn't popup-blocked.
@@ -638,14 +653,7 @@ function EncryptedFileAttachment({
       const blob = new Blob([fileBytes as BlobPart], {
         type: attachment.contentType,
       });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = attachment.filename;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
+      await saveFile(blob, attachment.filename);
     } catch (err) {
       console.error(`[E2EE] File decrypt failed for ${attachment.id}:`, err);
       if (mountedRef.current) setError(true);
@@ -667,7 +675,7 @@ function EncryptedFileAttachment({
           {loading
             ? 'Decrypting...'
             : error
-              ? 'Decrypt failed'
+              ? 'Download failed'
               : formatFileSize(attachment.sizeBytes)}
         </p>
       </div>
@@ -815,7 +823,7 @@ export function AttachmentRenderer({
         gallery={gallery}
       />
     ) : (
-      <FileAttachment attachment={att} />
+      <FileAttachment attachment={att} channelId={channelId} />
     );
 
     return (

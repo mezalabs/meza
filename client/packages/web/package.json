@@ -12,7 +12,9 @@
   "dependencies": {
     "@capacitor/app": "7.1.2",
     "@capacitor/core": "7.6.11",
+    "@capacitor/filesystem": "7.1.9",
     "@capacitor/push-notifications": "7.0.7",
+    "@capacitor/share": "7.0.4",
     "@capacitor/status-bar": "7.0.6",
     "@meza/core": "workspace:^",
     "@meza/ui": "workspace:*",

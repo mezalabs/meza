@@ -32,6 +32,8 @@ vi.mock('@meza/core', () => ({
   },
 }));
 
+vi.mock('@meza/ui', () => ({ clearSavedFileCache: vi.fn() }));
+
 // Stub the push adapter so importing capacitor-init.ts doesn't pull in
 // @capacitor/core / @capacitor/push-notifications at module load.
 vi.mock('./capacitor-push-adapter.ts', () => ({

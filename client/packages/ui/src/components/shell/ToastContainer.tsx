@@ -8,7 +8,8 @@ const variantClasses: Record<string, string> = {
 
 /**
  * Renders a stack of toast notifications in the bottom-right corner.
- * Toasts auto-dismiss after 5 seconds or can be closed manually.
+ * Toasts auto-dismiss after 5 seconds or can be closed manually. They sit
+ * above dialogs and the image viewer, whose actions report through them.
  */
 export function ToastContainer() {
   const toasts = useToastStore((s) => s.toasts);
@@ -17,7 +18,7 @@ export function ToastContainer() {
   if (toasts.length === 0) return null;
 
   return (
-    <div className="fixed bottom-4 right-4 z-50 flex flex-col gap-2 pointer-events-none">
+    <div className="fixed bottom-4 right-4 z-[80] flex flex-col gap-2 pointer-events-none">
       {toasts.map((toast) => (
         <div
           key={toast.id}

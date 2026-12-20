@@ -24,6 +24,7 @@ import {
   stopBadgeSync,
   useAuthStore,
 } from '@meza/core';
+import { clearSavedFileCache } from '@meza/ui';
 import { CapacitorPushAdapter } from './capacitor-push-adapter.ts';
 import { navigateFromPush } from './navigate.ts';
 
@@ -53,6 +54,7 @@ export async function initCapacitor(): Promise<void> {
     document.activeElement.blur();
   }
 
+  void clearSavedFileCache();
   setupStatusBar();
   setupAppLifecycle(App);
   setupDeepLinkHandler(App);
