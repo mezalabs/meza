@@ -291,6 +291,9 @@ func (m *mockReadStateStoreGW) GetReadState(_ context.Context, _, _ string) (*mo
 func (m *mockReadStateStoreGW) GetReadStates(_ context.Context, _ string) ([]models.ReadState, error) {
 	return nil, nil
 }
+func (m *mockReadStateStoreGW) UnreadStarts(context.Context, string, []string) (map[string]time.Time, error) {
+	return nil, nil
+}
 func (m *mockReadStateStoreGW) MarkServerAsRead(_ context.Context, _ string, _ []string, _ []string) error {
 	return nil
 }

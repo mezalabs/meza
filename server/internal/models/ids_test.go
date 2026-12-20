@@ -1,6 +1,9 @@
 package models
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 func TestNewIDFormat(t *testing.T) {
 	id := NewID()
@@ -17,5 +20,14 @@ func TestNewIDUniqueness(t *testing.T) {
 			t.Fatalf("duplicate ID generated: %s", id)
 		}
 		ids[id] = true
+	}
+}
+
+func TestFirstIDAtSortsBetween(t *testing.T) {
+	before := NewID()
+	time.Sleep(2 * time.Millisecond)
+	first := FirstIDAt(time.Now())
+	if after := NewID(); before >= first || first > after {
+		t.Errorf("want %s < %s <= %s", before, first, after)
 	}
 }

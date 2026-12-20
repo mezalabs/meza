@@ -132,6 +132,10 @@ func (s *idorMockReadStateStore) GetReadStates(_ context.Context, userID string)
 	return nil, nil
 }
 
+func (s *idorMockReadStateStore) UnreadStarts(context.Context, string, []string) (map[string]time.Time, error) {
+	return nil, nil
+}
+
 func (s *idorMockReadStateStore) MarkServerAsRead(_ context.Context, _ string, _ []string, _ []string) error {
 	return nil
 }
