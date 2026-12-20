@@ -568,3 +568,84 @@ func TestChannelAccessQueries(t *testing.T) {
 		}
 	}
 }
+
+// openChannel itself, apart from what handlers do with it.
+func TestOpenChannel(t *testing.T) {
+	w := newAccessWorld(t)
+	view, send := permissions.ViewChannel, permissions.SendMessages
+	const (
+		missing     = `not_found "channel not found"`
+		notMember   = `permission_denied "not a member of this server"`
+		noAccess    = `permission_denied "no access to this channel"`
+		missingSend = `permission_denied "missing SendMessages permission"`
+	)
+	type want struct{ see, send string }
+	ok, hidden, outside := want{"ok", "ok"}, want{noAccess, noAccess}, want{notMember, notMember}
+	readOnly := want{"ok", missingSend}
+
+	private, shared := w.text("private", true), w.text("shared", true)
+	w.join(shared, "member", "timed out")
+	deniedInside := w.text("denied-inside", true)
+	w.join(deniedInside, "member")
+	w.overrideUser(deniedInside, "member", 0, view)
+	opened := w.text("opened", true)
+	w.overrideRole(opened, w.roleID, view, 0)
+	w.overrideUser(opened, "other", view, 0)
+	byRole := w.text("by-role", false)
+	w.overrideRole(byRole, w.serverID, 0, view)
+	w.overrideRole(byRole, w.roleID, view, 0)
+	byUser := w.text("by-user", false)
+	w.overrideUser(byUser, "member", 0, view)
+	w.overrideUser(byUser, "other", 0, send)
+	_, voiceText := w.channel("voice", v1.ChannelType_CHANNEL_TYPE_VOICE, false, "")
+	voice, privateVoiceText := w.channel("private-voice", v1.ChannelType_CHANNEL_TYPE_VOICE, true, "")
+	w.join(voice, "member")
+	group, err := w.svc.chatStore.CreateGroupDMChannel(context.Background(), w.users["owner"], "group", []string{w.users["owner"], w.users["member"]})
+	w.must("CreateGroupDMChannel", err)
+
+	for _, tc := range []struct {
+		name, channelID string
+		want            map[string]want // by caller
+	}{
+		{"missing", models.NewID(), map[string]want{"owner": {missing, missing}, "stranger": {missing, missing}}},
+		{"public", w.text("public", false), map[string]want{"owner": ok, "admin": ok, "member": ok, "timed out": readOnly, "stranger": outside}},
+		{"private", private, map[string]want{"owner": ok, "admin": ok, "member": hidden, "timed out": hidden, "stranger": outside}},
+		{"private, added", shared, map[string]want{"member": ok, "timed out": readOnly, "other": hidden}},
+		{"private, added but denied ViewChannel", deniedInside, map[string]want{"member": readOnly}},
+		{"private, only allowed ViewChannel", opened, map[string]want{"member": hidden, "timed out": hidden, "other": hidden}},
+		{"public, shown to a role", byRole, map[string]want{"owner": ok, "admin": ok, "member": ok, "timed out": readOnly, "other": hidden}},
+		{"public, member overrides", byUser, map[string]want{"member": hidden, "other": readOnly}},
+		{"voice text chat", voiceText, map[string]want{"member": ok, "timed out": readOnly, "stranger": outside}},
+		{"private voice text chat", privateVoiceText, map[string]want{"owner": ok, "admin": ok, "member": ok, "other": hidden, "stranger": outside}},
+		{"DM", w.dm("member", "other", "active"), map[string]want{"member": ok, "other": ok, "owner": outside, "stranger": outside}},
+		{"pending DM", w.dm("owner", "member", "pending"), map[string]want{"owner": ok, "member": ok, "stranger": outside}},
+		{"declined DM", w.dm("admin", "member", "declined"), map[string]want{"admin": ok, "member": ok, "stranger": outside}},
+		{"group DM", group.ID, map[string]want{"owner": ok, "member": ok, "other": outside}},
+	} {
+		for caller, want := range tc.want {
+			for perm, want := range map[int64]string{0: want.see, send: want.send} {
+				ch, err := w.svc.openChannel(context.Background(), w.users[caller], tc.channelID, perm)
+				if got := outcome(err); got != want {
+					t.Errorf("%s as %s, needing %d = %s, want %s", tc.name, caller, perm, got, want)
+				}
+				if (ch != nil) != (err == nil) || ch != nil && ch.ID != tc.channelID {
+					t.Errorf("%s as %s: channel %v with error %v", tc.name, caller, ch, err)
+				}
+			}
+		}
+	}
+
+	// In a DM nobody holds a permission, and none is required.
+	dm, err := w.svc.openChannel(context.Background(), w.users["owner"], group.ID, 0)
+	w.must("openChannel", err)
+	if can, err := dm.can(context.Background(), permissions.ManageMessages); can || err != nil {
+		t.Errorf("can in a DM = %v, %v", can, err)
+	}
+	w.must("require in a DM", dm.require(context.Background(), permissions.ManageMessages))
+
+	// When the database fails nothing is opened.
+	w.pool.Close()
+	if ch, err := w.svc.openChannel(context.Background(), w.users["owner"], private, 0); ch != nil || err == nil {
+		t.Errorf("openChannel without a database = %v, %v", ch, err)
+	}
+}
