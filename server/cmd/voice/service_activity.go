@@ -111,8 +111,8 @@ func (s *voiceService) GetUserVoiceActivity(ctx context.Context, req *connect.Re
 				}
 				return
 			}
-			// ListChannels returns every channel of the server, so don't name
-			// one the caller can't see. Checked only on a hit; fails closed.
+			// ListChannels left out what the caller couldn't see; that may have
+			// changed since. Checked only on a hit; fails closed.
 			if _, err := s.requireChannelAccess(ctx, callerID, vc.channelID, 0); err != nil {
 				return
 			}

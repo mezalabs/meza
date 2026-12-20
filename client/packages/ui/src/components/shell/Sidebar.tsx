@@ -6,6 +6,7 @@ import {
   createChannelGroup,
   getBulkPresence,
   getDMDisplayName,
+  groupForSidebar,
   hasPermission,
   isGroupDM,
   isSelfDM,
@@ -370,41 +371,18 @@ export function Sidebar({ style }: { style?: React.CSSProperties }) {
       : EMPTY_GROUPS,
   );
 
-  // Single-pass channel grouping + text/voice split for stable references
-  const { ungroupedText, ungroupedVoice, groupedChannels } = useMemo(() => {
-    // Build set of companion text channel IDs to exclude from the sidebar.
-    // Companions are discovered via the voice channel's voiceTextChannelId field.
-    const companionIds = new Set<string>();
-    for (const ch of channels) {
-      if (ch.voiceTextChannelId) {
-        companionIds.add(ch.voiceTextChannelId);
-      }
-    }
+  const groupsLoaded = useChannelGroupStore(
+    (s) => !!selectedServerId && !!s.byServer[selectedServerId],
+  );
 
-    const grouped = new Map<string, typeof channels>();
-    const text: typeof channels = [];
-    const voice: typeof channels = [];
-    for (const ch of channels) {
-      if (companionIds.has(ch.id)) continue; // Hide companion text channels
-      if (ch.channelGroupId) {
-        let list = grouped.get(ch.channelGroupId);
-        if (!list) {
-          list = [];
-          grouped.set(ch.channelGroupId, list);
-        }
-        list.push(ch);
-      } else if (ch.type === ChannelType.VOICE) {
-        voice.push(ch);
-      } else {
-        text.push(ch);
-      }
-    }
-    return {
-      ungroupedText: text,
-      ungroupedVoice: voice,
-      groupedChannels: grouped,
-    };
-  }, [channels]);
+  const { ungroupedText, ungroupedVoice, groupedChannels } = useMemo(
+    () =>
+      groupForSidebar(
+        channels,
+        groupsLoaded ? channelGroups.map((g) => g.id) : undefined,
+      ),
+    [channels, channelGroups, groupsLoaded],
+  );
 
   // The create-channel dialog, open with its starting category and type.
   const [createChannel, setCreateChannel] = useState<{

@@ -101,6 +101,8 @@ If a reload fails, the gateway drops the subscriptions it was checking (the serv
 
 ### Channel and Category Visibility
 
+`ListChannels`, the gateway and every check on reading a channel go by the same channel access rule ([ENCRYPTION.md](ENCRYPTION.md)), so a private channel shows only to its members, the server owner and administrators, and a `ViewChannel` override doesn't open it. In permission checks, being a member of a private channel counts as a `ViewChannel` allow on it.
+
 An event on a `meza.server.*` subject that is about one channel or category (create, update, delete, channel members, overrides, key requests) goes only to the members who can see it; the rest go to the whole server (`server/cmd/gateway/visibility.go`). A new kind of event that names a channel or category must be added to `eventTarget` there. `PERMISSIONS_UPDATED` goes to everyone and never says which channel changed.
 
 After each reload the gateway also tells each client what it gained or lost, since the event itself doesn't reach it: `CHANNEL_CREATE` or `CHANNEL_GROUP_CREATE` for one it can now see, `CHANNEL_DELETE` or `CHANNEL_GROUP_DELETE` for one it no longer can. So a client can't tell a deleted channel from a hidden one, and a new channel reaches everyone but its creator about 150ms later. A member who gains or loses more than 64 channels at once gets one `PERMISSIONS_UPDATED` instead and fetches the list. Nothing is sent on connecting, or on joining or leaving a server, and a failed reload doesn't count as a loss.

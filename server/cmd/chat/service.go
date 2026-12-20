@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"math"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"unicode/utf8"
@@ -398,6 +399,10 @@ func (s *chatService) resolvePermissions(ctx context.Context, userID, serverID, 
 		input.ChannelRoleOverrides = overrides.ChannelRoleOverrides
 		input.GroupUserOverride = overrides.GroupUserOverride
 		input.ChannelUserOverride = overrides.ChannelUserOverride
+		if err := s.countPrivateMember(ctx, &input, channelID, userID); err != nil {
+			slog.Error("counting private channel membership for permissions", "err", err, "channel", channelID)
+			return 0, connect.NewError(connect.CodeInternal, errors.New("internal error"))
+		}
 	}
 
 	result := permissions.ResolveEffective(input, time.Now().Unix())
@@ -470,6 +475,9 @@ func (s *chatService) resolvePermissionSources(ctx context.Context, userID, serv
 		input.ChannelRoleOverrides = overrides.ChannelRoleOverrides
 		input.GroupUserOverride = overrides.GroupUserOverride
 		input.ChannelUserOverride = overrides.ChannelUserOverride
+		if err := s.countPrivateMember(ctx, &input.ResolveInput, channelID, userID); err != nil {
+			return nil, err
+		}
 	}
 
 	sources := permissions.AttributeSources(input, time.Now().Unix())
@@ -487,94 +495,26 @@ func (s *chatService) resolvePermissionSources(ctx context.Context, userID, serv
 	return protoSources, nil
 }
 
-// resolvePermissionsBatch computes effective permissions for a user across multiple channels
-// in the same server. Common data (server, member, roles) is fetched once and all channel
-// overrides are fetched in a single batch query. Results are cached per channel.
-func (s *chatService) resolvePermissionsBatch(ctx context.Context, userID, serverID string, channelIDs []string) (map[string]int64, error) {
-	result := make(map[string]int64, len(channelIDs))
-
-	// Check cache first for all channels.
-	var uncached []string
-	for _, chID := range channelIDs {
-		if cached, ok := s.permCache.Get(ctx, userID, serverID, chID); ok {
-			result[chID] = cached
-		} else {
-			uncached = append(uncached, chID)
-		}
-	}
-	if len(uncached) == 0 {
-		return result, nil
-	}
-
-	// Fetch common data once.
-	srv, err := s.chatStore.GetServer(ctx, serverID)
+// countPrivateMember lets a member of a private channel past its @everyone
+// ViewChannel deny, as a channel role allow would: being added to the channel
+// is what shows it to them. A user override denying ViewChannel still wins. The
+// voice service resolves the same way (store's EffectivePermissions).
+func (s *chatService) countPrivateMember(ctx context.Context, input *permissions.ResolveInput, channelID, userID string) error {
+	ch, err := s.chatStore.GetChannel(ctx, channelID)
 	if err != nil {
-		slog.Error("getting server for batch permissions", "err", err, "server", serverID)
-		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
+		return fmt.Errorf("get channel: %w", err)
 	}
-
-	everyoneRole, err := s.roleStore.GetRole(ctx, serverID)
+	if !ch.IsPrivate {
+		return nil
+	}
+	isMember, err := s.chatStore.IsChannelMember(ctx, channelID, userID)
 	if err != nil {
-		slog.Error("getting everyone role for batch permissions", "err", err, "server", serverID)
-		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
+		return fmt.Errorf("check channel member: %w", err)
 	}
-
-	member, err := s.chatStore.GetMember(ctx, userID, serverID)
-	if err != nil {
-		slog.Error("getting member for batch permissions", "err", err, "user", userID, "server", serverID)
-		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
+	if isMember {
+		input.ChannelRoleOverrides = append(slices.Clone(input.ChannelRoleOverrides), permissions.Override{Allow: permissions.ViewChannel})
 	}
-
-	var rolePerms []int64
-	if len(member.RoleIDs) > 0 {
-		roles, err := s.roleStore.GetRolesByIDs(ctx, member.RoleIDs, serverID)
-		if err != nil {
-			slog.Error("getting member roles for batch permissions", "err", err, "user", userID, "server", serverID)
-			return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
-		}
-		rolePerms = make([]int64, len(roles))
-		for i, r := range roles {
-			rolePerms[i] = r.Permissions
-		}
-	}
-
-	var timedOutUntil int64
-	if member.TimedOutUntil != nil {
-		timedOutUntil = member.TimedOutUntil.Unix()
-	}
-
-	allRoleIDs := append([]string{serverID}, member.RoleIDs...)
-	nowUnix := time.Now().Unix()
-
-	// Fetch all channel overrides in a single batch query instead of N sequential queries.
-	allOverrides, err := s.permissionOverrideStore.GetAllOverridesForChannels(ctx, uncached, allRoleIDs, userID)
-	if err != nil {
-		slog.Error("getting batch overrides for permissions", "err", err, "server", serverID)
-		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
-	}
-
-	// Resolve each uncached channel using the pre-fetched overrides.
-	for _, chID := range uncached {
-		input := permissions.ResolveInput{
-			EveryonePerms: everyoneRole.Permissions,
-			RolePerms:     rolePerms,
-			IsOwner:       srv.OwnerID == userID,
-			TimedOutUntil: timedOutUntil,
-		}
-
-		if overrides, ok := allOverrides[chID]; ok {
-			input.GroupRoleOverrides = overrides.GroupRoleOverrides
-			input.ChannelRoleOverrides = overrides.ChannelRoleOverrides
-			input.GroupUserOverride = overrides.GroupUserOverride
-			input.ChannelUserOverride = overrides.ChannelUserOverride
-		}
-
-		perms := permissions.ResolveEffective(input, nowUnix)
-		s.permCache.Set(ctx, userID, serverID, chID, perms)
-		result[chID] = perms
-	}
-
-	return result, nil
+	return nil
 }
 
 // publishPermissionsUpdated publishes a PERMISSIONS_UPDATED event to notify clients
@@ -620,7 +560,8 @@ func (s *chatService) getEffectivePosition(ctx context.Context, userID, serverID
 	return maxPos, nil
 }
 
-// requireChannelAccess checks that the user can access a channel.
+// requireChannelAccess checks that the user can access a channel, by the rule in
+// store.ChannelPermissionStore.
 // For public channels, uses ViewChannel permission resolution.
 // For private channels, requires channel membership, server owner, or Administrator.
 // DM/group DM access is verified separately by GetChannelAndCheckMembership.
@@ -650,13 +591,18 @@ func (s *chatService) requireChannelAccess(ctx context.Context, ch *models.Chann
 			return nil
 		}
 
-		// Check if user has Administrator permission.
+		// Check if user has Administrator permission, through @everyone too.
+		everyone, err := s.roleStore.GetRole(ctx, ch.ServerID) // shares the server's ID
+		if err != nil {
+			slog.Error("getting everyone role for channel access", "err", err, "server", ch.ServerID)
+			return connect.NewError(connect.CodeInternal, errors.New("internal error"))
+		}
 		roles, err := s.roleStore.GetMemberRoles(ctx, userID, ch.ServerID)
 		if err != nil {
 			slog.Error("getting member roles for channel access", "err", err, "user", userID)
 			return connect.NewError(connect.CodeInternal, errors.New("internal error"))
 		}
-		var combined int64
+		combined := everyone.Permissions
 		for _, r := range roles {
 			combined |= r.Permissions
 		}
@@ -1608,26 +1554,12 @@ func (s *chatService) ListChannels(ctx context.Context, req *connect.Request[v1.
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
 
-	// Batch-resolve ViewChannel permission for all channels.
-	channelIDs := make([]string, len(channels))
+	// Companion text channels are included so the client can resolve their
+	// name/topic in the voice panel. The client sidebar already hides companions
+	// via the voice channel's voice_text_channel_id field.
+	protoChannels := make([]*v1.Channel, len(channels))
 	for i, ch := range channels {
-		channelIDs[i] = ch.ID
-	}
-	permsMap, permErr := s.resolvePermissionsBatch(ctx, userID, req.Msg.ServerId, channelIDs)
-	if permErr != nil {
-		slog.Error("batch resolving channel permissions", "err", permErr, "server", req.Msg.ServerId)
-		return nil, permErr
-	}
-
-	// Include all channels the user can view — companion text channels are
-	// included so the client can resolve their name/topic in the voice panel.
-	// The client sidebar already hides companions via the voice channel's
-	// voice_text_channel_id field.
-	var protoChannels []*v1.Channel
-	for _, ch := range channels {
-		if chPerms, ok := permsMap[ch.ID]; ok && permissions.Has(chPerms, permissions.ViewChannel) {
-			protoChannels = append(protoChannels, protoconv.Channel(ch))
-		}
+		protoChannels[i] = protoconv.Channel(ch)
 	}
 
 	return connect.NewResponse(&v1.ListChannelsResponse{

@@ -245,11 +245,10 @@ func TestChannelAccess_DM(t *testing.T) {
 func TestCanReadChannelHistory_PrivateChannel(t *testing.T) {
 	f := newPrivateFixture(t)
 	s := NewChannelPermissionStore(f.pool)
-	// bob holds the key but, like every ordinary private member, resolves
-	// no permissions through the @everyone deny (a separate issue), so he
-	// has no ReadMessageHistory. Nor does grace: her timeout grants nothing.
-	want := map[string]bool{"owner": true, "frank": true, "grace": false,
-		"bob": false, "charlie": false, "dave": false, "erin": false}
+	// bob and grace were added to the channel, which lets them past the
+	// @everyone deny; grace's timeout doesn't take that away.
+	want := map[string]bool{"owner": true, "frank": true, "grace": true,
+		"bob": true, "charlie": false, "dave": false, "erin": false}
 	for n, w := range want {
 		ok, err := s.CanReadChannelHistory(context.Background(), f.ids[n], f.private)
 		if err != nil || ok != w {

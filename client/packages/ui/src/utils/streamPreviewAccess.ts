@@ -3,8 +3,8 @@
  * isn't in. The voice service asks for what joining takes: seeing the channel
  * and Connect.
  *
- * The permissions here are the chat service's, which don't count membership
- * of a private channel, so its members can resolve to nothing. Without View
+ * Servers up to 0.11.18 don't count membership of a private channel in the
+ * permissions here, so its members can resolve to nothing. Without View
  * Channel there, offer the preview and let the voice service decide.
  */
 export function mayOfferStreamPreview({

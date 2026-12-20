@@ -213,16 +213,22 @@ func (s *ChatStore) GetChannel(ctx context.Context, channelID string) (*models.C
 	return &ch, nil
 }
 
+// ListChannels returns the server's channels that the user has channel access to
+// (see ChannelPermissionStore), the same ones the gateway sends them events for.
 func (s *ChatStore) ListChannels(ctx context.Context, serverID, userID string) ([]*models.Channel, error) {
 	ctx, cancel := context.WithTimeout(ctx, defaultQueryTimeout)
 	defer cancel()
 
-	// Return all server channels — the service layer filters by ViewChannel permission.
+	access, _, err := (&ChannelPermissionStore{pool: s.pool}).AccessibleChannels(ctx, []string{userID}, serverID)
+	if err != nil {
+		return nil, fmt.Errorf("resolve channel access: %w", err)
+	}
+
 	rows, err := s.pool.Query(ctx,
 		`SELECT c.id, COALESCE(c.server_id, ''), c.name, c.type, c.topic, c.position, c.is_private, c.slow_mode_seconds, c.is_default, COALESCE(c.channel_group_id, ''), c.dm_status, COALESCE(c.dm_initiator_id, ''), c.content_warning, COALESCE(c.voice_text_channel_id, ''), c.permissions_synced, c.created_at
 		 FROM channels c
-		 WHERE c.server_id = $1
-		 ORDER BY c.position`, serverID,
+		 WHERE c.server_id = $1 AND c.id = ANY($2)
+		 ORDER BY c.position`, serverID, slices.Collect(maps.Keys(access[userID])),
 	)
 	if err != nil {
 		return nil, fmt.Errorf("query channels: %w", err)
@@ -237,7 +243,7 @@ func (s *ChatStore) ListChannels(ctx context.Context, serverID, userID string) (
 		}
 		channels = append(channels, &ch)
 	}
-	return channels, nil
+	return channels, rows.Err()
 }
 
 // lockChannels locks the channels where matches, with one argument, for an

@@ -1071,9 +1071,6 @@ func (m *mockPermissionOverrideStore) ListOverridesByTarget(_ context.Context, _
 func (m *mockPermissionOverrideStore) GetAllOverridesForChannel(_ context.Context, _ string, _ []string, _ string) (*store.ChannelOverrides, error) {
 	return &store.ChannelOverrides{}, nil
 }
-func (m *mockPermissionOverrideStore) GetAllOverridesForChannels(_ context.Context, _ []string, _ []string, _ string) (map[string]*store.ChannelOverrides, error) {
-	return map[string]*store.ChannelOverrides{}, nil
-}
 func (m *mockPermissionOverrideStore) GetOverridesForChannelGroups(_ context.Context, _ []string, _ []string, _ string) (map[string]*store.ChannelOverrides, error) {
 	return map[string]*store.ChannelOverrides{}, nil
 }
