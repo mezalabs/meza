@@ -64,12 +64,17 @@ func (s *chatService) MoveChannel(ctx context.Context, req *connect.Request[v1.M
 
 	// A channel that changed category now inherits another category's
 	// overrides, so its cached permissions are stale.
+	regrouped := false
 	for _, c := range moved {
 		if c.ID == ch.ID || c.ID == ch.VoiceTextChannelID {
 			if c.ChannelGroupID != ch.ChannelGroupID {
 				s.permCache.InvalidateChannel(ctx, c.ID)
+				regrouped = true
 			}
 		}
+	}
+	if regrouped {
+		s.publishAccessChanged(ch.ServerID)
 	}
 
 	out := make([]*v1.Channel, len(moved))

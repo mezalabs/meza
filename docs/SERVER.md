@@ -79,7 +79,7 @@ connections and routes messages between clients and NATS.
 1. Client connects via WebSocket with JWT (query param or header)
 2. JWT validated, WebSocket upgraded with `meza.v1` subprotocol
 3. Client registered in memory (`user_id` → `Client`)
-4. Gateway subscribes to all NATS subjects for the user's channels + user-specific events
+4. Gateway subscribes to all NATS subjects for the user's channels + user-specific events. "The user's channels" are those they have channel access to (`ChannelPermissionStore.AccessibleChannels`, the rule `HasChannelAccess` applies), so a public channel an override hides sends them no live events. Any permission change (overrides, "Sync permissions", role edits, member roles, a channel's category or privacy, a new channel) publishes `meza.server.access.{server_id}`, and each gateway re-checks the channels of that server's connections, spread over one to ten seconds by connection count
 5. Read pump and write pump goroutines started (standard Go WebSocket pattern)
 6. Read pump: parses binary protobuf envelopes, publishes to appropriate NATS subject
 7. Write pump: drains send channel to WebSocket, sends pings every 30s

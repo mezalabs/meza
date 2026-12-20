@@ -577,6 +577,14 @@ func (s *chatService) publishPermissionsUpdated(_ context.Context, serverID, cha
 	if data, err := proto.Marshal(event); err == nil {
 		s.nc.Publish(subjects.ServerRole(serverID), data)
 	}
+	s.publishAccessChanged(serverID)
+}
+
+// publishAccessChanged tells the gateways that who has channel access in the
+// server may have changed, so they re-check which channels' live events each
+// member's connections receive.
+func (s *chatService) publishAccessChanged(serverID string) {
+	s.nc.Publish(subjects.ServerAccess(serverID), nil)
 }
 
 // getEffectivePosition returns the maximum role position of a target user in a server.
@@ -1005,11 +1013,7 @@ func (s *chatService) CreateChannel(ctx context.Context, req *connect.Request[v1
 	if err := s.chatStore.AddChannelMember(ctx, ch.ID, userID); err != nil {
 		slog.Error("adding channel creator as member", "err", err, "user", userID, "channel", ch.ID)
 		// Channel was created, so don't fail the whole operation.
-	} else {
-		// Signal gateway to refresh channel subscriptions for the creator.
-		s.nc.Publish(subjects.UserSubscription(userID), nil)
 	}
-
 	// Also add creator to companion text channel for E2EE key tracking.
 	if companionCh != nil {
 		if err := s.chatStore.AddChannelMember(ctx, companionCh.ID, userID); err != nil {
@@ -1123,6 +1127,9 @@ func (s *chatService) CreateChannel(ctx context.Context, req *connect.Request[v1
 	} else {
 		s.nc.Publish(subjects.ServerChannel(req.Msg.ServerId), subjects.EncodeServerChannelEvent(eventData, privateChID))
 	}
+
+	// Everyone with access to the new channel starts receiving its events.
+	s.publishAccessChanged(req.Msg.ServerId)
 
 	return connect.NewResponse(&v1.CreateChannelResponse{
 		Channel: channelToProto(ch),
@@ -2031,6 +2038,10 @@ func (s *chatService) UpdateChannel(ctx context.Context, req *connect.Request[v1
 	if err != nil {
 		slog.Error("updating channel", "err", err, "user", userID, "channel", req.Msg.ChannelId)
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
+	}
+	// The change is saved: re-check access however the rest goes.
+	if privacyToggled || (channelGroupID != nil && *channelGroupID != ch.ChannelGroupID) {
+		defer s.publishAccessChanged(ch.ServerID)
 	}
 
 	// Handle permissions when channel_group_id changes.

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"math/rand/v2"
 	"net/http"
 	"strings"
 	"sync"
@@ -37,6 +38,14 @@ const (
 	unreadCountConcurrency = 10 // max parallel ScyllaDB queries for unread counts
 )
 
+// accessRefreshSpread returns how widely to spread the refreshes a
+// server-wide access change sets off among n connections, so a big server's
+// don't all query at once: about a thousand a second, between one and ten
+// seconds.
+func accessRefreshSpread(n int) time.Duration {
+	return min(max(time.Duration(n)*time.Millisecond, time.Second), 10*time.Second)
+}
+
 type Client struct {
 	UserID   string
 	DeviceID string
@@ -45,6 +54,7 @@ type Client struct {
 	Servers  []string
 	Send     chan []byte
 
+	ctx         context.Context // the connection's; canceled when it closes
 	cancel      context.CancelFunc
 	closeOnce   sync.Once     // guards close(Send)
 	rateLimiter *rate.Limiter // per-connection message rate limiter
@@ -59,7 +69,8 @@ type Client struct {
 
 	// Per-client debounce timer for refreshClientChannels.
 	refreshMu    sync.Mutex
-	refreshTimer *time.Timer
+	refreshTimer *time.Timer // pending refresh, nil once it starts running
+	refreshRunMu sync.Mutex  // held for a whole refreshClientChannels
 
 	// Cached internal token (Fix 4: avoid per-message JWT generation).
 	tokenMu     sync.Mutex
@@ -262,6 +273,34 @@ func (gw *Gateway) Start(ctx context.Context) error {
 		if err := gw.subscribeServerBroadcast(subject); err != nil {
 			return err
 		}
+	}
+
+	// Channel access in a server may have changed: re-check which channels
+	// each of its connections gets live events for, so a channel an override
+	// or role change hides stops sending them. Never forwarded to clients.
+	_, err = gw.nc.Subscribe(subjects.ServerAccessWildcard(), func(msg *nats.Msg) {
+		parts := strings.Split(msg.Subject, ".")
+		if len(parts) < 4 {
+			return
+		}
+		serverID := parts[3]
+		gw.mu.RLock()
+		clients := make([]*Client, 0, len(gw.serverClients[serverID]))
+		for client := range gw.serverClients[serverID] {
+			clients = append(clients, client)
+		}
+		gw.mu.RUnlock()
+		spread := accessRefreshSpread(len(clients))
+		for _, client := range clients {
+			delay := refreshDebounceDelay
+			if len(clients) > 1 {
+				delay += rand.N(spread)
+			}
+			gw.debouncedRefreshClientChannels(client, delay)
+		}
+	})
+	if err != nil {
+		return fmt.Errorf("subscribe server access wildcard: %w", err)
 	}
 
 	// Per-user read state events — deliver only to the user's own clients.
@@ -507,6 +546,7 @@ func (gw *Gateway) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 		DeviceID:    claims.DeviceID,
 		Conn:        conn,
 		Send:        make(chan []byte, sendBufSize),
+		ctx:         ctx,
 		cancel:      cancel,
 		rateLimiter: rate.NewLimiter(30, 10), // 30 msgs/sec, burst of 10
 	}
@@ -555,7 +595,7 @@ func (gw *Gateway) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		// Empty payload = refresh signal — debounce.
-		gw.debouncedRefreshClientChannels(ctx, client)
+		gw.debouncedRefreshClientChannels(client, refreshDebounceDelay)
 	})
 	if err != nil {
 		slog.Error("subscribe user subscription", "err", err, "user", claims.UserID)
@@ -849,20 +889,23 @@ func (gw *Gateway) inChannel(client *Client, channelID string) bool {
 	return false
 }
 
-// debouncedRefreshClientChannels coalesces rapid refresh signals using a
-// per-client timer. Actual refresh executes after refreshDebounceDelay of
-// inactivity, preventing 2 heavy PostgreSQL queries per rapid NATS signal
-// (e.g., user added to 10 channels simultaneously).
-func (gw *Gateway) debouncedRefreshClientChannels(ctx context.Context, client *Client) {
+// debouncedRefreshClientChannels schedules a refresh of the client's
+// channels after delay, coalescing signals that arrive while one is pending
+// (e.g., a user added to 10 channels at once). A pending refresh is never
+// pushed back, so a stream of signals can't put it off indefinitely: it reads
+// the store when it runs, so it sees every change made before then, and a
+// signal arriving while it runs schedules another.
+func (gw *Gateway) debouncedRefreshClientChannels(client *Client, delay time.Duration) {
 	client.refreshMu.Lock()
 	defer client.refreshMu.Unlock()
-
-	// Reset existing timer if present.
 	if client.refreshTimer != nil {
-		client.refreshTimer.Stop()
+		return
 	}
-	client.refreshTimer = time.AfterFunc(refreshDebounceDelay, func() {
-		gw.refreshClientChannels(ctx, client)
+	client.refreshTimer = time.AfterFunc(delay, func() {
+		client.refreshMu.Lock()
+		client.refreshTimer = nil
+		client.refreshMu.Unlock()
+		gw.refreshClientChannels(client.ctx, client)
 	})
 }
 
@@ -870,6 +913,11 @@ func (gw *Gateway) debouncedRefreshClientChannels(ctx context.Context, client *C
 // updates the channel and server registries. Called when the user joins or
 // leaves a server.
 func (gw *Gateway) refreshClientChannels(ctx context.Context, client *Client) {
+	// One refresh per client at a time, so an older read is never applied
+	// over a newer one.
+	client.refreshRunMu.Lock()
+	defer client.refreshRunMu.Unlock()
+
 	// Fetch new channel list outside the lock to avoid holding it during I/O.
 	newChannels, err := gw.chatStore.GetUserChannels(ctx, client.UserID)
 	if err != nil {
