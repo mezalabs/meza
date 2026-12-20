@@ -342,16 +342,7 @@ func (s *chatService) ListChannelMembers(ctx context.Context, req *connect.Reque
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("channel_id is required"))
 	}
 
-	ch, isMember, err := s.chatStore.GetChannelAndCheckMembership(ctx, req.Msg.ChannelId, userID)
-	if err != nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.New("channel not found"))
-	}
-	if !isMember {
-		return nil, connect.NewError(connect.CodePermissionDenied, errors.New("not a member"))
-	}
-
-	// Require channel access for server channels (private channel check).
-	if err := s.requireChannelAccess(ctx, ch, userID); err != nil {
+	if _, err := s.openChannel(ctx, userID, req.Msg.ChannelId, 0); err != nil {
 		return nil, err
 	}
 

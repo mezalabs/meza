@@ -536,21 +536,21 @@ func TestChannelAccessQueries(t *testing.T) {
 		call, channel, channelID, caller string
 		cold, warm                       int64
 	}{
-		{"SendMessage", "public", public, "member", 5, 2},
-		{"SendMessage", "private", private, "member", 6, 3},
-		{"SendMessage", "private", private, "admin", 9, 6},
-		{"SendMessage", "private", private, "owner", 4, 3},
+		{"SendMessage", "public", public, "member", 4, 1},
+		{"SendMessage", "private", private, "member", 4, 1},
+		{"SendMessage", "private", private, "admin", 4, 1},
+		{"SendMessage", "private", private, "owner", 2, 1},
 		{"SendMessage", "DM", dm, "member", 3, 3},
-		{"GetMessages", "public", public, "member", 5, 2},
-		{"GetMessages", "private", private, "member", 6, 3},
-		{"GetMessages", "private", private, "admin", 9, 6},
+		{"GetMessages", "public", public, "member", 4, 1},
+		{"GetMessages", "private", private, "member", 4, 1},
+		{"GetMessages", "private", private, "admin", 4, 1},
 		{"GetMessages", "DM", dm, "member", 1, 1},
 		{"EditMessage", "public", public, "member", 4, 1},
 		{"DeleteMessage(other's)", "public", public, "admin", 6, 3},
 		{"GetReactions", "public", public, "member", 5, 2},
-		{"GetReactions", "private", private, "member", 3, 3},
+		{"GetReactions", "private", private, "member", 2, 2},
 		{"AckMessage", "public", public, "member", 6, 3},
-		{"AckMessage", "private", private, "member", 4, 4},
+		{"AckMessage", "private", private, "member", 3, 3},
 		{"PinMessage", "public", public, "member", 5, 2},
 	} {
 		count := func() int64 {
@@ -647,5 +647,24 @@ func TestOpenChannel(t *testing.T) {
 	w.pool.Close()
 	if ch, err := w.svc.openChannel(context.Background(), w.users["owner"], private, 0); ch != nil || err == nil {
 		t.Errorf("openChannel without a database = %v, %v", ch, err)
+	}
+}
+
+// An attachment needs AttachFiles on top of SendMessages, except in a DM.
+func TestSendAttachmentNeedsAttachFiles(t *testing.T) {
+	w := newAccessWorld(t)
+	noFiles := w.text("no-files", false)
+	w.overrideRole(noFiles, w.serverID, 0, permissions.AttachFiles)
+	for channelID, want := range map[string]string{
+		noFiles:                           `permission_denied "missing AttachFiles permission"`,
+		w.text("public", false):           `invalid_argument "one or more attachment IDs are invalid"`,
+		w.dm("member", "other", "active"): `invalid_argument "one or more attachment IDs are invalid"`,
+	} {
+		_, err := w.svc.SendMessage(w.as("member"), connect.NewRequest(&v1.SendMessageRequest{
+			ChannelId: channelID, EncryptedContent: []byte("hi"), AttachmentIds: []string{models.NewID()},
+		}))
+		if got := outcome(err); got != want {
+			t.Errorf("SendMessage with an attachment = %s, want %s", got, want)
+		}
 	}
 }

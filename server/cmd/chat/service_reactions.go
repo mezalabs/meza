@@ -62,27 +62,8 @@ func (s *chatService) AddReaction(ctx context.Context, req *connect.Request[v1.A
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)
 	}
 
-	// Verify channel exists and user is a member.
-	ch, isMember, err := s.chatStore.GetChannelAndCheckMembership(ctx, req.Msg.ChannelId, userID)
-	if err != nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.New("channel not found"))
-	}
-	if !isMember {
-		return nil, connect.NewError(connect.CodePermissionDenied, errors.New("not a member of this server"))
-	}
-	if err := s.requireChannelAccess(ctx, ch, userID); err != nil {
+	if _, err := s.openChannel(ctx, userID, req.Msg.ChannelId, permissions.AddReactions); err != nil {
 		return nil, err
-	}
-
-	// Permission check (server channels only; DMs skip).
-	if ch.ServerID != "" {
-		perms, permErr := s.resolvePermissions(ctx, userID, ch.ServerID, ch.ID)
-		if permErr != nil {
-			return nil, permErr
-		}
-		if !permissions.Has(perms, permissions.AddReactions) {
-			return nil, connect.NewError(connect.CodePermissionDenied, errors.New("missing AddReactions permission"))
-		}
 	}
 
 	// Verify message exists and is not deleted.
@@ -168,15 +149,7 @@ func (s *chatService) RemoveReaction(ctx context.Context, req *connect.Request[v
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)
 	}
 
-	// Verify channel exists and user is a member.
-	ch, isMember, err := s.chatStore.GetChannelAndCheckMembership(ctx, req.Msg.ChannelId, userID)
-	if err != nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.New("channel not found"))
-	}
-	if !isMember {
-		return nil, connect.NewError(connect.CodePermissionDenied, errors.New("not a member of this server"))
-	}
-	if err := s.requireChannelAccess(ctx, ch, userID); err != nil {
+	if _, err := s.openChannel(ctx, userID, req.Msg.ChannelId, 0); err != nil {
 		return nil, err
 	}
 
@@ -223,14 +196,7 @@ func (s *chatService) GetReactions(ctx context.Context, req *connect.Request[v1.
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("too many message_ids (max 100)"))
 	}
 
-	ch, isMember, err := s.chatStore.GetChannelAndCheckMembership(ctx, req.Msg.ChannelId, userID)
-	if err != nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.New("channel not found"))
-	}
-	if !isMember {
-		return nil, connect.NewError(connect.CodePermissionDenied, errors.New("not a member of this server"))
-	}
-	if err := s.requireChannelAccess(ctx, ch, userID); err != nil {
+	if _, err := s.openChannel(ctx, userID, req.Msg.ChannelId, 0); err != nil {
 		return nil, err
 	}
 

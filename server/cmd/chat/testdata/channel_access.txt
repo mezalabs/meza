@@ -42,9 +42,7 @@ public channel: stranger
     not_found "channel not found"
         GetSpace
     permission_denied "not a member of this server"
-        AckMessage, AddReaction, DeleteMessage, DeleteMessage(other's), EditMessage, EditMessage(missing), GetMessagesByIDs, GetReactions, GetReplies, PinMessage, PinMessage(other's), RemoveReaction, SendMessage, UnpinMessage, UnpinMessage(other's)
-    permission_denied "not a member"
-        GetMessages, GetPinnedMessages, ListChannelMembers
+        AckMessage, AddReaction, DeleteMessage, DeleteMessage(other's), EditMessage, EditMessage(missing), GetMessages, GetMessagesByIDs, GetPinnedMessages, GetReactions, GetReplies, ListChannelMembers, PinMessage, PinMessage(other's), RemoveReaction, SendMessage, UnpinMessage, UnpinMessage(other's)
 missing channel: member
     not_found "channel not found"
         AckMessage, AddReaction, DeleteMessage, DeleteMessage(other's), EditMessage, EditMessage(missing), GetMessages, GetMessagesByIDs, GetPinnedMessages, GetReactions, GetReplies, GetSpace, ListChannelMembers, PinMessage, PinMessage(other's), RemoveReaction, SendMessage, UnpinMessage, UnpinMessage(other's)
@@ -76,9 +74,7 @@ private channel, not added: stranger
     not_found "channel not found"
         GetSpace
     permission_denied "not a member of this server"
-        AckMessage, AddReaction, DeleteMessage, DeleteMessage(other's), EditMessage, EditMessage(missing), GetMessagesByIDs, GetReactions, GetReplies, PinMessage, PinMessage(other's), RemoveReaction, SendMessage, UnpinMessage, UnpinMessage(other's)
-    permission_denied "not a member"
-        GetMessages, GetPinnedMessages, ListChannelMembers
+        AckMessage, AddReaction, DeleteMessage, DeleteMessage(other's), EditMessage, EditMessage(missing), GetMessages, GetMessagesByIDs, GetPinnedMessages, GetReactions, GetReplies, ListChannelMembers, PinMessage, PinMessage(other's), RemoveReaction, SendMessage, UnpinMessage, UnpinMessage(other's)
 private channel, added: member
     not_found "message not found"
         EditMessage(missing)
@@ -129,10 +125,10 @@ private channel, added, user override denies ViewChannel: member
         GetSpace
     permission_denied "missing AddReactions permission"
         AddReaction
+    permission_denied "missing ReadMessageHistory permission"
+        GetMessages, GetMessagesByIDs, GetReplies
     permission_denied "missing SendMessages permission"
         EditMessage, SendMessage
-    permission_denied "missing ViewChannel permission"
-        GetMessages, GetMessagesByIDs, GetReplies
     permission_denied "missing permission"
         PinMessage(other's), UnpinMessage(other's)
     permission_denied "not the message author"
@@ -165,9 +161,7 @@ public channel hidden from @everyone: stranger
     not_found "channel not found"
         GetSpace
     permission_denied "not a member of this server"
-        AckMessage, AddReaction, DeleteMessage, DeleteMessage(other's), EditMessage, EditMessage(missing), GetMessagesByIDs, GetReactions, GetReplies, PinMessage, PinMessage(other's), RemoveReaction, SendMessage, UnpinMessage, UnpinMessage(other's)
-    permission_denied "not a member"
-        GetMessages, GetPinnedMessages, ListChannelMembers
+        AckMessage, AddReaction, DeleteMessage, DeleteMessage(other's), EditMessage, EditMessage(missing), GetMessages, GetMessagesByIDs, GetPinnedMessages, GetReactions, GetReplies, ListChannelMembers, PinMessage, PinMessage(other's), RemoveReaction, SendMessage, UnpinMessage, UnpinMessage(other's)
 public channel hidden from @everyone, role override allows ViewChannel: member
     not_found "message not found"
         EditMessage(missing)
@@ -276,9 +270,7 @@ text chat of a voice channel: stranger
     not_found "channel not found"
         GetSpace
     permission_denied "not a member of this server"
-        AckMessage, AddReaction, DeleteMessage, DeleteMessage(other's), EditMessage, EditMessage(missing), GetMessagesByIDs, GetReactions, GetReplies, PinMessage, PinMessage(other's), RemoveReaction, SendMessage, UnpinMessage, UnpinMessage(other's)
-    permission_denied "not a member"
-        GetMessages, GetPinnedMessages, ListChannelMembers
+        AckMessage, AddReaction, DeleteMessage, DeleteMessage(other's), EditMessage, EditMessage(missing), GetMessages, GetMessagesByIDs, GetPinnedMessages, GetReactions, GetReplies, ListChannelMembers, PinMessage, PinMessage(other's), RemoveReaction, SendMessage, UnpinMessage, UnpinMessage(other's)
 hidden voice channel: admin
     failed_precondition "spaces are only available in server text channels"
         GetSpace
@@ -287,7 +279,7 @@ hidden voice channel: admin
     ok
         AckMessage, AddReaction, DeleteMessage, DeleteMessage(other's), EditMessage, GetMessages, GetMessagesByIDs, GetPinnedMessages, GetReactions, GetReplies, ListChannelMembers, PinMessage, PinMessage(other's), RemoveReaction, SendMessage, UnpinMessage, UnpinMessage(other's)
 hidden voice channel: member
-    failed_precondition "spaces are only available in server text channels"
+    not_found "channel not found"
         GetSpace
     permission_denied "no access to this channel"
         AckMessage, AddReaction, DeleteMessage, DeleteMessage(other's), EditMessage, EditMessage(missing), GetMessages, GetMessagesByIDs, GetPinnedMessages, GetReactions, GetReplies, ListChannelMembers, PinMessage, PinMessage(other's), RemoveReaction, SendMessage, UnpinMessage, UnpinMessage(other's)
@@ -341,16 +333,12 @@ active DM: stranger
     not_found "channel not found"
         GetSpace
     permission_denied "not a member of this server"
-        AckMessage, AddReaction, DeleteMessage, DeleteMessage(other's), EditMessage, EditMessage(missing), GetMessagesByIDs, GetReactions, GetReplies, PinMessage, PinMessage(other's), RemoveReaction, SendMessage, UnpinMessage, UnpinMessage(other's)
-    permission_denied "not a member"
-        GetMessages, GetPinnedMessages, ListChannelMembers
+        AckMessage, AddReaction, DeleteMessage, DeleteMessage(other's), EditMessage, EditMessage(missing), GetMessages, GetMessagesByIDs, GetPinnedMessages, GetReactions, GetReplies, ListChannelMembers, PinMessage, PinMessage(other's), RemoveReaction, SendMessage, UnpinMessage, UnpinMessage(other's)
 active DM: owner
     not_found "channel not found"
         GetSpace
     permission_denied "not a member of this server"
-        AckMessage, AddReaction, DeleteMessage, DeleteMessage(other's), EditMessage, EditMessage(missing), GetMessagesByIDs, GetReactions, GetReplies, PinMessage, PinMessage(other's), RemoveReaction, SendMessage, UnpinMessage, UnpinMessage(other's)
-    permission_denied "not a member"
-        GetMessages, GetPinnedMessages, ListChannelMembers
+        AckMessage, AddReaction, DeleteMessage, DeleteMessage(other's), EditMessage, EditMessage(missing), GetMessages, GetMessagesByIDs, GetPinnedMessages, GetReactions, GetReplies, ListChannelMembers, PinMessage, PinMessage(other's), RemoveReaction, SendMessage, UnpinMessage, UnpinMessage(other's)
 pending DM sent by owner: owner
     failed_precondition "spaces are only available in server text channels"
         GetSpace
@@ -375,9 +363,7 @@ pending DM sent by owner: stranger
     not_found "channel not found"
         GetSpace
     permission_denied "not a member of this server"
-        AckMessage, AddReaction, DeleteMessage, DeleteMessage(other's), EditMessage, EditMessage(missing), GetMessagesByIDs, GetReactions, GetReplies, PinMessage, PinMessage(other's), RemoveReaction, SendMessage, UnpinMessage, UnpinMessage(other's)
-    permission_denied "not a member"
-        GetMessages, GetPinnedMessages, ListChannelMembers
+        AckMessage, AddReaction, DeleteMessage, DeleteMessage(other's), EditMessage, EditMessage(missing), GetMessages, GetMessagesByIDs, GetPinnedMessages, GetReactions, GetReplies, ListChannelMembers, PinMessage, PinMessage(other's), RemoveReaction, SendMessage, UnpinMessage, UnpinMessage(other's)
 DM sent by admin, declined: admin
     failed_precondition "spaces are only available in server text channels"
         GetSpace
@@ -400,9 +386,7 @@ DM sent by admin, declined: stranger
     not_found "channel not found"
         GetSpace
     permission_denied "not a member of this server"
-        AckMessage, AddReaction, DeleteMessage, DeleteMessage(other's), EditMessage, EditMessage(missing), GetMessagesByIDs, GetReactions, GetReplies, PinMessage, PinMessage(other's), RemoveReaction, SendMessage, UnpinMessage, UnpinMessage(other's)
-    permission_denied "not a member"
-        GetMessages, GetPinnedMessages, ListChannelMembers
+        AckMessage, AddReaction, DeleteMessage, DeleteMessage(other's), EditMessage, EditMessage(missing), GetMessages, GetMessagesByIDs, GetPinnedMessages, GetReactions, GetReplies, ListChannelMembers, PinMessage, PinMessage(other's), RemoveReaction, SendMessage, UnpinMessage, UnpinMessage(other's)
 DM where the other person blocked the caller: member
     failed_precondition "spaces are only available in server text channels"
         GetSpace
@@ -434,9 +418,7 @@ group DM: stranger
     not_found "channel not found"
         GetSpace
     permission_denied "not a member of this server"
-        AckMessage, AddReaction, DeleteMessage, DeleteMessage(other's), EditMessage, EditMessage(missing), GetMessagesByIDs, GetReactions, GetReplies, PinMessage, PinMessage(other's), RemoveReaction, SendMessage, UnpinMessage, UnpinMessage(other's)
-    permission_denied "not a member"
-        GetMessages, GetPinnedMessages, ListChannelMembers
+        AckMessage, AddReaction, DeleteMessage, DeleteMessage(other's), EditMessage, EditMessage(missing), GetMessages, GetMessagesByIDs, GetPinnedMessages, GetReactions, GetReplies, ListChannelMembers, PinMessage, PinMessage(other's), RemoveReaction, SendMessage, UnpinMessage, UnpinMessage(other's)
 rules not acknowledged, public channel: member
     not_found "message not found"
         EditMessage(missing)
