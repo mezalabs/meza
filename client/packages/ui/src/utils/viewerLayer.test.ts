@@ -27,9 +27,10 @@ function run(
   seconds: number,
   state = initialViewerLayerState(),
   on: (s: ViewerLayerState, t: number) => void = () => {},
+  lowest = 1,
 ) {
   for (let t = 0.5; t <= seconds; t += 0.5) {
-    state = stepViewerLayer(state, at(state));
+    state = stepViewerLayer(state, at(state), lowest);
     on(state, t);
   }
   return state;
@@ -41,13 +42,13 @@ describe('stepViewerLayer', () => {
       () => fine,
       600,
       undefined,
-      (s) => expect(s.low).toBe(false),
+      (s) => expect(s.down).toBe(0),
     );
   });
 
   it('moves to the small layer within a second of heavy loss', () => {
-    expect(run(() => overrun, 0.5).low).toBe(false);
-    expect(run(() => overrun, 1).low).toBe(true);
+    expect(run(() => overrun, 0.5).down).toBe(0);
+    expect(run(() => overrun, 1).down).toBe(1);
   });
 
   it('ignores a single lossy moment, light loss and a still picture', () => {
@@ -55,22 +56,22 @@ describe('stepViewerLayer', () => {
       run(() => overrun, 0.5),
       fine,
     );
-    expect(run(() => overrun, 0.5, after).low).toBe(false);
-    expect(run(() => ({ ...fine, packetsLost: 15 }), 60).low).toBe(false);
+    expect(run(() => overrun, 0.5, after).down).toBe(0);
+    expect(run(() => ({ ...fine, packetsLost: 15 }), 60).down).toBe(0);
     const still = { ...fine, packetsReceived: 5, packetsLost: 5 };
-    expect(run(() => still, 60).low).toBe(false);
+    expect(run(() => still, 60).down).toBe(0);
   });
 
   it('tries the big layer ever less often on a line that stays slow', () => {
     const tries: number[] = [];
-    let was = false;
+    let was = 0;
     run(
-      (s) => (s.low ? fine : overrun),
+      (s) => (s.down ? fine : overrun),
       900,
       undefined,
       (s, t) => {
-        if (was && !s.low) tries.push(t);
-        was = s.low;
+        if (was && !s.down) tries.push(t);
+        was = s.down;
       },
     );
     expect(tries[0]).toBeCloseTo(31, 0);
@@ -81,7 +82,7 @@ describe('stepViewerLayer', () => {
   it('stays on the big layer once the line can carry it', () => {
     const low = run(() => overrun, 1);
     expect(run(() => fine, 90, low)).toMatchObject({
-      low: false,
+      down: 0,
       trying: false,
     });
   });
@@ -89,10 +90,10 @@ describe('stepViewerLayer', () => {
   it('gives up a try in which only some frames get through', () => {
     const low = run(() => overrun, 1);
     const trying = run(() => fine, VIEWER.holdMs / 1000, low);
-    expect(trying).toMatchObject({ low: false, trying: true });
+    expect(trying).toMatchObject({ down: 0, trying: true });
     const choppy = { ...fine, decodedFps: 8 };
-    expect(run(() => choppy, 5.5, trying).low).toBe(false);
-    expect(run(() => choppy, 6, trying).low).toBe(true);
+    expect(run(() => choppy, 5.5, trying).down).toBe(0);
+    expect(run(() => choppy, 6, trying).down).toBe(1);
   });
 
   it('nudges a small layer that arrives at a low frame rate, three times', () => {
@@ -110,5 +111,67 @@ describe('stepViewerLayer', () => {
     };
     expect(at(7)).toEqual([4, 8, 16]);
     expect(at(30)).toEqual([]);
+  });
+});
+
+describe('stepViewerLayer with three layers', () => {
+  const three = (
+    at: (s: ViewerLayerState) => ViewerInterval,
+    seconds: number,
+    state?: ViewerLayerState,
+    on?: (s: ViewerLayerState, t: number) => void,
+  ) => run(at, seconds, state, on, 2);
+  /** A line that carries the middle layer, with 15 fps, and not the best. */
+  const middling = (s: ViewerLayerState): ViewerInterval =>
+    s.down === 0 ? overrun : { ...fine, decodedFps: s.down === 1 ? 15 : 3 };
+
+  it('settles on the middle one if the line can carry that', () => {
+    const seen = new Set<number>();
+    three(middling, 900, undefined, (s) => seen.add(s.down));
+    expect([...seen].sort()).toEqual([0, 1]);
+  });
+
+  it('allows the middle one a second to clear what the best one left', () => {
+    const middle = three(() => overrun, 1);
+    expect(middle.down).toBe(1);
+    expect(
+      three(
+        () => fine,
+        10,
+        three(() => overrun, 1, middle),
+      ).down,
+    ).toBe(1);
+    expect(three(() => overrun, 2, middle).down).toBe(2);
+  });
+
+  it('comes back one layer at a time', () => {
+    const lowest = three(() => overrun, 3);
+    expect(lowest.down).toBe(2);
+    const middle = three(() => fine, 30, lowest);
+    expect(middle).toMatchObject({ down: 1, trying: true });
+    expect(three(() => fine, 29.5, middle).down).toBe(1);
+    expect(three(() => fine, 30, middle).down).toBe(0);
+  });
+
+  it('soon leaves the lowest, however often the best one failed', () => {
+    const middle = three(middling, 900);
+    expect(middle.down).toBe(1);
+    const dip = three(() => overrun, 2, middle);
+    expect(dip.down).toBe(2);
+    expect(three(middling, 30, dip).down).toBe(1);
+  });
+
+  it('does not nudge while trying a layer', () => {
+    const trying = three(
+      () => fine,
+      30,
+      three(() => overrun, 3),
+    );
+    three(
+      () => ({ ...fine, decodedFps: 15 }),
+      6,
+      trying,
+      (s) => expect(s.nudging).toBe(false),
+    );
   });
 });

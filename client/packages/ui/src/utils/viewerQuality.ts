@@ -19,8 +19,8 @@ const ALL_FPS = 60;
 const watches = new WeakMap<RemoteTrackPublication, () => void>();
 
 /**
- * Ask for a quality. On Auto, start with the best and move to the small
- * layer for as long as this viewer's connection can't carry it.
+ * Ask for a quality. On Auto, start with the best and move to a lower layer
+ * for as long as this viewer's connection can't carry it.
  */
 export function applyViewerQuality(
   publication: RemoteTrackPublication,
@@ -32,6 +32,17 @@ export function applyViewerQuality(
   const fixed = viewerQualityToVideoQuality(quality);
   publication.setVideoQuality(fixed ?? VideoQuality.HIGH);
   if (fixed === null) watches.set(publication, watchLayer(publication));
+}
+
+/**
+ * What to ask for, best first. Of two layers the main one counts as medium
+ * (LiveKit goes by rid), so there medium is no step down.
+ */
+function qualitiesOf(publication: RemoteTrackPublication): VideoQuality[] {
+  const layers = publication.trackInfo?.layers.length ?? 0;
+  return layers >= 3
+    ? [VideoQuality.HIGH, VideoQuality.MEDIUM, VideoQuality.LOW]
+    : [VideoQuality.HIGH, VideoQuality.LOW];
 }
 
 interface Totals {
@@ -89,14 +100,14 @@ function watchLayer(publication: RemoteTrackPublication): () => void {
           decodedFps: Math.max(0, now.decoded - prev.decoded) / seconds,
         };
         const was = state;
-        state = stepViewerLayer(state, interval);
+        const qualities = qualitiesOf(publication);
+        state = stepViewerLayer(state, interval, qualities.length - 1);
         nudge(state.nudging);
-        if (state.low !== was.low) {
-          publication.setVideoQuality(
-            state.low ? VideoQuality.LOW : VideoQuality.HIGH,
-          );
+        if (state.down !== was.down) {
+          const quality = qualities[state.down] ?? VideoQuality.LOW;
+          publication.setVideoQuality(quality);
           console.info(
-            `[meza:screen-share] watching the ${state.low ? 'small' : 'big'} layer`,
+            `[meza:screen-share] watching the ${VideoQuality[quality].toLowerCase()} layer`,
           );
         }
       }

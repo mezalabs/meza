@@ -138,6 +138,21 @@ describe('summarizeOutbound, encoder detail', () => {
     expect(layers.map((l) => l.rid)).toEqual(['h', 'q']);
   });
 
+  it.each([
+    // A 500x1080 window at 1/1.5, beside a small layer of 360x778.
+    { q: 360, h: 333 },
+    { q: 360, h: 720, f: 333 },
+  ])('puts the main layer first by name, not size: %o', (widths) => {
+    const { layers } = summarizeOutbound(
+      [],
+      Object.entries(widths).map(([rid, frameWidth]) =>
+        layer({ id: rid, rid, frameWidth }),
+      ),
+      1,
+    );
+    expect(layers.map((l) => l.rid)).toEqual(Object.keys(widths).reverse());
+  });
+
   it('reports how media reaches the server', () => {
     const summary = summarizeOutbound(
       [],
