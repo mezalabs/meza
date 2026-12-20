@@ -3,6 +3,7 @@ import { useChannelGroupStore } from './channel-groups.ts';
 import { useChannelStore } from './channels.ts';
 import { useEmojiStore } from './emojis.ts';
 import { useMemberStore } from './members.ts';
+import { useReadStateStore } from './read-state.ts';
 import { useRoleStore } from './roles.ts';
 import { useServerStore } from './servers.ts';
 
@@ -22,7 +23,7 @@ export function onServerForgotten(cb: ForgottenListener): () => void {
 /**
  * Drops everything held locally for a server the user is no longer in: its
  * channel keys first, while its channels are still in the store, then the
- * server, channels, roles, categories, emojis and members. Listeners hear of it last.
+ * server, channels, read states, roles, categories, emojis and members. Listeners hear of it last.
  */
 export function forgetServer(serverId: string) {
   const channelIds = new Set(
@@ -31,6 +32,7 @@ export function forgetServer(serverId: string) {
   forgetChannelKeys([...channelIds]);
   useServerStore.getState().removeServer(serverId);
   useChannelStore.getState().removeServerChannels(serverId);
+  useReadStateStore.getState().removeChannels(channelIds);
   useRoleStore.getState().removeServerRoles(serverId);
   useChannelGroupStore.getState().removeServerGroups(serverId);
   useEmojiStore.getState().removeServerEmojis(serverId);

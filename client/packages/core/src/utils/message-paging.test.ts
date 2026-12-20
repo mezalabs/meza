@@ -6,6 +6,7 @@ import {
   joinNewer,
   joinOlder,
   mergeLatest,
+  newestMessageId,
   pagingNeed,
   sortUnique,
   trimWindow,
@@ -256,5 +257,14 @@ describe('anchorCorrection', () => {
     // Content above shrank (decrypted placeholders were taller).
     expect(anchorCorrection({ id: 'm010', offset: 8 }, -182)).toBe(-190);
     expect(anchorCorrection({ id: 'm010', offset: 8 }, 8)).toBe(0);
+  });
+});
+
+describe('newestMessageId', () => {
+  it('finds the newest message wherever it arrived', () => {
+    expect(newestMessageId([{ id: '01' }, { id: '03' }, { id: '02' }])).toBe(
+      '03',
+    );
+    expect(newestMessageId([])).toBe('');
   });
 });

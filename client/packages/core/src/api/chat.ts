@@ -1169,6 +1169,7 @@ export async function deleteSound(soundId: string, serverId?: string) {
 
 // --- Read State API ---
 
+/** Pass '' as the message to acknowledge everything in the channel so far. */
 export async function ackMessage(channelId: string, messageId: string) {
   try {
     await chatClient.ackMessage({ channelId, messageId });

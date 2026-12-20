@@ -2,6 +2,7 @@ import {
   ChannelType,
   hasAnyPermission,
   hasPermission,
+  markChannelRead,
   moveChannel,
   type NotifyLevel,
   type NotifyScope,
@@ -52,7 +53,6 @@ import {
   MUTE_DURATIONS,
 } from '../notifications/NotificationControls.tsx';
 import {
-  markChannelRead,
   muteFor,
   savePref,
   unmute,

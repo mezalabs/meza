@@ -1,17 +1,16 @@
 import {
-  ackMessage,
   deafenSound,
   holdMicSound,
   KEYBINDS,
   type Keybind,
   type KeybindId,
+  markChannelRead,
   matchesKeybind,
   micSound,
   playSound,
   shouldSuppressKeybind,
   useChannelStore,
   useKeybindOverridesStore,
-  useMessageStore,
   useReadStateStore,
   useVoiceStore,
 } from '@meza/core';
@@ -79,26 +78,15 @@ export function useKeybinds({ onShowShortcuts }: UseKeybindsOptions) {
         }
         if (!channelId) return;
         if (!useReadStateStore.getState().hasUnread(channelId)) return;
-        const messages = useMessageStore.getState().byChannel[channelId];
-        const lastMsg = messages?.[messages.length - 1];
-        if (lastMsg) {
-          useReadStateStore
-            .getState()
-            .updateReadState(channelId, lastMsg.id, 0);
-          ackMessage(channelId, lastMsg.id).catch(() => {});
-        }
+        markChannelRead(channelId);
       },
       'mark-server-read': () => {
         const serverId = useNavigationStore.getState().selectedServerId;
         if (!serverId) return;
         const channels = useChannelStore.getState().byServer[serverId] ?? [];
         for (const ch of channels) {
-          if (!useReadStateStore.getState().hasUnread(ch.id)) continue;
-          const messages = useMessageStore.getState().byChannel[ch.id];
-          const lastMsg = messages?.[messages.length - 1];
-          if (lastMsg) {
-            useReadStateStore.getState().updateReadState(ch.id, lastMsg.id, 0);
-            ackMessage(ch.id, lastMsg.id).catch(() => {});
+          if (useReadStateStore.getState().hasUnread(ch.id)) {
+            markChannelRead(ch.id);
           }
         }
       },

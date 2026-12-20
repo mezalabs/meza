@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"time"
@@ -274,9 +275,29 @@ func (s *MessageStore) scanMessages(_ context.Context, cql string, args ...any) 
 	return messages, nil
 }
 
+// LatestMessageID returns the ID of the newest row in a channel, deleted or
+// not, or "" when the channel has none.
+func (s *MessageStore) LatestMessageID(_ context.Context, channelID string) (string, error) {
+	var id string
+	err := s.session.Query(
+		`SELECT message_id FROM meza.messages WHERE channel_id = ? LIMIT 1`,
+		channelID,
+	).Consistency(gocql.One).Scan(&id)
+	if errors.Is(err, gocql.ErrNotFound) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("query latest message: %w", err)
+	}
+	return id, nil
+}
+
+// CountMessagesAfter counts what a reader who stopped at afterMessageID has
+// left to read. Only messages a client can be sent count: a deleted one never
+// reaches it, so nothing the reader does could clear it.
 func (s *MessageStore) CountMessagesAfter(_ context.Context, channelID, afterMessageID string) (int32, error) {
 	iter := s.session.Query(
-		`SELECT message_id, message_type FROM meza.messages
+		`SELECT message_type, deleted FROM meza.messages
 		 WHERE channel_id = ? AND message_id > ?
 		 ORDER BY message_id ASC
 		 LIMIT 1000`,
@@ -284,11 +305,11 @@ func (s *MessageStore) CountMessagesAfter(_ context.Context, channelID, afterMes
 	).Consistency(gocql.One).Iter()
 
 	var count int32
-	var messageID string
 	var msgType uint32
-	for iter.Scan(&messageID, &msgType) {
+	var deleted bool
+	for iter.Scan(&msgType, &deleted) {
 		// Exclude system messages from unread counts.
-		if msgType == 0 {
+		if msgType == 0 && !deleted {
 			count++
 		}
 	}

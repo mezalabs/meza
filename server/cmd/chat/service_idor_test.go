@@ -113,7 +113,7 @@ func (s *idorMockReadStateStore) UpsertReadState(_ context.Context, userID, chan
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	key := userID + ":" + channelID
-	s.states[key] = messageID
+	s.states[key] = max(s.states[key], messageID) // only forward, like the real one
 	return nil
 }
 

@@ -3160,6 +3160,8 @@ export type AckMessageRequest = Message<"meza.v1.AckMessageRequest"> & {
   channelId: string;
 
   /**
+   * The newest message read. Empty means everything in the channel so far.
+   *
    * @generated from field: string message_id = 2;
    */
   messageId: string;

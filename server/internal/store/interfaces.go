@@ -359,6 +359,7 @@ type MessageStorer interface {
 	DeleteMessage(ctx context.Context, channelID, messageID string) error
 	BulkDeleteMessages(ctx context.Context, channelID string, messageIDs []string) error
 	GetMessagesByIDs(ctx context.Context, channelID string, messageIDs []string) (map[string]*models.Message, error)
+	LatestMessageID(ctx context.Context, channelID string) (string, error)
 	CountMessagesAfter(ctx context.Context, channelID, afterMessageID string) (int32, error)
 	InsertReplyIndex(ctx context.Context, channelID, replyToID, messageID, authorID string, createdAt time.Time) error
 	DeleteReplyIndex(ctx context.Context, channelID, replyToID, messageID string) error

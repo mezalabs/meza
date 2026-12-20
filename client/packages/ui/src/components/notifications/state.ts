@@ -1,5 +1,4 @@
 import {
-  ackMessage,
   type ChannelPlace,
   isMutedAt,
   type NotifyLevel,
@@ -10,7 +9,6 @@ import {
   resolvePrefs,
   scopedPrefs,
   setNotificationPref,
-  useMessageStore,
   useNotificationPrefsStore,
   useReadStateStore,
   useToastStore,
@@ -128,17 +126,6 @@ export function muteFor(type: NotifyScope, id: string, ms: number): void {
 
 export function unmute(type: NotifyScope, id: string): void {
   savePref(type, id, { muted: false });
-}
-
-/** Marks a channel or DM read up to its last loaded message. */
-export function markChannelRead(channelId: string): void {
-  const messages = useMessageStore.getState().byChannel[channelId];
-  const last = messages?.[messages.length - 1];
-  if (!last) return;
-  useReadStateStore.getState().updateReadState(channelId, last.id, 0);
-  ackMessage(channelId, last.id).catch((err: unknown) =>
-    console.warn('[notifications] mark read failed:', err),
-  );
 }
 
 function useMutedChannel(channelId: string, place: ChannelPlace): boolean {

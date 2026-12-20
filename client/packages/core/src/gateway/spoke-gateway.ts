@@ -430,7 +430,7 @@ function dispatchSpokeEvent(
     const { channelId, lastReadMessageId, unreadCount } = event.payload.value;
     useReadStateStore
       .getState()
-      .updateReadState(channelId, lastReadMessageId, unreadCount);
+      .applyServerReadState(channelId, lastReadMessageId, unreadCount);
 
     // --- Presence ---
   } else if (event.payload.case === 'presenceUpdate' && event.payload.value) {

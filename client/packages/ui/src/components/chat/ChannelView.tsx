@@ -1,6 +1,5 @@
 import type { Attachment, MessageState } from '@meza/core';
 import {
-  ackMessage,
   beginLatestFetch,
   canEditContent,
   decryptAndUpdateMessages,
@@ -20,7 +19,9 @@ import {
   loadNewerMessages,
   loadOlderMessages,
   MessageType,
+  markMessagesRead,
   markStale,
+  newestMessageId,
   onKeyboardWillShow,
   toISO,
   useAuthStore,
@@ -92,6 +93,7 @@ import { ContentWarningInterstitial } from './ContentWarningInterstitial.tsx';
 import type { ComposerEditorHandle } from './composer/schema.ts';
 import { DeleteMessageDialog } from './DeleteMessageDialog.tsx';
 import { EmojiPicker } from './EmojiPicker.tsx';
+import { groupJoinMessages } from './joinGroups.ts';
 import { LinkPreviewCard } from './LinkPreviewCard.tsx';
 import { MemberList } from './MemberList.tsx';
 import { MessageComposer } from './MessageComposer.tsx';
@@ -128,89 +130,6 @@ import {
 type Message = MessageState['byChannel'][string][number];
 
 const EMPTY_MESSAGES: Message[] = [];
-
-/** 30 minutes in seconds — join messages within this window are grouped. */
-const JOIN_GROUP_WINDOW_SECS = 30 * 60;
-
-function parseJoinUserId(raw: Uint8Array): string | null {
-  try {
-    const obj = JSON.parse(new TextDecoder().decode(raw));
-    return typeof obj?.user_id === 'string' ? obj.user_id : null;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Groups consecutive MEMBER_JOIN messages within 30 minutes of each other.
- * Returns a map from the first message ID in each group to the list of user IDs,
- * and a set of message IDs that should be hidden (absorbed into a group).
- */
-function groupJoinMessages(messages: Message[]): {
-  joinGroups: Map<
-    string,
-    { userIds: string[]; lastCreatedAt: Message['createdAt'] }
-  >;
-  hiddenIds: Set<string>;
-} {
-  const joinGroups = new Map<
-    string,
-    { userIds: string[]; lastCreatedAt: Message['createdAt'] }
-  >();
-  const hiddenIds = new Set<string>();
-
-  let groupStartIdx = -1;
-
-  for (let i = 0; i <= messages.length; i++) {
-    const msg = messages[i];
-    const isJoin = msg?.type === MessageType.MEMBER_JOIN;
-
-    // Check if this join is within 30 min of the previous message in the group
-    let withinWindow = false;
-    if (isJoin && groupStartIdx >= 0) {
-      const prevMsg = messages[i - 1];
-      const prevSecs = prevMsg?.createdAt
-        ? Number(prevMsg.createdAt.seconds)
-        : 0;
-      const curSecs = msg.createdAt ? Number(msg.createdAt.seconds) : 0;
-      withinWindow = Math.abs(curSecs - prevSecs) <= JOIN_GROUP_WINDOW_SECS;
-    }
-
-    if (isJoin && (groupStartIdx < 0 || withinWindow)) {
-      // Start or continue a group
-      if (groupStartIdx < 0) groupStartIdx = i;
-    } else {
-      // End current group (if any)
-      if (groupStartIdx >= 0) {
-        const groupEnd = i; // exclusive
-        const groupSize = groupEnd - groupStartIdx;
-        if (groupSize >= 2) {
-          const firstMsg = messages[groupStartIdx];
-          const userIds: string[] = [];
-          let lastCreatedAt = firstMsg.createdAt;
-          for (let j = groupStartIdx; j < groupEnd; j++) {
-            const uid = parseJoinUserId(messages[j].encryptedContent);
-            if (uid) userIds.push(uid);
-            if (j > groupStartIdx) {
-              hiddenIds.add(messages[j].id);
-            }
-            lastCreatedAt = messages[j].createdAt;
-          }
-          if (userIds.length >= 2) {
-            joinGroups.set(firstMsg.id, { userIds, lastCreatedAt });
-          }
-        }
-        groupStartIdx = -1;
-      }
-      // If current message is a join (but didn't continue), start new group
-      if (isJoin) {
-        groupStartIdx = i;
-      }
-    }
-  }
-
-  return { joinGroups, hiddenIds };
-}
 
 /** Scroll to a message element and apply a brief highlight animation. */
 function highlightAndScroll(
@@ -315,10 +234,6 @@ export function ChannelView({
 }: ChannelViewProps) {
   const messages = useMessageStore(
     (s) => s.byChannel[channelId] ?? EMPTY_MESSAGES,
-  );
-  const { joinGroups, hiddenIds } = useMemo(
-    () => groupJoinMessages(messages),
-    [messages],
   );
   // Until the first fetch for this channel lands (or fails), it is
   // loading, not empty.
@@ -511,11 +426,12 @@ export function ChannelView({
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, [editingMessageId, discardDialogOpen]);
 
-  // Reset acked ref when switching channels
-  // biome-ignore lint/correctness/useExhaustiveDependencies: channelId triggers reset on channel switch
+  // Reset acked ref when switching channels, and on a reconnect: the server's
+  // counts replace ours then, and an acknowledgement may not have got through.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: channelId and reconnectCount trigger the reset
   useEffect(() => {
     lastAckedIdRef.current = null;
-  }, [channelId]);
+  }, [channelId, reconnectCount]);
 
   // Snapshot the last-read message ID and unread count when entering a channel
   // so the "New Activity" divider and floating unread indicator stay stable
@@ -536,6 +452,11 @@ export function ChannelView({
       setUnreadSnapshot(null);
     }
   }, [channelId]);
+
+  const { joinGroups, hiddenIds } = useMemo(
+    () => groupJoinMessages(messages, unreadSnapshot?.anchor),
+    [messages, unreadSnapshot],
+  );
 
   // Escape clears the "New Activity" divider and floating indicator
   // (when not editing a message)
@@ -659,19 +580,35 @@ export function ChannelView({
     ) {
       return;
     }
-    const lastMsg = messages[messages.length - 1];
-    if (!lastMsg || lastAckedIdRef.current === lastMsg.id) return;
-    lastAckedIdRef.current = lastMsg.id;
-    useReadStateStore.getState().updateReadState(channelId, lastMsg.id, 0);
-    ackMessage(channelId, lastMsg.id).catch(() => {});
+    // Rows are in arrival order, so the last one isn't always the newest: a
+    // message of ours shows once it's sent, after one that came in meanwhile.
+    const newestId = newestMessageId(messages);
+    if (lastAckedIdRef.current === newestId) return;
+    lastAckedIdRef.current = newestId;
+    markMessagesRead(channelId, newestId);
   }, [channelId, isAuthenticated, messages]);
 
   // When new messages arrive and user is at bottom, auto-ack
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reconnectCount triggers another ack after the reset above
   useEffect(() => {
     if (wasNearBottomRef.current && messages.length > 0) {
       ackLatest();
     }
-  }, [messages.length, ackLatest]);
+  }, [messages.length, ackLatest, reconnectCount]);
+
+  // Every message that made the channel unread was deleted: there is nothing
+  // left to acknowledge, and the server doesn't count them.
+  const isEmpty = useMessageStore(
+    (s) => !s.isLoading[channelId] && s.byChannel[channelId]?.length === 0,
+  );
+  useEffect(() => {
+    if (!isEmpty) return;
+    const store = useReadStateStore.getState();
+    const state = store.byChannel[channelId];
+    if (state?.unreadCount) {
+      store.updateReadState(channelId, state.lastReadMessageId, 0);
+    }
+  }, [channelId, isEmpty]);
 
   const clearAutoDismissTimer = useCallback(() => {
     if (autoDismissTimerRef.current !== null) {

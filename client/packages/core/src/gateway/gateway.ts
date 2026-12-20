@@ -909,6 +909,7 @@ function dispatch(op: GatewayOpCode, payload: Uint8Array) {
       ) {
         const { channelId } = event.payload.value;
         useChannelStore.getState().removeChannel(channelId);
+        useReadStateStore.getState().removeChannels([channelId]);
         useSpaceStore.getState().clearChannel(channelId);
         // Clean up typing throttle for the deleted channel
         typingThrottles.delete(channelId);
@@ -1066,7 +1067,7 @@ function dispatch(op: GatewayOpCode, payload: Uint8Array) {
           event.payload.value;
         useReadStateStore
           .getState()
-          .updateReadState(channelId, lastReadMessageId, unreadCount);
+          .applyServerReadState(channelId, lastReadMessageId, unreadCount);
       } else if (
         event.payload.case === 'channelMemberAdd' &&
         event.payload.value
@@ -1109,6 +1110,7 @@ function dispatch(op: GatewayOpCode, payload: Uint8Array) {
           if (userId === currentUserId) {
             // We were removed — drop from our DM list.
             useDMStore.getState().removeDMChannel(removeChId);
+            useReadStateStore.getState().removeChannels([removeChId]);
           } else {
             // Someone else was removed — re-fetch to update participants.
             fetchDMChannels().catch(() => {});
