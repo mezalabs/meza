@@ -9,6 +9,8 @@ ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || {
   exit 1
 }
 cd "$ROOT"
+# shellcheck source=stack-lib.sh
+source scripts/stack-lib.sh
 
 if [ -t 1 ]; then
   OK=$'\e[32m✓\e[0m' BAD=$'\e[31m✗\e[0m' WARN=$'\e[33m!\e[0m'
@@ -89,6 +91,11 @@ else
   fail "Docker with the Compose plugin not found" "https://docs.docker.com/engine/install/"
 fi
 
+if openssl genpkey -algorithm Ed25519 >/dev/null 2>&1; then pass "OpenSSL (dev keys)"
+elif have openssl; then fail "openssl can't create Ed25519 keys" "$(pkg_hint openssl openssl openssl openssl), and put it first on PATH"
+else fail "openssl not found (task start creates the dev keys with it)" "$(pkg_hint openssl openssl openssl openssl)"
+fi
+
 if have python3; then pass "Python 3 (server/security/check-offline.sh)"
 else fail "python3 not found" "$(pkg_hint python3 python python3 python)"
 fi
@@ -118,6 +125,16 @@ else fail "scripts/seed dependencies not installed (pnpm check:all needs them)" 
 fi
 if [ -f .env ]; then pass ".env present"
 else fail ".env missing" "cp .env.example .env"
+fi
+find_hmac_secret "$ROOT"
+if [ -n "$HMAC_SECRET" ] && hmac_secret_long_enough "$HMAC_SECRET"; then pass "MEZA_HMAC_SECRET set (in $HMAC_SECRET_SOURCE)"
+elif [ -n "$HMAC_SECRET" ]; then
+  fail "MEZA_HMAC_SECRET in $HMAC_SECRET_SOURCE is shorter than 32 characters, which the auth service refuses" \
+    "remove it and 'task start' generates one, or set a longer one (openssl rand -hex 32)"
+elif [ -n "$HMAC_SECRET_SOURCE" ]; then
+  fail "MEZA_HMAC_SECRET in $HMAC_SECRET_SOURCE is a published default, which the auth service refuses" \
+    "task start (generates a random one in .keys/hmac_secret and uses that)"
+else fail "MEZA_HMAC_SECRET not generated yet" "task start (generates a random one in .keys/hmac_secret)"
 fi
 # A dev volume from an older Postgres major (16, before #311) stops task start.
 # Checked only with Docker up and the image already pulled.

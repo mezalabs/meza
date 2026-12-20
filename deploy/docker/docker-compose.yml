@@ -161,7 +161,9 @@ services:
       MEZA_POSTGRES_URL: "postgres://meza:meza@postgres:5432/meza?sslmode=disable"
       MEZA_REDIS_URL: "redis://redis:6379"
       MEZA_NATS_URL: "nats://nats:4222"
-      MEZA_HMAC_SECRET: "meza-local-dev-hmac-secret-do-not-use-in-prod"
+      # No default: the service refuses published ones. task start, which runs
+      # the services on the host, generates its own (scripts/stack-lib.sh).
+      MEZA_HMAC_SECRET: "${MEZA_HMAC_SECRET:-}"
     depends_on:
       postgres:
         condition: service_healthy
