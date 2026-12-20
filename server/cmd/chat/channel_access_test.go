@@ -1,0 +1,490 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"connectrpc.com/connect"
+	"github.com/alicebob/miniredis/v2"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/redis/go-redis/v9"
+
+	v1 "github.com/mezalabs/meza/gen/meza/v1"
+	"github.com/mezalabs/meza/internal/auth"
+	"github.com/mezalabs/meza/internal/models"
+	"github.com/mezalabs/meza/internal/permissions"
+	"github.com/mezalabs/meza/internal/store"
+	"github.com/mezalabs/meza/internal/testutil"
+)
+
+// accessWorld is a server, its members and their DMs on Postgres, with the
+// permission cache on. Messages are kept in memory.
+type accessWorld struct {
+	t        *testing.T
+	pool     *pgxpool.Pool
+	svc      *chatService
+	messages *mockMessageStore
+	queries  *queryCounter
+	serverID string
+	roleID   string // held by "member" and "timed out", and grants nothing
+	users    map[string]string
+}
+
+// queryCounter counts the statements a pool runs.
+type queryCounter struct{ n atomic.Int64 }
+
+func (c *queryCounter) TraceQueryStart(ctx context.Context, _ *pgx.Conn, _ pgx.TraceQueryStartData) context.Context {
+	c.n.Add(1)
+	return ctx
+}
+func (c *queryCounter) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
+
+func newAccessWorld(t *testing.T) *accessWorld {
+	t.Helper()
+	counter := &queryCounter{}
+	cfg := testutil.NewPostgres(t).Config().Copy()
+	cfg.ConnConfig.Tracer = counter
+	pool, err := pgxpool.NewWithConfig(context.Background(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	rdb := redis.NewClient(&redis.Options{Addr: miniredis.RunT(t).Addr()})
+	t.Cleanup(func() { _ = rdb.Close() })
+
+	w := &accessWorld{t: t, pool: pool, messages: newMockMessageStore(), queries: counter, users: make(map[string]string)}
+	w.svc = newChatService(chatServiceConfig{
+		Pool:                    pool,
+		ChatStore:               store.NewChatStore(pool),
+		MessageStore:            w.messages,
+		RoleStore:               store.NewRoleStore(pool),
+		PinStore:                store.NewPinStore(pool),
+		ReactionStore:           store.NewReactionStore(pool),
+		ReadStateStore:          store.NewReadStateStore(pool),
+		NotificationPrefStore:   store.NewNotificationPreferenceStore(pool),
+		BlockStore:              store.NewBlockStore(pool),
+		MediaStore:              store.NewMediaStore(pool),
+		AuditStore:              store.NewAuditLogStore(pool),
+		ChannelGroupStore:       store.NewChannelGroupStore(pool),
+		PermissionOverrideStore: store.NewPermissionOverrideStore(pool),
+		SpaceStore:              store.NewSpaceStore(pool),
+		NC:                      testutil.StartTestNATS(t),
+		RDB:                     rdb,
+		PermCache:               permissions.NewCache(rdb),
+	})
+
+	for _, name := range []string{"owner", "admin", "member", "timed out", "other", "stranger"} {
+		id := models.NewID()
+		w.users[name] = id
+		w.exec(`INSERT INTO users (id, email, username) VALUES ($1, $2, $3)`, id, id+"@example.test", "u"+strings.ToLower(id))
+	}
+	srv, err := w.svc.CreateServer(w.as("owner"), connect.NewRequest(&v1.CreateServerRequest{Name: "srv"}))
+	w.must("CreateServer", err)
+	w.serverID = srv.Msg.Server.Id
+	for _, name := range []string{"admin", "member", "timed out", "other"} {
+		w.must("AddMember", w.svc.chatStore.AddMember(context.Background(), w.users[name], w.serverID))
+	}
+	w.grant("admin", w.role("admin", permissions.Administrator))
+	w.roleID = w.role("crew", 0)
+	w.grant("member", w.roleID)
+	w.grant("timed out", w.roleID)
+	until := time.Now().Add(time.Hour)
+	w.must("SetMemberTimeout", w.svc.chatStore.SetMemberTimeout(context.Background(), w.serverID, w.users["timed out"], &until))
+	return w
+}
+
+func (w *accessWorld) must(what string, err error) {
+	w.t.Helper()
+	if err != nil {
+		w.t.Fatalf("%s: %v", what, err)
+	}
+}
+
+func (w *accessWorld) exec(sql string, args ...any) {
+	w.t.Helper()
+	_, err := w.pool.Exec(context.Background(), sql, args...)
+	w.must(sql, err)
+}
+
+func (w *accessWorld) as(user string) context.Context {
+	return auth.ContextWithUserID(context.Background(), w.users[user])
+}
+
+func (w *accessWorld) role(name string, perms int64) string {
+	w.t.Helper()
+	r, err := w.svc.CreateRole(w.as("owner"), connect.NewRequest(&v1.CreateRoleRequest{ServerId: w.serverID, Name: name, Permissions: perms}))
+	w.must("CreateRole", err)
+	return r.Msg.Role.Id
+}
+
+func (w *accessWorld) grant(user, roleID string) {
+	w.t.Helper()
+	_, err := w.svc.SetMemberRoles(w.as("owner"), connect.NewRequest(&v1.SetMemberRolesRequest{ServerId: w.serverID, UserId: w.users[user], RoleIds: []string{roleID}}))
+	w.must("SetMemberRoles", err)
+}
+
+func (w *accessWorld) category(name string) string {
+	w.t.Helper()
+	g, err := w.svc.CreateChannelGroup(w.as("owner"), connect.NewRequest(&v1.CreateChannelGroupRequest{ServerId: w.serverID, Name: name}))
+	w.must("CreateChannelGroup", err)
+	return g.Msg.ChannelGroup.Id
+}
+
+// channel creates a channel, in a category unless groupID is "", and returns
+// the ID messages go to: for a voice channel, that of its text chat.
+func (w *accessWorld) channel(name string, kind v1.ChannelType, private bool, groupID string) (id, textID string) {
+	w.t.Helper()
+	req := &v1.CreateChannelRequest{ServerId: w.serverID, Name: name, Type: kind, IsPrivate: private}
+	if groupID != "" {
+		req.ChannelGroupId = &groupID
+	}
+	ch, err := w.svc.CreateChannel(w.as("owner"), connect.NewRequest(req))
+	w.must("CreateChannel", err)
+	if text := ch.Msg.Channel.GetVoiceTextChannelId(); text != "" {
+		return ch.Msg.Channel.Id, text
+	}
+	return ch.Msg.Channel.Id, ch.Msg.Channel.Id
+}
+
+func (w *accessWorld) text(name string, private bool) string {
+	w.t.Helper()
+	id, _ := w.channel(name, v1.ChannelType_CHANNEL_TYPE_TEXT, private, "")
+	return id
+}
+
+func (w *accessWorld) join(channelID string, users ...string) {
+	w.t.Helper()
+	for _, u := range users {
+		_, err := w.svc.AddChannelMember(w.as("owner"), connect.NewRequest(&v1.AddChannelMemberRequest{ChannelId: channelID, UserId: w.users[u]}))
+		w.must("AddChannelMember", err)
+	}
+}
+
+func (w *accessWorld) overrideRole(target, roleID string, allow, deny int64) {
+	w.t.Helper()
+	_, err := w.svc.SetPermissionOverride(w.as("owner"), connect.NewRequest(&v1.SetPermissionOverrideRequest{TargetId: target, RoleId: roleID, Allow: allow, Deny: deny}))
+	w.must("SetPermissionOverride", err)
+}
+
+func (w *accessWorld) overrideUser(target, user string, allow, deny int64) {
+	w.t.Helper()
+	_, err := w.svc.SetPermissionOverride(w.as("owner"), connect.NewRequest(&v1.SetPermissionOverrideRequest{TargetId: target, UserId: w.users[user], Allow: allow, Deny: deny}))
+	w.must("SetPermissionOverride", err)
+}
+
+func (w *accessWorld) dm(from, to, status string) string {
+	w.t.Helper()
+	ch, _, err := w.svc.chatStore.CreateDMChannel(context.Background(), w.users[from], w.users[to], status, w.users[from])
+	w.must("CreateDMChannel", err)
+	return ch.ID
+}
+
+// post stores a message by user directly, as if sent while they could.
+func (w *accessWorld) post(channelID, user string) string {
+	w.t.Helper()
+	id := models.NewID()
+	w.must("InsertMessage", w.messages.InsertMessage(context.Background(), &models.Message{
+		ChannelID: channelID, MessageID: id, AuthorID: w.users[user], EncryptedContent: []byte("hi"), CreatedAt: time.Now(),
+	}))
+	return id
+}
+
+func (w *accessWorld) pin(channelID, messageID string) {
+	w.t.Helper()
+	w.must("PinMessage", w.svc.pinStore.PinMessage(context.Background(), channelID, messageID, w.users["owner"]))
+}
+
+// outcome is what a caller is told: "ok", or the code and message.
+func outcome(err error) string {
+	if err == nil {
+		return "ok"
+	}
+	var ce *connect.Error
+	if !errors.As(err, &ce) {
+		return err.Error()
+	}
+	return fmt.Sprintf("%s %q", ce.Code(), ce.Message())
+}
+
+// channelCalls are the handlers that act in a channel the caller has to see.
+// Each gets a message of the caller's and one of someone else's, both pinned
+// where the call is about unpinning.
+var channelCalls = map[string]func(w *accessWorld, ctx context.Context, channelID, own, others string) error{
+	"SendMessage": func(w *accessWorld, ctx context.Context, ch, _, _ string) error {
+		_, err := w.svc.SendMessage(ctx, connect.NewRequest(&v1.SendMessageRequest{ChannelId: ch, EncryptedContent: []byte("hi")}))
+		return err
+	},
+	"EditMessage": func(w *accessWorld, ctx context.Context, ch, own, _ string) error {
+		_, err := w.svc.EditMessage(ctx, connect.NewRequest(&v1.EditMessageRequest{ChannelId: ch, MessageId: own, EncryptedContent: []byte("hi")}))
+		return err
+	},
+	"EditMessage(missing)": func(w *accessWorld, ctx context.Context, ch, _, _ string) error {
+		_, err := w.svc.EditMessage(ctx, connect.NewRequest(&v1.EditMessageRequest{ChannelId: ch, MessageId: models.NewID(), EncryptedContent: []byte("hi")}))
+		return err
+	},
+	"DeleteMessage": func(w *accessWorld, ctx context.Context, ch, own, _ string) error {
+		_, err := w.svc.DeleteMessage(ctx, connect.NewRequest(&v1.DeleteMessageRequest{ChannelId: ch, MessageId: own}))
+		return err
+	},
+	"DeleteMessage(other's)": func(w *accessWorld, ctx context.Context, ch, _, others string) error {
+		_, err := w.svc.DeleteMessage(ctx, connect.NewRequest(&v1.DeleteMessageRequest{ChannelId: ch, MessageId: others}))
+		return err
+	},
+	"GetMessages": func(w *accessWorld, ctx context.Context, ch, _, _ string) error {
+		resp, err := w.svc.GetMessages(ctx, connect.NewRequest(&v1.GetMessagesRequest{ChannelId: ch}))
+		return emptyIf(err, err == nil && len(resp.Msg.Messages) == 0)
+	},
+	"GetMessagesByIDs": func(w *accessWorld, ctx context.Context, ch, own, others string) error {
+		resp, err := w.svc.GetMessagesByIDs(ctx, connect.NewRequest(&v1.GetMessagesByIDsRequest{ChannelId: ch, MessageIds: []string{own, others}}))
+		return emptyIf(err, err == nil && len(resp.Msg.Messages) == 0)
+	},
+	"GetReplies": func(w *accessWorld, ctx context.Context, ch, _, others string) error {
+		_, err := w.svc.GetReplies(ctx, connect.NewRequest(&v1.GetRepliesRequest{ChannelId: ch, MessageId: others}))
+		return err
+	},
+	"PinMessage": func(w *accessWorld, ctx context.Context, ch, own, _ string) error {
+		_, err := w.svc.PinMessage(ctx, connect.NewRequest(&v1.PinMessageRequest{ChannelId: ch, MessageId: own}))
+		return err
+	},
+	"PinMessage(other's)": func(w *accessWorld, ctx context.Context, ch, _, others string) error {
+		_, err := w.svc.PinMessage(ctx, connect.NewRequest(&v1.PinMessageRequest{ChannelId: ch, MessageId: others}))
+		return err
+	},
+	"UnpinMessage": func(w *accessWorld, ctx context.Context, ch, own, _ string) error {
+		_, err := w.svc.UnpinMessage(ctx, connect.NewRequest(&v1.UnpinMessageRequest{ChannelId: ch, MessageId: own}))
+		return err
+	},
+	"UnpinMessage(other's)": func(w *accessWorld, ctx context.Context, ch, _, others string) error {
+		_, err := w.svc.UnpinMessage(ctx, connect.NewRequest(&v1.UnpinMessageRequest{ChannelId: ch, MessageId: others}))
+		return err
+	},
+	"GetPinnedMessages": func(w *accessWorld, ctx context.Context, ch, _, _ string) error {
+		_, err := w.svc.GetPinnedMessages(ctx, connect.NewRequest(&v1.GetPinnedMessagesRequest{ChannelId: ch}))
+		return err
+	},
+	"AddReaction": func(w *accessWorld, ctx context.Context, ch, _, others string) error {
+		_, err := w.svc.AddReaction(ctx, connect.NewRequest(&v1.AddReactionRequest{ChannelId: ch, MessageId: others, Emoji: "👍"}))
+		return err
+	},
+	"RemoveReaction": func(w *accessWorld, ctx context.Context, ch, _, others string) error {
+		_, err := w.svc.RemoveReaction(ctx, connect.NewRequest(&v1.RemoveReactionRequest{ChannelId: ch, MessageId: others, Emoji: "👍"}))
+		return err
+	},
+	"GetReactions": func(w *accessWorld, ctx context.Context, ch, _, others string) error {
+		_, err := w.svc.GetReactions(ctx, connect.NewRequest(&v1.GetReactionsRequest{ChannelId: ch, MessageIds: []string{others}}))
+		return err
+	},
+	"AckMessage": func(w *accessWorld, ctx context.Context, ch, own, _ string) error {
+		_, err := w.svc.AckMessage(ctx, connect.NewRequest(&v1.AckMessageRequest{ChannelId: ch, MessageId: own}))
+		return err
+	},
+	"ListChannelMembers": func(w *accessWorld, ctx context.Context, ch, _, _ string) error {
+		_, err := w.svc.ListChannelMembers(ctx, connect.NewRequest(&v1.ListChannelMembersRequest{ChannelId: ch}))
+		return err
+	},
+	"GetSpace": func(w *accessWorld, ctx context.Context, ch, _, _ string) error {
+		resp, err := w.svc.GetSpace(ctx, connect.NewRequest(&v1.GetSpaceRequest{ChannelId: ch}))
+		if err != nil {
+			return err
+		}
+		c := resp.Msg.Capabilities
+		return fmt.Errorf("ok view=%t upload=%t manage=%t enable=%t", c.CanView, c.CanUpload, c.CanManage, c.CanEnable)
+	},
+}
+
+func emptyIf(err error, empty bool) error {
+	if empty {
+		return errors.New("ok, but empty")
+	}
+	return err
+}
+
+// What every handler answers in every situation is written down in
+// testdata/channel_access.txt, so a change to a check shows up as a diff
+// there. Run "go test -run TestChannelAccessMatrix -update" to rewrite it.
+func TestChannelAccessMatrix(t *testing.T) {
+	w := newAccessWorld(t)
+	view := permissions.ViewChannel
+	type situation struct{ name, caller, channelID string }
+	var all []situation
+	add := func(name, channelID string, callers ...string) {
+		for _, c := range callers {
+			all = append(all, situation{name, c, channelID})
+		}
+	}
+	everyone := []string{"owner", "admin", "member", "timed out", "stranger"}
+
+	add("public channel", w.text("public", false), everyone...)
+	add("missing channel", models.NewID(), "member")
+
+	private := w.text("private", true)
+	add("private channel, not added", private, everyone...)
+	shared := w.text("shared", true)
+	w.join(shared, "member", "timed out")
+	add("private channel, added", shared, "member", "timed out")
+	opened := w.text("opened", true)
+	w.overrideUser(opened, "member", view, 0)
+	add("private channel, not added, user override allows ViewChannel", opened, "member")
+	openedToRole := w.text("opened-to-role", true)
+	w.overrideRole(openedToRole, w.roleID, view, 0)
+	add("private channel, not added, role override allows ViewChannel", openedToRole, "member", "timed out")
+	deniedInside := w.text("denied-inside", true)
+	w.join(deniedInside, "member")
+	w.overrideUser(deniedInside, "member", 0, view)
+	add("private channel, added, user override denies ViewChannel", deniedInside, "member")
+
+	hidden := w.text("hidden", false)
+	w.overrideRole(hidden, w.serverID, 0, view)
+	add("public channel hidden from @everyone", hidden, everyone...)
+	shownToRole := w.text("shown-to-role", false)
+	w.overrideRole(shownToRole, w.serverID, 0, view)
+	w.overrideRole(shownToRole, w.roleID, view, 0)
+	add("public channel hidden from @everyone, role override allows ViewChannel", shownToRole, "member", "timed out")
+	hiddenFromUser := w.text("hidden-from-user", false)
+	w.overrideRole(hiddenFromUser, w.roleID, view, 0)
+	w.overrideUser(hiddenFromUser, "member", 0, view)
+	add("public channel, user override denies ViewChannel", hiddenFromUser, "member")
+	category := w.category("hidden-category")
+	w.overrideRole(category, w.serverID, 0, view)
+	inCategory, _ := w.channel("in-category", v1.ChannelType_CHANNEL_TYPE_TEXT, false, category)
+	add("public channel in a hidden category", inCategory, "admin", "member")
+	w.overrideUser(inCategory, "timed out", view, 0)
+	add("public channel in a hidden category, user override allows ViewChannel", inCategory, "timed out")
+
+	readOnly := w.text("read-only", false)
+	w.overrideRole(readOnly, w.serverID, 0, permissions.SendMessages|permissions.AddReactions)
+	add("channel denying SendMessages and AddReactions", readOnly, "member")
+	noHistory := w.text("no-history", false)
+	w.overrideRole(noHistory, w.serverID, 0, permissions.ReadMessageHistory)
+	add("channel denying ReadMessageHistory", noHistory, "member")
+	managed := w.text("managed", false)
+	w.overrideUser(managed, "member", permissions.ManageMessages, 0)
+	add("channel allowing the caller ManageMessages", managed, "member")
+
+	_, voiceText := w.channel("voice", v1.ChannelType_CHANNEL_TYPE_VOICE, false, "")
+	add("text chat of a voice channel", voiceText, "member", "stranger")
+	hiddenVoice, hiddenVoiceText := w.channel("hidden-voice", v1.ChannelType_CHANNEL_TYPE_VOICE, false, "")
+	w.overrideRole(hiddenVoice, w.serverID, 0, view)
+	add("hidden voice channel", hiddenVoice, "admin", "member")
+	add("text chat of a hidden voice channel", hiddenVoiceText, "admin", "member")
+	privateVoice, privateVoiceText := w.channel("private-voice", v1.ChannelType_CHANNEL_TYPE_VOICE, true, "")
+	add("text chat of a private voice channel, not added", privateVoiceText, "other")
+	w.join(privateVoice, "member")
+	add("text chat of a private voice channel, added", privateVoiceText, "member")
+
+	add("active DM", w.dm("member", "other", "active"), "member", "other", "stranger", "owner")
+	pending := w.dm("owner", "member", "pending")
+	add("pending DM sent by owner", pending, "owner", "member", "stranger")
+	declined := w.dm("admin", "member", "declined")
+	add("DM sent by admin, declined", declined, "admin", "member", "stranger")
+	blocked := w.dm("member", "timed out", "active")
+	w.must("BlockUser", w.svc.blockStore.BlockUser(context.Background(), w.users["timed out"], w.users["member"]))
+	add("DM where the other person blocked the caller", blocked, "member")
+	group, err := w.svc.chatStore.CreateGroupDMChannel(context.Background(), w.users["owner"], "group", []string{w.users["owner"], w.users["member"], w.users["other"]})
+	w.must("CreateGroupDMChannel", err)
+	add("group DM", group.ID, "owner", "member", "stranger")
+
+	var got strings.Builder
+	run := func(all []situation) {
+		for _, s := range all {
+			byOutcome := make(map[string][]string)
+			for _, name := range slices.Sorted(maps.Keys(channelCalls)) {
+				someone := "other"
+				if s.caller == someone {
+					someone = "member"
+				}
+				own, others := w.post(s.channelID, s.caller), w.post(s.channelID, someone)
+				if strings.HasPrefix(name, "Unpin") && !strings.HasPrefix(s.name, "missing") {
+					w.pin(s.channelID, own)
+					w.pin(s.channelID, others)
+				}
+				o := outcome(channelCalls[name](w, w.as(s.caller), s.channelID, own, others))
+				byOutcome[o] = append(byOutcome[o], name)
+			}
+			fmt.Fprintf(&got, "%s: %s\n", s.name, s.caller)
+			for _, o := range slices.Sorted(maps.Keys(byOutcome)) {
+				fmt.Fprintf(&got, "    %s\n        %s\n", o, strings.Join(byOutcome[o], ", "))
+			}
+		}
+	}
+	run(all)
+
+	w.exec(`UPDATE servers SET rules = 'be nice', rules_required = true WHERE id = $1`, w.serverID)
+	run([]situation{
+		{"rules not acknowledged, public channel", "member", all[0].channelID},
+		{"rules not acknowledged, private channel, added", "member", shared},
+	})
+
+	path := filepath.Join("testdata", "channel_access.txt")
+	if *updateGolden {
+		w.must("write", os.WriteFile(path, []byte(got.String()), 0o644))
+	}
+	want, err := os.ReadFile(path)
+	w.must("read (run with -update to create)", err)
+	wantLines, gotLines := strings.Split(string(want), "\n"), strings.Split(got.String(), "\n")
+	for i := range max(len(wantLines), len(gotLines)) {
+		line := func(lines []string) string {
+			if i < len(lines) {
+				return lines[i]
+			}
+			return "(nothing)"
+		}
+		if line(wantLines) != line(gotLines) {
+			t.Fatalf("%s:%d (run with -update to accept):\n got: %s\nwant: %s", path, i+1, line(gotLines), line(wantLines))
+		}
+	}
+}
+
+// Sending and reading are the hot paths: what they ask Postgres, with the
+// caller's permissions cached and not.
+func TestChannelAccessQueries(t *testing.T) {
+	w := newAccessWorld(t)
+	public, private := w.text("public", false), w.text("private", true)
+	w.join(private, "member")
+	dm := w.dm("member", "other", "active")
+	for _, tc := range []struct {
+		call, channel, channelID, caller string
+		cold, warm                       int64
+	}{
+		{"SendMessage", "public", public, "member", 8, 2},
+		{"SendMessage", "private", private, "member", 10, 3},
+		{"SendMessage", "private", private, "admin", 13, 6},
+		{"SendMessage", "private", private, "owner", 9, 3},
+		{"SendMessage", "DM", dm, "member", 3, 3},
+		{"GetMessages", "public", public, "member", 8, 2},
+		{"GetMessages", "private", private, "member", 10, 3},
+		{"GetMessages", "private", private, "admin", 13, 6},
+		{"GetMessages", "DM", dm, "member", 1, 1},
+		{"EditMessage", "public", public, "member", 7, 1},
+		{"DeleteMessage(other's)", "public", public, "admin", 9, 3},
+		{"GetReactions", "public", public, "member", 8, 2},
+		{"GetReactions", "private", private, "member", 3, 3},
+		{"AckMessage", "public", public, "member", 9, 3},
+		{"AckMessage", "private", private, "member", 4, 4},
+		{"PinMessage", "public", public, "member", 2, 2},
+	} {
+		count := func() int64 {
+			own, others := w.post(tc.channelID, tc.caller), w.post(tc.channelID, "other")
+			before := w.queries.n.Load()
+			if err := channelCalls[tc.call](w, w.as(tc.caller), tc.channelID, own, others); err != nil {
+				t.Errorf("%s: %v", tc.call, err)
+			}
+			return w.queries.n.Load() - before
+		}
+		w.svc.permCache.InvalidateServer(context.Background(), w.serverID)
+		cold, warm := count(), count()
+		if cold != tc.cold || warm != tc.warm {
+			t.Errorf("%s in a %s channel as %s = %d queries cold, %d warm, want %d and %d", tc.call, tc.channel, tc.caller, cold, warm, tc.cold, tc.warm)
+		}
+	}
+}
