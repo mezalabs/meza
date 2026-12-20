@@ -281,9 +281,11 @@ sign-up screen.
   Missing UI must fail. `softStep()` is for checks that should be reported
   without stopping the chapter, not for UI that may or may not appear.
 - Prefer role and label locators. A badge becomes part of a button's
-  accessible name (an unread mark on a channel, a count on a DM), so
-  locate those by `title` or by the leading name, as the helpers in
-  `pages/Shell.ts` do. Shared locators and flows (create server, invite,
+  accessible name (a mention count on a channel, a count on a DM), and so
+  does the hidden "Unread messages" on an unread channel, so locate those by
+  `title` or by the leading name, as the helpers in `pages/Shell.ts` do. To
+  check that a channel shows as unread, use `expectChannelUnread()`: it also
+  looks at the brighter name, which is all a sighted user gets. Shared locators and flows (create server, invite,
   join, log out) live in `pages/`.
 
 #### Checks and artifacts

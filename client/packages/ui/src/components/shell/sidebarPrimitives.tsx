@@ -154,27 +154,17 @@ export function CornerBadge({
   );
 }
 
-/**
- * Unread messages that aren't for you in particular: a plain circle, in the
- * box a one-digit CountBadge takes so the two line up.
- */
-export function UnreadDot() {
-  return (
-    <span
-      role="img"
-      aria-label="Unread messages"
-      className="flex size-4 shrink-0 items-center justify-center"
-    >
-      <span className="size-2 rounded-full bg-text" />
-    </span>
-  );
-}
-
 export function mentionsLabel(count: number): string {
   return count === 1 ? '1 mention' : `${count} mentions`;
 }
 
-/** What a channel row shows: the number of mentions, else a circle. */
+const UNREAD_LABEL = 'Unread messages';
+
+/**
+ * What a channel row shows after its name: the number of mentions. Other
+ * unread messages show in the name itself (rowState), which only needs saying
+ * to screen readers.
+ */
 export function UnreadMark({
   unread,
   mentions,
@@ -185,11 +175,30 @@ export function UnreadMark({
   if (mentions > 0) {
     return <CountBadge count={mentions} label={mentionsLabel(mentions)} />;
   }
-  return unread ? <UnreadDot /> : null;
+  return unread ? <span className="sr-only">{UNREAD_LABEL}</span> : null;
 }
 
-const RAIL_MARK =
-  'pointer-events-none absolute rounded-full ring-2 ring-bg-overlay';
+/** The badge on the corner of a server rail tile. */
+function RailBadge({
+  id,
+  label,
+  children,
+}: {
+  id?: string;
+  label: string;
+  children: ReactNode;
+}) {
+  return (
+    <span
+      id={id}
+      role="img"
+      aria-label={label}
+      className="pointer-events-none absolute -bottom-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-accent px-1 text-[10px] font-bold leading-none text-black ring-2 ring-bg-overlay"
+    >
+      {children}
+    </span>
+  );
+}
 
 /** A number on the corner of a server rail tile. */
 export function RailCount({
@@ -204,20 +213,16 @@ export function RailCount({
   label: string;
 }) {
   return (
-    <span
-      id={id}
-      role="img"
-      aria-label={label}
-      className={`${RAIL_MARK} -bottom-1 -right-1 flex h-4 min-w-4 items-center justify-center bg-accent px-1 text-[10px] font-bold leading-none text-black`}
-    >
+    <RailBadge id={id} label={label}>
       {count > max ? `${max}+` : count}
-    </span>
+    </RailBadge>
   );
 }
 
 /**
- * UnreadMark for a server's rail tile. `id` lets the tile's button name it
- * as its description.
+ * What a server's rail tile shows: the number of mentions, else the same badge
+ * with a dot for other unread messages. `id` lets the tile's button name it as
+ * its description.
  */
 export function RailUnreadMark({
   id,
@@ -240,12 +245,9 @@ export function RailUnreadMark({
   }
   if (!unread) return null;
   return (
-    <span
-      id={id}
-      role="img"
-      aria-label="Unread messages"
-      className={`${RAIL_MARK} -bottom-0.5 -right-0.5 size-2.5 bg-text`}
-    />
+    <RailBadge id={id} label={UNREAD_LABEL}>
+      <span className="size-1.5 rounded-full bg-black" />
+    </RailBadge>
   );
 }
 

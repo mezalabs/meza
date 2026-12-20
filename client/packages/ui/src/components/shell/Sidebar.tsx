@@ -1724,7 +1724,7 @@ function SidebarChannelItem({
             )}
           </RowIcon>
           <span
-            className={`min-w-0 flex-1 truncate text-left ${hasUnread ? 'font-semibold' : ''} ${isVoice && occupied ? 'text-text' : ''}`}
+            className={`min-w-0 flex-1 truncate text-left ${hasUnread ? 'font-semibold' : ''}`}
           >
             {channelName}
           </span>

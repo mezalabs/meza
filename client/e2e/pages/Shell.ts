@@ -97,6 +97,90 @@ export function channelItem(page: Page, name: string): Locator {
     .filter({ hasText: new RegExp(`^${escapeRegExp(name)}`) });
 }
 
+/** The number of mentions on a channel's entry, or on a server's icon. */
+const MENTIONS = /^\d+ mentions?$/;
+
+/**
+ * A channel's name looks read or unread: bright and semibold when unread, else
+ * grey, unless the channel is selected, which is bright too. `mentions` is the
+ * badge's label; without it there must be no badge.
+ */
+async function expectChannelLooks(
+  page: Page,
+  channel: string,
+  unread: boolean,
+  mentions?: string,
+) {
+  const item = channelItem(page, channel);
+  // A row under the pointer is bright.
+  await page.mouse.move(0, 0);
+  await expect
+    .poll(() =>
+      item.evaluate((row, name) => {
+        const el = [...row.querySelectorAll('span')].find(
+          (s) => s.textContent === name,
+        );
+        if (!el) return 'no name';
+        const { color, fontWeight } = getComputedStyle(el);
+        const probe = row.appendChild(document.createElement('i'));
+        probe.style.cssText = 'color: var(--color-text); transition: none';
+        const bright = getComputedStyle(probe).color;
+        probe.remove();
+        const selected = row.getAttribute('aria-current') === 'page';
+        return `${color === bright ? 'bright' : 'grey'}${selected ? ' (selected)' : ''} ${fontWeight}`;
+      }, channel),
+    )
+    .toMatch(unread ? /^bright.* 600$/ : /^(grey|bright \(selected\)) 400$/);
+  // What a screen reader hears.
+  await expect(item.getByText('Unread messages', { exact: true })).toHaveCount(
+    unread && !mentions ? 1 : 0,
+  );
+  const badge = item.getByLabel(mentions ?? MENTIONS, { exact: true });
+  if (mentions) {
+    await expect(badge).toBeVisible();
+    await expect(badge).toHaveText(mentions.split(' ')[0]);
+  } else {
+    await expect(badge).toHaveCount(0);
+  }
+}
+
+/** The channel shows as unread, with a badge such as "2 mentions" or none. */
+export async function expectChannelUnread(
+  page: Page,
+  channel: string,
+  mentions?: string,
+): Promise<void> {
+  await expectChannelLooks(page, channel, true, mentions);
+}
+
+/** The channel shows as read. */
+export async function expectChannelRead(
+  page: Page,
+  channel: string,
+): Promise<void> {
+  await expectChannelLooks(page, channel, false);
+}
+
+/**
+ * The badge on a server's icon: "Unread messages" (a dot), "2 mentions" (the
+ * number), or null for none. The icon is described by it, else by its title.
+ */
+export async function expectServerMark(
+  page: Page,
+  server: string,
+  label: string | null,
+): Promise<void> {
+  const button = serverButton(page, server);
+  await expect(button).toHaveAccessibleDescription(label ?? server);
+  const badge = button.locator('..').getByRole('img');
+  if (label === null) {
+    await expect(badge).toHaveCount(0);
+    return;
+  }
+  await expect(badge).toBeVisible();
+  await expect(badge).toHaveText(/^\d+/.exec(label)?.[0] ?? '');
+}
+
 export function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
