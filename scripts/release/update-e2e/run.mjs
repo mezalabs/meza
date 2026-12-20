@@ -122,16 +122,21 @@ const want = mode === 'install' ? 'ready' : 'available';
 // Statuses before the page subscribed are replayed by newer preloads; older
 // ones may miss them, so ask for a check too. A check while one is pending is
 // shared, and a ready update is kept.
+// null until the preload has run, which can be after the page target exists.
 const status = await until(`the update to reach "${want}"`, 6 * 60_000, () =>
   evaluate(`new Promise((resolve) => {
-    const api = window.electronAPI.updates;
+    const api = window.electronAPI?.updates;
+    if (!api) return resolve(null);
     const done = (s) => {
       if (s && (s.state === ${JSON.stringify(want)} || s.state === 'error')) resolve(s);
     };
     api.onStatus(done);
     api.check?.();
     setTimeout(() => resolve(null), 20000);
-  })`),
+  })`).catch((err) => {
+    console.log(`page not ready: ${err.message}`);
+    return null;
+  }),
 );
 console.log(`status: ${JSON.stringify(status)}`);
 if (status.state === 'error') fail(`the updater reported an error: ${status.message}`);

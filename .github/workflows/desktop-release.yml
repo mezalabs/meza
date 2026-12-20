@@ -160,6 +160,14 @@ jobs:
           VERSION: ${{ steps.key.outputs.version }}
         run: scripts/release/desktop-files.sh artifacts release-files "$VERSION"
 
+      # A prebuild is only trusted after its own run passed these and the
+      # update test, but the files are checked again as they are released.
+      - name: Check the update feeds
+        if: steps.lookup.outputs.run && env.PROMOTE == 'true'
+        env:
+          VERSION: ${{ steps.key.outputs.version }}
+        run: node scripts/release/verify-desktop-feeds.mjs release-files "$VERSION"
+
       - name: Create GitHub release
         if: steps.lookup.outputs.run && env.IS_TAG == 'true'
         env:
@@ -545,16 +553,13 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-  release:
-    name: Create Release
-    needs: [plan, validate, build, mac-feed]
-    # A dispatch from a branch is a build-only dry run (e.g. to test macOS
-    # signing); only a desktop-v* tag ref creates a release.
-    if: startsWith(github.ref, 'refs/tags/desktop-v')
+  # The files a release ships, checked: every update feed must name files
+  # that exist here with the same sha512 and size, for this version.
+  stage:
+    name: Stage release files
+    needs: [plan, build, mac-feed]
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    permissions:
-      contents: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -572,6 +577,47 @@ jobs:
         env:
           VERSION: ${{ needs.plan.outputs.version }}
         run: scripts/release/desktop-files.sh artifacts release-files "$VERSION"
+
+      - name: Check the update feeds
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: node scripts/release/verify-desktop-feeds.mjs release-files "$VERSION"
+
+      - uses: actions/upload-artifact@v4
+        timeout-minutes: 10
+        with:
+          name: release-files-desktop
+          path: release-files
+          if-no-files-found: error
+          retention-days: 30
+
+  # The newest published release, installed on macOS, Windows and Linux, must
+  # update itself to this build. A prebuild that fails this is not trusted, so
+  # no release can promote it.
+  update-e2e:
+    name: Update test
+    needs: [plan, stage]
+    uses: ./.github/workflows/desktop-update-e2e.yml
+    with:
+      to: ${{ needs.plan.outputs.version }}
+      artifact: release-files-desktop
+
+  release:
+    name: Create Release
+    needs: [plan, validate, stage, update-e2e]
+    # A dispatch from a branch is a build-only dry run (e.g. to test macOS
+    # signing); only a desktop-v* tag ref creates a release.
+    if: startsWith(github.ref, 'refs/tags/desktop-v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        timeout-minutes: 10
+        with:
+          name: release-files-desktop
+          path: release-files
 
       - name: Create GitHub release
         env:

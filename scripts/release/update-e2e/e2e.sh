@@ -72,7 +72,7 @@ case "$(uname -s)" in
     ;;
   MINGW*|MSYS*|CYGWIN*)
     got=$(powershell -NoProfile -Command "(Get-Item '$(cygpath -w "$exe")').VersionInfo.ProductVersion")
-    got=${got%$'\r'}
+    got=${got%$'\r'}; got=${got%.0} # Windows adds a fourth part
     [ "$got" = "$to" ] || { echo "::error::Meza.exe is $got after the update, not $to"; exit 1; }
     ;;
 esac
