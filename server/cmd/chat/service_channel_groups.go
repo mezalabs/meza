@@ -239,53 +239,20 @@ func (s *chatService) filterVisibleGroups(ctx context.Context, userID, serverID 
 		return groups, nil
 	}
 
-	srv, err := s.chatStore.GetServer(ctx, serverID)
+	base, err := s.channelAccess.PermissionInput(ctx, userID, serverID, "")
 	if err != nil {
-		slog.Error("getting server for category filter", "err", err, "server", serverID)
+		slog.Error("getting permissions for category filter", "err", err, "user", userID, "server", serverID)
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
-	// Owner bypass short-circuits.
-	if srv.OwnerID == userID {
+	if base.IsOwner {
 		return groups, nil
 	}
-
-	everyoneRole, err := s.roleStore.GetRole(ctx, serverID)
-	if err != nil {
-		slog.Error("getting everyone role for category filter", "err", err, "server", serverID)
-		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
-	}
-
-	member, err := s.chatStore.GetMember(ctx, userID, serverID)
-	if err != nil {
-		slog.Error("getting member for category filter", "err", err, "user", userID, "server", serverID)
-		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
-	}
-
-	var rolePerms []int64
-	if len(member.RoleIDs) > 0 {
-		memberRoles, err := s.roleStore.GetRolesByIDs(ctx, member.RoleIDs, serverID)
-		if err != nil {
-			slog.Error("getting member roles for category filter", "err", err, "user", userID, "server", serverID)
-			return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
-		}
-		rolePerms = make([]int64, len(memberRoles))
-		for i, r := range memberRoles {
-			rolePerms[i] = r.Permissions
-		}
-	}
-
-	var timedOutUntil int64
-	if member.TimedOutUntil != nil {
-		timedOutUntil = member.TimedOutUntil.Unix()
-	}
-
-	allRoleIDs := append([]string{serverID}, member.RoleIDs...)
 
 	groupIDs := make([]string, len(groups))
 	for i, g := range groups {
 		groupIDs[i] = g.ID
 	}
-	overridesByGroup, err := s.permissionOverrideStore.GetOverridesForChannelGroups(ctx, groupIDs, allRoleIDs, userID)
+	overridesByGroup, err := s.permissionOverrideStore.GetOverridesForChannelGroups(ctx, groupIDs, append([]string{serverID}, base.RoleIDs...), userID)
 	if err != nil {
 		slog.Error("getting group overrides for category filter", "err", err, "server", serverID)
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
@@ -294,12 +261,7 @@ func (s *chatService) filterVisibleGroups(ctx context.Context, userID, serverID 
 	nowUnix := time.Now().Unix()
 	visible := make([]*models.ChannelGroup, 0, len(groups))
 	for _, g := range groups {
-		input := permissions.ResolveInput{
-			EveryonePerms: everyoneRole.Permissions,
-			RolePerms:     rolePerms,
-			IsOwner:       false, // handled above
-			TimedOutUntil: timedOutUntil,
-		}
+		input := base.ResolveInput
 		if overrides, ok := overridesByGroup[g.ID]; ok {
 			input.GroupRoleOverrides = overrides.GroupRoleOverrides
 			input.GroupUserOverride = overrides.GroupUserOverride

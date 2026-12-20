@@ -63,7 +63,7 @@ func newAccessWorld(t *testing.T) *accessWorld {
 	t.Cleanup(func() { _ = rdb.Close() })
 
 	w := &accessWorld{t: t, pool: pool, messages: newMockMessageStore(), queries: counter, users: make(map[string]string)}
-	w.svc = newChatService(chatServiceConfig{
+	w.svc = newTestChatService(chatServiceConfig{
 		Pool:                    pool,
 		ChatStore:               store.NewChatStore(pool),
 		MessageStore:            w.messages,
@@ -536,22 +536,22 @@ func TestChannelAccessQueries(t *testing.T) {
 		call, channel, channelID, caller string
 		cold, warm                       int64
 	}{
-		{"SendMessage", "public", public, "member", 8, 2},
-		{"SendMessage", "private", private, "member", 10, 3},
-		{"SendMessage", "private", private, "admin", 13, 6},
-		{"SendMessage", "private", private, "owner", 9, 3},
+		{"SendMessage", "public", public, "member", 5, 2},
+		{"SendMessage", "private", private, "member", 6, 3},
+		{"SendMessage", "private", private, "admin", 9, 6},
+		{"SendMessage", "private", private, "owner", 4, 3},
 		{"SendMessage", "DM", dm, "member", 3, 3},
-		{"GetMessages", "public", public, "member", 8, 2},
-		{"GetMessages", "private", private, "member", 10, 3},
-		{"GetMessages", "private", private, "admin", 13, 6},
+		{"GetMessages", "public", public, "member", 5, 2},
+		{"GetMessages", "private", private, "member", 6, 3},
+		{"GetMessages", "private", private, "admin", 9, 6},
 		{"GetMessages", "DM", dm, "member", 1, 1},
-		{"EditMessage", "public", public, "member", 7, 1},
-		{"DeleteMessage(other's)", "public", public, "admin", 9, 3},
-		{"GetReactions", "public", public, "member", 8, 2},
+		{"EditMessage", "public", public, "member", 4, 1},
+		{"DeleteMessage(other's)", "public", public, "admin", 6, 3},
+		{"GetReactions", "public", public, "member", 5, 2},
 		{"GetReactions", "private", private, "member", 3, 3},
-		{"AckMessage", "public", public, "member", 9, 3},
+		{"AckMessage", "public", public, "member", 6, 3},
 		{"AckMessage", "private", private, "member", 4, 4},
-		{"PinMessage", "public", public, "member", 8, 2},
+		{"PinMessage", "public", public, "member", 5, 2},
 	} {
 		count := func() int64 {
 			own, others := w.post(tc.channelID, tc.caller), w.post(tc.channelID, "other")

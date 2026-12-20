@@ -132,7 +132,7 @@ func setupChannelMemberTestServer(t *testing.T) (mezav1connect.ChatServiceClient
 	emojiStore := &mockEmojiStore{}
 	nc := testutil.StartTestNATS(t)
 
-	svc := newChatService(chatServiceConfig{
+	svc := newTestChatService(chatServiceConfig{
 		ChatStore:               chatStore,
 		MessageStore:            messageStore,
 		InviteStore:             inviteStore,

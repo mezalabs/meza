@@ -328,7 +328,7 @@ func setupReportTestServer(t *testing.T) (mezav1connect.ChatServiceClient, *mock
 	reportStore := newMockReportStore()
 	nc := testutil.StartTestNATS(t)
 
-	svc := newChatService(chatServiceConfig{
+	svc := newTestChatService(chatServiceConfig{
 		ChatStore:               chatStore,
 		MessageStore:            messageStore,
 		InviteStore:             newMockInviteStore(),

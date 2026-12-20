@@ -190,7 +190,7 @@ func setupSpaceTestServer(t *testing.T) *spaceTestEnv {
 		ownerID:   models.NewID(),
 		memberID:  models.NewID(),
 	}
-	svc := newChatService(chatServiceConfig{
+	svc := newTestChatService(chatServiceConfig{
 		ChatStore:               chatStore,
 		MessageStore:            env.messages,
 		InviteStore:             newMockInviteStore(),
@@ -425,7 +425,7 @@ func TestSpaceReconcilerResumesInterruptedWork(t *testing.T) {
 	log := &callLog{}
 	msgs := &recordingMessageStore{mockMessageStore: newMockMessageStore(), log: log}
 	spaces := &recordingSpaceStore{log: log, tracked: map[string]bool{"committed": true}}
-	svc := newChatService(chatServiceConfig{MessageStore: msgs, MediaStore: newMockMediaStore(), SpaceStore: spaces})
+	svc := newTestChatService(chatServiceConfig{MessageStore: msgs, MediaStore: newMockMediaStore(), SpaceStore: spaces})
 	_ = msgs.mockMessageStore.InsertMessage(ctx, &models.Message{ChannelID: "c", MessageID: "committed", AttachmentIDs: []string{"a"}})
 	_ = msgs.mockMessageStore.InsertMessage(ctx, &models.Message{ChannelID: "c", MessageID: "half-deleted", AttachmentIDs: []string{"b"}})
 
@@ -462,7 +462,7 @@ func TestSpaceReconcilerDoesNotAbandonOnReadError(t *testing.T) {
 	log := &callLog{}
 	msgs := &recordingMessageStore{mockMessageStore: newMockMessageStore(), log: log, readErr: errors.New("query message: gocql: no hosts available")}
 	spaces := &recordingSpaceStore{log: log, tracked: map[string]bool{}}
-	svc := newChatService(chatServiceConfig{MessageStore: msgs, MediaStore: newMockMediaStore(), SpaceStore: spaces})
+	svc := newTestChatService(chatServiceConfig{MessageStore: msgs, MediaStore: newMockMediaStore(), SpaceStore: spaces})
 	_ = msgs.mockMessageStore.InsertMessage(ctx, &models.Message{ChannelID: "c", MessageID: "live", AttachmentIDs: []string{"a"}})
 
 	for _, state := range []string{models.SpaceRefPending, models.SpaceRefDeleting} {

@@ -274,7 +274,7 @@ func setupDMTestServer(t *testing.T) *dmTestEnv {
 	friendStore := &dmMockFriendStore{}
 	nc := testutil.StartTestNATS(t)
 
-	svc := newChatService(chatServiceConfig{
+	svc := newTestChatService(chatServiceConfig{
 		ChatStore:               chatStore,
 		MessageStore:            messageStore,
 		InviteStore:             inviteStore,

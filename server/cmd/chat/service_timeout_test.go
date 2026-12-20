@@ -84,7 +84,7 @@ func TestTimeoutDoesNotRevealHiddenChannels(t *testing.T) {
 	openGroup := &models.ChannelGroup{ID: models.NewID(), ServerID: serverID}
 	hiddenGroup := &models.ChannelGroup{ID: models.NewID(), ServerID: serverID}
 
-	svc := newChatService(chatServiceConfig{
+	svc := newTestChatService(chatServiceConfig{
 		ChatStore:               chatStore,
 		MessageStore:            newMockMessageStore(),
 		InviteStore:             newMockInviteStore(),

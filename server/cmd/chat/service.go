@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"math"
 	"regexp"
-	"slices"
 	"strings"
 	"sync"
 	"unicode/utf8"
@@ -114,6 +113,7 @@ type chatService struct {
 	linkPreviewStore        store.LinkPreviewStorer
 	channelGroupStore       store.ChannelGroupStorer
 	permissionOverrideStore store.PermissionOverrideStorer
+	channelAccess           store.ChannelAccessStorer
 	webhookStore               store.WebhookStorer
 	reportStore                store.ReportStorer
 	spaceStore                 store.SpaceStorer
@@ -146,6 +146,7 @@ type chatServiceConfig struct {
 	LinkPreviewStore        store.LinkPreviewStorer
 	ChannelGroupStore       store.ChannelGroupStorer
 	PermissionOverrideStore store.PermissionOverrideStorer
+	ChannelAccess           store.ChannelAccessStorer
 	WebhookStore            store.WebhookStorer
 	ReportStore             store.ReportStorer
 	SpaceStore              store.SpaceStorer
@@ -178,6 +179,7 @@ func newChatService(cfg chatServiceConfig) *chatService {
 		linkPreviewStore:        cfg.LinkPreviewStore,
 		channelGroupStore:       cfg.ChannelGroupStore,
 		permissionOverrideStore: cfg.PermissionOverrideStore,
+		channelAccess:           cfg.ChannelAccess,
 		webhookStore:            cfg.WebhookStore,
 		reportStore:             cfg.ReportStore,
 		spaceStore:              cfg.SpaceStore,
@@ -344,150 +346,24 @@ func (s *chatService) resolvePermissions(ctx context.Context, userID, serverID, 
 		return cached, nil
 	}
 
-	// 1. Get server (for owner check).
-	srv, err := s.chatStore.GetServer(ctx, serverID)
+	input, err := s.channelAccess.PermissionInput(ctx, userID, serverID, channelID)
 	if err != nil {
-		slog.Error("getting server for permissions", "err", err, "server", serverID)
+		slog.Error("resolving permissions", "err", err, "user", userID, "server", serverID, "channel", channelID)
 		return 0, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
-
-	// 2. Get @everyone role (id = serverID).
-	everyoneRole, err := s.roleStore.GetRole(ctx, serverID)
-	if err != nil {
-		slog.Error("getting everyone role", "err", err, "server", serverID)
-		return 0, connect.NewError(connect.CodeInternal, errors.New("internal error"))
-	}
-
-	// 3. Get member (for roleIDs + timed_out_until).
-	member, err := s.chatStore.GetMember(ctx, userID, serverID)
-	if err != nil {
-		slog.Error("getting member for permissions", "err", err, "user", userID, "server", serverID)
-		return 0, connect.NewError(connect.CodeInternal, errors.New("internal error"))
-	}
-
-	// 4. Get role permissions for member's assigned roles.
-	var rolePerms []int64
-	if len(member.RoleIDs) > 0 {
-		roles, err := s.roleStore.GetRolesByIDs(ctx, member.RoleIDs, serverID)
-		if err != nil {
-			slog.Error("getting member roles for permissions", "err", err, "user", userID, "server", serverID)
-			return 0, connect.NewError(connect.CodeInternal, errors.New("internal error"))
-		}
-		rolePerms = make([]int64, len(roles))
-		for i, r := range roles {
-			rolePerms[i] = r.Permissions
-		}
-	}
-
-	// Build timeout value.
-	var timedOutUntil int64
-	if member.TimedOutUntil != nil {
-		timedOutUntil = member.TimedOutUntil.Unix()
-	}
-
-	input := permissions.ResolveInput{
-		EveryonePerms: everyoneRole.Permissions,
-		RolePerms:     rolePerms,
-		IsOwner:       srv.OwnerID == userID,
-		TimedOutUntil: timedOutUntil,
-	}
-
-	// 5. If channelID provided, get overrides (both role and user-level).
-	if channelID != "" {
-		// Include @everyone role ID (= serverID) in override lookup.
-		allRoleIDs := append([]string{serverID}, member.RoleIDs...)
-		overrides, err := s.permissionOverrideStore.GetAllOverridesForChannel(ctx, channelID, allRoleIDs, userID)
-		if err != nil {
-			slog.Error("getting overrides for permissions", "err", err, "channel", channelID)
-			return 0, connect.NewError(connect.CodeInternal, errors.New("internal error"))
-		}
-
-		input.GroupRoleOverrides = overrides.GroupRoleOverrides
-		input.ChannelRoleOverrides = overrides.ChannelRoleOverrides
-		input.GroupUserOverride = overrides.GroupUserOverride
-		input.ChannelUserOverride = overrides.ChannelUserOverride
-		if err := s.countPrivateMember(ctx, &input, channelID, userID); err != nil {
-			slog.Error("counting private channel membership for permissions", "err", err, "channel", channelID)
-			return 0, connect.NewError(connect.CodeInternal, errors.New("internal error"))
-		}
-	}
-
-	result := permissions.ResolveEffective(input, time.Now().Unix())
+	result := permissions.ResolveEffective(input.ResolveInput, time.Now().Unix())
 	s.permCache.Set(ctx, userID, serverID, channelID, result)
 	return result, nil
 }
 
-// resolvePermissionSources computes permission source attribution for a user.
-// This re-fetches the same data as resolvePermissions but passes it through
-// AttributeSources instead of ResolveEffective.
+// resolvePermissionSources says where each permission resolvePermissions
+// computes comes from.
 func (s *chatService) resolvePermissionSources(ctx context.Context, userID, serverID, channelID string) ([]*v1.PermissionSource, error) {
-	// 1. Get server (for owner check).
-	srv, err := s.chatStore.GetServer(ctx, serverID)
+	input, err := s.channelAccess.PermissionInput(ctx, userID, serverID, channelID)
 	if err != nil {
-		return nil, fmt.Errorf("get server: %w", err)
+		return nil, err
 	}
-
-	// 2. Get @everyone role.
-	everyoneRole, err := s.roleStore.GetRole(ctx, serverID)
-	if err != nil {
-		return nil, fmt.Errorf("get everyone role: %w", err)
-	}
-
-	// 3. Get member.
-	member, err := s.chatStore.GetMember(ctx, userID, serverID)
-	if err != nil {
-		return nil, fmt.Errorf("get member: %w", err)
-	}
-
-	// 4. Get role permissions + names.
-	var rolePerms []int64
-	var roleNames []string
-	if len(member.RoleIDs) > 0 {
-		roles, err := s.roleStore.GetRolesByIDs(ctx, member.RoleIDs, serverID)
-		if err != nil {
-			return nil, fmt.Errorf("get member roles: %w", err)
-		}
-		rolePerms = make([]int64, len(roles))
-		roleNames = make([]string, len(roles))
-		for i, r := range roles {
-			rolePerms[i] = r.Permissions
-			roleNames[i] = r.Name
-		}
-	}
-
-	var timedOutUntil int64
-	if member.TimedOutUntil != nil {
-		timedOutUntil = member.TimedOutUntil.Unix()
-	}
-
-	input := permissions.AttributeSourcesInput{
-		ResolveInput: permissions.ResolveInput{
-			EveryonePerms: everyoneRole.Permissions,
-			RolePerms:     rolePerms,
-			IsOwner:       srv.OwnerID == userID,
-			TimedOutUntil: timedOutUntil,
-		},
-		EveryoneName: "@everyone",
-		RoleNames:    roleNames,
-	}
-
-	// 5. Channel overrides.
-	if channelID != "" {
-		allRoleIDs := append([]string{serverID}, member.RoleIDs...)
-		overrides, err := s.permissionOverrideStore.GetAllOverridesForChannel(ctx, channelID, allRoleIDs, userID)
-		if err != nil {
-			return nil, fmt.Errorf("get overrides: %w", err)
-		}
-		input.GroupRoleOverrides = overrides.GroupRoleOverrides
-		input.ChannelRoleOverrides = overrides.ChannelRoleOverrides
-		input.GroupUserOverride = overrides.GroupUserOverride
-		input.ChannelUserOverride = overrides.ChannelUserOverride
-		if err := s.countPrivateMember(ctx, &input.ResolveInput, channelID, userID); err != nil {
-			return nil, err
-		}
-	}
-
-	sources := permissions.AttributeSources(input, time.Now().Unix())
+	sources := permissions.AttributeSources(input.AttributeSourcesInput, time.Now().Unix())
 
 	// Convert to proto.
 	protoSources := make([]*v1.PermissionSource, len(sources))
@@ -500,28 +376,6 @@ func (s *chatService) resolvePermissionSources(ctx context.Context, userID, serv
 		}
 	}
 	return protoSources, nil
-}
-
-// countPrivateMember lets a member of a private channel past its @everyone
-// ViewChannel deny, as a channel role allow would: being added to the channel
-// is what shows it to them. A user override denying ViewChannel still wins. The
-// voice service resolves the same way (store's EffectivePermissions).
-func (s *chatService) countPrivateMember(ctx context.Context, input *permissions.ResolveInput, channelID, userID string) error {
-	ch, err := s.chatStore.GetChannel(ctx, channelID)
-	if err != nil {
-		return fmt.Errorf("get channel: %w", err)
-	}
-	if !ch.IsPrivate {
-		return nil
-	}
-	isMember, err := s.chatStore.IsChannelMember(ctx, channelID, userID)
-	if err != nil {
-		return fmt.Errorf("check channel member: %w", err)
-	}
-	if isMember {
-		input.ChannelRoleOverrides = append(slices.Clone(input.ChannelRoleOverrides), permissions.Override{Allow: permissions.ViewChannel})
-	}
-	return nil
 }
 
 // publishPermissionsUpdated publishes a PERMISSIONS_UPDATED event to notify clients

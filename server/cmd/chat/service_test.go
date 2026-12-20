@@ -1257,7 +1257,7 @@ func setupChatTestServer(t *testing.T) (mezav1connect.ChatServiceClient, *mockCh
 	emojiStore := &mockEmojiStore{}
 	nc := testutil.StartTestNATS(t)
 
-	svc := newChatService(chatServiceConfig{
+	svc := newTestChatService(chatServiceConfig{
 		ChatStore:               chatStore,
 		MessageStore:            messageStore,
 		InviteStore:             inviteStore,
@@ -1303,7 +1303,7 @@ func setupModerationTestServer(t *testing.T) (mezav1connect.ChatServiceClient, *
 	emojiStore := &mockEmojiStore{}
 	nc := testutil.StartTestNATS(t)
 
-	svc := newChatService(chatServiceConfig{
+	svc := newTestChatService(chatServiceConfig{
 		ChatStore:               chatStore,
 		MessageStore:            messageStore,
 		InviteStore:             inviteStore,
@@ -1526,7 +1526,7 @@ func setupEncryptionTestServer(t *testing.T) (mezav1connect.ChatServiceClient, *
 	encChecker := newMockEncryptionChecker()
 	nc := testutil.StartTestNATS(t)
 
-	svc := newChatService(chatServiceConfig{
+	svc := newTestChatService(chatServiceConfig{
 		ChatStore:               chatStore,
 		MessageStore:            messageStore,
 		InviteStore:             newMockInviteStore(),
@@ -3133,7 +3133,7 @@ func setupOverrideTestServer(t *testing.T, overrides store.PermissionOverrideSto
 	emojiStore := &mockEmojiStore{}
 	nc := testutil.StartTestNATS(t)
 
-	svc := newChatService(chatServiceConfig{
+	svc := newTestChatService(chatServiceConfig{
 		ChatStore:               chatStore,
 		MessageStore:            messageStore,
 		InviteStore:             inviteStore,
@@ -3528,7 +3528,7 @@ func TestJoinServerBannedUser(t *testing.T) {
 	emojiStore := &mockEmojiStore{}
 	nc := testutil.StartTestNATS(t)
 
-	svc := newChatService(chatServiceConfig{
+	svc := newTestChatService(chatServiceConfig{
 		ChatStore:               chatStore,
 		MessageStore:            messageStore,
 		InviteStore:             inviteStore,
@@ -3658,7 +3658,7 @@ func setupAttachmentTestServer(t *testing.T) (mezav1connect.ChatServiceClient, *
 	mediaStore := newMockMediaStore()
 	nc := testutil.StartTestNATS(t)
 
-	svc := newChatService(chatServiceConfig{
+	svc := newTestChatService(chatServiceConfig{
 		ChatStore:               chatStore,
 		MessageStore:            messageStore,
 		InviteStore:             inviteStore,

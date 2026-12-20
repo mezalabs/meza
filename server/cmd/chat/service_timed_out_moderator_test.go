@@ -219,7 +219,7 @@ func TestReportAgainstTimedOutModeratorSkipsServerQueue(t *testing.T) {
 	ctx := context.Background()
 	roleStore := newMockRoleStore()
 	chatStore := newMockChatStore(roleStore)
-	svc := newChatService(chatServiceConfig{ChatStore: chatStore, RoleStore: roleStore, PermCache: permissions.NewCache(nil)})
+	svc := newTestChatService(chatServiceConfig{ChatStore: chatStore, RoleStore: roleStore, PermCache: permissions.NewCache(nil)})
 	ownerID, modID, memberID := models.NewID(), models.NewID(), models.NewID()
 	srv, _ := chatStore.CreateServer(ctx, "srv", ownerID, nil, false)
 	roleID := models.NewID()

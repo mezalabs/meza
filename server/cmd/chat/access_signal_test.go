@@ -76,7 +76,7 @@ func TestChannelChangesSignalGateways(t *testing.T) {
 		t.Fatalf("subscribe: %v", err)
 	}
 	roleStore := newMockRoleStore()
-	svc := newChatService(chatServiceConfig{
+	svc := newTestChatService(chatServiceConfig{
 		ChatStore:               newMockChatStore(roleStore),
 		MessageStore:            newMockMessageStore(),
 		RoleStore:               roleStore,
