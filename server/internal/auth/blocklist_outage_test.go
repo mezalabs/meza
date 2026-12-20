@@ -84,3 +84,38 @@ func TestBlocklistOutageIsNotARevocation(t *testing.T) {
 		})
 	}
 }
+
+// slowOnce holds up the first check past the check's deadline.
+type slowOnce struct{ calls int }
+
+func (*slowOnce) DialHook(next redis.DialHook) redis.DialHook { return next }
+func (*slowOnce) ProcessPipelineHook(next redis.ProcessPipelineHook) redis.ProcessPipelineHook {
+	return next
+}
+func (s *slowOnce) ProcessHook(next redis.ProcessHook) redis.ProcessHook {
+	return func(ctx context.Context, cmd redis.Cmder) error {
+		if cmd.Name() != "exists" { // connection setup
+			return next(ctx, cmd)
+		}
+		if s.calls++; s.calls == 1 {
+			<-ctx.Done()
+			cmd.SetErr(ctx.Err())
+			return ctx.Err()
+		}
+		return next(ctx, cmd)
+	}
+}
+
+func TestOneSlowBlocklistReplyDoesNotFailTheRequest(t *testing.T) {
+	mr := miniredis.RunT(t)
+	rdb := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+	defer rdb.Close()
+	hook := &slowOnce{}
+	rdb.AddHook(hook)
+	if err := NewTokenBlocklist(rdb).CheckDevice(context.Background(), "device"); err != nil {
+		t.Errorf("after one slow reply: %v", err)
+	}
+	if hook.calls != 2 {
+		t.Errorf("%d attempts, want 2", hook.calls)
+	}
+}
