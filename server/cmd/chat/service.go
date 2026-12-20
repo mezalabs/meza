@@ -225,11 +225,18 @@ func errTimedOut() error {
 	return connect.NewError(connect.CodePermissionDenied, errors.New("you are timed out in this server"))
 }
 
-// requirePermission checks that the caller has the given permission in the server.
+// everyoneMayHold are the server-level permissions that count when @everyone
+// has them. The others requirePermission guards are moderator powers, which
+// only an assigned role can give: nothing stops @everyone from being edited to
+// include them, and that must not make every member a moderator.
+const everyoneMayHold = permissions.CreateInvite
+
+// requirePermission checks that the caller has the given permission in the server,
+// from an assigned role or, for everyoneMayHold, from @everyone.
 // A timed-out caller has none, whatever their roles; the owner and
 // administrators are exempt, as in permissions.ResolveEffective.
-// Returns the caller's maximum role position (for hierarchy checks), the caller's
-// combined permissions, and the server.
+// Returns the caller's maximum role position (for hierarchy checks), the combined
+// permissions of the caller's assigned roles, and the server.
 func (s *chatService) requirePermission(ctx context.Context, userID, serverID string, perm int64) (int, int64, *models.Server, error) {
 	roles, err := s.roleStore.GetMemberRoles(ctx, userID, serverID)
 	if err != nil {
@@ -255,7 +262,16 @@ func (s *chatService) requirePermission(ctx context.Context, userID, serverID st
 			maxPos = r.Position
 		}
 	}
-	if !permissions.Has(combined, perm) {
+	granted := combined
+	if perm&everyoneMayHold != 0 {
+		everyone, err := s.roleStore.GetRole(ctx, serverID) // @everyone shares the server's ID
+		if err != nil {
+			slog.Error("getting everyone role", "err", err, "server", serverID)
+			return 0, 0, nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
+		}
+		granted |= everyone.Permissions & everyoneMayHold
+	}
+	if !permissions.Has(granted, perm) {
 		return 0, 0, nil, connect.NewError(connect.CodePermissionDenied, errors.New("missing permission"))
 	}
 	if !permissions.Has(combined, permissions.Administrator) {
