@@ -449,16 +449,15 @@ if [ "$RUN_SERVER" = "1" ]; then
   if [ "${#GO_PKGS[@]}" -eq 0 ]; then
     start_check "server-vet"   "$ROOT/server" true
     start_check "server-test"  "$ROOT/server" true
-    start_check "server-build" "$ROOT/server" true
   else
     start_check "server-vet"   "$ROOT/server" go vet "${GO_PKGS[@]}"
     start_check "server-test"  "$ROOT/server" go test "${GO_TEST_ARGS[@]}" "${GO_PKGS[@]}"
-    if [ "${#GO_BUILD_PKGS[@]}" -eq 0 ]; then
-      start_check "server-build" "$ROOT/server" true
-    else
-      # -o /dev/null: a single main package would otherwise leave a binary.
-      start_check "server-build" "$ROOT/server" go build -o /dev/null "${GO_BUILD_PKGS[@]}"
-    fi
+  fi
+  if [ "${#GO_BUILD_PKGS[@]}" -eq 0 ]; then
+    start_check "server-build" "$ROOT/server" true
+  else
+    # -o /dev/null: a single main package would otherwise leave a binary.
+    start_check "server-build" "$ROOT/server" go build -o /dev/null "${GO_BUILD_PKGS[@]}"
   fi
   CACHE_SUFFIX=""
   # govulncheck is advisory in CI (a warning and a PR comment), so it doesn't
