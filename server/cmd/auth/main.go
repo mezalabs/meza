@@ -23,6 +23,7 @@ import (
 	"github.com/mezalabs/meza/internal/ratelimit"
 	mezaRedis "github.com/mezalabs/meza/internal/redis"
 	"github.com/mezalabs/meza/internal/store"
+	"github.com/mezalabs/meza/internal/subjects"
 )
 
 func main() {
@@ -95,8 +96,6 @@ func main() {
 	defer rdb.Close()
 	svc.redisClient = rdb
 	svc.tokenBlocklist = auth.NewTokenBlocklist(rdb)
-	svc.blockRetrier = newDeviceBlockRetrier(svc.tokenBlocklist, store.NewDeviceBlockRetryStore(pool))
-	go svc.blockRetrier.Run(ctx, deviceBlockRetryInterval)
 
 	// Connect NATS for publishing device recovery events.
 	nc, err := bfnats.NewClient(cfg.NatsURL)
@@ -106,6 +105,14 @@ func main() {
 	}
 	defer nc.Drain()
 	svc.nc = nc
+
+	svc.blockRetrier = newDeviceBlockRetrier(svc.tokenBlocklist, store.NewDeviceBlockRetryStore(pool))
+	svc.blockRetrier.closeSockets = func(deviceID string) {
+		if err := nc.Publish(subjects.DeviceRevoked(deviceID), []byte(deviceID)); err != nil {
+			slog.Error("publish device revoked", "err", err, "device", deviceID)
+		}
+	}
+	go svc.blockRetrier.Run(ctx, deviceBlockRetryInterval)
 
 	// Email sender for OTP verification.
 	if cfg.SMTPHost != "" {

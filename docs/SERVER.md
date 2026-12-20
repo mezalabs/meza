@@ -99,7 +99,9 @@ A new kind of change to who sees a channel or category must publish one of the t
 
 If a reload fails, the gateway drops the subscriptions it was checking (the server's channels, or everything for that user), keeps the connection open and retries with backoff; events sent meanwhile are missed until the client next fetches. If the first load at connect fails, it closes the connection and the client reconnects.
 
-A refused IDENTIFY closes the socket with 1008 (policy violation), or with 1013 (try again later) if the device blocklist can't be read. The client reconnects with backoff after either; it never signs out because of a closed socket.
+A refused IDENTIFY closes the socket with 1008 (policy violation), or with 1013 (try again later) if the device blocklist can't be read. The client reconnects with backoff after either.
+
+When a device's session ends, its open sockets are closed with 1008 and the reason `session ended`, which also refuses it when it reconnects. The signal is `meza.device.revoked.{device_id}` from the auth service; the gateway checks the blocklist again once a socket is registered and after a NATS reconnect, in case it missed one. The client then renews its session and signs out if the auth service refuses; a closed socket alone never signs it out.
 
 ### Channel and Category Visibility
 

@@ -26,3 +26,8 @@ func DeviceIDFromContext(ctx context.Context) (string, bool) {
 	id, ok := ctx.Value(deviceIDKey).(string)
 	return id, ok
 }
+
+// ContextWithDeviceID returns a context with the given device ID set, for tests.
+func ContextWithDeviceID(ctx context.Context, deviceID string) context.Context {
+	return context.WithValue(ctx, deviceIDKey, deviceID)
+}

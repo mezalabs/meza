@@ -155,15 +155,8 @@ func (s *DeviceStore) DeleteAllOtherDevices(ctx context.Context, userID, current
 
 	var ids []string
 	err := withSessionLock(ctx, s.pool, userByID, userID, func(tx pgx.Tx, _ string) error {
-		rows, err := tx.Query(ctx,
-			`WITH tokens AS (DELETE FROM refresh_tokens WHERE user_id = $1 AND device_id != $2)
-			 DELETE FROM devices WHERE user_id = $1 AND id != $2 RETURNING id`,
-			userID, currentDeviceID,
-		)
-		if err != nil {
-			return err
-		}
-		ids, err = pgx.CollectRows(rows, pgx.RowTo[string])
+		var err error
+		ids, err = endSessions(ctx, tx, userID, currentDeviceID)
 		return err
 	})
 	if err != nil {

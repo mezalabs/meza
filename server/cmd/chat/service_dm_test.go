@@ -92,8 +92,8 @@ func (s *dmMockAuthStore) DeleteRefreshTokensByDevice(context.Context, string, s
 func (s *dmMockAuthStore) GetKeyBundle(context.Context, string) (*models.EncryptedBundle, error) {
 	return nil, nil
 }
-func (s *dmMockAuthStore) ChangePassword(context.Context, string, string, string, []byte, models.EncryptedBundle) error {
-	return nil
+func (s *dmMockAuthStore) ChangePassword(context.Context, string, string, string, []byte, models.EncryptedBundle, string) ([]string, error) {
+	return nil, nil
 }
 func (s *dmMockAuthStore) GetRecoveryBundle(context.Context, string) ([]byte, []byte, []byte, error) {
 	return nil, nil, nil, nil

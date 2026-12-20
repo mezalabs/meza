@@ -216,6 +216,16 @@ func DeviceDisconnected(userID string) string {
 	return fmt.Sprintf("meza.device.disconnected.%s", sanitizeID(userID))
 }
 
+// DeviceRevoked: the device's session has ended, so gateways close its open
+// sockets. The payload is the device ID.
+func DeviceRevoked(deviceID string) string {
+	return fmt.Sprintf("meza.device.revoked.%s", sanitizeID(deviceID))
+}
+
+func DeviceRevokedWildcard() string {
+	return "meza.device.revoked.>"
+}
+
 func DeviceConnectedWildcard() string {
 	return "meza.device.connected.>"
 }

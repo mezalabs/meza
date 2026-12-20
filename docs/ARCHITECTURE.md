@@ -336,8 +336,12 @@ Use ULIDs (Universally Unique Lexicographically Sortable Identifiers):
 - Refresh rotation: each refresh issues a new refresh token, old one invalidated, in one transaction. If the new token can't be stored, the old one still works
 - `RefreshToken` answers `unauthenticated` only when the refresh token is invalid, used or expired, because clients end the session on that. When the database can't say, it answers `unavailable` and clients keep the session (see [CLIENT.md](CLIENT.md#session-renewal))
 - A reply lost after the rotation committed still ends the session: the client retries with a token the server has already used
-- Revoking a device deletes its refresh tokens as well as blocking its access tokens
-- Refresh, sign-in, logout, device revocation and account recovery take a per-user lock (the `users` row) before anything else, so a session can't be renewed or started past the change that ends it. New code that deletes or rotates refresh tokens must use `withSessionLock`. A sign-in whose password was replaced while it was being checked is refused
+- Ending a device's session (revoking it, "sign out all other devices", a password change, account recovery) deletes the device and its refresh tokens in one transaction, then blocks its access and media tokens and publishes `meza.device.revoked.{device_id}`, on which the gateways close its open sockets
+- Changing the password signs out every other device, in the same transaction that replaces the password. The device that made the change stays signed in. Saving a new recovery phrase goes through the same `ChangePassword` call with the current key and salt; that is not a password change and signs nobody out
+- If the block fails, the sessions are still over; the block is retried in the background and `ChangePasswordResponse.sign_out_delayed` says so. With Redis already down, the request itself is refused and nothing changes
+- A voice call isn't tied to a device, so the server doesn't drop a signed-out device from a call it is in; the app leaves the call when it signs out
+- Other servers a user joined through federation have sessions of their own. Renewing one takes an assertion from the home server, so a signed-out device loses them when their access token expires, within the hour
+- Refresh, sign-in, logout, device revocation, password changes and account recovery take a per-user lock (the `users` row) before anything else, so a session can't be renewed or started past the change that ends it. New code that deletes or rotates refresh tokens must use `withSessionLock`. A sign-in whose password was replaced while it was being checked is refused
 - Federation assertion: 60 second TTL, audience-scoped, single-use (JTI replay protection)
 
 ---

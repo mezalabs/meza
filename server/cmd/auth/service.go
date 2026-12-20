@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
@@ -94,17 +95,15 @@ func verifyRecoveryVerifier(storedHash, submittedVerifier []byte) bool {
 	return hmac.Equal(storedHash, h[:])
 }
 
-// blockEndedDevices blocks devices whose sessions an account recovery ended,
-// so their access and media tokens stop working now rather than at expiry.
-// Like Logout, it doesn't fail the request: the refresh tokens are already
-// gone, and a block that fails is retried in the background.
-func (s *authService) blockEndedDevices(ctx context.Context, deviceIDs []string) {
+// blockEndedDevices cuts off devices whose sessions have ended, so their
+// access and media tokens stop working and their sockets close now rather than
+// at expiry. The refresh tokens are already gone, and a block that fails is
+// retried in the background; it reports whether none did.
+func (s *authService) blockEndedDevices(ctx context.Context, deviceIDs ...string) bool {
 	if s.blockRetrier == nil {
-		return
+		return true
 	}
-	for _, id := range deviceIDs {
-		s.blockRetrier.Block(ctx, id)
-	}
+	return s.blockRetrier.Block(ctx, deviceIDs...)
 }
 
 // generateTokenPair creates an Ed25519 signed access + refresh JWT pair.
@@ -274,9 +273,7 @@ func (s *authService) Logout(ctx context.Context, req *connect.Request[v1.Logout
 	// immediately rejected. Logout must not fail for the user, so a block
 	// that fails is persisted and retried in the background until it
 	// succeeds or the tokens have expired.
-	if s.blockRetrier != nil {
-		s.blockRetrier.Block(ctx, deviceID)
-	}
+	s.blockEndedDevices(ctx, deviceID)
 
 	slog.Info("user logged out", "user", userID, "device", deviceID)
 	return connect.NewResponse(&v1.LogoutResponse{}), nil
@@ -737,12 +734,8 @@ func (s *authService) RevokeDevice(ctx context.Context, req *connect.Request[v1.
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
 
-	// Block tokens for the revoked device until they naturally expire.
-	if s.tokenBlocklist != nil {
-		if err := s.tokenBlocklist.BlockDevice(ctx, req.Msg.DeviceId, auth.RevocationTTL); err != nil {
-			slog.Error("blocking revoked device", "err", err, "device", req.Msg.DeviceId)
-			return nil, connect.NewError(connect.CodeInternal, errors.New("failed to block revoked device"))
-		}
+	if !s.blockEndedDevices(ctx, req.Msg.DeviceId) {
+		return nil, connect.NewError(connect.CodeInternal, errors.New("failed to block revoked device"))
 	}
 
 	return connect.NewResponse(&v1.RevokeDeviceResponse{}), nil
@@ -764,14 +757,8 @@ func (s *authService) RevokeAllOtherDevices(ctx context.Context, req *connect.Re
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
 
-	// Block tokens for all deleted devices.
-	if s.tokenBlocklist != nil && len(deletedIDs) > 0 {
-		for _, deviceID := range deletedIDs {
-			if err := s.tokenBlocklist.BlockDevice(ctx, deviceID, auth.RevocationTTL); err != nil {
-				slog.Error("blocking revoked device", "err", err, "device", deviceID)
-				return nil, connect.NewError(connect.CodeInternal, errors.New("failed to block revoked device"))
-			}
-		}
+	if !s.blockEndedDevices(ctx, deletedIDs...) {
+		return nil, connect.NewError(connect.CodeInternal, errors.New("failed to block revoked device"))
 	}
 
 	return connect.NewResponse(&v1.RevokeAllOtherDevicesResponse{
@@ -840,10 +827,26 @@ func (s *authService) ChangePassword(ctx context.Context, req *connect.Request[v
 		return nil, connect.NewError(connect.CodePermissionDenied, errors.New("invalid old password"))
 	}
 
-	newAuthKeyHash, err := auth.HashPassword(string(r.NewAuthKey))
-	if err != nil {
-		slog.Error("hashing new auth key", "err", err)
-		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
+	// Apps save a new recovery phrase with this call too, sending the current
+	// key and salt again. That isn't a password change: keep the hash, which
+	// tells the store to leave the sessions alone. A new password always has a
+	// new key, as the key is derived from the password and a fresh salt.
+	deviceID, _ := auth.DeviceIDFromContext(ctx)
+	samePassword := bytes.Equal(r.OldAuthKey, r.NewAuthKey)
+	newAuthKeyHash := ad.AuthKeyHash
+	if samePassword {
+		if !bytes.Equal(r.NewSalt, ad.Salt) {
+			// The key wouldn't match what the next login derives.
+			return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("new_salt doesn't match the unchanged auth key"))
+		}
+	} else {
+		if deviceID == "" {
+			return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("no current device"))
+		}
+		if newAuthKeyHash, err = auth.HashPassword(string(r.NewAuthKey)); err != nil {
+			slog.Error("hashing new auth key", "err", err)
+			return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
+		}
 	}
 
 	newBundle := models.EncryptedBundle{
@@ -854,12 +857,26 @@ func (s *authService) ChangePassword(ctx context.Context, req *connect.Request[v
 		RecoveryVerifierHash:       hashRecoveryVerifier(r.NewRecoveryVerifier),
 	}
 
-	if err := s.store.ChangePassword(ctx, userID, ad.AuthKeyHash, newAuthKeyHash, r.NewSalt, newBundle); err != nil {
+	endedDevices, err := s.store.ChangePassword(ctx, userID, ad.AuthKeyHash, newAuthKeyHash, r.NewSalt, newBundle, deviceID)
+	if errors.Is(err, store.ErrCredentialsChanged) {
+		// Another password change or a recovery came in between.
+		return nil, connect.NewError(connect.CodePermissionDenied, errors.New("invalid old password"))
+	}
+	if err != nil {
 		slog.Error("changing password", "err", err, "user", userID)
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
 
-	return connect.NewResponse(&v1.ChangePasswordResponse{}), nil
+	if samePassword {
+		return connect.NewResponse(&v1.ChangePasswordResponse{}), nil
+	}
+
+	blocked := s.blockEndedDevices(ctx, endedDevices...)
+	slog.Info("password changed", "user", userID, "ended_devices", len(endedDevices), "blocked", blocked)
+	return connect.NewResponse(&v1.ChangePasswordResponse{
+		OtherDevicesSignedOut: true,
+		SignOutDelayed:        !blocked,
+	}), nil
 }
 
 func (s *authService) GetKeyBundle(ctx context.Context, req *connect.Request[v1.GetKeyBundleRequest]) (*connect.Response[v1.GetKeyBundleResponse], error) {
@@ -960,7 +977,7 @@ func (s *authService) RecoverAccount(ctx context.Context, req *connect.Request[v
 	}
 
 	// Refresh tokens already deleted inside RecoverAccount transaction.
-	s.blockEndedDevices(ctx, endedDevices)
+	s.blockEndedDevices(ctx, endedDevices...)
 	deviceID := models.NewID()
 	ua := req.Header().Get("User-Agent")
 	deviceName := auth.DeviceNameFromUA(ua)

@@ -9,6 +9,7 @@ import {
   encryptRecoveryBundle,
   generateRecoveryPhrase,
   getIdentity,
+  type OtherDevices,
   replaceIdentityMaterial,
   serializeIdentity,
   useAuthStore,
@@ -23,6 +24,14 @@ import {
   SettingsPage,
 } from './SettingsPrimitives.tsx';
 
+/** Shown once the password has changed, by what happened to other devices. */
+const CHANGED: Record<OtherDevices, string> = {
+  'signed-out': 'Your other devices are signed out.',
+  'signing-out':
+    'Your other devices are being signed out. This can take a few minutes.',
+  kept: 'Your other devices are still signed in. You can sign them out under Devices.',
+};
+
 type View = 'default' | 'change-password' | 'recovery-phrase';
 
 export function SecuritySection() {
@@ -33,6 +42,7 @@ export function SecuritySection() {
 function SessionSecurity() {
   const user = useAuthStore((s) => s.user);
   const [localWarning, setLocalWarning] = useState(false);
+  const [otherDevices, setOtherDevices] = useState<OtherDevices | null>(null);
   const [view, setView] = useState<View>('default');
   const [recoveryPhrase, setRecoveryPhrase] = useState<string | null>(null);
 
@@ -42,6 +52,13 @@ function SessionSecurity() {
   if (recoveryPhrase) {
     return (
       <div className="max-w-md">
+        {otherDevices && (
+          <div className="mb-4">
+            <Callout tone="info" title="Password changed">
+              {CHANGED[otherDevices]}
+            </Callout>
+          </div>
+        )}
         {localWarning && (
           <div className="mb-4">
             <Callout tone="warning" title="Sign in again after saving">
@@ -55,6 +72,7 @@ function SessionSecurity() {
           phrase={recoveryPhrase}
           onDone={() => {
             setLocalWarning(false);
+            setOtherDevices(null);
             setRecoveryPhrase(null);
             setView('default');
           }}
@@ -68,7 +86,8 @@ function SessionSecurity() {
     return (
       <ChangePasswordForm
         onBack={() => setView('default')}
-        onRecoveryPhrase={(phrase, localFailed) => {
+        onRecoveryPhrase={(phrase, localFailed, others) => {
+          setOtherDevices(others);
           setLocalWarning(localFailed);
           setRecoveryPhrase(phrase);
         }}
@@ -99,7 +118,7 @@ function SessionSecurity() {
     >
       <SettingsGroup
         title="Password"
-        description="Changing your password also gives you a new recovery phrase. Your old phrase stops working, so have a safe place ready for the new one."
+        description="Changing your password signs out your other devices and gives you a new recovery phrase. Your old phrase stops working, so have a safe place ready for the new one."
       >
         <div>
           <button
@@ -142,7 +161,11 @@ function ChangePasswordForm({
   onRecoveryPhrase,
 }: {
   onBack: () => void;
-  onRecoveryPhrase: (phrase: string, localFailed: boolean) => void;
+  onRecoveryPhrase: (
+    phrase: string,
+    localFailed: boolean,
+    otherDevices: OtherDevices,
+  ) => void;
 }) {
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -225,7 +248,7 @@ function ChangePasswordForm({
         !useAuthStore.getState().isAuthenticated
       )
         throw new Error('Session changed. Sign in again.');
-      await changePassword({
+      const otherDevices = await changePassword({
         oldAuthKey,
         newAuthKey,
         newSalt,
@@ -256,11 +279,12 @@ function ChangePasswordForm({
         // The submitting form may no longer exist. Give this tab a non-secret
         // receipt without storing any phrase or changing the next login.
         window.alert(
-          'The password change succeeded. To get a recovery phrase, sign in to the original account with the new password, then choose Settings → Password & Recovery → Get New Recovery Phrase. The old phrase no longer works.',
+          'The password change succeeded. To get a recovery phrase, sign in to the original account with the new password, then choose Settings → Password & Recovery → Get New Recovery Phrase. The old phrase no longer works.' +
+            (otherDevices === 'kept' ? '' : ` ${CHANGED[otherDevices]}`),
         );
         return;
       }
-      onRecoveryPhrase(phrase, localFailed);
+      onRecoveryPhrase(phrase, localFailed, otherDevices);
     } catch (err) {
       setError(
         err instanceof Error ? err.message : 'Failed to change password.',
@@ -280,8 +304,8 @@ function ChangePasswordForm({
   return (
     <div className="max-w-md space-y-5">
       <SubpageHeader onBack={onBack} title="Change Password">
-        You’ll get a new 12-word recovery phrase when this finishes. Your old
-        phrase stops working.
+        This signs out all your other devices. You’ll also get a new 12-word
+        recovery phrase, and your old one stops working.
       </SubpageHeader>
 
       <form onSubmit={handleSubmit} className="space-y-3">
@@ -409,7 +433,8 @@ function RegenerateRecoveryForm({
       const recovery = await encryptRecoveryBundle(recoveryKey, identityBytes);
       recoveryVerifier = await deriveRecoveryVerifier(recoveryKey);
 
-      // Use changePassword with same password to update only the recovery bundle
+      // The same key and salt update only the recovery bundle, and the server
+      // leaves other devices signed in.
       await changePassword({
         oldAuthKey: authKey,
         newAuthKey: authKey,

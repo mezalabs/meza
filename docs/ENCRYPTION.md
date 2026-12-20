@@ -463,7 +463,7 @@ Turning a Space on shows this trade-off in the confirmation, and the name dialog
 Meza does **not** provide forward secrecy. All messages within a channel version use the same static key. This is intentional — the threat model assumes a passive adversary (database access only). A removed member retains old keys but cannot receive new messages (gateway routing enforces `ViewChannel`).
 
 ### Key Compromise Scenarios
-- **Password compromised**: Attacker can decrypt identity bundle → change password to re-encrypt with new master key
+- **Password compromised**: Attacker can decrypt identity bundle → change password to re-encrypt with new master key, which also signs out every other device
 - **Server compromised**: Attacker gets encrypted bundles + ECIES envelopes. Cannot decrypt without private keys. This applies to ALL channels including public channels — the server never sees plaintext.
 - **Channel key leaked**: All messages under that key version are compromised. Manual key rotation via `RotateChannelKey` can be used to limit exposure.
 

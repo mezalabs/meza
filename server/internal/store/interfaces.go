@@ -91,11 +91,17 @@ type AuthStorer interface {
 	DeleteRefreshTokensByUser(ctx context.Context, userID string) error
 	DeleteRefreshTokensByDevice(ctx context.Context, userID, deviceID string) error
 	GetKeyBundle(ctx context.Context, userID string) (*models.EncryptedBundle, error)
-	ChangePassword(ctx context.Context, userID, oldAuthKeyHash, newAuthKeyHash string, newSalt []byte, newBundle models.EncryptedBundle) error
+	// ChangePassword replaces the credentials and, in the same transaction, ends
+	// every session except keepDeviceID's. It returns the devices signed out,
+	// whose access and media tokens the caller must block. Pass the same hash
+	// twice to keep the password and its sessions and only save new bundles.
+	// Returns ErrCredentialsChanged if oldAuthKeyHash is no longer current.
+	ChangePassword(ctx context.Context, userID, oldAuthKeyHash, newAuthKeyHash string, newSalt []byte, newBundle models.EncryptedBundle, keepDeviceID string) (endedDevices []string, err error)
 	GetRecoveryBundle(ctx context.Context, email string) (recoveryBundle, recoveryIV, salt []byte, err error)
 	// RecoverAccount atomically verifies the recovery verifier and resets credentials.
 	// verifyVerifier is called with the stored hash inside the transaction; if it returns
 	// false, the transaction is rolled back and ErrInvalidRecoveryProof is returned.
+	// It ends every session except the excluded devices', like ChangePassword.
 	RecoverAccount(ctx context.Context, email, newAuthKeyHash string, newSalt []byte, newBundle models.EncryptedBundle, verifyVerifier func(storedHash []byte) bool, excludeDeviceIDs ...string) (userID string, endedDevices []string, err error)
 }
 

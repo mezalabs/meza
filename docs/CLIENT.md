@@ -392,7 +392,7 @@ The gateway WebSocket client is implemented in `packages/core/src/gateway/gatewa
 
 When a request is answered `unauthenticated`, `packages/core/src/api/client.ts` exchanges the refresh token for a new pair and repeats the request. A claim stored in IndexedDB (`auth/ownership.ts`) lets only one window send the token.
 
-- **The server rejects the refresh token** (`unauthenticated` with a Connect error body): the session ends in every window. This deletes the login, identity key bundle, cached channel keys, cached public keys, key verifications and local settings from the device.
+- **The server rejects the refresh token** (`unauthenticated` with a Connect error body): the session ends in every window. This deletes the login, identity key bundle, cached channel keys, cached public keys, key verifications and local settings from the device. The sign-in screen follows, without a reason. When the gateway closes the socket with `session ended`, the client renews at once, so a device signed out from elsewhere doesn't wait for its next request.
 - **Anything else** (`unavailable`, `internal`, no network, no answer in 30 seconds): nothing is deleted. The claim is released, the request fails with `unavailable`, and the client retries on its own after 1 second, doubling to 60, with jitter. All windows share that wait, so an outage costs one refresh per delay however many requests fail.
 - **The window holding the claim is closed or reloaded:** the claim expires after 60 seconds and another window may take it.
 

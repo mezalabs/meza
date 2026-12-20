@@ -23,16 +23,21 @@ type deviceBlocker interface {
 	BlockDevice(ctx context.Context, deviceID string, ttl time.Duration) error
 }
 
-// deviceBlockRetrier blocks a device in the token blocklist and, when that
-// fails, persists the block and keeps retrying it with backoff. Logout and
-// account recovery succeed for the user either way; the retry closes the
-// window in which a signed-out device's access and media tokens still work.
+// deviceBlockRetrier cuts off devices whose session has ended: it blocks them
+// in the token blocklist and has the gateways close their open sockets. When
+// the block fails, it persists it and keeps retrying it with backoff. Logout,
+// password changes and account recovery succeed for the user either way; the
+// retry closes the window in which a signed-out device's access and media
+// tokens still work.
 // A pending block is dropped once it succeeds, or once `until` passes and
 // every token issued to the device has expired on its own.
 type deviceBlockRetrier struct {
 	blocker deviceBlocker
 	store   store.DeviceBlockRetryStorer // nil: failures are only logged
 	now     func() time.Time
+	// closeSockets closes the device's open sockets; nil if there are none to
+	// close (tests). It runs after the block, so the device can't reconnect.
+	closeSockets func(deviceID string)
 }
 
 func newDeviceBlockRetrier(blocker deviceBlocker, st store.DeviceBlockRetryStorer) *deviceBlockRetrier {
@@ -51,24 +56,47 @@ func deviceBlockBackoff(attempts int) time.Duration {
 	return d
 }
 
-// Block blocks the device for auth.RevocationTTL, or persists a retry when
-// that fails. It never returns an error: the caller has already ended the
-// session and the user must not see a failure.
-func (r *deviceBlockRetrier) Block(ctx context.Context, deviceID string) {
-	err := r.blocker.BlockDevice(ctx, deviceID, auth.RevocationTTL)
-	if err == nil {
-		return
+// Block cuts the devices off: it blocks them for auth.RevocationTTL and closes
+// their sockets. Blocks that fail are persisted for a retry. The caller has
+// already ended the sessions, so a failure is not an error; the result only
+// says whether every device is blocked by now.
+func (r *deviceBlockRetrier) Block(ctx context.Context, deviceIDs ...string) (blocked bool) {
+	// Detach from the request: the client may already have given up on it, but
+	// its sessions are gone and the rest must follow.
+	ctx = context.WithoutCancel(ctx)
+	var err error
+	for _, id := range deviceIDs {
+		// After one failure don't try the rest: each could take as long to fail.
+		if err == nil {
+			if err = r.blocker.BlockDevice(ctx, id, auth.RevocationTTL); err != nil {
+				slog.Error("block device failed, will retry", "err", err, "device", id, "devices", len(deviceIDs))
+			}
+		}
+		if err != nil {
+			r.enqueue(ctx, id)
+		}
+		// Even without the block: while the blocklist can't be read, the
+		// gateway lets nobody back in.
+		r.disconnect(id)
 	}
-	slog.Error("block device failed, will retry", "err", err, "device", deviceID)
+	return err == nil
+}
+
+func (r *deviceBlockRetrier) enqueue(ctx context.Context, deviceID string) {
 	if r.store == nil {
 		return
 	}
-	now := r.now()
-	// Detach from the request: the client may already have given up on it.
-	enqueueCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	if err := r.store.EnqueueDeviceBlock(enqueueCtx, deviceID, now.Add(auth.RevocationTTL), now.Add(deviceBlockBackoff(1))); err != nil {
+	now := r.now()
+	if err := r.store.EnqueueDeviceBlock(ctx, deviceID, now.Add(auth.RevocationTTL), now.Add(deviceBlockBackoff(1))); err != nil {
 		slog.Error("persist device block retry", "err", err, "device", deviceID)
+	}
+}
+
+func (r *deviceBlockRetrier) disconnect(deviceID string) {
+	if r.closeSockets != nil {
+		r.closeSockets(deviceID)
 	}
 }
 
@@ -99,6 +127,7 @@ func (r *deviceBlockRetrier) RunOnce(ctx context.Context) (int, error) {
 			}
 			continue
 		}
+		r.disconnect(p.DeviceID) // it may have reconnected before this block
 		if err := r.store.DeleteDeviceBlock(ctx, p.DeviceID); err != nil {
 			return settled, err
 		}
