@@ -84,6 +84,7 @@ export function initAutoUpdater(win: BrowserWindow): void {
   // ── Serialized check guard ──────────────────────────────────────────
 
   let checkInFlight: Promise<UpdateCheckResult> | null = null;
+  let lastCheckAt = Date.now(); // the first check is scheduled below
 
   async function serializedCheck(): Promise<UpdateCheckResult> {
     if (!canCheck(flow)) return 'available';
@@ -91,6 +92,7 @@ export function initAutoUpdater(win: BrowserWindow): void {
     if (checkInFlight) return checkInFlight;
     // Don't hide an update that is already on offer while looking again.
     if (flow.phase === 'none') sendStatus({ state: 'checking' });
+    lastCheckAt = Date.now();
     checkInFlight = runCheck().finally(() => {
       checkInFlight = null;
     });
@@ -250,45 +252,26 @@ export function initAutoUpdater(win: BrowserWindow): void {
     await shell.openExternal(releaseUrl(offeredVersion));
   });
 
-  // ── Periodic checks with powerMonitor ───────────────────────────────
+  // ── Background checks ───────────────────────────────────────────────
+  // Hourly by the wall clock, not by one long timer: timers stall while the
+  // computer sleeps, and a missed 'resume' must not stop checks for good. A
+  // short tick, waking, unlocking and focusing the window each check once the
+  // last check is an hour old.
 
-  const CHECK_INTERVAL_MS = 60 * 60 * 1000; // 1 hour
-  let checkInterval: ReturnType<typeof setInterval> | null = null;
-  let pendingTimeout: ReturnType<typeof setTimeout> | null = null;
+  const CHECK_INTERVAL_MS = 60 * 60 * 1000;
+  const TICK_MS = 5 * 60 * 1000;
+  const WAKE_DELAY_MS = 5_000; // lets the network come back first
 
-  function startPeriodicChecks(): void {
-    // Delay initial check to avoid blocking startup
-    pendingTimeout = setTimeout(() => {
-      pendingTimeout = null;
-      serializedCheck();
-    }, 10_000);
-    checkInterval = setInterval(() => serializedCheck(), CHECK_INTERVAL_MS);
-
-    powerMonitor.on('suspend', stopPeriodicChecks);
-
-    powerMonitor.on('resume', () => {
-      if (checkInterval) return; // already running
-      // Delay to let network reconnect after wake
-      pendingTimeout = setTimeout(() => {
-        pendingTimeout = null;
-        serializedCheck();
-      }, 5_000);
-      checkInterval = setInterval(() => serializedCheck(), CHECK_INTERVAL_MS);
-    });
+  function checkIfDue(): void {
+    if (Date.now() - lastCheckAt >= CHECK_INTERVAL_MS) serializedCheck();
   }
+  const checkSoonIfDue = () => setTimeout(checkIfDue, WAKE_DELAY_MS);
 
-  function stopPeriodicChecks(): void {
-    if (pendingTimeout) {
-      clearTimeout(pendingTimeout);
-      pendingTimeout = null;
-    }
-    if (checkInterval) {
-      clearInterval(checkInterval);
-      checkInterval = null;
-    }
-  }
-
-  startPeriodicChecks();
+  setTimeout(() => serializedCheck(), 10_000); // not during startup
+  setInterval(checkIfDue, TICK_MS);
+  powerMonitor.on('resume', checkSoonIfDue);
+  powerMonitor.on('unlock-screen', checkSoonIfDue);
+  win.on('focus', checkIfDue);
 }
 
 // ── Utilities ─────────────────────────────────────────────────────────
