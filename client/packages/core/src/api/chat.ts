@@ -558,21 +558,37 @@ export interface UploadedFile {
   microThumbnail: Uint8Array;
 }
 
-export async function sendMessage(
-  params: {
-    channelId: string;
-    encryptedContent: Uint8Array;
-    keyVersion?: number;
-    nonce: string;
-    plaintext?: Uint8Array;
-    uploadedFiles?: UploadedFile[];
-    replyToId?: string;
-  } & Partial<MessageMentions>,
-) {
+type OutgoingContent = {
+  channelId: string;
+  encryptedContent: Uint8Array;
+  keyVersion?: number;
+  nonce: string;
+  plaintext?: Uint8Array;
+  uploadedFiles?: UploadedFile[];
+  replyToId?: string;
+} & Partial<MessageMentions>;
+
+/**
+ * Send a message, showing a failure on the channel. Text goes through the
+ * outbox instead (queueText), which keeps what failed.
+ */
+export async function sendMessage(params: OutgoingContent) {
   try {
-    const attachmentIds =
-      params.uploadedFiles?.map((f) => f.attachmentId) ?? [];
-    const res = await chatClient.sendMessage({
+    return await postMessage(params);
+  } catch (err) {
+    useMessageStore.getState().setError(params.channelId, mapChatError(err));
+    throw err;
+  }
+}
+
+/** Send a message and add it to the store. Failures are the caller's. */
+export async function postMessage(
+  params: OutgoingContent,
+  signal?: AbortSignal,
+) {
+  const attachmentIds = params.uploadedFiles?.map((f) => f.attachmentId) ?? [];
+  const res = await chatClient.sendMessage(
+    {
       channelId: params.channelId,
       encryptedContent: params.encryptedContent,
       keyVersion: params.keyVersion ?? 0,
@@ -582,48 +598,46 @@ export async function sendMessage(
       mentionedUserIds: params.mentionedUserIds ?? [],
       mentionedRoleIds: params.mentionedRoleIds ?? [],
       mentionEveryone: params.mentionEveryone ?? false,
-    });
+    },
+    { signal },
+  );
 
-    // Build attachment protos for optimistic rendering
-    const attachments = (params.uploadedFiles ?? []).map((f) =>
-      create(AttachmentSchema, {
-        id: f.attachmentId,
-        filename: f.filename,
-        contentType: f.contentType,
-        sizeBytes: BigInt(f.sizeBytes),
-        url: f.url,
-        hasThumbnail: f.hasThumbnail,
-        width: f.width,
-        height: f.height,
-        microThumbnail: f.microThumbnail,
-      }),
-    );
+  // Build attachment protos for optimistic rendering
+  const attachments = (params.uploadedFiles ?? []).map((f) =>
+    create(AttachmentSchema, {
+      id: f.attachmentId,
+      filename: f.filename,
+      contentType: f.contentType,
+      sizeBytes: BigInt(f.sizeBytes),
+      url: f.url,
+      hasThumbnail: f.hasThumbnail,
+      width: f.width,
+      height: f.height,
+      microThumbnail: f.microThumbnail,
+    }),
+  );
 
-    // Add the sent message to the store so it appears immediately.
-    // Use plaintext for the optimistic message so the sender sees their own
-    // content without waiting for the gateway echo + decrypt round-trip.
-    const authorId = useAuthStore.getState().user?.id ?? '';
-    const optimisticMsg = create(MessageSchema, {
-      id: res.messageId,
-      channelId: params.channelId,
-      authorId,
-      encryptedContent: params.plaintext ?? params.encryptedContent,
-      keyVersion: 0,
-      attachments,
-      createdAt: res.createdAt,
-      replyToId: params.replyToId,
-      mentionedUserIds: params.mentionedUserIds ?? [],
-      mentionedRoleIds: params.mentionedRoleIds ?? [],
-      mentionEveryone: params.mentionEveryone ?? false,
-    });
-    const store = useMessageStore.getState();
-    store.addMessage(params.channelId, optimisticMsg);
+  // Add the sent message to the store so it appears immediately.
+  // Use plaintext for the optimistic message so the sender sees their own
+  // content without waiting for the gateway echo + decrypt round-trip.
+  const authorId = useAuthStore.getState().user?.id ?? '';
+  const optimisticMsg = create(MessageSchema, {
+    id: res.messageId,
+    channelId: params.channelId,
+    authorId,
+    encryptedContent: params.plaintext ?? params.encryptedContent,
+    keyVersion: 0,
+    attachments,
+    createdAt: res.createdAt,
+    replyToId: params.replyToId,
+    mentionedUserIds: params.mentionedUserIds ?? [],
+    mentionedRoleIds: params.mentionedRoleIds ?? [],
+    mentionEveryone: params.mentionEveryone ?? false,
+  });
+  const store = useMessageStore.getState();
+  store.addMessage(params.channelId, optimisticMsg);
 
-    return res;
-  } catch (err) {
-    useMessageStore.getState().setError(params.channelId, mapChatError(err));
-    throw err;
-  }
+  return res;
 }
 
 export async function getReplies(params: {

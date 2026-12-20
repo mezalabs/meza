@@ -37,6 +37,7 @@ import { useMemberStore } from '../store/members.ts';
 import { useMessageStore } from '../store/messages.ts';
 import { useNotificationPrefsStore } from '../store/notificationPrefs.ts';
 import { useNotificationSettingsStore } from '../store/notificationSettings.ts';
+import { useOutboxStore } from '../store/outbox.ts';
 import { usePermissionOverrideStore } from '../store/permission-overrides.ts';
 import { usePinStore } from '../store/pins.ts';
 import { usePresenceStore } from '../store/presence.ts';
@@ -502,6 +503,7 @@ useAuthStore.subscribe((state, previous) => {
   useChannelStore.getState().reset();
   useChannelGroupStore.getState().reset();
   useMessageStore.getState().reset();
+  useOutboxStore.getState().reset();
   usePresenceStore.getState().reset();
   useTypingStore.getState().reset();
   useRoleStore.getState().reset();
