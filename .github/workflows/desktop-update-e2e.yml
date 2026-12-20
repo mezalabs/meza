@@ -1,0 +1,140 @@
+name: Desktop Update E2E
+
+# Installs published desktop releases on macOS, Windows and Linux runners and
+# updates each to a newer release, through the app's own updater: offered,
+# downloaded, verified, installed, reopened at the new version (Linux, which
+# only tells the user: offered). See scripts/release/update-e2e/.
+#
+# Desktop Release calls this with the build it is about to release, staged as
+# an artifact, so a release whose update path is broken never gets a draft.
+# Run on its own, it updates published releases to a published one.
+on:
+  workflow_call:
+    inputs:
+      to:
+        description: Version of the staged release
+        type: string
+        required: true
+      artifact:
+        description: Artifact holding the staged release files (desktop-files.sh output)
+        type: string
+        required: true
+      from:
+        description: JSON list of versions to update from; default the newest published desktop release
+        type: string
+        default: ''
+  workflow_dispatch:
+    inputs:
+      to:
+        description: Published version to update to (default the latest desktop release)
+        required: false
+      from:
+        description: 'JSON list of published versions to update from, e.g. ["0.4.17","0.4.19"]'
+        required: false
+  pull_request:
+    paths:
+      - .github/workflows/desktop-update-e2e.yml
+      - scripts/release/update-e2e/**
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    name: Plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      to: ${{ steps.plan.outputs.to }}
+      from: ${{ steps.plan.outputs.from }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TO: ${{ inputs.to }}
+      FROM: ${{ inputs.from }}
+    steps:
+      - id: plan
+        run: |
+          set -euo pipefail
+          # Published desktop releases, newest first.
+          published=$(gh release list --exclude-drafts --exclude-pre-releases --limit 100 \
+            --json tagName,publishedAt -q '[.[] | select(.tagName | startswith("desktop-v"))]
+              | sort_by(.publishedAt) | reverse | map(.tagName | ltrimstr("desktop-v"))')
+          to=${TO:-$(jq -r '.[0]' <<<"$published")}
+          if [ -n "$FROM" ]; then
+            from=$FROM
+          elif [ "${{ github.event_name }}" = pull_request ]; then
+            # The previous three releases, and the last wizard installer (0.4.15).
+            from=$(jq -c --arg to "$to" '[.[] | select(. != $to)][:3] + ["0.4.15"] | unique' <<<"$published")
+          else
+            from=$(jq -c --arg to "$to" '[.[] | select(. != $to)][:1]' <<<"$published")
+          fi
+          echo "Update $from -> $to" | tee -a "$GITHUB_STEP_SUMMARY"
+          { echo "to=$to"; echo "from=$from"; } >> "$GITHUB_OUTPUT"
+
+  update:
+    name: ${{ matrix.os }} from ${{ matrix.from }}${{ matrix.scope == 'allusers' && ' (all users)' || '' }}
+    needs: plan
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest, ubuntu-latest]
+        from: ${{ fromJSON(needs.plan.outputs.from) }}
+        scope: [user]
+        include:
+          # An all-users install from the last wizard installer (#481, #490).
+          - os: windows-latest
+            from: '0.4.15'
+            scope: allusers
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TO: ${{ needs.plan.outputs.to }}
+      FROM: ${{ matrix.from }}
+      SCOPE: ${{ matrix.scope }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/release
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Staged release (artifact)
+        if: inputs.artifact
+        uses: actions/download-artifact@v4
+        timeout-minutes: 10
+        with:
+          name: ${{ inputs.artifact }}
+          path: staged
+
+      - name: Staged release (published)
+        if: ${{ !inputs.artifact }}
+        shell: bash
+        run: |
+          mkdir -p staged
+          case "$RUNNER_OS" in
+            macOS) pattern="*-mac-*.zip" feed=latest-mac.yml ;;
+            Windows) pattern="*-win-x64.exe" feed=latest.yml ;;
+            Linux) pattern="*.AppImage" feed=latest-linux.yml ;;
+          esac
+          gh release download "desktop-v$TO" -D staged -p "$feed" -p "$pattern"
+
+      - name: Linux display
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -yq xvfb libnss3 libgtk-3-0 libxss1 libasound2t64 libsecret-1-0
+
+      - name: Update ${{ matrix.from }} to ${{ needs.plan.outputs.to }}
+        shell: bash
+        run: |
+          scripts/release/update-e2e/e2e.sh "$FROM" staged "$TO" $SCOPE
+          test -f "$RUNNER_TEMP/update-e2e-$FROM/passed"
+
+      - name: Logs
+        if: failure()
+        shell: bash
+        run: |
+          for f in "$RUNNER_TEMP"/update-e2e-*/app-output.log; do echo "--- $f"; tail -100 "$f"; done || true
