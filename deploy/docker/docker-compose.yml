@@ -180,6 +180,7 @@ services:
       - "${MEZA_CHAT_PORT:-8082}:8082"
     environment:
       MEZA_LISTEN_ADDR: ":8082"
+      MEZA_IMAGE_PROXY_SECRET: "${MEZA_IMAGE_PROXY_SECRET:-}"
       MEZA_POSTGRES_URL: "postgres://meza:meza@postgres:5432/meza?sslmode=disable"
       MEZA_SCYLLA_HOSTS: "scylla:9042"
       MEZA_REDIS_URL: "redis://redis:6379"
@@ -231,6 +232,7 @@ services:
       MEZA_S3_ACCESS_KEY: "minioadmin"
       MEZA_S3_SECRET_KEY: "minioadmin"
       MEZA_S3_BUCKET: "meza-media"
+      MEZA_IMAGE_PROXY_SECRET: "${MEZA_IMAGE_PROXY_SECRET:-}"
       MALLOC_ARENA_MAX: "2"
     depends_on:
       postgres:

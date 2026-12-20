@@ -201,6 +201,7 @@ export {
   getDownloadURL,
   getGitHubAvatarURL,
   getMediaURL,
+  getWebhookImageURL,
   raiseMediaPriority,
   resolveIconUrl,
   uploadEncryptedFile,

@@ -448,6 +448,23 @@ export function getGitHubAvatarURL(githubUserId: unknown): string | undefined {
   return `${getBaseUrl()}/media/ext/github-avatar/${id}${originMediaQuery()}`;
 }
 
+/** "/media/ext/image/{signature}/{url}", both base64url. */
+const EXTERNAL_IMAGE_PATH = /^\/media\/ext\/image\/[\w-]{43}\/[\w-]{1,2731}$/;
+
+/**
+ * URL of an image that came with a webhook message: one uploaded to Meza, or
+ * an outside image that Meza's media service fetches and caches. Returns
+ * undefined for anything else, above all an image's own URL, which readers
+ * must never load: that tells its host who reads the channel, and when.
+ */
+export function getWebhookImageURL(path: unknown): string | undefined {
+  if (typeof path !== 'string') return undefined;
+  const uploaded = path.match(/^\/media\/([0-9A-Za-z]{1,64})$/);
+  if (uploaded) return getMediaURL(uploaded[1], true);
+  if (!EXTERNAL_IMAGE_PATH.test(path)) return undefined;
+  return `${getBaseUrl()}${path}${originMediaQuery()}`;
+}
+
 /**
  * Resolve a server/user icon URL.
  *

@@ -22,9 +22,19 @@ func init() {
 		"169.254.0.0/16", // Link-local (AWS metadata 169.254.169.254)
 		"0.0.0.0/8",      // "This" network
 		"100.64.0.0/10",  // Carrier-grade NAT
+		"192.0.0.0/24",   // IETF protocol assignments
+		"198.18.0.0/15",  // Benchmarking
+		"224.0.0.0/4",    // Multicast
+		"240.0.0.0/4",    // Reserved, broadcast
+		"::/128",         // Unspecified; Linux connects it to loopback
 		"::1/128",        // IPv6 loopback
 		"fc00::/7",       // IPv6 ULA
 		"fe80::/10",      // IPv6 link-local
+		"fec0::/10",      // IPv6 site-local (deprecated)
+		"ff00::/8",       // IPv6 multicast
+		"64:ff9b::/96",   // NAT64, which can reach any IPv4 address
+		"64:ff9b:1::/48", // NAT64, local use
+		"2002::/16",      // 6to4, likewise
 	} {
 		_, ipNet, err := net.ParseCIDR(cidr)
 		if err != nil {

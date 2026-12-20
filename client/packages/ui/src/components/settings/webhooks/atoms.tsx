@@ -1,5 +1,5 @@
 import {
-  getMediaURL,
+  getWebhookImageURL,
   type Webhook,
   type WebhookDelivery,
   WebhookDeliveryOutcome,
@@ -163,11 +163,6 @@ export function Pulse({
   );
 }
 
-function avatarSrc(url: string): string {
-  const m = url.match(/^\/media\/([^/?]+)/);
-  return m ? getMediaURL(m[1], true) : url;
-}
-
 /** The webhook's avatar, or its source's logo. */
 export function SourceMark({
   source,
@@ -178,11 +173,15 @@ export function SourceMark({
   avatarUrl?: string;
   size?: number;
 }) {
-  if (avatarUrl)
+  const src = getWebhookImageURL(avatarUrl);
+  const [failedSrc, setFailedSrc] = useState<string>();
+  if (src && src !== failedSrc)
     return (
       <img
-        src={avatarSrc(avatarUrl)}
+        src={src}
         alt=""
+        referrerPolicy="no-referrer"
+        onError={() => setFailedSrc(src)}
         className="shrink-0 rounded-full object-cover"
         style={{ width: size, height: size }}
       />

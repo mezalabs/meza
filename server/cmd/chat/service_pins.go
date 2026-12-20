@@ -68,7 +68,7 @@ func (s *chatService) PinMessage(ctx context.Context, req *connect.Request[v1.Pi
 
 	now := time.Now()
 	pinnedMsg := &v1.PinnedMessage{
-		Message:  messageToProto(msg, nil),
+		Message:  s.messageToProto(msg, nil),
 		PinnedBy: userID,
 		PinnedAt: timestamppb.New(now),
 	}
@@ -242,7 +242,7 @@ func (s *chatService) GetPinnedMessages(ctx context.Context, req *connect.Reques
 		}
 
 		protoPins = append(protoPins, &v1.PinnedMessage{
-			Message:  messageToProto(msg, nil),
+			Message:  s.messageToProto(msg, nil),
 			PinnedBy: pinnedBy,
 			PinnedAt: timestamppb.New(pin.PinnedAt),
 		})
@@ -270,7 +270,7 @@ func (s *chatService) GetPinnedMessages(ctx context.Context, req *connect.Reques
 
 // messageToProto converts a models.Message to a proto Message.
 // attachments may be nil when attachment data is not available.
-func messageToProto(msg *models.Message, attachments []*v1.Attachment) *v1.Message {
+func (s *chatService) messageToProto(msg *models.Message, attachments []*v1.Attachment) *v1.Message {
 	protoMsg := &v1.Message{
 		Id:               msg.MessageID,
 		ChannelId:        msg.ChannelID,
@@ -278,6 +278,9 @@ func messageToProto(msg *models.Message, attachments []*v1.Attachment) *v1.Messa
 		EncryptedContent: msg.EncryptedContent,
 		Attachments:      attachments,
 		CreatedAt:        timestamppb.New(msg.CreatedAt),
+	}
+	if v1.MessageType(msg.Type) == v1.MessageType_MESSAGE_TYPE_WEBHOOK {
+		protoMsg.EncryptedContent = s.webhookContentForReaders(msg.EncryptedContent)
 	}
 	if !msg.EditedAt.IsZero() {
 		protoMsg.EditedAt = timestamppb.New(msg.EditedAt)

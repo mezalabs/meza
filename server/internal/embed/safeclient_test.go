@@ -25,8 +25,21 @@ func TestIsBlockedIP(t *testing.T) {
 		{"100.64.0.1", true},  // CGNAT
 		{"100.127.255.255", true},
 		{"::1", true},         // IPv6 loopback
+		{"::", true},                 // unspecified: loopback on Linux
+		{"::ffff:127.0.0.1", true},   // IPv4-mapped
+		{"::ffff:10.0.0.1", true},    // IPv4-mapped
+		{"fd00::1", true},            // ULA
+		{"fe80::1", true},            // link-local
+		{"64:ff9b::a9fe:a9fe", true}, // NAT64 to 169.254.169.254
+		{"2002:7f00:1::", true},      // 6to4 of 127.0.0.1
+		{"192.0.0.1", true},
+		{"198.18.0.1", true},
+		{"224.0.0.1", true},
+		{"255.255.255.255", true},
+		{"ff02::1", true},
 
 		// Allowed ranges
+		{"2606:4700:4700::1111", false},
 		{"8.8.8.8", false},
 		{"1.1.1.1", false},
 		{"93.184.216.34", false}, // example.com

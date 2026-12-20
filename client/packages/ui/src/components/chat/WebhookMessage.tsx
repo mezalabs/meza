@@ -1,4 +1,4 @@
-import { formatRelativeTime, toISO } from '@meza/core';
+import { formatRelativeTime, getWebhookImageURL, toISO } from '@meza/core';
 import { GithubLogoIcon, WebhooksLogoIcon } from '@phosphor-icons/react';
 import * as Popover from '@radix-ui/react-popover';
 import { memo, useState } from 'react';
@@ -141,8 +141,10 @@ function BotBadge() {
 }
 
 /**
- * The webhook's uploaded avatar, or the mark of where its messages come
- * from: GitHub's for GitHub events, a webhook glyph otherwise.
+ * The sender's avatar, the webhook's uploaded one, or the mark of where its
+ * messages come from: GitHub's for GitHub events, a webhook glyph otherwise.
+ * An avatar that can't be loaded, or only from its own host, shows as an
+ * initial.
  */
 function WebhookAvatar({
   parsed,
@@ -155,13 +157,23 @@ function WebhookAvatar({
   displayName: string;
   size: 'md' | 'lg';
 }) {
-  if (avatarUrl)
+  const [failed, setFailed] = useState(false);
+  const src = failed ? undefined : getWebhookImageURL(avatarUrl);
+  const box = size === 'md' ? 'h-7 w-7' : 'h-8 w-8';
+  if (src)
     return (
-      <Avatar avatarUrl={avatarUrl} displayName={displayName} size={size} />
+      <img
+        src={src}
+        alt=""
+        loading="lazy"
+        referrerPolicy="no-referrer"
+        className={`${box} flex-shrink-0 rounded-full bg-bg-tertiary object-cover`}
+        onError={() => setFailed(true)}
+      />
     );
+  if (avatarUrl) return <Avatar displayName={displayName} size={size} />;
   const github = parsed.source === 'github';
   const Mark = github ? GithubLogoIcon : WebhooksLogoIcon;
-  const box = size === 'md' ? 'h-7 w-7' : 'h-8 w-8';
   return (
     <span
       className={`flex ${box} items-center justify-center rounded-full ${

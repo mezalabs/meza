@@ -91,6 +91,7 @@ func (m *mockWebhookStore) lastDelivery(t *testing.T) *models.WebhookDelivery {
 }
 
 type githubTestEnv struct {
+	svc      *chatService
 	srv      *httptest.Server
 	hooks    *mockWebhookStore
 	messages *mockMessageStore
@@ -142,7 +143,7 @@ func setupGitHubWebhookTest(t *testing.T, secret string) *githubTestEnv {
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 
-	return &githubTestEnv{srv: srv, hooks: hooks, messages: messages, id: id, token: token, secret: secret}
+	return &githubTestEnv{svc: svc, srv: srv, hooks: hooks, messages: messages, id: id, token: token, secret: secret}
 }
 
 func (e *githubTestEnv) githubURL() string {

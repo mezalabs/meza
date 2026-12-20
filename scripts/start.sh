@@ -66,6 +66,16 @@ fi
 export MEZA_JWT_PRIVATE_KEY_FILE="$KEYS_DIR/ed25519.pem"
 export MEZA_ED25519_PUBLIC_KEY_FILE="$KEYS_DIR/ed25519_pub.pem"
 
+# Same for the secret chat and media share to sign webhook image URLs. It is
+# kept, because messages already stored carry signatures made with it.
+if [[ -z "${MEZA_IMAGE_PROXY_SECRET:-}" ]]; then
+  if [[ ! -s "$KEYS_DIR/image_proxy_secret" ]]; then
+    (umask 077 && openssl rand -hex 32 > "$KEYS_DIR/image_proxy_secret")
+  fi
+  MEZA_IMAGE_PROXY_SECRET="$(< "$KEYS_DIR/image_proxy_secret")"
+fi
+export MEZA_IMAGE_PROXY_SECRET
+
 # Pre-build all services so startup is instant (avoids 7 concurrent go builds
 # competing for CPU and exceeding the port-ready timeout).
 echo "Building services..."

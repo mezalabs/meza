@@ -59,6 +59,10 @@ type Config struct {
 	S3Region         string `envconfig:"S3_REGION" default:"us-east-1"`
 	S3UseSSL         bool   `envconfig:"S3_USE_SSL" default:"false"`
 
+	// Signs the URLs under which media serves webhook senders' images. Chat
+	// and media need the same value; without it those images aren't shown.
+	ImageProxySecret string `envconfig:"IMAGE_PROXY_SECRET"`
+
 	// Voice (LiveKit)
 	LiveKitHost      string `envconfig:"LIVEKIT_HOST"`
 	LiveKitPublicURL string `envconfig:"LIVEKIT_PUBLIC_URL"` // URL returned to clients; defaults to LiveKitHost
