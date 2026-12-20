@@ -23,6 +23,11 @@ import {
 
 const { autoUpdater } = pkg;
 
+// Background checks: hourly, looked at on a short tick that also retries
+// failed ones.
+const CHECK_INTERVAL_MS = 60 * 60 * 1000;
+const TICK_MS = 5 * 60 * 1000;
+
 // How long "Restart to update" waits to learn of a newer release.
 const INSTALL_CHECK_TIMEOUT_MS = 5_000;
 
@@ -84,6 +89,10 @@ export function initAutoUpdater(win: BrowserWindow): void {
   // ── Serialized check guard ──────────────────────────────────────────
 
   let checkInFlight: Promise<UpdateCheckResult> | null = null;
+  // When the next background check is due: an hour after a check that reached
+  // the feed. One that failed (say, the network was still coming back after
+  // sleep) stays due, so the next tick or event tries again.
+  let nextCheckAt = Date.now() + CHECK_INTERVAL_MS; // first: see below
 
   async function serializedCheck(): Promise<UpdateCheckResult> {
     if (!canCheck(flow)) return 'available';
@@ -100,6 +109,7 @@ export function initAutoUpdater(win: BrowserWindow): void {
   async function runCheck(): Promise<UpdateCheckResult> {
     try {
       const result = await autoUpdater.checkForUpdates();
+      nextCheckAt = result ? Date.now() + CHECK_INTERVAL_MS : 0;
       if (!result) {
         // The updater is off in this build (say, an AppImage run unpacked). It
         // sends no event, so "checking" has to be cleared here.
@@ -110,6 +120,7 @@ export function initAutoUpdater(win: BrowserWindow): void {
         ? 'available'
         : 'current';
     } catch (err) {
+      nextCheckAt = 0;
       log.error(`Update check failed: ${describeError(err)}`);
       // update:install stopped waiting for this check; the install goes on.
       if (flow.phase !== 'installing') {
@@ -250,45 +261,25 @@ export function initAutoUpdater(win: BrowserWindow): void {
     await shell.openExternal(releaseUrl(offeredVersion));
   });
 
-  // ── Periodic checks with powerMonitor ───────────────────────────────
+  // ── Background checks ───────────────────────────────────────────────
+  // By the wall clock, not by one long timer: timers stall while the computer
+  // sleeps, and a missed 'resume' must not stop checks for good. A short
+  // tick, waking, unlocking and focusing the window each check once one is
+  // due. A due time over an hour away means the clock was set back.
 
-  const CHECK_INTERVAL_MS = 60 * 60 * 1000; // 1 hour
-  let checkInterval: ReturnType<typeof setInterval> | null = null;
-  let pendingTimeout: ReturnType<typeof setTimeout> | null = null;
+  const WAKE_DELAY_MS = 5_000; // lets the network come back first
 
-  function startPeriodicChecks(): void {
-    // Delay initial check to avoid blocking startup
-    pendingTimeout = setTimeout(() => {
-      pendingTimeout = null;
-      serializedCheck();
-    }, 10_000);
-    checkInterval = setInterval(() => serializedCheck(), CHECK_INTERVAL_MS);
-
-    powerMonitor.on('suspend', stopPeriodicChecks);
-
-    powerMonitor.on('resume', () => {
-      if (checkInterval) return; // already running
-      // Delay to let network reconnect after wake
-      pendingTimeout = setTimeout(() => {
-        pendingTimeout = null;
-        serializedCheck();
-      }, 5_000);
-      checkInterval = setInterval(() => serializedCheck(), CHECK_INTERVAL_MS);
-    });
+  function checkIfDue(): void {
+    const wait = nextCheckAt - Date.now();
+    if (wait <= 0 || wait > CHECK_INTERVAL_MS) serializedCheck();
   }
+  const checkSoonIfDue = () => setTimeout(checkIfDue, WAKE_DELAY_MS);
 
-  function stopPeriodicChecks(): void {
-    if (pendingTimeout) {
-      clearTimeout(pendingTimeout);
-      pendingTimeout = null;
-    }
-    if (checkInterval) {
-      clearInterval(checkInterval);
-      checkInterval = null;
-    }
-  }
-
-  startPeriodicChecks();
+  setTimeout(() => serializedCheck(), 10_000); // not during startup
+  setInterval(checkIfDue, TICK_MS);
+  powerMonitor.on('resume', checkSoonIfDue);
+  powerMonitor.on('unlock-screen', checkSoonIfDue);
+  win.on('focus', checkIfDue);
 }
 
 // ── Utilities ─────────────────────────────────────────────────────────
