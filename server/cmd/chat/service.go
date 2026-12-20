@@ -24,6 +24,7 @@ import (
 	v1 "github.com/mezalabs/meza/gen/meza/v1"
 	"github.com/mezalabs/meza/internal/auth"
 	"github.com/mezalabs/meza/internal/embed"
+	"github.com/mezalabs/meza/internal/imageproxy"
 	"github.com/mezalabs/meza/internal/models"
 	"github.com/mezalabs/meza/internal/permissions"
 	"github.com/mezalabs/meza/internal/protoconv"
@@ -119,6 +120,7 @@ type chatService struct {
 	nc                         *nats.Conn
 	rdb                        *redis.Client
 	permCache                  *permissions.Cache
+	imageSigner                *imageproxy.Signer
 	systemMessageConfigCache   sync.Map // map[serverID]*cachedSystemMessageConfig
 }
 
@@ -149,6 +151,7 @@ type chatServiceConfig struct {
 	NC                      *nats.Conn
 	RDB                     *redis.Client
 	PermCache               *permissions.Cache
+	ImageSigner             *imageproxy.Signer
 }
 
 func newChatService(cfg chatServiceConfig) *chatService {
@@ -179,6 +182,7 @@ func newChatService(cfg chatServiceConfig) *chatService {
 		nc:                      cfg.NC,
 		rdb:                     cfg.RDB,
 		permCache:               cfg.PermCache,
+		imageSigner:             cfg.ImageSigner,
 	}
 }
 
@@ -1324,7 +1328,7 @@ func (s *chatService) SendMessage(ctx context.Context, req *connect.Request[v1.S
 		Type:      v1.EventType_EVENT_TYPE_MESSAGE_CREATE,
 		Timestamp: timestamppb.New(now),
 		Payload: &v1.Event_MessageCreate{
-			MessageCreate: messageToProto(msg, protoAttachments),
+			MessageCreate: s.messageToProto(msg, protoAttachments),
 		},
 	}
 	eventData, err := proto.Marshal(event)
@@ -1423,7 +1427,7 @@ func (s *chatService) GetMessages(ctx context.Context, req *connect.Request[v1.G
 
 	protoMessages := make([]*v1.Message, len(messages))
 	for i, msg := range messages {
-		protoMessages[i] = messageToProto(msg, nil)
+		protoMessages[i] = s.messageToProto(msg, nil)
 	}
 
 	// Hydrate attachments: collect unique IDs, batch-fetch from Postgres.
@@ -1689,7 +1693,7 @@ func (s *chatService) EditMessage(ctx context.Context, req *connect.Request[v1.E
 		Id:        models.NewID(),
 		Type:      v1.EventType_EVENT_TYPE_MESSAGE_UPDATE,
 		Timestamp: timestamppb.New(now),
-		Payload:   &v1.Event_MessageUpdate{MessageUpdate: messageToProto(&editedMsg, editAttachments)},
+		Payload:   &v1.Event_MessageUpdate{MessageUpdate: s.messageToProto(&editedMsg, editAttachments)},
 	}
 	eventData, err := proto.Marshal(event)
 	if err != nil {
@@ -2870,7 +2874,7 @@ func (s *chatService) GetMessagesByIDs(ctx context.Context, req *connect.Request
 		if msg.Deleted {
 			continue
 		}
-		protoMessages = append(protoMessages, messageToProto(msg, nil))
+		protoMessages = append(protoMessages, s.messageToProto(msg, nil))
 		messageIDs = append(messageIDs, msg.MessageID)
 	}
 

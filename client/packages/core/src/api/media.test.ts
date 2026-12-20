@@ -232,3 +232,39 @@ describe('getGitHubAvatarURL', () => {
     }
   });
 });
+
+// ---------------------------------------------------------------------------
+// getWebhookImageURL (synchronous helper)
+// ---------------------------------------------------------------------------
+describe('getWebhookImageURL', () => {
+  const signed = `/media/ext/image/${'Ab-_'.repeat(10)}xyz/aHR0cHM6Ly9hLnRlc3Q`;
+
+  it('resolves uploaded and signed images to the media service', async () => {
+    const { getWebhookImageURL } = await import('./media.ts');
+    expect(getWebhookImageURL(signed)).toBe(signed);
+    expect(getWebhookImageURL('/media/01M9SFKA4QEKTG3N2JNBC58VM3')).toBe(
+      '/media/01M9SFKA4QEKTG3N2JNBC58VM3/thumb',
+    );
+  });
+
+  it('never returns a URL outside the media service', async () => {
+    const { getWebhookImageURL } = await import('./media.ts');
+    for (const bad of [
+      undefined,
+      null,
+      {},
+      '',
+      'https://tracker.test/a.png',
+      '//tracker.test/a.png',
+      '/media//tracker.test/a.png',
+      '/media/ext/image/short/aHR0',
+      `${signed}/../../../x`,
+      `${signed}?token=1`,
+      `https://tracker.test${signed}`,
+      `@tracker.test${signed}`,
+      'data:image/png;base64,AAAA',
+    ]) {
+      expect(getWebhookImageURL(bad)).toBeUndefined();
+    }
+  });
+});

@@ -16,6 +16,7 @@ import (
 	"github.com/mezalabs/meza/internal/config"
 	"github.com/mezalabs/meza/internal/database"
 	"github.com/mezalabs/meza/internal/embed"
+	"github.com/mezalabs/meza/internal/imageproxy"
 	"github.com/mezalabs/meza/internal/middleware"
 	bfnats "github.com/mezalabs/meza/internal/nats"
 	"github.com/mezalabs/meza/internal/observability"
@@ -93,6 +94,15 @@ func main() {
 		slog.Info("cleaned expired invite key bundles", "count", n)
 	}
 
+	imageSigner, err := imageproxy.NewSigner(cfg.ImageProxySecret)
+	if err != nil {
+		slog.Error("MEZA_IMAGE_PROXY_SECRET", "err", err)
+		os.Exit(1)
+	}
+	if imageSigner == nil {
+		slog.Warn("MEZA_IMAGE_PROXY_SECRET not set: images sent by webhooks are not shown")
+	}
+
 	svc := newChatService(chatServiceConfig{
 		Pool:                    pool,
 		ChatStore:               chatStore,
@@ -120,6 +130,7 @@ func main() {
 		NC:                      nc,
 		RDB:                     rdb,
 		PermCache:               permCache,
+		ImageSigner:             imageSigner,
 	})
 
 	// Resume Space captures and deletions interrupted between Postgres and

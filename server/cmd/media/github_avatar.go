@@ -1,19 +1,13 @@
 package main
 
 import (
-	"context"
-	"errors"
 	"fmt"
-	"io"
-	"log/slog"
 	"net/http"
 	"strings"
 	"time"
 
 	"github.com/mezalabs/meza/internal/embed"
 	"github.com/mezalabs/meza/internal/imaging"
-	"github.com/redis/go-redis/v9"
-	"golang.org/x/sync/singleflight"
 	"golang.org/x/time/rate"
 )
 
@@ -53,52 +47,41 @@ const (
 	githubAvatarFetchBurst       = 20
 )
 
-const (
-	avatarStateFresh = "ok"
-	avatarStateMiss  = "miss"
-)
-
-var errAvatarRejected = errors.New("avatar rejected")
-
-// avatarBucket is the part of the S3 client the proxy stores avatars with.
-type avatarBucket interface {
-	StatObject(ctx context.Context, key string) (int64, error)
-	PutObject(ctx context.Context, key string, data []byte, contentType string) error
-}
-
-// avatarPresigner signs the redirect URL (the public S3 client).
-type avatarPresigner interface {
-	GeneratePresignedGET(ctx context.Context, key, filename string, expiry time.Duration, inline bool) (string, error)
-}
-
-// avatarCache remembers per ID whether the stored avatar is fresh, or that
-// GitHub has none. "" means unknown.
-type avatarCache interface {
-	Get(ctx context.Context, key string) (string, error)
-	Set(ctx context.Context, key, value string, ttl time.Duration) error
-}
-
 type githubAvatarProxy struct {
-	base    string // upstream origin; githubAvatarBase outside tests
-	client  *http.Client
-	bucket  avatarBucket
-	signer  avatarPresigner
-	cache   avatarCache
-	process func([]byte) ([]byte, error)
-	limiter *rate.Limiter
-	group   singleflight.Group
+	*imageProxy
+	base string // upstream origin; githubAvatarBase outside tests
 }
 
-func newGitHubAvatarProxy(bucket avatarBucket, signer avatarPresigner, cache avatarCache) *githubAvatarProxy {
-	return &githubAvatarProxy{
-		base:    githubAvatarBase,
-		client:  githubAvatarClient(),
-		bucket:  bucket,
-		signer:  signer,
-		cache:   cache,
-		process: func(b []byte) ([]byte, error) { return imaging.SquareAvatar(b, githubAvatarSize) },
-		limiter: rate.NewLimiter(githubAvatarFetchesPerSecond, githubAvatarFetchBurst),
+func newGitHubAvatarProxy(bucket imageBucket, signer imagePresigner, cache imageCache) *githubAvatarProxy {
+	p := &githubAvatarProxy{base: githubAvatarBase}
+	p.imageProxy = &imageProxy{
+		name:     "github avatar",
+		resolve:  p.resolve,
+		client:   githubAvatarClient(),
+		timeout:  githubAvatarFetchTimeout,
+		maxBytes: githubAvatarMaxBytes,
+		refetch:  true,
+		fresh:    githubAvatarFresh,
+		retry:    githubAvatarRetry,
+		bucket:   bucket,
+		signer:   signer,
+		cache:    cache,
+		process:  func(b []byte) ([]byte, error) { return imaging.SquareAvatar(b, githubAvatarSize) },
+		limiter:  rate.NewLimiter(githubAvatarFetchesPerSecond, githubAvatarFetchBurst),
 	}
+	return p
+}
+
+func (p *githubAvatarProxy) resolve(path string) (proxiedImage, bool) {
+	id, ok := parseGitHubUserID(strings.TrimPrefix(path, githubAvatarPrefix))
+	if !ok {
+		return proxiedImage{}, false
+	}
+	return proxiedImage{
+		url:      githubAvatarURL(p.base, id),
+		key:      githubAvatarKey(id),
+		cacheKey: githubAvatarCacheKey(id),
+	}, true
 }
 
 // githubAvatarClient is the SSRF-safe client with a short timeout and no
@@ -131,154 +114,3 @@ func githubAvatarURL(base, id string) string {
 func githubAvatarKey(id string) string { return "ext/github-avatar/" + id + ".webp" }
 
 func githubAvatarCacheKey(id string) string { return "meza:media:github-avatar:" + id }
-
-func (p *githubAvatarProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet && r.Method != http.MethodHead {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-	id, ok := parseGitHubUserID(strings.TrimPrefix(r.URL.Path, githubAvatarPrefix))
-	if !ok {
-		http.NotFound(w, r)
-		return
-	}
-	if !p.ensure(r.Context(), id) {
-		http.NotFound(w, r)
-		return
-	}
-	u, err := p.signer.GeneratePresignedGET(r.Context(), githubAvatarKey(id), "avatar.webp", downloadExpiry, true)
-	if err != nil {
-		slog.Error("github avatar: presign", "err", err, "id", id)
-		http.NotFound(w, r)
-		return
-	}
-	w.Header().Set("Cache-Control", "private, max-age=600")
-	w.Header().Set("Referrer-Policy", "no-referrer")
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	http.Redirect(w, r, u, http.StatusFound)
-}
-
-// ensure reports whether a copy of the avatar is stored, fetching it when the
-// stored one is missing or stale.
-func (p *githubAvatarProxy) ensure(ctx context.Context, id string) bool {
-	switch state, err := p.cache.Get(ctx, githubAvatarCacheKey(id)); {
-	case err != nil:
-		slog.Warn("github avatar: cache get", "err", err)
-	case state == avatarStateFresh:
-		return true
-	case state == avatarStateMiss:
-		return false
-	}
-	// One fetch per ID at a time, detached from any one reader's request.
-	v, _, _ := p.group.Do(id, func() (any, error) {
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*githubAvatarFetchTimeout)
-		defer cancel()
-		return p.refresh(ctx, id), nil
-	})
-	return v.(bool)
-}
-
-func (p *githubAvatarProxy) refresh(ctx context.Context, id string) bool {
-	key := githubAvatarKey(id)
-	_, statErr := p.bucket.StatObject(ctx, key)
-	stored := statErr == nil
-
-	// Over budget: serve what we have, and try again on a later request.
-	if !p.limiter.Allow() {
-		return stored
-	}
-
-	img, err := p.fetch(ctx, id)
-	if err == nil {
-		img, err = p.process(img)
-		if err != nil {
-			err = fmt.Errorf("%w: %v", errAvatarRejected, err)
-		}
-	}
-	if err == nil {
-		err = p.bucket.PutObject(ctx, key, img, "image/webp")
-		if err == nil {
-			p.setState(ctx, id, avatarStateFresh, githubAvatarFresh)
-			return true
-		}
-		slog.Error("github avatar: store", "err", err, "id", id)
-		return stored
-	}
-
-	slog.Info("github avatar: fetch failed", "err", err, "id", id)
-	if stored {
-		p.setState(ctx, id, avatarStateFresh, githubAvatarRetry)
-		return true
-	}
-	p.setState(ctx, id, avatarStateMiss, githubAvatarRetry)
-	return false
-}
-
-func (p *githubAvatarProxy) setState(ctx context.Context, id, state string, ttl time.Duration) {
-	if err := p.cache.Set(ctx, githubAvatarCacheKey(id), state, ttl); err != nil {
-		slog.Warn("github avatar: cache set", "err", err)
-	}
-}
-
-// fetch downloads the avatar, enforcing the size cap and an image type
-// allowlist on both the declared and the sniffed content type.
-func (p *githubAvatarProxy) fetch(ctx context.Context, id string) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(ctx, githubAvatarFetchTimeout)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, githubAvatarURL(p.base, id), nil)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("User-Agent", "MezaBot/1.0")
-	req.Header.Set("Accept", "image/png, image/jpeg, image/gif, image/webp")
-
-	resp, err := p.client.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("%w: HTTP %d", errAvatarRejected, resp.StatusCode)
-	}
-	if resp.ContentLength > githubAvatarMaxBytes {
-		return nil, fmt.Errorf("%w: %d bytes", errAvatarRejected, resp.ContentLength)
-	}
-	if !allowedAvatarType(resp.Header.Get("Content-Type")) {
-		return nil, fmt.Errorf("%w: declared type %q", errAvatarRejected, resp.Header.Get("Content-Type"))
-	}
-	data, err := io.ReadAll(io.LimitReader(resp.Body, githubAvatarMaxBytes+1))
-	if err != nil {
-		return nil, err
-	}
-	if len(data) > githubAvatarMaxBytes {
-		return nil, fmt.Errorf("%w: over %d bytes", errAvatarRejected, githubAvatarMaxBytes)
-	}
-	if sniffed := http.DetectContentType(data); !allowedAvatarType(sniffed) {
-		return nil, fmt.Errorf("%w: sniffed type %q", errAvatarRejected, sniffed)
-	}
-	return data, nil
-}
-
-func allowedAvatarType(ct string) bool {
-	ct, _, _ = strings.Cut(ct, ";")
-	switch strings.ToLower(strings.TrimSpace(ct)) {
-	case "image/png", "image/jpeg", "image/gif", "image/webp":
-		return true
-	}
-	return false
-}
-
-// redisAvatarCache adapts go-redis to avatarCache.
-type redisAvatarCache struct{ c *redis.Client }
-
-func (r redisAvatarCache) Get(ctx context.Context, key string) (string, error) {
-	v, err := r.c.Get(ctx, key).Result()
-	if errors.Is(err, redis.Nil) {
-		return "", nil
-	}
-	return v, err
-}
-
-func (r redisAvatarCache) Set(ctx context.Context, key, value string, ttl time.Duration) error {
-	return r.c.Set(ctx, key, value, ttl).Err()
-}

@@ -246,7 +246,7 @@ func (s *chatService) postWebhookMessage(ctx context.Context, webhook *models.We
 		avatarURL = webhook.AvatarURL
 	}
 
-	contentBytes, err := json.Marshal(webhookMessageContent{
+	content := webhookMessageContent{
 		WebhookID:   webhook.ID,
 		WebhookName: webhook.Name,
 		Username:    username,
@@ -254,7 +254,13 @@ func (s *chatService) postWebhookMessage(ctx context.Context, webhook *models.We
 		Content:     req.Content,
 		Embeds:      req.Embeds,
 		Source:      req.source,
-	})
+	}
+	// Without a signer the raw URLs are stored, and left out of what readers
+	// get (webhookContentForReaders) until there is one.
+	if s.imageSigner != nil {
+		s.proxyWebhookImages(&content)
+	}
+	contentBytes, err := json.Marshal(content)
 	if err != nil {
 		return nil, fmt.Errorf("marshal content: %w", err)
 	}
@@ -276,7 +282,7 @@ func (s *chatService) postWebhookMessage(ctx context.Context, webhook *models.We
 	event := &v1.Event{
 		Type: v1.EventType_EVENT_TYPE_MESSAGE_CREATE,
 		Payload: &v1.Event_MessageCreate{
-			MessageCreate: messageToProto(msg, nil),
+			MessageCreate: s.messageToProto(msg, nil),
 		},
 	}
 	eventBytes, err := proto.Marshal(event)

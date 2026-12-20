@@ -98,10 +98,12 @@ func newUpstream(t *testing.T, h http.HandlerFunc) *upstream {
 	return u
 }
 
-func pngBytes(t *testing.T) []byte {
+func pngBytes(t *testing.T) []byte { return pngOfSize(t, 4, 4) }
+
+func pngOfSize(t *testing.T, w, h int) []byte {
 	t.Helper()
 	var buf bytes.Buffer
-	if err := png.Encode(&buf, image.NewRGBA(image.Rect(0, 0, 4, 4))); err != nil {
+	if err := png.Encode(&buf, image.NewRGBA(image.Rect(0, 0, w, h))); err != nil {
 		t.Fatal(err)
 	}
 	return buf.Bytes()
@@ -208,7 +210,7 @@ func TestGitHubAvatarRedirectsToStoredCopy(t *testing.T) {
 	if got := string(h.bucket.objs["ext/github-avatar/583231.webp"]); !strings.HasPrefix(got, "webp:") {
 		t.Fatalf("stored %q, want the processed image", got)
 	}
-	if e := h.cache.m[githubAvatarCacheKey("583231")]; e.value != avatarStateFresh || e.ttl != githubAvatarFresh {
+	if e := h.cache.m[githubAvatarCacheKey("583231")]; e.value != imageStateFresh || e.ttl != githubAvatarFresh {
 		t.Fatalf("cache entry %+v", e)
 	}
 }
@@ -371,7 +373,7 @@ func TestGitHubAvatarFallback(t *testing.T) {
 	if w := h.get(testAvatarPath); w.Code != http.StatusNotFound {
 		t.Fatalf("status %d, want 404", w.Code)
 	}
-	if e := h.cache.m[key]; e.value != avatarStateMiss || e.ttl != githubAvatarRetry {
+	if e := h.cache.m[key]; e.value != imageStateMiss || e.ttl != githubAvatarRetry {
 		t.Fatalf("cache entry %+v, want a miss for %v", e, githubAvatarRetry)
 	}
 	if w := h.get(testAvatarPath); w.Code != http.StatusNotFound || h.up.hits.Load() != 1 {
@@ -391,7 +393,7 @@ func TestGitHubAvatarFallback(t *testing.T) {
 	if w := h.get(testAvatarPath); w.Code != http.StatusFound {
 		t.Fatalf("stale copy: status %d, want 302", w.Code)
 	}
-	if e := h.cache.m[key]; e.value != avatarStateFresh || e.ttl != githubAvatarRetry {
+	if e := h.cache.m[key]; e.value != imageStateFresh || e.ttl != githubAvatarRetry {
 		t.Fatalf("cache entry %+v, want fresh for %v", e, githubAvatarRetry)
 	}
 }

@@ -87,7 +87,7 @@ return count`
 	event := &v1.Event{
 		Type: v1.EventType_EVENT_TYPE_MESSAGE_CREATE,
 		Payload: &v1.Event_MessageCreate{
-			MessageCreate: messageToProto(msg, nil),
+			MessageCreate: s.messageToProto(msg, nil),
 		},
 	}
 	eventBytes, err := proto.Marshal(event)

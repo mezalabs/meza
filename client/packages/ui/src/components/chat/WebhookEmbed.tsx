@@ -1,4 +1,4 @@
-import { getGitHubAvatarURL } from '@meza/core';
+import { getGitHubAvatarURL, getWebhookImageURL } from '@meza/core';
 import {
   ChatCenteredTextIcon,
   ChatCircleIcon,
@@ -25,7 +25,7 @@ import { TokenText } from '../shared/TokenText.tsx';
 
 interface WebhookEmbedAuthorData {
   name: string;
-  /** Not rendered: readers' clients never load third-party images. */
+  /** A signed path on Meza's media service, never the image's own URL. */
   icon_url?: string;
   url?: string;
   /** GitHub user ID; the avatar is served by Meza's media service. */
@@ -216,7 +216,10 @@ export const WebhookEmbed = memo(function WebhookEmbed({
 /** Small round avatar and bold name, above the title. */
 function EmbedAuthor({ author }: { author: WebhookEmbedAuthorData }) {
   const [failed, setFailed] = useState(false);
-  const avatar = failed ? undefined : getGitHubAvatarURL(author.github_user_id);
+  const avatar = failed
+    ? undefined
+    : (getGitHubAvatarURL(author.github_user_id) ??
+      getWebhookImageURL(author.icon_url));
   const link = safeLink(author.url);
   const name = (
     <span className="truncate text-[13px] font-semibold text-text">
@@ -229,7 +232,7 @@ function EmbedAuthor({ author }: { author: WebhookEmbedAuthorData }) {
         <img
           src={avatar}
           alt=""
-          className="h-5 w-5 shrink-0 rounded-full bg-bg-tertiary"
+          className="h-5 w-5 shrink-0 rounded-full bg-bg-tertiary object-cover"
           loading="lazy"
           referrerPolicy="no-referrer"
           onError={() => setFailed(true)}

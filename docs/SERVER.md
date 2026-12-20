@@ -186,6 +186,13 @@ Manages E2EE public keys and channel key envelopes (port 8088). See [ENCRYPTION.
 
 All services use environment variables via `envconfig` with `MEZA_` prefix. No config files in production. Key vars: `LISTEN_ADDR`, `NATS_URL`, `POSTGRES_URL`, `SCYLLA_HOSTS`, `REDIS_URL`, `HMAC_SECRET`, `S3_ENDPOINT`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`.
 
+`IMAGE_PROXY_SECRET` (at least 32 characters, the same value for chat and media) signs the URLs of images that webhook senders link to: `avatar_url` and embed `author.icon_url`. Readers' clients never load those from their own host, which would tell it who reads the channel, and when:
+
+- Chat signs each URL when the message is posted and hands readers `/media/ext/image/{signature}/{url}`. Messages stored with a raw URL, from before this existed or while no secret was set, are signed when they are read.
+- Media fetches only URLs with a valid signature: https on port 443, at most 3 redirects, each checked against internal addresses, 5 seconds and 2 MB in total, PNG, JPEG, GIF or WebP up to 2048 px a side. It stores a 96 px WebP in the bucket and redirects to it with a presigned URL.
+- The first reader triggers the fetch, so the host sees one request from Meza. A stored image is never fetched again; a sender whose image changes should use a new URL. A failed fetch is retried after an hour, and clients show an initial meanwhile.
+- Without the secret, messages arrive without these images. Changing it leaves images on messages already signed as initials.
+
 ---
 
 ## Observability

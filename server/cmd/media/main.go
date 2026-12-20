@@ -18,6 +18,7 @@ import (
 	"github.com/mezalabs/meza/internal/auth"
 	"github.com/mezalabs/meza/internal/config"
 	"github.com/mezalabs/meza/internal/database"
+	"github.com/mezalabs/meza/internal/imageproxy"
 	"github.com/mezalabs/meza/internal/middleware"
 	"github.com/mezalabs/meza/internal/observability"
 	"github.com/mezalabs/meza/internal/ratelimit"
@@ -151,8 +152,20 @@ func main() {
 	// GitHub webhook authors' avatars, fetched once by the server so readers
 	// never load them from GitHub (see github_avatar.go). Same auth and
 	// per-IP budget as other media.
-	ghAvatars := newGitHubAvatarProxy(s3Client, s3Public, redisAvatarCache{c: redisClient})
+	ghAvatars := newGitHubAvatarProxy(s3Client, s3Public, redisImageCache{c: redisClient})
 	mux.Handle(githubAvatarPrefix, redirectLimiter.Wrap(authMiddleware(ghAvatars)))
+
+	// Other images webhook senders use, by signed URL (see external_image.go).
+	imageVerifier, err := imageproxy.NewSigner(cfg.ImageProxySecret)
+	if err != nil {
+		slog.Error("MEZA_IMAGE_PROXY_SECRET", "err", err)
+		os.Exit(1)
+	}
+	if imageVerifier == nil {
+		slog.Warn("MEZA_IMAGE_PROXY_SECRET not set: images sent by webhooks are not served")
+	}
+	extImages := newExternalImageProxy(imageVerifier, s3Client, s3Public, redisImageCache{c: redisClient})
+	mux.Handle(imageproxy.PathPrefix, redirectLimiter.Wrap(authMiddleware(extImages)))
 
 	mux.HandleFunc("/health", healthHandler)
 	mux.Handle("/metrics", observability.MetricsHandler())

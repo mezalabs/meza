@@ -5,6 +5,7 @@ export interface WebhookMessageContent {
   webhook_id: string;
   webhook_name: string;
   username?: string;
+  /** An uploaded or signed path on Meza's media service. */
   avatar_url?: string;
   content?: string;
   embeds?: WebhookEmbedData[];

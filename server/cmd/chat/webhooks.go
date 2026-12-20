@@ -135,7 +135,7 @@ func (s *chatService) CreateWebhook(ctx context.Context, req *connect.Request[v1
 	}
 
 	return connect.NewResponse(&v1.CreateWebhookResponse{
-		Webhook: webhookToProto(webhook),
+		Webhook: s.webhookToProto(webhook),
 		Token:   rawToken,
 		Url:     fmt.Sprintf("/webhooks/%s/%s", webhook.ID, rawToken),
 	}), nil
@@ -148,7 +148,7 @@ func (s *chatService) GetWebhook(ctx context.Context, req *connect.Request[v1.Ge
 	}
 
 	return connect.NewResponse(&v1.GetWebhookResponse{
-		Webhook: webhookToProto(webhook),
+		Webhook: s.webhookToProto(webhook),
 	}), nil
 }
 
@@ -178,7 +178,7 @@ func (s *chatService) UpdateWebhook(ctx context.Context, req *connect.Request[v1
 	}
 
 	return connect.NewResponse(&v1.UpdateWebhookResponse{
-		Webhook: webhookToProto(updated),
+		Webhook: s.webhookToProto(updated),
 	}), nil
 }
 
@@ -246,7 +246,7 @@ func (s *chatService) ListChannelWebhooks(ctx context.Context, req *connect.Requ
 	}
 
 	return connect.NewResponse(&v1.ListChannelWebhooksResponse{
-		Webhooks: webhooksToProto(webhooks),
+		Webhooks: s.webhooksToProto(webhooks),
 	}), nil
 }
 
@@ -276,7 +276,7 @@ func (s *chatService) ListServerWebhooks(ctx context.Context, req *connect.Reque
 	}
 
 	return connect.NewResponse(&v1.ListServerWebhooksResponse{
-		Webhooks: webhooksToProto(webhooks),
+		Webhooks: s.webhooksToProto(webhooks),
 	}), nil
 }
 
@@ -457,7 +457,7 @@ func (s *chatService) requireManagedWebhook(ctx context.Context, webhookID strin
 	return webhook, nil
 }
 
-func webhookToProto(w *models.Webhook) *v1.Webhook {
+func (s *chatService) webhookToProto(w *models.Webhook) *v1.Webhook {
 	source := w.Source
 	if source == "" {
 		source = models.WebhookSourceGeneric
@@ -473,7 +473,7 @@ func webhookToProto(w *models.Webhook) *v1.Webhook {
 		ChannelId:        w.ChannelID,
 		ServerId:         w.ServerID,
 		Name:             w.Name,
-		AvatarUrl:        w.AvatarURL,
+		AvatarUrl:        s.readerImageURL(w.AvatarURL),
 		HasSigningSecret: w.HasSigningSecret,
 		IncludeExcerpts:  w.IncludeExcerpts,
 		CreatedBy:        w.CreatedBy,
@@ -482,10 +482,10 @@ func webhookToProto(w *models.Webhook) *v1.Webhook {
 	}
 }
 
-func webhooksToProto(webhooks []*models.Webhook) []*v1.Webhook {
+func (s *chatService) webhooksToProto(webhooks []*models.Webhook) []*v1.Webhook {
 	result := make([]*v1.Webhook, len(webhooks))
 	for i, w := range webhooks {
-		result[i] = webhookToProto(w)
+		result[i] = s.webhookToProto(w)
 	}
 	return result
 }
