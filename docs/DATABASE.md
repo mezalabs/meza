@@ -47,6 +47,8 @@ The canonical schema lives in `server/migrations/`. Key tables:
 | `friendships` | Friend requests and accepted friendships |
 | `notification_preferences` | Per-scope (global/server/category/channel) notification level, mute with optional end time, and the server-only suppress @everyone / role mentions and mobile push flags |
 
+A voice channel's text chat is its own `channels` row, named by the voice channel's `voice_text_channel_id`. Triggers (migration `1776600000_voice_text_access`) keep its privacy, category, sync flag, `permission_overrides` and `channel_members` equal to the voice channel's, in the transaction that changes them. Write to the voice channel only: a change to the chat's own rows is undone.
+
 ---
 
 ## ScyllaDB Schema

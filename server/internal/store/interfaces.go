@@ -116,8 +116,8 @@ type ChatStorer interface {
 	DeleteChannelWithCompanion(ctx context.Context, voiceChannelID, companionChannelID string) error
 	// IsVoiceTextCompanion checks if a channel is a companion text channel for a voice channel.
 	IsVoiceTextCompanion(ctx context.Context, channelID string) (bool, error)
-	// UpdateCompanionChannel syncs fields from a voice channel to its companion text channel.
-	UpdateCompanionChannel(ctx context.Context, companionID string, name, topic *string, channelGroupID *string) error
+	// UpdateCompanionChannel copies a voice channel's name and topic to its companion text channel.
+	UpdateCompanionChannel(ctx context.Context, companionID string, name, topic *string) error
 	AddMember(ctx context.Context, userID, serverID string) error
 	RemoveMember(ctx context.Context, userID, serverID string) error
 	IsMember(ctx context.Context, userID, serverID string) (bool, error)
@@ -155,9 +155,9 @@ type ChatStorer interface {
 	GetSelfAssignableRoles(ctx context.Context, serverID string) ([]*models.Role, error)
 	CreateServerFromTemplate(ctx context.Context, params CreateServerFromTemplateParams) (*models.Server, []*models.Channel, []*models.Role, []*models.ChannelGroup, error)
 	SetPermissionsSynced(ctx context.Context, channelID string, synced bool) error
-	// SyncChannelToCategory atomically deletes all channel-level overrides,
-	// marks the channel as synced, and mirrors to the companion if non-empty.
-	SyncChannelToCategory(ctx context.Context, channelID, companionID string) error
+	// SyncChannelToCategory atomically deletes all channel-level overrides and
+	// marks the channel as synced.
+	SyncChannelToCategory(ctx context.Context, channelID string) error
 	DeleteChannelGroupWithSnapshot(ctx context.Context, channelGroupID string) error
 	// System message configuration.
 	GetSystemMessageConfig(ctx context.Context, serverID string) (*models.ServerSystemMessageConfig, error)

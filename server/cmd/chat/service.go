@@ -1025,16 +1025,13 @@ func (s *chatService) CreateChannel(ctx context.Context, req *connect.Request[v1
 		}
 	}
 
+	// A voice channel's text chat needs none of the access rows written below:
+	// the database copies them from the voice channel.
+
 	// Auto-add creator as channel member (key distribution tracking for E2EE).
 	if err := s.chatStore.AddChannelMember(ctx, ch.ID, userID); err != nil {
 		slog.Error("adding channel creator as member", "err", err, "user", userID, "channel", ch.ID)
 		// Channel was created, so don't fail the whole operation.
-	}
-	// Also add creator to companion text channel for E2EE key tracking.
-	if companionCh != nil {
-		if err := s.chatStore.AddChannelMember(ctx, companionCh.ID, userID); err != nil {
-			slog.Error("adding channel creator as companion member", "err", err, "user", userID, "channel", companionCh.ID)
-		}
 	}
 
 	// Private channels: deny ViewChannel on @everyone so only explicit members can see it.
@@ -1049,19 +1046,6 @@ func (s *chatService) CreateChannel(ctx context.Context, req *connect.Request[v1
 		}
 		if _, err := s.permissionOverrideStore.SetOverride(ctx, denyOverride); err != nil {
 			slog.Error("setting ViewChannel deny for private channel", "err", err, "channel", ch.ID)
-		}
-		// Mirror to companion text channel.
-		if companionCh != nil {
-			companionDeny := &models.PermissionOverride{
-				ID:        models.NewID(),
-				ChannelID: companionCh.ID,
-				RoleID:    everyoneRoleID,
-				Allow:     0,
-				Deny:      permissions.ViewChannel,
-			}
-			if _, err := s.permissionOverrideStore.SetOverride(ctx, companionDeny); err != nil {
-				slog.Error("setting ViewChannel deny for companion channel", "err", err, "channel", companionCh.ID)
-			}
 		}
 	}
 
@@ -1082,19 +1066,6 @@ func (s *chatService) CreateChannel(ctx context.Context, req *connect.Request[v1
 				}
 				if _, err := s.permissionOverrideStore.SetOverride(ctx, channelOverride); err != nil {
 					slog.Error("copying category override to channel", "err", err, "channel", ch.ID, "role", ovr.RoleID)
-				}
-				// Mirror to companion text channel.
-				if companionCh != nil {
-					companionOverride := &models.PermissionOverride{
-						ID:        models.NewID(),
-						ChannelID: companionCh.ID,
-						RoleID:    ovr.RoleID,
-						Allow:     ovr.Allow,
-						Deny:      ovr.Deny,
-					}
-					if _, err := s.permissionOverrideStore.SetOverride(ctx, companionOverride); err != nil {
-						slog.Error("copying category override to companion", "err", err, "channel", companionCh.ID, "role", ovr.RoleID)
-					}
 				}
 			}
 		}
@@ -2058,18 +2029,14 @@ func (s *chatService) UpdateChannel(ctx context.Context, req *connect.Request[v1
 	// The change is saved: re-check access however the rest goes.
 	if privacyToggled || (channelGroupID != nil && *channelGroupID != ch.ChannelGroupID) {
 		defer s.publishAccessChanged(ch.ServerID)
+		// Its @everyone override or the category it inherits from changed.
+		defer s.invalidateChannelPermissions(ctx, ch)
 	}
 
 	// Handle permissions when channel_group_id changes.
 	if channelGroupID != nil && *channelGroupID != ch.ChannelGroupID {
 		oldGroup := ch.ChannelGroupID
 		newGroup := *channelGroupID
-
-		// The channel now inherits another category's overrides.
-		s.permCache.InvalidateChannel(ctx, req.Msg.ChannelId)
-		if ch.VoiceTextChannelID != "" {
-			s.permCache.InvalidateChannel(ctx, ch.VoiceTextChannelID)
-		}
 
 		if oldGroup != "" && newGroup == "" {
 			// Moving OUT of category: if synced, snapshot category overrides.
@@ -2094,54 +2061,14 @@ func (s *chatService) UpdateChannel(ctx context.Context, req *connect.Request[v1
 		}
 	}
 
-	// Sync relevant fields to companion text channel if this is a voice channel.
-	if updated.VoiceTextChannelID != "" && (name != nil || topic != nil || channelGroupID != nil) {
-		if err := s.chatStore.UpdateCompanionChannel(ctx, updated.VoiceTextChannelID, name, topic, channelGroupID); err != nil {
+	// A voice channel's text chat takes its name and topic. Its privacy,
+	// category, overrides and members have already followed, in the database.
+	if updated.VoiceTextChannelID != "" && (name != nil || topic != nil || channelGroupID != nil || privacyToggled) {
+		if err := s.chatStore.UpdateCompanionChannel(ctx, updated.VoiceTextChannelID, name, topic); err != nil {
 			slog.Error("syncing companion channel", "err", err, "companion", updated.VoiceTextChannelID)
 			// Non-fatal: voice channel update succeeded.
 		}
-		// Also sync privacy toggle to companion.
-		if privacyToggled {
-			everyoneRoleID := ch.ServerID
-			if *isPrivate {
-				companionDeny := &models.PermissionOverride{
-					ID:        models.NewID(),
-					ChannelID: updated.VoiceTextChannelID,
-					RoleID:    everyoneRoleID,
-					Allow:     0,
-					Deny:      permissions.ViewChannel,
-				}
-				if _, err := s.permissionOverrideStore.SetOverride(ctx, companionDeny); err != nil {
-					slog.Error("setting ViewChannel deny for companion on privacy toggle", "err", err)
-				}
-			} else {
-				// Remove the ViewChannel deny override from the companion when going public.
-				if err := s.permissionOverrideStore.DeleteOverride(ctx, updated.VoiceTextChannelID, everyoneRoleID); err != nil {
-					slog.Error("removing ViewChannel deny from companion on public toggle", "err", err)
-				}
-			}
-		}
-
-		// Broadcast CHANNEL_UPDATE for the companion text channel so clients see the sync.
-		now := time.Now()
-		companionUpdated, compErr := s.chatStore.GetChannel(ctx, updated.VoiceTextChannelID)
-		if compErr == nil {
-			companionEvent := &v1.Event{
-				Id:        models.NewID(),
-				Type:      v1.EventType_EVENT_TYPE_CHANNEL_UPDATE,
-				Timestamp: timestamppb.New(now),
-				Payload: &v1.Event_ChannelUpdate{
-					ChannelUpdate: channelToProto(companionUpdated),
-				},
-			}
-			if eventData, err := proto.Marshal(companionEvent); err == nil {
-				companionPrivateID := ""
-				if companionUpdated.IsPrivate {
-					companionPrivateID = companionUpdated.ID
-				}
-				s.nc.Publish(subjects.ServerChannel(updated.ServerID), subjects.EncodeServerChannelEvent(eventData, companionPrivateID))
-			}
-		}
+		s.publishCompanionUpdate(ctx, updated)
 	}
 
 	// Broadcast channel update event.

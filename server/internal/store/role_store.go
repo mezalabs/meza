@@ -180,6 +180,16 @@ func (s *RoleStore) DeleteRole(ctx context.Context, roleID string) error {
 		return fmt.Errorf("find role: %w", err)
 	}
 
+	// Its channel overrides go first, before any role is locked, and the
+	// cascade below finds none. It would take a voice channel's and its text
+	// chat's in any order, and deadlock with a change to one of them.
+	_, err = tx.Exec(ctx,
+		`DELETE FROM permission_overrides po USING channels c
+		 WHERE po.role_id = $1 AND c.id = po.channel_id AND `+notTextChat, roleID)
+	if err != nil {
+		return fmt.Errorf("delete role overrides: %w", err)
+	}
+
 	// Lock all roles for this server to serialize position mutations.
 	_, err = tx.Exec(ctx, `SELECT id FROM roles WHERE server_id = $1 FOR UPDATE`, serverID)
 	if err != nil {

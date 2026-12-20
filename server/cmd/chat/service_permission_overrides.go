@@ -171,24 +171,10 @@ func (s *chatService) SetPermissionOverride(ctx context.Context, req *connect.Re
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
 
-	// Mirror override to companion text channel if target is a voice channel.
-	// Also unsync the channel if it was previously synced with its category.
+	// Unsync the channel if it was previously synced with its category.
 	if !isGroup && override.ChannelID != "" {
 		targetCh, chErr := s.chatStore.GetChannel(ctx, override.ChannelID)
 		if chErr == nil {
-			if targetCh.VoiceTextChannelID != "" {
-				companionOverride := &models.PermissionOverride{
-					ID:        models.NewID(),
-					ChannelID: targetCh.VoiceTextChannelID,
-					RoleID:    override.RoleID,
-					UserID:    override.UserID,
-					Allow:     override.Allow,
-					Deny:      override.Deny,
-				}
-				if _, mirrorErr := s.permissionOverrideStore.SetOverride(ctx, companionOverride); mirrorErr != nil {
-					slog.Error("mirroring override to companion channel", "err", mirrorErr, "companion", targetCh.VoiceTextChannelID)
-				}
-			}
 			// If channel was synced, mark as unsynced and emit CHANNEL_UPDATE.
 			if targetCh.PermissionsSynced {
 				if err := s.chatStore.SetPermissionsSynced(ctx, override.ChannelID, false); err != nil {
@@ -322,22 +308,6 @@ func (s *chatService) DeletePermissionOverride(ctx context.Context, req *connect
 		}
 	}
 
-	// Mirror override deletion to companion text channel if target is a voice channel.
-	if !isGroup {
-		targetCh, chErr := s.chatStore.GetChannel(ctx, req.Msg.TargetId)
-		if chErr == nil && targetCh.VoiceTextChannelID != "" {
-			if isRoleOverride {
-				if err := s.permissionOverrideStore.DeleteOverride(ctx, targetCh.VoiceTextChannelID, req.Msg.RoleId); err != nil {
-					slog.Error("mirroring override deletion to companion channel", "err", err, "companion", targetCh.VoiceTextChannelID)
-				}
-			} else {
-				if err := s.permissionOverrideStore.DeleteOverrideByUser(ctx, targetCh.VoiceTextChannelID, req.Msg.UserId); err != nil {
-					slog.Error("mirroring user override deletion to companion channel", "err", err, "companion", targetCh.VoiceTextChannelID)
-				}
-			}
-		}
-	}
-
 	// Invalidate permission cache for entire server (override deletion affects all members with this role).
 	s.permCache.InvalidateServer(ctx, serverID)
 
@@ -448,15 +418,14 @@ func (s *chatService) SyncChannelPermissions(ctx context.Context, req *connect.R
 	}
 
 	// Atomically delete all channel-level overrides and mark as synced
-	// (including companion if applicable).
-	companionID := ch.VoiceTextChannelID
-	if err := s.chatStore.SyncChannelToCategory(ctx, req.Msg.ChannelId, companionID); err != nil {
+	// (a voice channel's text chat follows).
+	if err := s.chatStore.SyncChannelToCategory(ctx, req.Msg.ChannelId); err != nil {
 		slog.Error("syncing channel to category", "err", err, "channel", req.Msg.ChannelId)
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
 
 	// Invalidate permission cache for the channel.
-	s.permCache.InvalidateChannel(ctx, req.Msg.ChannelId)
+	s.invalidateChannelPermissions(ctx, ch)
 
 	// Broadcast CHANNEL_UPDATE event.
 	updated, err := s.chatStore.GetChannel(ctx, req.Msg.ChannelId)

@@ -99,6 +99,8 @@ One rule, **channel access**, decides who may see a channel's messages and hold 
 
 For a private channel, nothing that grants `ViewChannel` widens it: not a role or user override that allows `ViewChannel`, and not a missing `@everyone` deny (which "Sync permissions" with a category removes, and a copied category override can replace). A timeout never changes channel access, on public or private channels: it neither grants nor removes `ViewChannel`.
 
+A voice channel's text chat is a channel with a key of its own and the same channel access as the voice channel. Postgres copies the voice channel's privacy, category, overrides and members to it in the transaction that changes them (migration `1776600000_voice_text_access`), so a chat can't stay open when its voice channel becomes private.
+
 The server implements the rule once, in `ChannelPermissionStore` (`HasChannelAccess`, `FilterChannelAccess`, `ListChannelAccessMembers`, `AccessibleChannels`, in `server/internal/store/channel_permission_store.go`). The Key Service checks every caller and every envelope recipient against it, media uses it for chat attachments, the gateway for live events, and `CanReadChannelHistory` is channel access plus `ReadMessageHistory`. The client applies the same rule to private channels before it wraps a key (`crypto/private-channel-recipients.ts`), so a server that lists the wrong recipients can't get a private key out of it.
 
 ### Key Lifecycle
@@ -110,6 +112,8 @@ The server implements the rule once, in `ChannelPermissionStore` (`HasChannelAcc
 5. **Key cached** → keys are cached in memory and persisted to IndexedDB (blob-encrypted with master key)
 
 Member removal does **not** trigger key rotation. This is intentional — the passive-adversary threat model (DB access only) does not require forward secrecy at member-removal boundaries. Removed members lose gateway access and cannot receive new messages.
+
+Making a channel private doesn't rotate its key either, and that goes for a voice channel's text chat too. People who lose access keep any key they already fetched. The server refuses them messages and envelopes from then on, so the old key only matters to someone who also gets hold of the ciphertext.
 
 ### Key Distribution Model
 
@@ -326,6 +330,8 @@ Before the Key Service checked recipients against channel access, a role or perm
 task admin -- audit-channel-keys            # report
 task admin -- audit-channel-keys --delete   # also delete those envelopes
 ```
+
+It also lists the text chats of voice channels that were made private before migration `1776600000_voice_text_access`. Those chats stayed public, so the whole server could hold their keys, and they need the same rotation.
 
 The admin CLI needs `MEZA_INSTANCE_URL` set (any value will do for this command). Deleting only stops the server handing those envelopes out, and `GetKeyEnvelopes` already refuses them. Anyone who fetched the key keeps it, so for each channel marked `ROTATE` a channel member must rotate the key (`RotateChannelKey`, `rotateChannelKey` in `@meza/core`), so new messages use a key they never had.
 

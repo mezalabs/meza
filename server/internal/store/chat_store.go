@@ -240,6 +240,33 @@ func (s *ChatStore) ListChannels(ctx context.Context, serverID, userID string) (
 	return channels, nil
 }
 
+// lockChannels locks the channels where matches, with one argument, for an
+// update. A transaction that updates more than one channel takes them through
+// this first, so that two never wait on each other: the order is by ID, which
+// doesn't change, unlike a channel's position. Updating a voice channel counts,
+// since its text chat follows it (migration 1776600000_voice_text_access).
+//
+// NO KEY, so that writing an override or a member, which locks the voice
+// channel's key and then the chat's, doesn't have to wait.
+func lockChannels(ctx context.Context, tx pgx.Tx, where, arg string) error {
+	if _, err := tx.Exec(ctx, `SELECT 1 FROM channels WHERE `+where+` ORDER BY id FOR NO KEY UPDATE`, arg); err != nil {
+		return fmt.Errorf("lock channels: %w", err)
+	}
+	return nil
+}
+
+// lockWithTextChat is lockChannels for a channel and, if it is a voice
+// channel, its text chat.
+func lockWithTextChat(ctx context.Context, tx pgx.Tx, channelID string) error {
+	return lockChannels(ctx, tx, `id = $1 OR id = (SELECT voice_text_channel_id FROM channels WHERE id = $1)`, channelID)
+}
+
+// notTextChat leaves out the text chats of voice channels from the channels c.
+// Writes to access rows go to the voice channel and reach the chat from there,
+// always in that order; a statement that covered both could meet the chat
+// first and deadlock with one that didn't.
+const notTextChat = `NOT EXISTS (SELECT 1 FROM channels v WHERE v.voice_text_channel_id = c.id)`
+
 func (s *ChatStore) UpdateChannel(ctx context.Context, channelID string, name, topic *string, position *int, isPrivate *bool, slowModeSeconds *int, isDefault *bool, channelGroupID, contentWarning *string) (*models.Channel, error) {
 	ctx, cancel := context.WithTimeout(ctx, defaultQueryTimeout)
 	defer cancel()
@@ -306,8 +333,17 @@ func (s *ChatStore) UpdateChannel(ctx context.Context, channelID string, name, t
 	)
 	args = append(args, channelID)
 
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("begin tx: %w", err)
+	}
+	defer tx.Rollback(ctx)
+	if err := lockWithTextChat(ctx, tx, channelID); err != nil {
+		return nil, err
+	}
+
 	var ch models.Channel
-	err := s.pool.QueryRow(ctx, query, args...).Scan(
+	err = tx.QueryRow(ctx, query, args...).Scan(
 		&ch.ID, &ch.ServerID, &ch.Name, &ch.Type, &ch.Topic, &ch.Position, &ch.IsPrivate, &ch.SlowModeSeconds, &ch.IsDefault, &ch.ChannelGroupID, &ch.DMStatus, &ch.DMInitiatorID, &ch.ContentWarning, &ch.VoiceTextChannelID, &ch.PermissionsSynced, &ch.CreatedAt,
 	)
 	if err != nil {
@@ -315,6 +351,9 @@ func (s *ChatStore) UpdateChannel(ctx context.Context, channelID string, name, t
 			return nil, fmt.Errorf("channel not found")
 		}
 		return nil, fmt.Errorf("update channel: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, fmt.Errorf("commit tx: %w", err)
 	}
 	return &ch, nil
 }
@@ -391,6 +430,10 @@ func (s *ChatStore) UpdateChannelPrivacy(ctx context.Context, channelID string, 
 		argIdx,
 	)
 	args = append(args, channelID)
+
+	if err := lockWithTextChat(ctx, tx, channelID); err != nil {
+		return nil, err
+	}
 
 	var ch models.Channel
 	err = tx.QueryRow(ctx, query, args...).Scan(
@@ -517,18 +560,22 @@ func (s *ChatStore) DeleteChannelWithCompanion(ctx context.Context, voiceChannel
 	}
 	defer tx.Rollback(ctx)
 
-	// Delete companion first (FK on voice channel points to it).
-	_, err = tx.Exec(ctx, `DELETE FROM channels WHERE id = $1`, companionChannelID)
-	if err != nil {
-		return fmt.Errorf("delete companion channel: %w", err)
+	if err := lockWithTextChat(ctx, tx, voiceChannelID); err != nil {
+		return err
 	}
 
+	// The voice channel first, in the order writes to its overrides and
+	// members lock the two.
 	result, err := tx.Exec(ctx, `DELETE FROM channels WHERE id = $1`, voiceChannelID)
 	if err != nil {
 		return fmt.Errorf("delete voice channel: %w", err)
 	}
 	if result.RowsAffected() == 0 {
 		return fmt.Errorf("voice channel not found")
+	}
+
+	if _, err := tx.Exec(ctx, `DELETE FROM channels WHERE id = $1`, companionChannelID); err != nil {
+		return fmt.Errorf("delete companion channel: %w", err)
 	}
 
 	return tx.Commit(ctx)
@@ -548,7 +595,9 @@ func (s *ChatStore) IsVoiceTextCompanion(ctx context.Context, channelID string) 
 	return exists, nil
 }
 
-func (s *ChatStore) UpdateCompanionChannel(ctx context.Context, companionID string, name, topic *string, channelGroupID *string) error {
+// UpdateCompanionChannel copies a voice channel's name and topic to its
+// companion text channel. What decides access to it follows on its own.
+func (s *ChatStore) UpdateCompanionChannel(ctx context.Context, companionID string, name, topic *string) error {
 	ctx, cancel := context.WithTimeout(ctx, defaultQueryTimeout)
 	defer cancel()
 
@@ -564,15 +613,6 @@ func (s *ChatStore) UpdateCompanionChannel(ctx context.Context, companionID stri
 	if topic != nil {
 		setClauses = append(setClauses, fmt.Sprintf("topic = $%d", argIdx))
 		args = append(args, *topic)
-		argIdx++
-	}
-	if channelGroupID != nil {
-		setClauses = append(setClauses, fmt.Sprintf("channel_group_id = $%d", argIdx))
-		if *channelGroupID == "" {
-			args = append(args, nil)
-		} else {
-			args = append(args, *channelGroupID)
-		}
 		argIdx++
 	}
 
@@ -593,14 +633,18 @@ func (s *ChatStore) UpdateCompanionChannel(ctx context.Context, companionID stri
 func (s *ChatStore) SetPermissionsSynced(ctx context.Context, channelID string, synced bool) error {
 	ctx, cancel := context.WithTimeout(ctx, defaultQueryTimeout)
 	defer cancel()
-	_, err := s.pool.Exec(ctx, `UPDATE channels SET permissions_synced = $1, updated_at = now() WHERE id = $2`, synced, channelID)
-	return err
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if err := lockWithTextChat(ctx, tx, channelID); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `UPDATE channels SET permissions_synced = $1, updated_at = now() WHERE id = $2`, synced, channelID)
+		return err
+	})
 }
 
 // SyncChannelToCategory atomically deletes all channel-level overrides and
-// marks the channel as synced. If companionID is non-empty, the companion
-// channel is also synced in the same transaction.
-func (s *ChatStore) SyncChannelToCategory(ctx context.Context, channelID, companionID string) error {
+// marks the channel as synced.
+func (s *ChatStore) SyncChannelToCategory(ctx context.Context, channelID string) error {
 	ctx, cancel := context.WithTimeout(ctx, defaultQueryTimeout)
 	defer cancel()
 
@@ -610,6 +654,10 @@ func (s *ChatStore) SyncChannelToCategory(ctx context.Context, channelID, compan
 	}
 	defer tx.Rollback(ctx)
 
+	if err := lockWithTextChat(ctx, tx, channelID); err != nil {
+		return err
+	}
+
 	// Delete all channel-level overrides.
 	if _, err := tx.Exec(ctx, `DELETE FROM permission_overrides WHERE channel_id = $1`, channelID); err != nil {
 		return fmt.Errorf("delete channel overrides: %w", err)
@@ -617,16 +665,6 @@ func (s *ChatStore) SyncChannelToCategory(ctx context.Context, channelID, compan
 	// Mark as synced.
 	if _, err := tx.Exec(ctx, `UPDATE channels SET permissions_synced = true, updated_at = now() WHERE id = $1`, channelID); err != nil {
 		return fmt.Errorf("set permissions synced: %w", err)
-	}
-
-	// Mirror to companion if applicable.
-	if companionID != "" {
-		if _, err := tx.Exec(ctx, `DELETE FROM permission_overrides WHERE channel_id = $1`, companionID); err != nil {
-			return fmt.Errorf("delete companion overrides: %w", err)
-		}
-		if _, err := tx.Exec(ctx, `UPDATE channels SET permissions_synced = true, updated_at = now() WHERE id = $1`, companionID); err != nil {
-			return fmt.Errorf("set companion synced: %w", err)
-		}
 	}
 
 	return tx.Commit(ctx)
@@ -644,13 +682,21 @@ func (s *ChatStore) DeleteChannelGroupWithSnapshot(ctx context.Context, channelG
 	}
 	defer tx.Rollback(ctx)
 
+	// The category, then its channels, as MoveChannel does.
+	if _, err := tx.Exec(ctx, `SELECT 1 FROM channel_groups WHERE id = $1 FOR UPDATE`, channelGroupID); err != nil {
+		return fmt.Errorf("lock channel group: %w", err)
+	}
+	if err := lockChannels(ctx, tx, `channel_group_id = $1`, channelGroupID); err != nil {
+		return err
+	}
+
 	// Copy category overrides to all channels in the group.
 	_, err = tx.Exec(ctx,
 		`INSERT INTO permission_overrides (id, channel_id, role_id, user_id, allow, deny)
 		 SELECT gen_random_uuid(), c.id, po.role_id, po.user_id, po.allow, po.deny
 		 FROM permission_overrides po
 		 JOIN channels c ON c.channel_group_id = $1
-		 WHERE po.channel_group_id = $1
+		 WHERE po.channel_group_id = $1 AND `+notTextChat+`
 		 ON CONFLICT DO NOTHING`,
 		channelGroupID,
 	)
@@ -969,9 +1015,13 @@ func (s *ChatStore) RemoveChannelMember(ctx context.Context, channelID, userID s
 		return fmt.Errorf("delete channel member: %w", err)
 	}
 
-	// Clean up key envelopes so removed users don't leave orphaned E2EE data.
+	// Clean up key envelopes so removed users don't leave orphaned E2EE data,
+	// nor for a private voice channel's text chat, which they also lost.
 	_, err = tx.Exec(ctx,
-		`DELETE FROM channel_key_envelopes WHERE channel_id = $1 AND user_id = $2`,
+		`DELETE FROM channel_key_envelopes
+		 WHERE user_id = $2
+		   AND (channel_id = $1 OR channel_id = (
+		     SELECT voice_text_channel_id FROM channels WHERE id = $1 AND is_private))`,
 		channelID, userID,
 	)
 	if err != nil {
@@ -1095,7 +1145,8 @@ func (s *ChatStore) RemoveChannelMembersForServer(ctx context.Context, userID, s
 	_, err = tx.Exec(ctx,
 		`DELETE FROM channel_members cm
 		 USING channels c
-		 WHERE cm.channel_id = c.id AND c.server_id = $1 AND cm.user_id = $2`,
+		 WHERE cm.channel_id = c.id AND c.server_id = $1 AND cm.user_id = $2
+		   AND `+notTextChat,
 		serverID, userID,
 	)
 	if err != nil {
@@ -1599,7 +1650,7 @@ func (s *ChatStore) CompleteOnboarding(ctx context.Context, userID, serverID str
 		if len(validIDs) > 0 {
 			_, err = tx.Exec(ctx,
 				`INSERT INTO channel_members (channel_id, user_id)
-				 SELECT unnest($1::text[]), $2
+				 SELECT c.id, $2 FROM channels c WHERE c.id = ANY($1) AND `+notTextChat+`
 				 ON CONFLICT (channel_id, user_id) DO NOTHING`,
 				validIDs, userID,
 			)
