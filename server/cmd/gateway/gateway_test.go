@@ -315,6 +315,9 @@ func (m *mockMessageStoreGW) BulkDeleteMessages(_ context.Context, _ string, _ [
 func (m *mockMessageStoreGW) GetMessagesByIDs(_ context.Context, _ string, _ []string) (map[string]*models.Message, error) {
 	return nil, nil
 }
+func (m *mockMessageStoreGW) LatestMessageID(_ context.Context, _ string) (string, error) {
+	return "", nil
+}
 func (m *mockMessageStoreGW) CountMessagesAfter(_ context.Context, _, _ string) (int32, error) {
 	return 0, nil
 }

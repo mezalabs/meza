@@ -895,6 +895,7 @@ message ReactionGroupList {
 
 message AckMessageRequest {
   string channel_id = 1;
+  // The newest message read. Empty means everything in the channel so far.
   string message_id = 2;
 }
 

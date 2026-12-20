@@ -25,6 +25,18 @@ export interface ReadStateActions {
     lastReadMessageId: string,
     unreadCount: number,
   ) => void;
+  /**
+   * Apply what the server says. Ignored when it is about an older message
+   * than this device has read: acknowledgements can be answered out of order,
+   * and the late answer would turn the channel unread again.
+   */
+  applyServerReadState: (
+    channelId: string,
+    lastReadMessageId: string,
+    unreadCount: number,
+  ) => void;
+  /** Forget channels that are gone, so they no longer count toward a badge. */
+  removeChannels: (channelIds: Iterable<string>) => void;
   incrementUnread: (channelId: string) => void;
   incrementUnreadWithMention: (channelId: string) => void;
   getUnreadCount: (channelId: string) => number;
@@ -69,6 +81,18 @@ export const useReadStateStore = create<ReadStateState & ReadStateActions>()(
               ? 0
               : (state.byChannel[channelId]?.mentionOrDmCount ?? 0),
         };
+      });
+    },
+
+    applyServerReadState: (channelId, lastReadMessageId, unreadCount) => {
+      const known = get().byChannel[channelId]?.lastReadMessageId ?? '';
+      if (lastReadMessageId < known) return;
+      get().updateReadState(channelId, lastReadMessageId, unreadCount);
+    },
+
+    removeChannels: (channelIds) => {
+      set((state) => {
+        for (const id of channelIds) delete state.byChannel[id];
       });
     },
 

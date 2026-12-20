@@ -214,3 +214,13 @@ export function anchorCorrection(
 ): number {
   return currentOffset - saved.offset;
 }
+
+/**
+ * The newest message's ID, '' for none. Live messages are kept in arrival
+ * order, so it isn't always the last one's.
+ */
+export function newestMessageId(messages: readonly { id: string }[]): string {
+  let newest = '';
+  for (const { id } of messages) if (id > newest) newest = id;
+  return newest;
+}

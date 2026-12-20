@@ -680,8 +680,28 @@ func (m *mockMessageStore) GetReplies(_ context.Context, channelID, messageID st
 	return result, total, nil
 }
 
-func (m *mockMessageStore) CountMessagesAfter(_ context.Context, _, _ string) (int32, error) {
-	return 0, nil
+func (m *mockMessageStore) LatestMessageID(_ context.Context, channelID string) (string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	var latest string
+	for _, msg := range m.messages[channelID] {
+		latest = max(latest, msg.MessageID)
+	}
+	return latest, nil
+}
+
+func (m *mockMessageStore) CountMessagesAfter(_ context.Context, channelID, after string) (int32, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	var count int32
+	for _, msg := range m.messages[channelID] {
+		if msg.MessageID > after && msg.Type == 0 && !msg.Deleted {
+			count++
+		}
+	}
+	return count, nil
 }
 
 // mockInviteStore implements store.InviteStorer for testing.

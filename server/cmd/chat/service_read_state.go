@@ -20,12 +20,12 @@ func (s *chatService) AckMessage(ctx context.Context, req *connect.Request[v1.Ac
 	if !ok {
 		return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("missing user"))
 	}
-	if req.Msg.ChannelId == "" || req.Msg.MessageId == "" {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("channel_id and message_id are required"))
+	if req.Msg.ChannelId == "" {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("channel_id is required"))
 	}
 
 	// Verify channel exists and user is a member.
-	_, isMember, err := s.chatStore.GetChannelAndCheckMembership(ctx, req.Msg.ChannelId, userID)
+	ch, isMember, err := s.chatStore.GetChannelAndCheckMembership(ctx, req.Msg.ChannelId, userID)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeNotFound, errors.New("channel not found"))
 	}
@@ -33,14 +33,41 @@ func (s *chatService) AckMessage(ctx context.Context, req *connect.Request[v1.Ac
 		return nil, connect.NewError(connect.CodePermissionDenied, errors.New("not a member of this server"))
 	}
 
-	// Upsert read state (only advances forward due to WHERE clause).
-	if err := s.readStateStore.UpsertReadState(ctx, userID, req.Msg.ChannelId, req.Msg.MessageId); err != nil {
-		slog.Error("upserting read state", "err", err, "user", userID, "channel", req.Msg.ChannelId)
-		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
+	// The answer says how far the channel goes and how much is unread.
+	if err := s.requireChannelAccess(ctx, ch, userID); err != nil {
+		return nil, err
+	}
+
+	messageID := req.Msg.MessageId
+	if messageID == "" {
+		// Everything so far, for a client that hasn't loaded the channel.
+		messageID, err = s.messageStore.LatestMessageID(ctx, req.Msg.ChannelId)
+		if err != nil {
+			slog.Error("getting latest message", "err", err, "user", userID, "channel", req.Msg.ChannelId)
+			return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
+		}
+	}
+
+	if messageID != "" {
+		// Upsert read state (only advances forward due to WHERE clause).
+		if err := s.readStateStore.UpsertReadState(ctx, userID, req.Msg.ChannelId, messageID); err != nil {
+			slog.Error("upserting read state", "err", err, "user", userID, "channel", req.Msg.ChannelId)
+			return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
+		}
+		// Another device may have read further. Announcing this older marker
+		// and its count would turn the channel unread again everywhere.
+		stored, err := s.readStateStore.GetReadState(ctx, userID, req.Msg.ChannelId)
+		if err != nil {
+			slog.Error("getting read state", "err", err, "user", userID, "channel", req.Msg.ChannelId)
+			return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
+		}
+		if stored != nil {
+			messageID = stored.LastReadMessageID
+		}
 	}
 
 	// Compute new unread count.
-	unreadCount, err := s.messageStore.CountMessagesAfter(ctx, req.Msg.ChannelId, req.Msg.MessageId)
+	unreadCount, err := s.messageStore.CountMessagesAfter(ctx, req.Msg.ChannelId, messageID)
 	if err != nil {
 		slog.Error("counting unread messages", "err", err, "user", userID, "channel", req.Msg.ChannelId)
 		// Non-fatal: return 0 count rather than failing the RPC.
@@ -49,7 +76,7 @@ func (s *chatService) AckMessage(ctx context.Context, req *connect.Request[v1.Ac
 
 	readState := &v1.ReadState{
 		ChannelId:         req.Msg.ChannelId,
-		LastReadMessageId: req.Msg.MessageId,
+		LastReadMessageId: messageID,
 		UnreadCount:       unreadCount,
 	}
 

@@ -242,6 +242,7 @@ export {
   type StoredServer,
   type VoiceActivity,
 } from './api/profile.ts';
+export { markChannelRead, markMessagesRead } from './api/read-state.ts';
 // API — Spaces
 export {
   clearSpaceResolveCache,
@@ -716,6 +717,7 @@ export {
   anchorRowIndex,
   MESSAGE_PAGE_SIZE,
   MESSAGE_WINDOW_MAX,
+  newestMessageId,
   pagingNeed,
   type ScrollAnchor,
 } from './utils/message-paging.ts';
