@@ -17,8 +17,9 @@ work=${RUNNER_TEMP:-/tmp}/update-e2e-$from
 rm -rf "$work"; mkdir -p "$work"; cd "$work"
 
 port=47443
-openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=github.com" \
-  -addext "subjectAltName=DNS:github.com" -keyout key.pem -out cert.pem 2>/dev/null
+# MSYS_NO_PATHCONV: Git Bash on Windows would rewrite "/CN=..." as a path.
+MSYS_NO_PATHCONV=1 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=github.com" \
+  -addext "subjectAltName=DNS:github.com" -keyout key.pem -out cert.pem
 node "$here/fake-github.mjs" "$staged" "desktop-v$to" "$port" cert.pem key.pem > github.log 2>&1 &
 server=$!
 trap 'kill $server 2>/dev/null || true; echo "--- requests"; cat "$work/github.log"' EXIT
