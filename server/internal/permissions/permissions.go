@@ -235,22 +235,14 @@ func AttributeSources(input AttributeSourcesInput, nowUnix int64) []Source {
 		}
 	}
 
-	// Timeout strip — if timed out, only ViewChannel + ReadMessageHistory.
-	if input.TimedOutUntil > 0 && nowUnix < input.TimedOutUntil {
-		for bit := int64(1); bit <= AllPermissions; bit <<= 1 {
-			if AllPermissions&bit == 0 {
-				continue
-			}
-			granted := bit == ViewChannel || bit == ReadMessageHistory
-			sources = append(sources, Source{Permission: bit, Granted: granted, SourceType: SourceBaseRole, SourceName: "Timed Out"})
+	// Apply category role overrides, combined across roles so an allow on one
+	// beats a deny on another whatever their order.
+	if len(input.GroupRoleOverrides) > 0 {
+		var allow, deny int64
+		for _, ovr := range input.GroupRoleOverrides {
+			allow |= ovr.Allow & ChannelScopedPermissions
+			deny |= ovr.Deny & ChannelScopedPermissions
 		}
-		return sources
-	}
-
-	// Apply category role overrides.
-	for _, ovr := range input.GroupRoleOverrides {
-		allow := ovr.Allow & ChannelScopedPermissions
-		deny := ovr.Deny & ChannelScopedPermissions
 		for bit := int64(1); bit <= ChannelScopedPermissions; bit <<= 1 {
 			if deny&bit != 0 {
 				effective &= ^bit
@@ -263,10 +255,14 @@ func AttributeSources(input AttributeSourcesInput, nowUnix int64) []Source {
 		}
 	}
 
-	// Apply channel role overrides.
-	for _, ovr := range input.ChannelRoleOverrides {
-		allow := ovr.Allow & ChannelScopedPermissions
-		deny := ovr.Deny & ChannelScopedPermissions
+	// Apply channel role overrides, combined across roles so an allow on one
+	// beats a deny on another whatever their order.
+	if len(input.ChannelRoleOverrides) > 0 {
+		var allow, deny int64
+		for _, ovr := range input.ChannelRoleOverrides {
+			allow |= ovr.Allow & ChannelScopedPermissions
+			deny |= ovr.Deny & ChannelScopedPermissions
+		}
 		for bit := int64(1); bit <= ChannelScopedPermissions; bit <<= 1 {
 			if deny&bit != 0 {
 				effective &= ^bit
@@ -309,6 +305,17 @@ func AttributeSources(input AttributeSourcesInput, nowUnix int64) []Source {
 				bitSources[bit] = Source{Permission: bit, Granted: true, SourceType: SourceUserOverride, SourceName: "Channel User Override"}
 			}
 		}
+	}
+
+	// Timeout: whatever it takes away is attributed to it. What it keeps, and
+	// what was already denied, keeps its own source.
+	if input.timedOut(nowUnix) {
+		for bit := int64(1); bit <= AllPermissions; bit <<= 1 {
+			if AllPermissions&bit&^timeoutKeeps != 0 && effective&bit != 0 {
+				bitSources[bit] = Source{Permission: bit, Granted: false, SourceType: SourceBaseRole, SourceName: "Timed Out"}
+			}
+		}
+		effective &= timeoutKeeps
 	}
 
 	// ViewChannel denied → all denied.
@@ -357,15 +364,25 @@ type ResolveInput struct {
 	ChannelUserOverride  *Override  // channel override for this specific user
 }
 
+// timeoutKeeps is all a timed-out member can keep. A timeout is a mask over the
+// resolved permissions: it never grants, so a channel hidden from a member stays
+// hidden, and whether they have ViewChannel doesn't change when one starts or ends.
+const timeoutKeeps = ViewChannel | ReadMessageHistory
+
+// timedOut reports whether the member's timeout is still running.
+func (in ResolveInput) timedOut(nowUnix int64) bool {
+	return in.TimedOutUntil > 0 && nowUnix < in.TimedOutUntil
+}
+
 // ResolveEffective computes effective permissions following Discord's resolution algorithm:
 //  1. Owner bypass → AllPermissions
 //  2. Base = @everyone | all role perms
 //  3. Administrator short-circuit → AllPermissions
-//  4. Timeout strip → ViewChannel | ReadMessageHistory only
-//  5. Apply category role overrides (aggregated)
-//  6. Apply channel role overrides (aggregated, more specific wins)
-//  7. Apply category user override
-//  8. Apply channel user override (most specific, wins over everything)
+//  4. Apply category role overrides (aggregated)
+//  5. Apply channel role overrides (aggregated, more specific wins)
+//  6. Apply category user override
+//  7. Apply channel user override (most specific, wins over every other override)
+//  8. Timeout → keep only ViewChannel | ReadMessageHistory of what is left
 //  9. ViewChannel denied → 0
 func ResolveEffective(input ResolveInput, nowUnix int64) int64 {
 	// 1. Owner bypass.
@@ -384,12 +401,7 @@ func ResolveEffective(input ResolveInput, nowUnix int64) int64 {
 		return AllPermissions
 	}
 
-	// 4. Timeout strip — timed-out users get only ViewChannel + ReadMessageHistory.
-	if input.TimedOutUntil > 0 && nowUnix < input.TimedOutUntil {
-		return ViewChannel | ReadMessageHistory
-	}
-
-	// 5. Apply category role overrides (aggregate all roles).
+	// 4. Apply category role overrides (aggregate all roles).
 	var groupAllow, groupDeny int64
 	for _, ovr := range input.GroupRoleOverrides {
 		groupAllow |= (ovr.Allow & ChannelScopedPermissions)
@@ -397,7 +409,7 @@ func ResolveEffective(input ResolveInput, nowUnix int64) int64 {
 	}
 	base = (base & ^groupDeny) | groupAllow
 
-	// 6. Apply channel role overrides.
+	// 5. Apply channel role overrides.
 	var chAllow, chDeny int64
 	for _, ovr := range input.ChannelRoleOverrides {
 		chAllow |= (ovr.Allow & ChannelScopedPermissions)
@@ -405,18 +417,23 @@ func ResolveEffective(input ResolveInput, nowUnix int64) int64 {
 	}
 	base = (base & ^chDeny) | chAllow
 
-	// 7. Apply category user override (if any).
+	// 6. Apply category user override (if any).
 	if input.GroupUserOverride != nil {
 		allow := input.GroupUserOverride.Allow & ChannelScopedPermissions
 		deny := input.GroupUserOverride.Deny & ChannelScopedPermissions
 		base = (base & ^deny) | allow
 	}
 
-	// 8. Apply channel user override (most specific, wins over everything).
+	// 7. Apply channel user override (most specific, wins over every other override).
 	if input.ChannelUserOverride != nil {
 		allow := input.ChannelUserOverride.Allow & ChannelScopedPermissions
 		deny := input.ChannelUserOverride.Deny & ChannelScopedPermissions
 		base = (base & ^deny) | allow
+	}
+
+	// 8. Timeout — only ever removes, so it comes after every grant and deny.
+	if input.timedOut(nowUnix) {
+		base &= timeoutKeeps
 	}
 
 	// 9. ViewChannel denied → no permissions in this channel.

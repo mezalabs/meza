@@ -95,8 +95,8 @@ func (f *privateFixture) listed(t *testing.T, s *ChannelPermissionStore, channel
 
 // Who may hold a private channel's key: its members, the server owner and
 // administrators, as CanReadChannelHistory and the chat service's
-// requireChannelAccess decide. Overrides that grant ViewChannel, and the
-// timeout rule that keeps ViewChannel, don't reach a private channel.
+// requireChannelAccess decide. Overrides that grant ViewChannel
+// don't reach a private channel, and a timeout changes nothing.
 var wantPrivateHolders = []string{"bob", "frank", "grace", "owner"}
 
 func TestListChannelAccessMembers_PrivateChannel(t *testing.T) {
@@ -247,8 +247,8 @@ func TestCanReadChannelHistory_PrivateChannel(t *testing.T) {
 	s := NewChannelPermissionStore(f.pool)
 	// bob holds the key but, like every ordinary private member, resolves
 	// no permissions through the @everyone deny (a separate issue), so he
-	// has no ReadMessageHistory. grace keeps it through her timeout.
-	want := map[string]bool{"owner": true, "frank": true, "grace": true,
+	// has no ReadMessageHistory. Nor does grace: her timeout grants nothing.
+	want := map[string]bool{"owner": true, "frank": true, "grace": false,
 		"bob": false, "charlie": false, "dave": false, "erin": false}
 	for n, w := range want {
 		ok, err := s.CanReadChannelHistory(context.Background(), f.ids[n], f.private)
@@ -374,5 +374,55 @@ func TestEffectivePermissions_PrivateChannelMembers(t *testing.T) {
 		if err != nil || permissions.Has(got, permissions.Connect) != w {
 			t.Errorf("EffectivePermissions(%s) has Connect = %v, %v; want %v", n, permissions.Has(got, permissions.Connect), err, w)
 		}
+	}
+}
+
+// A timeout doesn't reveal a public channel an override hides, to the key and
+// media checks or to history reads, and doesn't hide one the member can see.
+func TestChannelAccess_TimedOutOnHiddenPublicChannel(t *testing.T) {
+	for _, scope := range []string{"channel role", "channel user", "category role", "category user"} {
+		t.Run(scope, func(t *testing.T) {
+			f := newPrivateFixture(t)
+			s := NewChannelPermissionStore(f.pool)
+			ctx := context.Background()
+			dave := f.ids["dave"]
+
+			var channelID, groupID, roleID, userID *string
+			if scope == "channel role" || scope == "channel user" {
+				channelID = &f.channelID
+			} else {
+				id := models.NewID()
+				groupID = &id
+				f.exec(t, `INSERT INTO channel_groups (id, server_id, name) VALUES ($1, $2, 'staff')`, id, f.serverID)
+				f.exec(t, `UPDATE channels SET channel_group_id = $2 WHERE id = $1`, f.channelID, id)
+			}
+			if scope == "channel role" || scope == "category role" {
+				roleID = &f.serverID
+			} else {
+				userID = &dave
+			}
+			f.exec(t, `INSERT INTO permission_overrides (id, channel_id, channel_group_id, role_id, user_id, allow, deny) VALUES ($1, $2, $3, $4, $5, 0, $6)`,
+				models.NewID(), channelID, groupID, roleID, userID, permissions.ViewChannel)
+
+			check := func(when string, want bool) {
+				t.Helper()
+				if ok, err := s.HasChannelAccess(ctx, dave, f.channelID); err != nil || ok != want {
+					t.Errorf("%s: HasChannelAccess = %v, %v; want %v", when, ok, err, want)
+				}
+				if ok, err := s.CanReadChannelHistory(ctx, dave, f.channelID); err != nil || ok != want {
+					t.Errorf("%s: CanReadChannelHistory = %v, %v; want %v", when, ok, err, want)
+				}
+				if got := slices.Contains(f.listed(t, s, f.channelID), "dave"); got != want {
+					t.Errorf("%s: listed as a key holder = %v, want %v", when, got, want)
+				}
+			}
+			check("hidden, timed out", false)
+
+			// Shown again to dave alone.
+			f.exec(t, `DELETE FROM permission_overrides WHERE user_id = $1`, dave)
+			f.exec(t, `INSERT INTO permission_overrides (id, channel_id, user_id, allow, deny) VALUES ($1, $2, $3, $4, 0)`,
+				models.NewID(), f.channelID, dave, permissions.ViewChannel)
+			check("allowed, timed out", true)
+		})
 	}
 }

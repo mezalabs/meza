@@ -181,12 +181,14 @@ Permission enforcement follows a 9-step resolution algorithm:
 1. **Owner bypass** → all permissions granted
 2. **Base** = @everyone role permissions | all assigned role permissions
 3. **Administrator short-circuit** → all permissions granted
-4. **Timeout strip** → timed-out members get only `ViewChannel | ReadMessageHistory`
-5. **Category role overrides** — aggregated allow/deny
-6. **Channel role overrides** — more specific than category
-7. **Category user override** — per-user at category level
-8. **Channel user override** — most specific, wins over everything
+4. **Category role overrides** — aggregated allow/deny
+5. **Channel role overrides** — more specific than category
+6. **Category user override** — per-user at category level
+7. **Channel user override** — most specific, wins over every other override
+8. **Timeout** → a timed-out member keeps only `ViewChannel | ReadMessageHistory` of what is left
 9. **ViewChannel denied** → returns 0
+
+A timeout only ever removes permissions. A channel hidden from a member stays hidden while they are timed out, and one they could see stays visible, so channel keys, media access and gateway subscriptions don't change when a timeout starts or ends.
 
 **Channel-scoped permissions** (overridable per-channel/category): ManageMessages, ManageEmojis, ManageSoundboard, AddReactions, ViewChannel, SendMessages, Connect, Speak, MentionEveryone, ExemptSlowMode, StreamVideo, EmbedLinks, AttachFiles, ReadMessageHistory, UseExternalEmojis, MuteMembers, DeafenMembers, MoveMembers.
 
