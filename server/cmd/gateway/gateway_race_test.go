@@ -109,7 +109,7 @@ func TestUserEventDuringDisconnectDoesNotPanic(t *testing.T) {
 	}
 }
 
-// gatedChatStore blocks the next GetUserChannels call once armed, so a test
+// gatedChatStore blocks the next AccessibleChannels call once armed, so a test
 // can hold a channel refresh between its store I/O and its index update.
 type gatedChatStore struct {
 	*mockChatStoreGW
@@ -118,12 +118,12 @@ type gatedChatStore struct {
 	release chan struct{}
 }
 
-func (g *gatedChatStore) GetUserChannels(ctx context.Context, userID string) ([]string, error) {
+func (g *gatedChatStore) AccessibleChannels(ctx context.Context, userIDs []string, serverID string) (map[string]map[string]string, error) {
 	if g.armed.CompareAndSwap(true, false) {
 		close(g.entered)
 		<-g.release
 	}
-	return g.mockChatStoreGW.GetUserChannels(ctx, userID)
+	return g.mockChatStoreGW.AccessibleChannels(ctx, userIDs, serverID)
 }
 
 // A refresh whose store reads finish after the client disconnected used to
@@ -135,7 +135,7 @@ func TestStaleRefreshDoesNotReregisterRemovedClient(t *testing.T) {
 	joinedID := models.NewID()
 	srv, nc, gw, base := setupGatewayTest(t, userID, []string{channelID})
 	gated := &gatedChatStore{mockChatStoreGW: base, entered: make(chan struct{}), release: make(chan struct{})}
-	gw.chatStore = gated
+	gw.access = gated
 
 	conn := dialWS(t, srv, userID)
 	readEnvelope(t, conn) // READY

@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
-	"math/rand/v2"
+	"maps"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"connectrpc.com/connect"
@@ -19,6 +21,7 @@ import (
 	v1 "github.com/mezalabs/meza/gen/meza/v1"
 	"github.com/mezalabs/meza/gen/meza/v1/mezav1connect"
 	"github.com/mezalabs/meza/internal/auth"
+	"github.com/mezalabs/meza/internal/models"
 	"github.com/mezalabs/meza/internal/store"
 	"github.com/mezalabs/meza/internal/subjects"
 	"github.com/nats-io/nats.go"
@@ -35,26 +38,25 @@ const (
 	authTimeout            = 5 * time.Second
 	tokenCacheTTL          = 1 * time.Minute
 	refreshDebounceDelay   = 150 * time.Millisecond
+	natsFlushTimeout       = 2 * time.Second
 	unreadCountConcurrency = 10 // max parallel ScyllaDB queries for unread counts
 )
-
-// accessRefreshSpread returns how widely to spread the refreshes a
-// server-wide access change sets off among n connections, so a big server's
-// don't all query at once: about a thousand a second, between one and ten
-// seconds.
-func accessRefreshSpread(n int) time.Duration {
-	return min(max(time.Duration(n)*time.Millisecond, time.Second), 10*time.Second)
-}
 
 type Client struct {
 	UserID   string
 	DeviceID string
 	Conn     *websocket.Conn
-	Channels []string
+	Channels map[string]string // channel ID -> server ID, "" for a DM
 	Servers  []string
 	Send     chan []byte
 
-	ctx         context.Context // the connection's; canceled when it closes
+	// Guarded by Gateway.mu. Reloads are numbered as they start reading;
+	// refreshedAll is the last that set every channel, refreshed the last that
+	// set one server's since. An older result never replaces a newer one, so a
+	// slow reload can't bring back a channel that has been hidden since.
+	refreshedAll uint64
+	refreshed    map[string]uint64
+
 	cancel      context.CancelFunc
 	closeOnce   sync.Once     // guards close(Send)
 	rateLimiter *rate.Limiter // per-connection message rate limiter
@@ -67,10 +69,8 @@ type Client struct {
 	// Per-user NATS subscription for dynamic channel updates.
 	userSub *nats.Subscription
 
-	// Per-client debounce timer for refreshClientChannels.
-	refreshMu    sync.Mutex
-	refreshTimer *time.Timer // pending refresh, nil once it starts running
-	refreshRunMu sync.Mutex  // held for a whole refreshClientChannels
+	// Reloads the client's servers and channels.
+	refresh *refresher
 
 	// Cached internal token (Fix 4: avoid per-message JWT generation).
 	tokenMu     sync.Mutex
@@ -92,6 +92,7 @@ type Gateway struct {
 	tokenBlocklist    *auth.TokenBlocklist    // Redis-backed blocklist for revoked devices
 	originPatterns    []string
 	chatStore         store.ChatStorer
+	access            channelAccess
 	readStateStore    store.ReadStateStorer
 	messageStore      store.MessageStorer
 	chatClient        mezav1connect.ChatServiceClient
@@ -113,6 +114,10 @@ type Gateway struct {
 	channelClients map[string]map[*Client]struct{} // channelID -> set of clients
 	serverClients  map[string]map[*Client]struct{} // serverID -> set of clients
 
+	refreshSeq       atomic.Uint64 // numbers reloads; see Client.refreshed
+	refreshersMu     sync.Mutex
+	serverRefreshers map[string]*refresher // serverID -> reloads its channels
+
 	heartbeatMu    sync.Mutex
 	heartbeatBatch map[string]struct{} // userIDs to flush
 }
@@ -126,11 +131,12 @@ type memberRoleLister interface {
 var _ memberRoleLister = (*store.ChatStore)(nil)
 
 // NewGatewayWithOrigins creates a Gateway with pre-parsed origin patterns.
-func NewGatewayWithOrigins(chatStore store.ChatStorer, readStateStore store.ReadStateStorer, messageStore store.MessageStorer, chatClient mezav1connect.ChatServiceClient, nc *nats.Conn, origins []string, tokenBlocklist *auth.TokenBlocklist) *Gateway {
+func NewGatewayWithOrigins(chatStore store.ChatStorer, access channelAccess, readStateStore store.ReadStateStorer, messageStore store.MessageStorer, chatClient mezav1connect.ChatServiceClient, nc *nats.Conn, origins []string, tokenBlocklist *auth.TokenBlocklist) *Gateway {
 	return &Gateway{
 		originPatterns: origins,
 		tokenBlocklist: tokenBlocklist,
 		chatStore:      chatStore,
+		access:         access,
 		readStateStore: readStateStore,
 		messageStore:   messageStore,
 		chatClient:     chatClient,
@@ -143,6 +149,8 @@ func NewGatewayWithOrigins(chatStore store.ChatStorer, readStateStore store.Read
 		channelClients: make(map[string]map[*Client]struct{}),
 		serverClients:  make(map[string]map[*Client]struct{}),
 		heartbeatBatch: make(map[string]struct{}),
+
+		serverRefreshers: make(map[string]*refresher),
 	}
 }
 
@@ -283,25 +291,19 @@ func (gw *Gateway) Start(ctx context.Context) error {
 		if len(parts) < 4 {
 			return
 		}
-		serverID := parts[3]
-		gw.mu.RLock()
-		clients := make([]*Client, 0, len(gw.serverClients[serverID]))
-		for client := range gw.serverClients[serverID] {
-			clients = append(clients, client)
-		}
-		gw.mu.RUnlock()
-		spread := accessRefreshSpread(len(clients))
-		for _, client := range clients {
-			delay := refreshDebounceDelay
-			if len(clients) > 1 {
-				delay += rand.N(spread)
-			}
-			gw.debouncedRefreshClientChannels(client, delay)
-		}
+		gw.serverChanged(parts[3])
 	})
 	if err != nil {
 		return fmt.Errorf("subscribe server access wildcard: %w", err)
 	}
+	// Access signals sent while cut off from NATS are lost.
+	onReconnect := gw.nc.ReconnectHandler()
+	gw.nc.SetReconnectHandler(func(nc *nats.Conn) {
+		if onReconnect != nil {
+			onReconnect(nc)
+		}
+		gw.refreshAllClients()
+	})
 
 	// Per-user read state events — deliver only to the user's own clients.
 	// Uses userClients index for O(1) lookup instead of O(n) full scan.
@@ -546,36 +548,15 @@ func (gw *Gateway) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 		DeviceID:    claims.DeviceID,
 		Conn:        conn,
 		Send:        make(chan []byte, sendBufSize),
-		ctx:         ctx,
 		cancel:      cancel,
 		rateLimiter: rate.NewLimiter(30, 10), // 30 msgs/sec, burst of 10
+		Channels:    make(map[string]string),
+		refreshed:   make(map[string]uint64),
 	}
+	client.refresh = &refresher{run: func() error { return gw.refreshClient(client) }}
 
-	// Fetch user's channel IDs
-	channelIDs, err := gw.chatStore.GetUserChannels(ctx, claims.UserID)
-	if err != nil {
-		slog.Error("get user channels", "err", err, "user", claims.UserID)
-		conn.Close(websocket.StatusInternalError, "failed to get channels")
-		cancel()
-		return
-	}
-	client.Channels = channelIDs
-
-	// Fetch user's servers for server-level event routing
-	servers, err := gw.chatStore.ListServers(ctx, claims.UserID)
-	if err != nil {
-		slog.Error("get user servers", "err", err, "user", claims.UserID)
-		conn.Close(websocket.StatusInternalError, "failed to get servers")
-		cancel()
-		return
-	}
-	serverIDs := make([]string, len(servers))
-	for i, srv := range servers {
-		serverIDs[i] = srv.ID
-	}
-	client.Servers = serverIDs
-
-	// Register client
+	// Register the client and its subscription signal before reading what it
+	// may see, so that a change made meanwhile isn't missed.
 	gw.addClient(client)
 
 	// Subscribe to per-user subscription signals.
@@ -595,13 +576,27 @@ func (gw *Gateway) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		// Empty payload = refresh signal — debounce.
-		gw.debouncedRefreshClientChannels(client, refreshDebounceDelay)
+		client.refresh.request()
 	})
 	if err != nil {
 		slog.Error("subscribe user subscription", "err", err, "user", claims.UserID)
 	} else {
 		client.userSub = sub
+		if err := gw.nc.FlushTimeout(natsFlushTimeout); err != nil {
+			slog.Warn("flush user subscription", "err", err, "user", claims.UserID)
+		}
 	}
+
+	if err := gw.refreshClient(client); err != nil {
+		// Nothing is lost by turning the client away here: it reconnects and
+		// catches up, where staying would leave it waiting on events.
+		conn.Close(websocket.StatusInternalError, "failed to get channels")
+		gw.removeClient(client)
+		return
+	}
+	gw.mu.RLock()
+	channels := maps.Clone(client.Channels)
+	gw.mu.RUnlock()
 
 	// Compute read states with unread counts for the READY payload.
 	// Parallelized with bounded concurrency to avoid N+1 ScyllaDB queries.
@@ -614,6 +609,12 @@ func (gw *Gateway) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 	if states, err := gw.readStateStore.GetReadStates(ctx, claims.UserID); err != nil {
 		slog.Error("get read states for ready", "err", err, "user", claims.UserID)
 	} else {
+		// A read state outlives access to its channel, and its unread count
+		// would say how busy a channel the user can no longer see is.
+		states = slices.DeleteFunc(states, func(rs models.ReadState) bool {
+			_, ok := channels[rs.ChannelID]
+			return !ok
+		})
 		readStates = make([]readyReadState, len(states))
 		// Pre-fill known fields; counts will be filled in parallel.
 		for i, rs := range states {
@@ -660,7 +661,7 @@ func (gw *Gateway) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 	// client's initial state.
 	readyPayload, _ := json.Marshal(map[string]any{
 		"user_id":      claims.UserID,
-		"channel_ids":  channelIDs,
+		"channel_ids":  slices.Collect(maps.Keys(channels)),
 		"read_states":  readStates,
 		"member_roles": memberRoles,
 	})
@@ -778,18 +779,6 @@ func (gw *Gateway) addClient(client *Client) {
 
 	// Maintain userClients index.
 	gw.userClients[client.UserID] = append(gw.userClients[client.UserID], client)
-	for _, chID := range client.Channels {
-		if gw.channelClients[chID] == nil {
-			gw.channelClients[chID] = make(map[*Client]struct{})
-		}
-		gw.channelClients[chID][client] = struct{}{}
-	}
-	for _, srvID := range client.Servers {
-		if gw.serverClients[srvID] == nil {
-			gw.serverClients[srvID] = make(map[*Client]struct{})
-		}
-		gw.serverClients[srvID][client] = struct{}{}
-	}
 
 	// Publish device-connected event for the notification service.
 	gw.nc.Publish(subjects.DeviceConnected(client.UserID), []byte(client.DeviceID))
@@ -801,13 +790,8 @@ func (gw *Gateway) removeClient(client *Client) {
 		client.userSub.Unsubscribe()
 	}
 
-	// Stop any pending debounce timer.
-	client.refreshMu.Lock()
-	if client.refreshTimer != nil {
-		client.refreshTimer.Stop()
-		client.refreshTimer = nil
-	}
-	client.refreshMu.Unlock()
+	// Stop any pending reload.
+	client.refresh.stop()
 
 	// Close the socket and stop the pumps after releasing gw.mu: on a live
 	// socket, Close waits for the peer's close frame, up to five seconds.
@@ -831,17 +815,11 @@ func (gw *Gateway) removeClient(client *Client) {
 			gw.userClients[client.UserID] = filtered
 		}
 	}
-	for _, chID := range client.Channels {
-		delete(gw.channelClients[chID], client)
-		if len(gw.channelClients[chID]) == 0 {
-			delete(gw.channelClients, chID)
-		}
+	for chID := range client.Channels {
+		unindex(gw.channelClients, chID, client)
 	}
 	for _, srvID := range client.Servers {
-		delete(gw.serverClients[srvID], client)
-		if len(gw.serverClients[srvID]) == 0 {
-			delete(gw.serverClients, srvID)
-		}
+		unindex(gw.serverClients, srvID, client)
 	}
 	// Fix 1: use sync.Once to prevent double-close panic on Send channel.
 	client.removed = true
@@ -877,132 +855,11 @@ func (gw *Gateway) sendIfConnected(client *Client, payload []byte) {
 }
 
 // inChannel reports whether the client is subscribed to channelID.
-// client.Channels is replaced by refreshClientChannels under gw.mu.
 func (gw *Gateway) inChannel(client *Client, channelID string) bool {
 	gw.mu.RLock()
 	defer gw.mu.RUnlock()
-	for _, ch := range client.Channels {
-		if ch == channelID {
-			return true
-		}
-	}
-	return false
-}
-
-// debouncedRefreshClientChannels schedules a refresh of the client's
-// channels after delay, coalescing signals that arrive while one is pending
-// (e.g., a user added to 10 channels at once). A pending refresh is never
-// pushed back, so a stream of signals can't put it off indefinitely: it reads
-// the store when it runs, so it sees every change made before then, and a
-// signal arriving while it runs schedules another.
-func (gw *Gateway) debouncedRefreshClientChannels(client *Client, delay time.Duration) {
-	client.refreshMu.Lock()
-	defer client.refreshMu.Unlock()
-	if client.refreshTimer != nil {
-		return
-	}
-	client.refreshTimer = time.AfterFunc(delay, func() {
-		client.refreshMu.Lock()
-		client.refreshTimer = nil
-		client.refreshMu.Unlock()
-		gw.refreshClientChannels(client.ctx, client)
-	})
-}
-
-// refreshClientChannels re-fetches the user's channels and servers, then
-// updates the channel and server registries. Called when the user joins or
-// leaves a server.
-func (gw *Gateway) refreshClientChannels(ctx context.Context, client *Client) {
-	// One refresh per client at a time, so an older read is never applied
-	// over a newer one.
-	client.refreshRunMu.Lock()
-	defer client.refreshRunMu.Unlock()
-
-	// Fetch new channel list outside the lock to avoid holding it during I/O.
-	newChannels, err := gw.chatStore.GetUserChannels(ctx, client.UserID)
-	if err != nil {
-		slog.Error("refresh user channels", "err", err, "user", client.UserID)
-		return
-	}
-
-	// Also refresh servers.
-	newServers, err := gw.chatStore.ListServers(ctx, client.UserID)
-	if err != nil {
-		slog.Error("refresh user servers", "err", err, "user", client.UserID)
-		return
-	}
-	newServerIDs := make([]string, len(newServers))
-	for i, srv := range newServers {
-		newServerIDs[i] = srv.ID
-	}
-
-	newChSet := make(map[string]bool, len(newChannels))
-	for _, ch := range newChannels {
-		newChSet[ch] = true
-	}
-	newSrvSet := make(map[string]bool, len(newServerIDs))
-	for _, s := range newServerIDs {
-		newSrvSet[s] = true
-	}
-
-	gw.mu.Lock()
-	defer gw.mu.Unlock()
-
-	// The store reads above can finish after the client disconnected.
-	// Indexing it again would route events to its closed Send channel.
-	if client.removed {
-		return
-	}
-
-	// Build old sets inside the lock to prevent races.
-	oldChSet := make(map[string]bool, len(client.Channels))
-	for _, ch := range client.Channels {
-		oldChSet[ch] = true
-	}
-	oldSrvSet := make(map[string]bool, len(client.Servers))
-	for _, s := range client.Servers {
-		oldSrvSet[s] = true
-	}
-
-	// Remove channels no longer present.
-	for _, chID := range client.Channels {
-		if !newChSet[chID] {
-			delete(gw.channelClients[chID], client)
-			if len(gw.channelClients[chID]) == 0 {
-				delete(gw.channelClients, chID)
-			}
-		}
-	}
-	// Add new channels.
-	for _, chID := range newChannels {
-		if !oldChSet[chID] {
-			if gw.channelClients[chID] == nil {
-				gw.channelClients[chID] = make(map[*Client]struct{})
-			}
-			gw.channelClients[chID][client] = struct{}{}
-		}
-	}
-	client.Channels = newChannels
-
-	// Remove servers no longer present.
-	for _, srvID := range client.Servers {
-		if !newSrvSet[srvID] {
-			delete(gw.serverClients[srvID], client)
-			if len(gw.serverClients[srvID]) == 0 {
-				delete(gw.serverClients, srvID)
-			}
-		}
-	}
-	// Add new servers.
-	for _, srvID := range newServerIDs {
-		if !oldSrvSet[srvID] {
-			if gw.serverClients[srvID] == nil {
-				gw.serverClients[srvID] = make(map[*Client]struct{})
-			}
-			gw.serverClients[srvID][client] = struct{}{}
-		}
-	}
-	client.Servers = newServerIDs
+	_, ok := client.Channels[channelID]
+	return ok
 }
 
 func (gw *Gateway) readPump(ctx context.Context, client *Client) {
