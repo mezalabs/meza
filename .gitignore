@@ -38,6 +38,11 @@ target/
 *.test
 *.out
 __debug_bin*
+# What "go build" leaves in a service's directory, such as server/cmd/chat/chat:
+# a file there without an extension. Sources all have one; folders stay in.
+/server/cmd/*/*
+!/server/cmd/*/*.*
+!/server/cmd/*/*/
 coverage.txt
 
 # TypeScript
