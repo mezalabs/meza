@@ -201,6 +201,7 @@ export {
   getDownloadURL,
   getGitHubAvatarURL,
   getMediaURL,
+  raiseMediaPriority,
   resolveIconUrl,
   uploadEncryptedFile,
   uploadFile,

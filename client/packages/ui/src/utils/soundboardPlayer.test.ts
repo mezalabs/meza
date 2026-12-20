@@ -1,10 +1,20 @@
 import { fetchEncryptedMedia, useAudioSettingsStore } from '@meza/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { hearLocally, loadSound } from './soundboardPlayer.ts';
+import { hearLocally, loadSound, preloadSounds } from './soundboardPlayer.ts';
 
 vi.mock('@meza/core', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@meza/core')>()),
   fetchEncryptedMedia: vi.fn(),
+}));
+
+// The media API, whose download URLs are the attachment ids.
+vi.mock('../../../core/src/api/client.ts', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  transport: {
+    unary: async (...args: unknown[]) => ({
+      message: { url: (args[4] as { attachmentId: string }).attachmentId },
+    }),
+  },
 }));
 
 function fakeAudio() {
@@ -81,5 +91,44 @@ describe('loadSound', () => {
     await loadSound('/media/sound2');
     await loadSound('/media/sound2');
     expect(fetchEncryptedMedia).toHaveBeenCalledTimes(2);
+  });
+
+  it('downloads a clicked sound ahead of the rest of the preload', async () => {
+    const core =
+      await vi.importActual<typeof import('@meza/core')>('@meza/core');
+    vi.mocked(fetchEncryptedMedia).mockImplementation(core.fetchEncryptedMedia);
+    const requests: { url: string; respond: (r: Response) => void }[] = [];
+    vi.mocked(fetch).mockImplementation(
+      (url) =>
+        new Promise((respond) => {
+          requests.push({ url: String(url), respond });
+        }),
+    );
+    const requested = () => requests.map((r) => r.url);
+    const ok = () => new Response(new Uint8Array([1]));
+
+    // Six downloads fill the queue; p6 to p8 wait.
+    const ids = Array.from({ length: 9 }, (_, i) => `p${i}`);
+    preloadSounds(ids.map((id) => ({ id, audioUrl: `/media/${id}` })));
+    await vi.waitFor(() => expect(requests).toHaveLength(6));
+
+    const clicked = loadSound('/media/p8');
+    requests[0].respond(ok());
+    await vi.waitFor(() => expect(requests).toHaveLength(7));
+    expect(requested()[6]).toBe('p8');
+
+    // A failed download is dropped, so the next click tries again.
+    requests[6].respond(new Response(null, { status: 500 }));
+    await expect(clicked).rejects.toThrow('500');
+    const retried = loadSound('/media/p8');
+    await vi.waitFor(() => expect(requests).toHaveLength(8));
+    for (let i = 1; i < 10; i++) {
+      await vi.waitFor(() => expect(requests.length).toBeGreaterThan(i));
+      requests[i].respond(ok());
+    }
+    await retried;
+
+    // Each sound downloaded once, and the failed one once more.
+    expect(requested().sort()).toEqual([...ids, 'p8'].sort());
   });
 });

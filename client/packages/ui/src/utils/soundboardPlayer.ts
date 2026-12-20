@@ -1,6 +1,7 @@
 import {
   fetchEncryptedMedia,
   MediaPriority,
+  raiseMediaPriority,
   useAudioSettingsStore,
   useVoiceStore,
 } from '@meza/core';
@@ -88,21 +89,23 @@ const buffers = new Map<string, Promise<AudioBuffer>>();
  * media does, and not by fetching /media/{id}: that redirects to the bucket,
  * and from a page on another origin than the API (the desktop app's) the
  * browser sends the redirected request with Origin: null, which the bucket's
- * CORS refuses. `priority` places the download in the shared media queue.
+ * CORS refuses. `priority` places the download in the shared media queue, and
+ * moves up one still waiting there from a less urgent call.
  * Exported for tests.
  */
 export function loadSound(
   audioUrl: string,
   priority: number = MediaPriority.user,
 ): Promise<AudioBuffer> {
+  const attachmentId = audioUrl.replace(/^\/media\//, '');
   let buffer = buffers.get(audioUrl);
-  if (!buffer) {
+  if (buffer) {
+    raiseMediaPriority(attachmentId, false, priority);
+  } else {
     buffer = (async () => {
-      const bytes = await fetchEncryptedMedia(
-        audioUrl.replace(/^\/media\//, ''),
-        false,
-        { priority },
-      );
+      const bytes = await fetchEncryptedMedia(attachmentId, false, {
+        priority,
+      });
       return audioContext().decodeAudioData(bytes.buffer as ArrayBuffer);
     })();
     buffers.set(audioUrl, buffer);

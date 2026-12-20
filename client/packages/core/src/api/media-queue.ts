@@ -16,6 +16,8 @@
  * - Background tasks (priority `near` or lower) start only while nothing
  *   more urgent is running or waiting, so a prefetch never shares bandwidth
  *   with an image on screen.
+ * - A waiting task can be raised to a more urgent priority, by its key. It
+ *   keeps its place among tasks of that priority, by when it was queued.
  * - A task whose signal aborts before it starts is dropped without running.
  */
 
@@ -34,6 +36,11 @@ export interface MediaTaskOptions {
   signal?: AbortSignal;
 }
 
+interface QueueOptions extends MediaTaskOptions {
+  /** Names the task for `raise`. */
+  key?: string;
+}
+
 /**
  * Why `signal` aborted. `signal.reason` is undefined before Safari 15.4, so
  * an AbortError stands in.
@@ -43,6 +50,7 @@ export function abortError(signal: AbortSignal): unknown {
 }
 
 interface Waiting {
+  key?: string;
   priority: number;
   seq: number;
   start: () => void;
@@ -91,9 +99,25 @@ export function makeMediaQueue(max: number) {
     queueMicrotask(next);
   }
 
-  return <T>(fn: () => Promise<T>, opts: MediaTaskOptions = {}): Promise<T> =>
+  /**
+   * Move the waiting tasks queued under `key` up to `priority`. Never lowers
+   * a priority, and leaves tasks already running alone.
+   */
+  function raise(key: string, priority: number) {
+    for (const task of waiting) {
+      if (task.key === key && priority < task.priority) {
+        task.priority = priority;
+        schedule(); // it may have been held back as background
+      }
+    }
+  }
+
+  const enqueue = <T>(
+    fn: () => Promise<T>,
+    opts: QueueOptions = {},
+  ): Promise<T> =>
     new Promise<T>((resolve, reject) => {
-      const { signal, priority = MediaPriority.user } = opts;
+      const { key, signal, priority = MediaPriority.user } = opts;
       if (signal?.aborted) {
         reject(abortError(signal));
         return;
@@ -106,12 +130,14 @@ export function makeMediaQueue(max: number) {
           schedule(); // a background task may have been waiting behind it
         }
       };
-      const foreground = !isBackground(priority);
       const entry: Waiting = {
+        key,
         priority,
         seq: seq++,
         start: () => {
           signal?.removeEventListener('abort', onAbort);
+          // Decided here, not when queued: the task may have been raised.
+          const foreground = !isBackground(entry.priority);
           active++;
           if (foreground) activeForeground++;
           let run: Promise<T>;
@@ -131,6 +157,8 @@ export function makeMediaQueue(max: number) {
       waiting.push(entry);
       schedule();
     });
+
+  return Object.assign(enqueue, { raise });
 }
 
 /** Singleton queue — limits concurrent media fetches across the app. */
