@@ -196,8 +196,16 @@ func (s *chatService) GetReactions(ctx context.Context, req *connect.Request[v1.
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("too many message_ids (max 100)"))
 	}
 
-	if _, err := s.openChannel(ctx, userID, req.Msg.ChannelId, 0); err != nil {
+	// Pins and reactions are part of the channel's history, read as GetMessages
+	// reads it.
+	ch, err := s.openChannel(ctx, userID, req.Msg.ChannelId, permissions.ReadMessageHistory)
+	if err != nil {
 		return nil, err
+	}
+	if ack, err := ch.rulesAcknowledged(ctx); err != nil {
+		return nil, err
+	} else if !ack {
+		return connect.NewResponse(&v1.GetReactionsResponse{}), nil
 	}
 
 	groups, err := s.reactionStore.GetReactionGroups(ctx, req.Msg.ChannelId, req.Msg.MessageIds, userID)

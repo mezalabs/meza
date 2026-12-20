@@ -154,8 +154,16 @@ func (s *chatService) GetPinnedMessages(ctx context.Context, req *connect.Reques
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("channel_id is required"))
 	}
 
-	if _, err := s.openChannel(ctx, userID, req.Msg.ChannelId, 0); err != nil {
+	// Pins and reactions are part of the channel's history, read as GetMessages
+	// reads it.
+	ch, err := s.openChannel(ctx, userID, req.Msg.ChannelId, permissions.ReadMessageHistory)
+	if err != nil {
 		return nil, err
+	}
+	if ack, err := ch.rulesAcknowledged(ctx); err != nil {
+		return nil, err
+	} else if !ack {
+		return connect.NewResponse(&v1.GetPinnedMessagesResponse{}), nil
 	}
 
 	// Parse cursor: default to now() for first page.

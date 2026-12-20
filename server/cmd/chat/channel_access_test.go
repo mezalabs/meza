@@ -374,6 +374,33 @@ func TestWebhooksInChannelYouCannotSee(t *testing.T) {
 	}
 }
 
+// Pinned messages and reactions are part of a channel's history: reading them
+// needs Read Message History, and shows nothing until the server's rules are
+// acknowledged, as GetMessages does.
+func TestPinsAndReactionsNeedHistory(t *testing.T) {
+	w := newAccessWorld(t)
+	noHistory, public := w.text("no-history", false), w.text("public", false)
+	w.overrideRole(noHistory, w.serverID, 0, permissions.ReadMessageHistory)
+	read := func(channelID string) (pins, reactions string) {
+		msg := w.post(channelID, "other")
+		w.pin(channelID, msg)
+		w.must("AddReaction", w.svc.reactionStore.AddReaction(context.Background(), &models.Reaction{
+			ChannelID: channelID, MessageID: msg, UserID: w.users["other"], Emoji: "👍", CreatedAt: time.Now(),
+		}))
+		return outcome(channelCalls["GetPinnedMessages"](w, w.as("member"), channelID, "", msg)),
+			outcome(channelCalls["GetReactions"](w, w.as("member"), channelID, "", msg))
+	}
+
+	denied := `permission_denied "missing ReadMessageHistory permission"`
+	if pins, reactions := read(noHistory); pins != denied || reactions != denied {
+		t.Errorf("without ReadMessageHistory: pins %s, reactions %s; want both %s", pins, reactions, denied)
+	}
+	w.exec(`UPDATE servers SET rules = 'be nice', rules_required = true WHERE id = $1`, w.serverID)
+	if pins, reactions := read(public); pins != errEmpty.Error() || reactions != errEmpty.Error() {
+		t.Errorf("before acknowledging the rules: pins %s, reactions %s; want both %s", pins, reactions, errEmpty)
+	}
+}
+
 func outcome(err error) string {
 	if err == nil {
 		return "ok"
@@ -680,7 +707,7 @@ func TestChannelAccessQueries(t *testing.T) {
 		{"EditMessage", "public", public, "member", 4, 1},
 		{"DeleteMessage(other's)", "public", public, "admin", 6, 3},
 		{"GetReactions", "public", public, "member", 5, 2},
-		{"GetReactions", "private", private, "member", 2, 2},
+		{"GetReactions", "private", private, "member", 5, 2},
 		{"AckMessage", "public", public, "member", 6, 3},
 		{"AckMessage", "private", private, "member", 3, 3},
 		{"PinMessage", "public", public, "member", 5, 2},
