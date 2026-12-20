@@ -13,6 +13,7 @@ import (
 	v1 "github.com/mezalabs/meza/gen/meza/v1"
 	"github.com/mezalabs/meza/internal/auth"
 	"github.com/mezalabs/meza/internal/models"
+	"github.com/mezalabs/meza/internal/protoconv"
 	"github.com/mezalabs/meza/internal/subjects"
 )
 
@@ -72,7 +73,7 @@ func (s *chatService) AcceptMessageRequest(ctx context.Context, req *connect.Req
 	}
 
 	dmChannel := &v1.DMChannel{
-		Channel:      channelToProto(ch),
+		Channel:      protoconv.Channel(ch),
 		Participants: participants,
 	}
 
@@ -189,7 +190,7 @@ func (s *chatService) ReverseDecline(ctx context.Context, req *connect.Request[v
 	ch.DMStatus = "active"
 
 	dmChannel := &v1.DMChannel{
-		Channel: channelToProto(ch),
+		Channel: protoconv.Channel(ch),
 	}
 
 	// Publish accepted event to both users so the channel reappears.
@@ -235,7 +236,7 @@ func (s *chatService) ListMessageRequests(ctx context.Context, _ *connect.Reques
 			participants[i] = userToProto(&p)
 		}
 		dmChannels = append(dmChannels, &v1.DMChannel{
-			Channel:      channelToProto(&dm.Channel),
+			Channel:      protoconv.Channel(&dm.Channel),
 			Participants: participants,
 		})
 	}

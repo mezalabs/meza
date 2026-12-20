@@ -48,7 +48,14 @@ type Client struct {
 	Conn     *websocket.Conn
 	Channels map[string]string // channel ID -> server ID, "" for a DM
 	Servers  []string
-	Send     chan []byte
+
+	// Guarded by Gateway.mu, like Channels: the categories the client can see,
+	// to their server, and for each server the channels (false) and categories
+	// (true) it knows of. See visibility.go.
+	Categories map[string]string
+	told       map[string]map[string]bool
+
+	Send chan []byte
 
 	// Guarded by Gateway.mu. Reloads are numbered as they start reading;
 	// refreshedAll is the last that set every channel, refreshed the last that
@@ -102,8 +109,8 @@ type Gateway struct {
 	// HandleWebSocket changes it. main registers it for /metrics.
 	connections prometheus.Gauge
 
-	// mu guards the indexes below, each client's Channels, Servers and
-	// removed, and the closing of each client's Send channel. No send may
+	// mu guards the indexes below, each client's Channels, Categories,
+	// told, Servers and removed, and the closing of each client's Send channel. No send may
 	// hit a closed Send: other goroutines send only with mu held and only to
 	// a client that is indexed or not removed. The connection's own handler
 	// goroutine (READY, and readPump's heartbeat ack) sends without mu; that
@@ -216,59 +223,27 @@ func (gw *Gateway) Start(ctx context.Context) error {
 		return fmt.Errorf("subscribe channel wildcard: %w", err)
 	}
 
-	// Server-level channel events (channel create/update/delete, channel member add/remove)
-	// — fan out to all clients in that server, but scope private channel events to
-	// channel members only. Uses 1-byte privacy prefix to avoid full protobuf
-	// deserialization.
+	// Server-level channel events (channel create/update/delete, channel member
+	// add/remove). A private channel's carry its ID in a prefix.
 	_, err = gw.nc.Subscribe(subjects.ServerChannelWildcard(), func(msg *nats.Msg) {
 		// Subject format: meza.server.channel.<serverID>
 		parts := strings.Split(msg.Subject, ".")
 		if len(parts) < 4 {
 			return
 		}
-		serverID := parts[3]
-
-		// Decode privacy prefix without full protobuf deserialization.
 		eventData, channelID, err := subjects.DecodeServerChannelEvent(msg.Data)
 		if err != nil {
 			slog.Error("decoding server channel event", "err", err)
 			return
 		}
-
-		envelope, err := makeEnvelope(v1.GatewayOpCode_GATEWAY_OP_EVENT, eventData)
-		if err != nil {
-			slog.Error("marshaling server event envelope", "err", err)
-			return
-		}
-
-		gw.mu.RLock()
-		if channelID != "" {
-			// Private channel event — only deliver to clients subscribed to this channel.
-			for client := range gw.channelClients[channelID] {
-				select {
-				case client.Send <- envelope:
-				default:
-					go gw.closeSlowConsumer(client)
-				}
-			}
-		} else {
-			// Public channel event — deliver to all server members.
-			for client := range gw.serverClients[serverID] {
-				select {
-				case client.Send <- envelope:
-				default:
-					go gw.closeSlowConsumer(client)
-				}
-			}
-		}
-		gw.mu.RUnlock()
+		gw.broadcast(parts[3], channelID, eventData)
 	})
 	if err != nil {
 		return fmt.Errorf("subscribe server channel wildcard: %w", err)
 	}
 
 	// Server-level broadcast events — member, role, emoji, soundboard, channel group.
-	// All use the same pattern: extract serverID from subject, fan out to serverClients.
+	// All use the same pattern: extract serverID from subject, see broadcast.
 	serverBroadcastSubjects := []string{
 		subjects.ServerMemberWildcard(),
 		subjects.ServerRoleWildcard(),
@@ -442,7 +417,7 @@ func (gw *Gateway) Start(ctx context.Context) error {
 }
 
 // subscribeServerBroadcast subscribes to a server-level wildcard NATS subject
-// and fans out each message to all clients in the corresponding server.
+// and broadcasts each message to the server's clients.
 // Subject format is always: meza.server.<entity>.<serverID>.
 func (gw *Gateway) subscribeServerBroadcast(subject string) error {
 	_, err := gw.nc.Subscribe(subject, func(msg *nats.Msg) {
@@ -450,23 +425,7 @@ func (gw *Gateway) subscribeServerBroadcast(subject string) error {
 		if len(parts) < 4 {
 			return
 		}
-		serverID := parts[3]
-
-		envelope, err := makeEnvelope(v1.GatewayOpCode_GATEWAY_OP_EVENT, msg.Data)
-		if err != nil {
-			slog.Error("marshaling server broadcast envelope", "err", err, "subject", msg.Subject)
-			return
-		}
-
-		gw.mu.RLock()
-		for client := range gw.serverClients[serverID] {
-			select {
-			case client.Send <- envelope:
-			default:
-				go gw.closeSlowConsumer(client)
-			}
-		}
-		gw.mu.RUnlock()
+		gw.broadcast(parts[3], "", msg.Data)
 	})
 	if err != nil {
 		return fmt.Errorf("subscribe %s: %w", subject, err)
@@ -551,6 +510,8 @@ func (gw *Gateway) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 		cancel:      cancel,
 		rateLimiter: rate.NewLimiter(30, 10), // 30 msgs/sec, burst of 10
 		Channels:    make(map[string]string),
+		Categories:  make(map[string]string),
+		told:        make(map[string]map[string]bool),
 		refreshed:   make(map[string]uint64),
 	}
 	client.refresh = &refresher{run: func() error { return gw.refreshClient(client) }}

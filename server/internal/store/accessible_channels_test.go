@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"reflect"
 	"slices"
 	"testing"
 
@@ -71,11 +72,11 @@ func TestAccessibleChannels_MatchesHasChannelAccess(t *testing.T) {
 	for _, n := range f.all() {
 		userIDs = append(userIDs, f.ids[n])
 	}
-	all, err := s.AccessibleChannels(ctx, userIDs, "")
+	all, categories, err := s.AccessibleChannels(ctx, userIDs, "")
 	if err != nil {
 		t.Fatalf("AccessibleChannels: %v", err)
 	}
-	inServer, err := s.AccessibleChannels(ctx, userIDs, f.serverID)
+	inServer, _, err := s.AccessibleChannels(ctx, userIDs, f.serverID)
 	if err != nil {
 		t.Fatalf("AccessibleChannels in one server: %v", err)
 	}
@@ -138,6 +139,19 @@ func TestAccessibleChannels_MatchesHasChannelAccess(t *testing.T) {
 			t.Errorf("%s sees %s = %v, want %v", c.user, channels[c.channel], !c.want, c.want)
 		}
 	}
+	// Categories go by their own overrides: erin sees a channel in mods, not
+	// mods itself.
+	for _, c := range []struct {
+		user, category string
+		want           bool
+	}{
+		{"owner", group, true}, {"bob", group, false}, {"erin", group, false},
+		{"bob", open, true}, {"charlie", open, false},
+	} {
+		if srv, got := categories[f.ids[c.user]][c.category]; got != c.want || (got && srv != f.serverID) {
+			t.Errorf("%s sees category %s = %v (server %q), want %v", c.user, c.category, got, srv, c.want)
+		}
+	}
 }
 
 func nameOr(names map[string]string, id string) string {
@@ -145,6 +159,41 @@ func nameOr(names map[string]string, id string) string {
 		return n
 	}
 	return "unknown:" + id
+}
+
+// The gateway sends new channels from here, so they must be what GetChannel,
+// and so ListChannels, gives.
+func TestGetChannelsAndCategories(t *testing.T) {
+	f := newFixture(t, newTestPool(t))
+	ctx := context.Background()
+	slow, plain, category, gone := models.NewID(), models.NewID(), models.NewID(), models.NewID()
+	f.exec(t, `INSERT INTO channel_groups (id, server_id, name, position) VALUES ($1, $2, 'cat', 3)`, category, f.serverID)
+	f.exec(t, `INSERT INTO channels (id, server_id, name, type, topic, slow_mode_seconds, content_warning, channel_group_id) VALUES ($1, $2, 'slow', 1, 'topic', 30, 'nsfw', $3)`, slow, f.serverID, category)
+	f.exec(t, `INSERT INTO channels (id, server_id, name, type) VALUES ($1, $2, 'plain', 1)`, plain, f.serverID)
+
+	channels, categories, err := NewChannelPermissionStore(f.pool).GetChannelsAndCategories(ctx, []string{slow, plain, gone}, []string{category, gone})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(channels) != 2 {
+		t.Errorf("got %d channels, want 2", len(channels))
+	}
+	for _, got := range channels {
+		want, err := NewChatStore(f.pool).GetChannel(ctx, got.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("channel = %+v, want %+v", got, want)
+		}
+	}
+	want, err := NewChannelGroupStore(f.pool).GetChannelGroup(ctx, category)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(categories) != 1 || !reflect.DeepEqual(categories[0], want) {
+		t.Errorf("categories = %+v, want %+v", categories, want)
+	}
 }
 
 type queryCounter struct{ n int }
@@ -173,7 +222,7 @@ func TestAccessibleChannelsQueryCount(t *testing.T) {
 	query := func(wantChannels int) int {
 		t.Helper()
 		counter.n = 0
-		got, err := s.AccessibleChannels(context.Background(), []string{user}, "")
+		got, _, err := s.AccessibleChannels(context.Background(), []string{user}, "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -190,7 +239,7 @@ func TestAccessibleChannelsQueryCount(t *testing.T) {
 			f.exec(t, `INSERT INTO channels (id, server_id, name, type) VALUES ($1, $2, $3, 1)`, models.NewID(), g.serverID, fmt.Sprint(j))
 		}
 	}
-	if many := query(1 + 39*4); many != one || one > 6 {
-		t.Errorf("%d queries for 1 server, %d for 40; want the same, at most 6", one, many)
+	if many := query(1 + 39*4); many != one || one > 7 {
+		t.Errorf("%d queries for 1 server, %d for 40; want the same, at most 7", one, many)
 	}
 }

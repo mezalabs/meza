@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/mezalabs/meza/internal/models"
 	"github.com/mezalabs/meza/internal/permissions"
 )
 
@@ -693,28 +694,31 @@ func (s *ChannelPermissionStore) isDMParticipant(ctx context.Context, channelID,
 // AccessibleChannels returns, for each of userIDs, the channels they have
 // access to (see HasChannelAccess), each mapped to its server ID, or "" for a
 // DM. With a serverID it looks at that server's channels only and skips DMs.
-// A user with none is absent.
+// A user with none is absent. Likewise the categories they can see, each mapped
+// to its server ID: those where ViewChannel, resolved with the category's own
+// overrides, is allowed (see the chat service's filterVisibleGroups).
 //
 // It is HasChannelAccess for many users and channels at once, through the same
 // privateAccessSQL and canView: a handful of queries however many servers,
 // channels and users there are. Any error returns no result at all.
-func (s *ChannelPermissionStore) AccessibleChannels(ctx context.Context, userIDs []string, serverID string) (map[string]map[string]string, error) {
+func (s *ChannelPermissionStore) AccessibleChannels(ctx context.Context, userIDs []string, serverID string) (access, categories map[string]map[string]string, err error) {
 	ctx, cancel := context.WithTimeout(ctx, defaultQueryTimeout)
 	defer cancel()
 
-	access := make(map[string]map[string]string, len(userIDs))
-	grant := func(userID, channelID, serverID string) {
-		if access[userID] == nil {
-			access[userID] = make(map[string]string)
+	access = make(map[string]map[string]string, len(userIDs))
+	categories = make(map[string]map[string]string, len(userIDs))
+	grant := func(to map[string]map[string]string, userID, id, serverID string) {
+		if to[userID] == nil {
+			to[userID] = make(map[string]string)
 		}
-		access[userID][channelID] = serverID
+		to[userID][id] = serverID
 	}
 
 	// The memberships, and the roles they hold.
 	members := make(map[string][]*viewMember) // by server ID
 	var roleIDs []string                      // held roles, and @everyone, which shares its server's ID
 	var m viewMember
-	err := s.each(ctx, `SELECT m.user_id, m.server_id, m.user_id = s.owner_id, m.timed_out_until,
+	err = s.each(ctx, `SELECT m.user_id, m.server_id, m.user_id = s.owner_id, m.timed_out_until,
 		        COALESCE(ARRAY_AGG(mr.role_id) FILTER (WHERE mr.role_id IS NOT NULL), '{}')
 		 FROM members m
 		 JOIN servers s ON s.id = m.server_id
@@ -729,7 +733,7 @@ func (s *ChannelPermissionStore) AccessibleChannels(ctx context.Context, userIDs
 			roleIDs = append(roleIDs, member.roleIDs...)
 		})
 	if err != nil {
-		return nil, fmt.Errorf("lookup memberships: %w", err)
+		return nil, nil, fmt.Errorf("lookup memberships: %w", err)
 	}
 	serverIDs := make([]string, 0, len(members))
 	for id := range members {
@@ -750,7 +754,7 @@ func (s *ChannelPermissionStore) AccessibleChannels(ctx context.Context, userIDs
 			permsByRole[srv][id] = perms
 		})
 	if err != nil {
-		return nil, fmt.Errorf("lookup role permissions: %w", err)
+		return nil, nil, fmt.Errorf("lookup role permissions: %w", err)
 	}
 	for srv, ms := range members {
 		for _, m := range ms {
@@ -762,22 +766,27 @@ func (s *ChannelPermissionStore) AccessibleChannels(ctx context.Context, userIDs
 	// Public channels, with the overrides on them and on their categories.
 	type channel struct{ id, serverID, groupID string }
 	channels := make(map[string][]channel) // by server ID
-	var channelIDs, groupIDs []string
+	var channelIDs []string
 	var c channel
 	err = s.each(ctx, `SELECT id, server_id, COALESCE(channel_group_id, '') FROM channels
 		 WHERE server_id = ANY($1) AND NOT is_private`,
 		[]any{serverIDs}, []any{&c.id, &c.serverID, &c.groupID}, func() {
 			channels[c.serverID] = append(channels[c.serverID], c)
 			channelIDs = append(channelIDs, c.id)
-			if c.groupID != "" {
-				groupIDs = append(groupIDs, c.groupID)
-			}
 		})
 	if err != nil {
-		return nil, fmt.Errorf("lookup public channels: %w", err)
+		return nil, nil, fmt.Errorf("lookup public channels: %w", err)
 	}
-	slices.Sort(groupIDs)
-	groupIDs = slices.Compact(groupIDs)
+	groups := make(map[string][]string) // category IDs by server ID
+	var groupIDs []string
+	err = s.each(ctx, `SELECT id, server_id FROM channel_groups WHERE server_id = ANY($1)`,
+		[]any{serverIDs}, []any{&id, &srv}, func() {
+			groups[srv] = append(groups[srv], id)
+			groupIDs = append(groupIDs, id)
+		})
+	if err != nil {
+		return nil, nil, fmt.Errorf("lookup categories: %w", err)
+	}
 
 	overrides := make(map[string][]viewOverride) // by channel or category ID
 	var target string
@@ -792,7 +801,7 @@ func (s *ChannelPermissionStore) AccessibleChannels(ctx context.Context, userIDs
 			o = viewOverride{}
 		})
 	if err != nil {
-		return nil, fmt.Errorf("lookup overrides: %w", err)
+		return nil, nil, fmt.Errorf("lookup overrides: %w", err)
 	}
 
 	now := time.Now().Unix()
@@ -806,7 +815,16 @@ func (s *ChannelPermissionStore) AccessibleChannels(ctx context.Context, userIDs
 					can = m.canView(slices.Concat(above, on), now)
 				}
 				if can {
-					grant(m.userID, c.id, c.serverID)
+					grant(access, m.userID, c.id, c.serverID)
+				}
+			}
+			for _, g := range groups[srv] {
+				can := plain
+				if on := overrides[g]; len(on) > 0 {
+					can = m.canView(on, now)
+				}
+				if can {
+					grant(categories, m.userID, g, srv)
 				}
 			}
 		}
@@ -819,21 +837,21 @@ func (s *ChannelPermissionStore) AccessibleChannels(ctx context.Context, userIDs
 		 JOIN members m ON m.server_id = c.server_id
 		 WHERE c.server_id = ANY($1) AND c.is_private AND m.user_id = ANY($2)
 		   AND `+privateAccessSQL,
-		[]any{serverIDs, userIDs}, []any{&userID, &id, &srv}, func() { grant(userID, id, srv) })
+		[]any{serverIDs, userIDs}, []any{&userID, &id, &srv}, func() { grant(access, userID, id, srv) })
 	if err != nil {
-		return nil, fmt.Errorf("lookup private channels: %w", err)
+		return nil, nil, fmt.Errorf("lookup private channels: %w", err)
 	}
 
 	if serverID == "" {
 		err = s.each(ctx, `SELECT cm.user_id, c.id FROM channel_members cm
 			 JOIN channels c ON c.id = cm.channel_id
 			 WHERE cm.user_id = ANY($1) AND c.server_id IS NULL`,
-			[]any{userIDs}, []any{&userID, &id}, func() { grant(userID, id, "") })
+			[]any{userIDs}, []any{&userID, &id}, func() { grant(access, userID, id, "") })
 		if err != nil {
-			return nil, fmt.Errorf("lookup DMs: %w", err)
+			return nil, nil, fmt.Errorf("lookup DMs: %w", err)
 		}
 	}
-	return access, nil
+	return access, categories, nil
 }
 
 // each runs a query and calls fn after scanning each row into dest.
@@ -844,4 +862,36 @@ func (s *ChannelPermissionStore) each(ctx context.Context, sql string, args, des
 	}
 	_, err = pgx.ForEachRow(rows, dest, func() error { fn(); return nil })
 	return err
+}
+
+// GetChannelsAndCategories returns those of the given channels and categories
+// that still exist.
+func (s *ChannelPermissionStore) GetChannelsAndCategories(ctx context.Context, channelIDs, categoryIDs []string) ([]*models.Channel, []*models.ChannelGroup, error) {
+	ctx, cancel := context.WithTimeout(ctx, defaultQueryTimeout)
+	defer cancel()
+
+	var channels []*models.Channel
+	var ch models.Channel
+	err := s.each(ctx, `SELECT id, COALESCE(server_id, ''), name, type, topic, position, is_private, slow_mode_seconds, is_default, COALESCE(channel_group_id, ''), dm_status, COALESCE(dm_initiator_id, ''), content_warning, COALESCE(voice_text_channel_id, ''), permissions_synced, created_at
+		 FROM channels WHERE id = ANY($1)`,
+		[]any{channelIDs},
+		[]any{&ch.ID, &ch.ServerID, &ch.Name, &ch.Type, &ch.Topic, &ch.Position, &ch.IsPrivate, &ch.SlowModeSeconds, &ch.IsDefault, &ch.ChannelGroupID, &ch.DMStatus, &ch.DMInitiatorID, &ch.ContentWarning, &ch.VoiceTextChannelID, &ch.PermissionsSynced, &ch.CreatedAt}, func() {
+			c := ch
+			ch = models.Channel{} // the next row must not share SlowModeSeconds
+			channels = append(channels, &c)
+		})
+	if err != nil {
+		return nil, nil, fmt.Errorf("query channels: %w", err)
+	}
+	var categories []*models.ChannelGroup
+	var g models.ChannelGroup
+	err = s.each(ctx, `SELECT id, server_id, name, position, created_at FROM channel_groups WHERE id = ANY($1)`,
+		[]any{categoryIDs}, []any{&g.ID, &g.ServerID, &g.Name, &g.Position, &g.CreatedAt}, func() {
+			c := g
+			categories = append(categories, &c)
+		})
+	if err != nil {
+		return nil, nil, fmt.Errorf("query categories: %w", err)
+	}
+	return channels, categories, nil
 }

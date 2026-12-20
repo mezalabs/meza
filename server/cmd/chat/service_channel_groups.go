@@ -14,18 +14,9 @@ import (
 	"github.com/mezalabs/meza/internal/auth"
 	"github.com/mezalabs/meza/internal/models"
 	"github.com/mezalabs/meza/internal/permissions"
+	"github.com/mezalabs/meza/internal/protoconv"
 	"github.com/mezalabs/meza/internal/subjects"
 )
-
-func channelGroupToProto(g *models.ChannelGroup) *v1.ChannelGroup {
-	return &v1.ChannelGroup{
-		Id:        g.ID,
-		ServerId:  g.ServerID,
-		Name:      g.Name,
-		Position:  int32(g.Position),
-		CreatedAt: timestamppb.New(g.CreatedAt),
-	}
-}
 
 func (s *chatService) CreateChannelGroup(ctx context.Context, req *connect.Request[v1.CreateChannelGroupRequest]) (*connect.Response[v1.CreateChannelGroupResponse], error) {
 	userID, ok := auth.UserIDFromContext(ctx)
@@ -65,7 +56,7 @@ func (s *chatService) CreateChannelGroup(ctx context.Context, req *connect.Reque
 		Type:      v1.EventType_EVENT_TYPE_CHANNEL_GROUP_CREATE,
 		Timestamp: timestamppb.New(time.Now()),
 		Payload: &v1.Event_ChannelGroupCreate{
-			ChannelGroupCreate: channelGroupToProto(created),
+			ChannelGroupCreate: protoconv.ChannelGroup(created),
 		},
 	}
 	eventData, err := proto.Marshal(event)
@@ -74,9 +65,11 @@ func (s *chatService) CreateChannelGroup(ctx context.Context, req *connect.Reque
 	} else {
 		s.nc.Publish(subjects.ServerChannelGroup(req.Msg.ServerId), eventData)
 	}
+	// The gateways send the new category to everyone who can see it.
+	s.publishAccessChanged(req.Msg.ServerId)
 
 	return connect.NewResponse(&v1.CreateChannelGroupResponse{
-		ChannelGroup: channelGroupToProto(created),
+		ChannelGroup: protoconv.ChannelGroup(created),
 	}), nil
 }
 
@@ -126,7 +119,7 @@ func (s *chatService) UpdateChannelGroup(ctx context.Context, req *connect.Reque
 		Type:      v1.EventType_EVENT_TYPE_CHANNEL_GROUP_UPDATE,
 		Timestamp: timestamppb.New(time.Now()),
 		Payload: &v1.Event_ChannelGroupUpdate{
-			ChannelGroupUpdate: channelGroupToProto(updated),
+			ChannelGroupUpdate: protoconv.ChannelGroup(updated),
 		},
 	}
 	eventData, err := proto.Marshal(event)
@@ -137,7 +130,7 @@ func (s *chatService) UpdateChannelGroup(ctx context.Context, req *connect.Reque
 	}
 
 	return connect.NewResponse(&v1.UpdateChannelGroupResponse{
-		ChannelGroup: channelGroupToProto(updated),
+		ChannelGroup: protoconv.ChannelGroup(updated),
 	}), nil
 }
 
@@ -192,7 +185,7 @@ func (s *chatService) DeleteChannelGroup(ctx context.Context, req *connect.Reque
 
 	// Snapshot materialized new override rows — invalidate permission cache and notify clients.
 	s.permCache.InvalidateServer(ctx, group.ServerID)
-	s.publishPermissionsUpdated(ctx, group.ServerID, "")
+	s.publishPermissionsUpdated(group.ServerID)
 
 	return connect.NewResponse(&v1.DeleteChannelGroupResponse{}), nil
 }
@@ -228,7 +221,7 @@ func (s *chatService) ListChannelGroups(ctx context.Context, req *connect.Reques
 
 	protoGroups := make([]*v1.ChannelGroup, len(visible))
 	for i, g := range visible {
-		protoGroups[i] = channelGroupToProto(g)
+		protoGroups[i] = protoconv.ChannelGroup(g)
 	}
 
 	return connect.NewResponse(&v1.ListChannelGroupsResponse{

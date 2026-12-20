@@ -13,6 +13,7 @@ import (
 	v1 "github.com/mezalabs/meza/gen/meza/v1"
 	"github.com/mezalabs/meza/internal/auth"
 	"github.com/mezalabs/meza/internal/models"
+	"github.com/mezalabs/meza/internal/protoconv"
 	"github.com/mezalabs/meza/internal/subjects"
 )
 
@@ -187,7 +188,7 @@ func (s *chatService) buildDMResponse(ch *models.Channel, caller, recipient *mod
 	}
 	return connect.NewResponse(&v1.CreateOrGetDMChannelResponse{
 		DmChannel: &v1.DMChannel{
-			Channel:      channelToProto(ch),
+			Channel:      protoconv.Channel(ch),
 			Participants: participants,
 		},
 		Created: created,
@@ -196,7 +197,7 @@ func (s *chatService) buildDMResponse(ch *models.Channel, caller, recipient *mod
 
 func (s *chatService) publishDMRequestEvent(ch *models.Channel, sender, recipient *models.User) {
 	dmChannel := &v1.DMChannel{
-		Channel: channelToProto(ch),
+		Channel: protoconv.Channel(ch),
 		Participants: []*v1.User{
 			userToProto(sender),
 			userToProto(recipient),
@@ -345,7 +346,7 @@ func (s *chatService) CreateGroupDMChannel(ctx context.Context, req *connect.Req
 
 	return connect.NewResponse(&v1.CreateGroupDMChannelResponse{
 		DmChannel: &v1.DMChannel{
-			Channel:      channelToProto(ch),
+			Channel:      protoconv.Channel(ch),
 			Participants: protoParticipants,
 		},
 		Created: true,
@@ -372,7 +373,7 @@ func (s *chatService) ListDMChannels(ctx context.Context, _ *connect.Request[v1.
 			participants[i] = userToProto(&p)
 		}
 		dmChannels = append(dmChannels, &v1.DMChannel{
-			Channel:      channelToProto(&dm.Channel),
+			Channel:      protoconv.Channel(&dm.Channel),
 			Participants: participants,
 		})
 	}

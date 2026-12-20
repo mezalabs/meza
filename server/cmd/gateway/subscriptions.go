@@ -3,9 +3,11 @@ package main
 import (
 	"context"
 	"log/slog"
+	"maps"
 	"sync"
 	"time"
 
+	"github.com/mezalabs/meza/internal/models"
 	"github.com/mezalabs/meza/internal/store"
 )
 
@@ -21,6 +23,9 @@ import (
 //   - after a NATS reconnect every client is reloaded, since signals sent
 //     meanwhile were lost.
 //
+// Each client is also told which channels and categories it gained or lost, see
+// visibility.go.
+//
 // When a reload fails the subscriptions it was to check are dropped, the
 // connection stays up, and the reload is retried until it succeeds.
 
@@ -30,10 +35,11 @@ const (
 	refreshRetryMax = 30 * time.Second
 )
 
-// channelAccess answers which channels users may see. See
-// store.ChannelPermissionStore.AccessibleChannels.
+// channelAccess answers which channels and categories users may see, and what
+// those are. See store.ChannelPermissionStore.
 type channelAccess interface {
-	AccessibleChannels(ctx context.Context, userIDs []string, serverID string) (map[string]map[string]string, error)
+	AccessibleChannels(ctx context.Context, userIDs []string, serverID string) (channels, categories map[string]map[string]string, err error)
+	GetChannelsAndCategories(ctx context.Context, channelIDs, categoryIDs []string) ([]*models.Channel, []*models.ChannelGroup, error)
 }
 
 var _ channelAccess = (*store.ChannelPermissionStore)(nil)
@@ -180,22 +186,34 @@ func (gw *Gateway) refreshServer(serverID string) error {
 
 	ctx, cancel := context.WithTimeout(context.Background(), refreshTimeout)
 	defer cancel()
-	access, err := gw.access.AccessibleChannels(ctx, userIDs, serverID)
+	channels, categories, err := gw.access.AccessibleChannels(ctx, userIDs, serverID)
 	if err != nil {
 		slog.Error("refresh server channels: unsubscribing its members until it succeeds", "err", err, "server", serverID)
-		access = nil
+		channels, categories = nil, nil
 	}
 
+	gained := make(map[*Client][]string)
+	inScope := func(srv string) bool { return srv == serverID }
 	gw.mu.Lock()
-	defer gw.mu.Unlock()
 	for client := range gw.serverClients[serverID] {
 		// Clients of users who connected since loaded their own.
 		if _, ok := users[client.UserID]; ok && client.refreshed[serverID] < seq && client.refreshedAll < seq {
-			gw.setChannelsLocked(client, access[client.UserID], func(srv string) bool { return srv == serverID })
+			gw.setChannelsLocked(client, channels[client.UserID], categories[client.UserID], inScope)
 			client.refreshed[serverID] = seq
+			if err == nil {
+				gained[client] = gw.settleLocked(client, inScope)
+			}
 		}
 	}
-	return err
+	gw.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	if err := gw.announce(ctx, gained); err != nil {
+		slog.Error("refresh server channels: retrying", "err", err, "server", serverID)
+		return err
+	}
+	return nil
 }
 
 // refreshClient reloads everything a client is subscribed to: its servers and
@@ -216,10 +234,14 @@ func (gw *Gateway) refreshClient(client *Client) error {
 		// reaches this client through refreshServer; one before it is in what
 		// the channel query below reads.
 		gw.setServers(client, seq, serverIDs)
-		var access map[string]map[string]string
-		access, err = gw.access.AccessibleChannels(ctx, []string{client.UserID}, "")
+		var channels, categories map[string]map[string]string
+		channels, categories, err = gw.access.AccessibleChannels(ctx, []string{client.UserID}, "")
 		if err == nil {
-			gw.setAllChannels(client, seq, access[client.UserID])
+			gained := gw.setAllChannels(client, seq, channels[client.UserID], categories[client.UserID])
+			if err := gw.announce(ctx, map[*Client][]string{client: gained}); err != nil {
+				slog.Error("refresh user channels: retrying", "err", err, "user", client.UserID)
+				return err
+			}
 			return nil
 		}
 	}
@@ -230,7 +252,7 @@ func (gw *Gateway) refreshClient(client *Client) error {
 	if client.refreshedAll < seq {
 		// Everything, even a server settled since: no longer indexed under its
 		// servers, the client wouldn't hear of their next change.
-		gw.setChannelsLocked(client, nil, func(string) bool { return true })
+		gw.setChannelsLocked(client, nil, nil, func(string) bool { return true })
 	}
 	return err
 }
@@ -252,39 +274,50 @@ func (gw *Gateway) setServers(client *Client, seq uint64, serverIDs []string) {
 	client.Servers = serverIDs
 }
 
-// setAllChannels replaces the client's channels with access, except in servers
-// a later refreshServer has already settled.
-func (gw *Gateway) setAllChannels(client *Client, seq uint64, access map[string]string) {
+// setAllChannels replaces the client's channels and categories, except in
+// servers a later refreshServer has already settled. It returns those the
+// client gained, see settleLocked.
+func (gw *Gateway) setAllChannels(client *Client, seq uint64, channels, categories map[string]string) []string {
 	gw.mu.Lock()
 	defer gw.mu.Unlock()
 	if client.refreshedAll > seq {
-		return
+		return nil
 	}
-	gw.setChannelsLocked(client, access, func(srv string) bool { return client.refreshed[srv] < seq })
+	inScope := func(srv string) bool { return client.refreshed[srv] < seq }
+	gw.setChannelsLocked(client, channels, categories, inScope)
+	gained := gw.settleLocked(client, inScope)
 	client.refreshedAll = seq
 	for srv, at := range client.refreshed {
 		if at < seq {
 			delete(client.refreshed, srv)
 		}
 	}
+	return gained
 }
 
-// setChannelsLocked makes access the client's channels in the servers that
-// inScope picks ("" stands for DMs), leaving the rest. Call with gw.mu held.
-func (gw *Gateway) setChannelsLocked(client *Client, access map[string]string, inScope func(serverID string) bool) {
+// setChannelsLocked makes these the client's channels and categories in the
+// servers that inScope picks ("" stands for DMs), leaving the rest. Call with
+// gw.mu held.
+func (gw *Gateway) setChannelsLocked(client *Client, channels, categories map[string]string, inScope func(serverID string) bool) {
 	if client.removed {
 		return
 	}
 	for ch, srv := range client.Channels {
-		if _, keep := access[ch]; !keep && inScope(srv) {
+		if _, keep := channels[ch]; !keep && inScope(srv) {
 			unindex(gw.channelClients, ch, client)
 			delete(client.Channels, ch)
 		}
 	}
-	for ch, srv := range access {
+	for ch, srv := range channels {
 		if inScope(srv) {
 			index(gw.channelClients, ch, client)
 			client.Channels[ch] = srv
+		}
+	}
+	maps.DeleteFunc(client.Categories, func(_, srv string) bool { return inScope(srv) })
+	for id, srv := range categories {
+		if inScope(srv) {
+			client.Categories[id] = srv
 		}
 	}
 }

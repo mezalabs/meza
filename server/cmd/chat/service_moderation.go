@@ -318,7 +318,7 @@ func (s *chatService) SetMemberRoles(ctx context.Context, req *connect.Request[v
 	s.permCache.InvalidateUser(ctx, req.Msg.UserId, req.Msg.ServerId)
 
 	// Publish PERMISSIONS_UPDATED signal (role assignment affects permissions).
-	s.publishPermissionsUpdated(ctx, req.Msg.ServerId, "")
+	s.publishPermissionsUpdated(req.Msg.ServerId)
 
 	// Response — fetch updated member.
 	member, err := s.chatStore.GetMember(ctx, req.Msg.UserId, req.Msg.ServerId)
@@ -867,7 +867,7 @@ func (s *chatService) UpdateRole(ctx context.Context, req *connect.Request[v1.Up
 	}
 
 	// Publish PERMISSIONS_UPDATED signal (role change affects permissions).
-	s.publishPermissionsUpdated(ctx, role.ServerID, "")
+	s.publishPermissionsUpdated(role.ServerID)
 
 	return connect.NewResponse(&v1.UpdateRoleResponse{
 		Role: roleToProto(updated),
@@ -936,7 +936,7 @@ func (s *chatService) DeleteRole(ctx context.Context, req *connect.Request[v1.De
 	}
 
 	// Publish PERMISSIONS_UPDATED signal (role deletion affects permissions).
-	s.publishPermissionsUpdated(ctx, role.ServerID, "")
+	s.publishPermissionsUpdated(role.ServerID)
 
 	return connect.NewResponse(&v1.DeleteRoleResponse{}), nil
 }
@@ -1205,7 +1205,7 @@ func (s *chatService) TimeoutMember(ctx context.Context, req *connect.Request[v1
 	}
 
 	// Publish PERMISSIONS_UPDATED signal (timeout affects permissions).
-	s.publishPermissionsUpdated(ctx, req.Msg.ServerId, "")
+	s.publishPermissionsUpdated(req.Msg.ServerId)
 
 	// Emit system message (config-aware: channel routing, enable/disable, templates).
 	durationSeconds := int(time.Until(timedOutUntil).Seconds())
@@ -1293,7 +1293,7 @@ func (s *chatService) RemoveTimeout(ctx context.Context, req *connect.Request[v1
 	}
 
 	// Publish PERMISSIONS_UPDATED signal (timeout removal affects permissions).
-	s.publishPermissionsUpdated(ctx, req.Msg.ServerId, "")
+	s.publishPermissionsUpdated(req.Msg.ServerId)
 
 	return connect.NewResponse(&v1.RemoveTimeoutResponse{
 		Member: memberProto,

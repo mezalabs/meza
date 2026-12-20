@@ -124,13 +124,13 @@ type heldAccess struct {
 	read, release chan struct{}
 }
 
-func (h *heldAccess) AccessibleChannels(ctx context.Context, userIDs []string, serverID string) (map[string]map[string]string, error) {
-	access, err := h.channelAccess.AccessibleChannels(ctx, userIDs, serverID)
+func (h *heldAccess) AccessibleChannels(ctx context.Context, userIDs []string, serverID string) (channels, categories map[string]map[string]string, err error) {
+	channels, categories, err = h.channelAccess.AccessibleChannels(ctx, userIDs, serverID)
 	if h.held.CompareAndSwap(false, true) {
 		close(h.read)
 		<-h.release
 	}
-	return access, err
+	return channels, categories, err
 }
 
 // A change signalled after a connecting client's channels were read, but
@@ -230,19 +230,19 @@ func TestOlderReloadNeverReplacesNewer(t *testing.T) {
 	c := &Client{Channels: map[string]string{}, refreshed: map[string]uint64{}}
 	inS := func(srv string) bool { return srv == "s" }
 
-	gw.setAllChannels(c, 1, map[string]string{"a": "s", "b": "t"})
+	gw.setAllChannels(c, 1, map[string]string{"a": "s", "b": "t"}, nil)
 	// Reload 3 of server s hid a; user reload 2, read earlier, still has it.
-	gw.setChannelsLocked(c, nil, inS)
+	gw.setChannelsLocked(c, nil, nil, inS)
 	c.refreshed["s"] = 3
-	gw.setAllChannels(c, 2, map[string]string{"a": "s", "b": "t", "dm": ""})
+	gw.setAllChannels(c, 2, map[string]string{"a": "s", "b": "t", "dm": ""}, nil)
 	if _, back := c.Channels["a"]; back {
 		t.Error("an older user reload brought a hidden channel back")
 	}
 	if _, ok := c.Channels["dm"]; !ok || len(gw.channelClients["b"]) != 1 {
 		t.Errorf("the older user reload lost the rest: %v", c.Channels)
 	}
-	gw.setAllChannels(c, 5, map[string]string{"b": "t"})
-	gw.setAllChannels(c, 4, map[string]string{"a": "s"})
+	gw.setAllChannels(c, 5, map[string]string{"b": "t"}, nil)
+	gw.setAllChannels(c, 4, map[string]string{"a": "s"}, nil)
 	if len(c.Channels) != 1 || len(gw.channelClients) != 1 || len(c.refreshed) != 0 {
 		t.Errorf("an older user reload replaced a newer one: %v", c.Channels)
 	}

@@ -35,7 +35,10 @@ type mockChatStoreGW struct {
 	// channelServers says which server a channel is in; by default the
 	// user's first, or none (a DM) if they have no servers.
 	channelServers map[string]string
+	categories     map[string][]string // userID -> categories, in their first server
+	groups         map[string]*models.ChannelGroup
 	down           bool // AccessibleChannels fails
+	detailsDown    bool // GetChannelsAndCategories fails
 	accessCalls    int
 }
 
@@ -55,12 +58,12 @@ func (m *mockChatStoreGW) GetUserChannels(context.Context, string) ([]string, er
 }
 
 // AccessibleChannels makes the mock the gateway's channelAccess too.
-func (m *mockChatStoreGW) AccessibleChannels(_ context.Context, userIDs []string, serverID string) (map[string]map[string]string, error) {
+func (m *mockChatStoreGW) AccessibleChannels(_ context.Context, userIDs []string, serverID string) (channels, categories map[string]map[string]string, err error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.accessCalls++
 	if m.down {
-		return nil, fmt.Errorf("postgres is down")
+		return nil, nil, fmt.Errorf("postgres is down")
 	}
 	access := make(map[string]map[string]string)
 	for _, u := range userIDs {
@@ -75,7 +78,38 @@ func (m *mockChatStoreGW) AccessibleChannels(_ context.Context, userIDs []string
 			}
 		}
 	}
-	return access, nil
+	categories = make(map[string]map[string]string)
+	for _, u := range userIDs {
+		categories[u] = make(map[string]string)
+		for _, id := range m.categories[u] {
+			if srv := m.userServers[u][0]; serverID == "" || srv == serverID {
+				categories[u][id] = srv
+			}
+		}
+	}
+	return access, categories, nil
+}
+
+// GetChannelsAndCategories returns those in chans and groups.
+func (m *mockChatStoreGW) GetChannelsAndCategories(_ context.Context, channelIDs, categoryIDs []string) ([]*models.Channel, []*models.ChannelGroup, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.down || m.detailsDown {
+		return nil, nil, fmt.Errorf("postgres is down")
+	}
+	var channels []*models.Channel
+	for _, id := range channelIDs {
+		if c := m.chans[id]; c != nil {
+			channels = append(channels, c)
+		}
+	}
+	var groups []*models.ChannelGroup
+	for _, id := range categoryIDs {
+		if g := m.groups[id]; g != nil {
+			groups = append(groups, g)
+		}
+	}
+	return channels, groups, nil
 }
 
 func (m *mockChatStoreGW) CreateServer(_ context.Context, name, ownerID string, _ *string, _ bool) (*models.Server, error) {
@@ -695,6 +729,9 @@ func TestServerAccessChangeUpdatesLiveEvents(t *testing.T) {
 	}
 	nc.Flush()
 	waitForChannel(t, gw, hidden, false)
+	if d := readEvent(t, conn).GetChannelDelete(); d.GetChannelId() != hidden {
+		t.Errorf("channel delete = %v, want the hidden channel", d)
+	}
 
 	if err := nc.Publish(subjects.DeliverChannel(hidden), []byte("typing in hidden")); err != nil {
 		t.Fatalf("publish: %v", err)

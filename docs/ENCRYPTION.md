@@ -318,7 +318,7 @@ The Key Service (`proto/meza/v1/keys.proto`) manages public keys and channel key
 | `GetKeyEnvelopes` | Retrieve all channel key envelopes for the calling user |
 | `RotateChannelKey` | Atomically increment key version + store new envelopes (optimistic concurrency) |
 | `ListMembersWithViewChannel` | Paginated list of user IDs + public keys for everyone with channel access (despite the name: for a private channel, its members, owner and administrators) |
-| `RequestChannelKeys` | Broadcast a key request so online members can distribute keys to the caller (throttled per user+channel, server channels only) |
+| `RequestChannelKeys` | Send a key request to the online members who can see the channel, so they can distribute keys to the caller (throttled per user+channel, server channels only) |
 
 The Key Service runs on port 8088. Every RPC that touches a channel requires the caller to have channel access, and `StoreKeyEnvelopes` and `RotateChannelKey` require it of every recipient. `GetKeyEnvelopes` also lets a channel member through without it, so the creator of a public channel who later loses `ViewChannel` can still decrypt what they cached; for private channels and DMs, members already have access, so this never widens them.
 

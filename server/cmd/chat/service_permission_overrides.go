@@ -15,6 +15,7 @@ import (
 	"github.com/mezalabs/meza/internal/auth"
 	"github.com/mezalabs/meza/internal/models"
 	"github.com/mezalabs/meza/internal/permissions"
+	"github.com/mezalabs/meza/internal/protoconv"
 	"github.com/mezalabs/meza/internal/store"
 	"github.com/mezalabs/meza/internal/subjects"
 )
@@ -186,7 +187,7 @@ func (s *chatService) SetPermissionOverride(ctx context.Context, req *connect.Re
 						Type:      v1.EventType_EVENT_TYPE_CHANNEL_UPDATE,
 						Timestamp: timestamppb.New(time.Now()),
 						Payload: &v1.Event_ChannelUpdate{
-							ChannelUpdate: channelToProto(targetCh),
+							ChannelUpdate: protoconv.Channel(targetCh),
 						},
 					}
 					if eventData, mErr := proto.Marshal(chEvent); mErr == nil {
@@ -222,7 +223,7 @@ func (s *chatService) SetPermissionOverride(ctx context.Context, req *connect.Re
 	}
 
 	// Publish PERMISSIONS_UPDATED signal.
-	s.publishPermissionsUpdated(ctx, serverID, req.Msg.TargetId)
+	s.publishPermissionsUpdated(serverID)
 
 	return connect.NewResponse(&v1.SetPermissionOverrideResponse{
 		PermissionOverride: permissionOverrideToProto(created),
@@ -329,7 +330,7 @@ func (s *chatService) DeletePermissionOverride(ctx context.Context, req *connect
 	}
 
 	// Publish PERMISSIONS_UPDATED signal.
-	s.publishPermissionsUpdated(ctx, serverID, req.Msg.TargetId)
+	s.publishPermissionsUpdated(serverID)
 
 	return connect.NewResponse(&v1.DeletePermissionOverrideResponse{}), nil
 }
@@ -440,7 +441,7 @@ func (s *chatService) SyncChannelPermissions(ctx context.Context, req *connect.R
 		Type:      v1.EventType_EVENT_TYPE_CHANNEL_UPDATE,
 		Timestamp: timestamppb.New(now),
 		Payload: &v1.Event_ChannelUpdate{
-			ChannelUpdate: channelToProto(updated),
+			ChannelUpdate: protoconv.Channel(updated),
 		},
 	}
 	if eventData, err := proto.Marshal(event); err == nil {
@@ -452,10 +453,10 @@ func (s *chatService) SyncChannelPermissions(ctx context.Context, req *connect.R
 	}
 
 	// Publish PERMISSIONS_UPDATED signal.
-	s.publishPermissionsUpdated(ctx, ch.ServerID, req.Msg.ChannelId)
+	s.publishPermissionsUpdated(ch.ServerID)
 
 	return connect.NewResponse(&v1.SyncChannelPermissionsResponse{
-		Channel: channelToProto(updated),
+		Channel: protoconv.Channel(updated),
 	}), nil
 }
 

@@ -14,6 +14,7 @@ import (
 	"github.com/mezalabs/meza/internal/auth"
 	"github.com/mezalabs/meza/internal/models"
 	"github.com/mezalabs/meza/internal/permissions"
+	"github.com/mezalabs/meza/internal/protoconv"
 	"github.com/mezalabs/meza/internal/store"
 	"github.com/mezalabs/meza/internal/subjects"
 )
@@ -79,7 +80,7 @@ func (s *chatService) MoveChannel(ctx context.Context, req *connect.Request[v1.M
 
 	out := make([]*v1.Channel, len(moved))
 	for i, c := range moved {
-		out[i] = channelToProto(c)
+		out[i] = protoconv.Channel(c)
 		s.publishChannelUpdate(c)
 	}
 	return connect.NewResponse(&v1.MoveChannelResponse{Channels: out}), nil
@@ -108,15 +109,15 @@ func (s *chatService) invalidateChannelPermissions(ctx context.Context, ch *mode
 	}
 }
 
-// publishChannelUpdate broadcasts CHANNEL_UPDATE for a server channel; a
-// private channel's event only reaches members who can see it.
+// publishChannelUpdate broadcasts CHANNEL_UPDATE for a server channel. The
+// gateways send it only to members who can see the channel.
 func (s *chatService) publishChannelUpdate(c *models.Channel) {
 	event := &v1.Event{
 		Id:        models.NewID(),
 		Type:      v1.EventType_EVENT_TYPE_CHANNEL_UPDATE,
 		Timestamp: timestamppb.New(time.Now()),
 		Payload: &v1.Event_ChannelUpdate{
-			ChannelUpdate: channelToProto(c),
+			ChannelUpdate: protoconv.Channel(c),
 		},
 	}
 	eventData, err := proto.Marshal(event)
