@@ -377,6 +377,9 @@ type ReadStateStorer interface {
 	UpsertReadState(ctx context.Context, userID, channelID, messageID string) error
 	GetReadState(ctx context.Context, userID, channelID string) (*models.ReadState, error)
 	GetReadStates(ctx context.Context, userID string) ([]models.ReadState, error)
+	// UnreadStarts says, for channels the user has no read state in, from when
+	// on messages count as unread. Channels where none do are left out.
+	UnreadStarts(ctx context.Context, userID string, channelIDs []string) (map[string]time.Time, error)
 	MarkServerAsRead(ctx context.Context, userID string, channelIDs []string, messageIDs []string) error
 }
 

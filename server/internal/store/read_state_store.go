@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -83,6 +84,42 @@ func (s *ReadStateStore) GetReadStates(ctx context.Context, userID string) ([]mo
 		states = append(states, rs)
 	}
 	return states, rows.Err()
+}
+
+// UnreadStarts returns the latest of: when the user joined the server, when
+// they were added to the private channel, DM or group DM, and when the server
+// began to report channels nobody has opened (unread_counting_start). When a
+// role or a permission made a channel visible isn't recorded, so there it is
+// when they joined.
+//
+// A declined DM is left out, as its messages are kept from the recipient, and
+// so is a channel that does have a read state by now.
+func (s *ReadStateStore) UnreadStarts(ctx context.Context, userID string, channelIDs []string) (map[string]time.Time, error) {
+	ctx, cancel := context.WithTimeout(ctx, defaultQueryTimeout)
+	defer cancel()
+
+	// GREATEST skips NULLs. A channel_members row says nothing about a public
+	// channel, which the user could see before it.
+	rows, err := s.pool.Query(ctx,
+		`SELECT c.id, GREATEST(start.started_at, m.joined_at, cm.added_at)
+		 FROM channels c
+		 CROSS JOIN unread_counting_start start
+		 LEFT JOIN members m ON m.server_id = c.server_id AND m.user_id = $1
+		 LEFT JOIN channel_members cm ON cm.channel_id = c.id AND cm.user_id = $1 AND c.is_private
+		 WHERE c.id = ANY($2) AND c.dm_status <> 'declined'
+		   AND NOT EXISTS (SELECT 1 FROM channel_read_states rs WHERE rs.user_id = $1 AND rs.channel_id = c.id)`,
+		userID, channelIDs,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("query unread starts: %w", err)
+	}
+	starts := make(map[string]time.Time, len(channelIDs))
+	var id string
+	var at time.Time
+	if _, err := pgx.ForEachRow(rows, []any{&id, &at}, func() error { starts[id] = at; return nil }); err != nil {
+		return nil, fmt.Errorf("read unread starts: %w", err)
+	}
+	return starts, nil
 }
 
 func (s *ReadStateStore) MarkServerAsRead(ctx context.Context, userID string, channelIDs []string, messageIDs []string) error {

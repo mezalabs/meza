@@ -23,7 +23,6 @@ import (
 	"github.com/mezalabs/meza/gen/meza/v1/mezav1connect"
 	"github.com/mezalabs/meza/internal/auth"
 	"github.com/mezalabs/meza/internal/models"
-	"github.com/mezalabs/meza/internal/notifyprefs"
 	"github.com/mezalabs/meza/internal/store"
 	"github.com/mezalabs/meza/internal/subjects"
 	"github.com/nats-io/nats.go"
@@ -42,6 +41,9 @@ const (
 	refreshDebounceDelay   = 150 * time.Millisecond
 	natsFlushTimeout       = 2 * time.Second
 	unreadCountConcurrency = 10 // max parallel ScyllaDB queries for unread counts
+	// The same for channels never opened, which READY doesn't wait for: fewer,
+	// to leave room for the READY of others when many connect at once.
+	unopenedCountConcurrency = 4
 )
 
 type Client struct {
@@ -682,6 +684,8 @@ func (gw *Gateway) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 		MentionCount *int32 `json:"mention_count,omitempty"`
 	}
 	var readStates []readyReadState
+	var unopened []string // channels without a read state
+	counter := gw.newUnreadCounter(ctx, claims.UserID, channels, categories, memberRoles)
 	if states, err := gw.readStateStore.GetReadStates(ctx, claims.UserID); err != nil {
 		slog.Error("get read states for ready", "err", err, "user", claims.UserID)
 	} else {
@@ -700,26 +704,17 @@ func (gw *Gateway) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 
-		unreads := make([]*models.Unread, len(states)) // nil where the count failed
 		g, gctx := errgroup.WithContext(ctx)
 		g.SetLimit(unreadCountConcurrency)
 		for i, rs := range states {
-			i, rs := i, rs // capture loop variables
 			g.Go(func() error {
-				unread, err := gw.messageStore.UnreadAfter(gctx, rs.ChannelID, rs.LastReadMessageID, claims.UserID)
-				if err != nil {
-					slog.Error("count unread for ready", "err", err, "user", claims.UserID, "channel", rs.ChannelID)
-					return nil // don't fail the group; zero is acceptable fallback
-				}
-				readStates[i].UnreadCount = unread.Count
-				unreads[i] = &unread
+				// Zero where it fails: an acceptable fallback.
+				readStates[i].UnreadCount, readStates[i].MentionCount, _ = counter.count(gctx, rs.ChannelID, rs.LastReadMessageID)
 				return nil
 			})
 		}
 		g.Wait()
-		for i, n := range gw.countMentions(ctx, claims.UserID, states, unreads, channels, categories, memberRoles) {
-			readStates[i].MentionCount = n
-		}
+		unopened = without(channels, states)
 	}
 
 	// Send READY — V1 simplification: payload is JSON text encoded as bytes
@@ -765,6 +760,7 @@ func (gw *Gateway) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 		defer cancel() // if readPump exits first, cancel writePump
 		gw.readPump(ctx, client)
 	}()
+	go gw.sendUnopened(ctx, client, counter, unopened)
 
 	wg.Wait()
 	gw.removeClient(client)
@@ -794,50 +790,6 @@ func (gw *Gateway) channelCategories(ctx context.Context, userID string, servers
 		}
 	}
 	return categories
-}
-
-// countMentions says, for each read state, how many of the unread messages
-// count as mentions of the user; nil where that can't be told. servers,
-// categories and roles are the user's, by channel and by server; nil
-// categories or roles are unknown. The settings are read once for all
-// channels, and only when some unread message may be a mention.
-func (gw *Gateway) countMentions(ctx context.Context, userID string, states []models.ReadState, unreads []*models.Unread, servers, categories map[string]string, roles map[string][]string) []*int32 {
-	counts := make([]*int32, len(states))
-	var ask []int // channels whose answer depends on the settings
-	for i, u := range unreads {
-		if u == nil {
-			continue
-		}
-		if u.Count == 0 || (servers[states[i].ChannelID] != "" && len(u.Mentions) == 0) {
-			counts[i] = new(int32)
-			continue
-		}
-		ask = append(ask, i)
-	}
-	if len(ask) == 0 {
-		return counts
-	}
-
-	prefs, err := gw.prefStore.GetPreferences(ctx, userID)
-	if err != nil {
-		slog.Error("get notification preferences for ready", "err", err, "user", userID)
-		return counts
-	}
-	now := time.Now()
-	for _, i := range ask {
-		channelID := states[i].ChannelID
-		serverID := servers[channelID]
-		if serverID != "" {
-			byRole := slices.ContainsFunc(unreads[i].Mentions, func(m models.UnreadMention) bool { return len(m.RoleIDs) > 0 })
-			if categories == nil || (roles == nil && byRole) {
-				continue
-			}
-		}
-		r := notifyprefs.Resolve(notifyprefs.ScopedFor(prefs, serverID, categories[channelID], channelID), now)
-		n := notifyprefs.CountMentions(r, serverID == "", roles[serverID], *unreads[i])
-		counts[i] = &n
-	}
-	return counts
 }
 
 // authenticateFirstMessage reads the first WebSocket message and expects an
