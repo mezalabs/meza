@@ -236,13 +236,19 @@ tasks:
     cmds:
       - node --test scripts/release-tests/content-key.test.mjs
 
+  test:setup:
+    desc: Test that the documented setup gives the services a secret they accept
+    cmds:
+      - node --test scripts/setup-tests/dev-secret.test.mjs
+
   test:
-    desc: Run all tests (server + client + policy checks + release scripts)
+    desc: Run all tests (server + client + policy checks + release scripts + dev setup)
     cmds:
       - task: test:server
       - task: test:client
       - task: test:policy
       - task: test:release
+      - task: test:setup
 
   test:server:
     desc: Run all Go tests (unit + service)

@@ -16,6 +16,7 @@ everything on this list and prints how to fix what's missing.
 - [Task](https://taskfile.dev/) (task runner)
 - A C compiler and libvips development headers (`libvips-dev` on Debian/Ubuntu,
   `libvips` on Arch, `vips` on Homebrew). The media service is built with CGO.
+- OpenSSL (`task start` creates the local dev keys with it)
 - Python 3 (used by `server/security/check-offline.sh`)
 
 Optional, depending on what you work on:
@@ -35,6 +36,14 @@ task start
 ```
 
 This starts all infrastructure (Postgres, ScyllaDB, Redis, NATS, SeaweedFS for S3, LiveKit), runs migrations, and launches all Go services + the Vite dev server. The app will be available at `http://localhost:4080` (a git worktree gets its own ports; `task status` shows them).
+
+The first `task start` also creates this checkout's dev keys in `.keys/`, which
+git ignores: an Ed25519 key pair and random values for `MEZA_HMAC_SECRET`
+(`hmac_secret`) and `MEZA_IMAGE_PROXY_SECRET` (`image_proxy_secret`). Later
+starts and the E2E stack reuse them. Secrets you set yourself in `.env` are
+used instead; the services refuse ones shorter than 32 characters. The auth
+service also refuses the `MEZA_HMAC_SECRET` defaults that older versions of
+`.env.example` shipped.
 
 Every `task` must run inside a git checkout (the Taskfile derives its Docker
 Compose project name from the repository root). See

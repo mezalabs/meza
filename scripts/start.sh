@@ -76,6 +76,9 @@ if [[ -z "${MEZA_IMAGE_PROXY_SECRET:-}" ]]; then
 fi
 export MEZA_IMAGE_PROXY_SECRET
 
+# The auth service's secret: the one you set, or a generated one in .keys/.
+ensure_hmac_secret "$(dirname "$KEYS_DIR")"
+
 # Pre-build all services so startup is instant (avoids 7 concurrent go builds
 # competing for CPU and exceeding the port-ready timeout).
 echo "Building services..."
