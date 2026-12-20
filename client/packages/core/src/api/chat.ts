@@ -1157,9 +1157,11 @@ export async function updateSound(
   }
 }
 
-export async function deleteSound(soundId: string) {
+/** Delete a sound; `serverId` is the server it belongs to, empty for a personal sound. */
+export async function deleteSound(soundId: string, serverId?: string) {
   try {
     await chatClient.deleteSound({ soundId });
+    useSoundStore.getState().removeSound(soundId, serverId);
   } catch (err) {
     throw new Error(mapChatError(err), { cause: err });
   }

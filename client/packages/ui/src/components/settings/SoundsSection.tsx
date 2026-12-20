@@ -50,8 +50,7 @@ export function SoundsSection({ serverId }: SoundsSectionProps) {
     setIsDeleting(true);
     setDeleteError('');
     try {
-      await deleteSound(soundId);
-      useSoundStore.getState().removeSound(soundId, serverId);
+      await deleteSound(soundId, serverId);
       setDeleteConfirmId(null);
     } catch (err) {
       setDeleteError(
