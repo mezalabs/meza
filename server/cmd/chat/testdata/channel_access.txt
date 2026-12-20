@@ -84,28 +84,22 @@ private channel, not added: member
         GetSpace
     ok
         ListPermissionOverrides
-    permission_denied "missing ManageWebhooks permission"
-        CreateWebhook, DeleteWebhook, GetWebhook, ListChannelWebhooks
     permission_denied "no access to this channel"
-        AckMessage, AddReaction, DeleteMessage, DeleteMessage(other's), EditMessage, EditMessage(missing), GetMessages, GetMessagesByIDs, GetPinnedMessages, GetReactions, GetReplies, ListChannelMembers, PinMessage, PinMessage(other's), RemoveReaction, SendMessage, UnpinMessage, UnpinMessage(other's)
+        AckMessage, AddReaction, CreateWebhook, DeleteMessage, DeleteMessage(other's), DeleteWebhook, EditMessage, EditMessage(missing), GetMessages, GetMessagesByIDs, GetPinnedMessages, GetReactions, GetReplies, GetWebhook, ListChannelMembers, ListChannelWebhooks, PinMessage, PinMessage(other's), RemoveReaction, SendMessage, UnpinMessage, UnpinMessage(other's)
 private channel, not added: timed out
     not_found "channel not found"
         GetSpace
     ok
         ListPermissionOverrides
-    permission_denied "missing ManageWebhooks permission"
-        CreateWebhook, DeleteWebhook, GetWebhook, ListChannelWebhooks
     permission_denied "no access to this channel"
-        AckMessage, AddReaction, DeleteMessage, DeleteMessage(other's), EditMessage, EditMessage(missing), GetMessages, GetMessagesByIDs, GetPinnedMessages, GetReactions, GetReplies, ListChannelMembers, PinMessage, PinMessage(other's), RemoveReaction, SendMessage, UnpinMessage, UnpinMessage(other's)
+        AckMessage, AddReaction, CreateWebhook, DeleteMessage, DeleteMessage(other's), DeleteWebhook, EditMessage, EditMessage(missing), GetMessages, GetMessagesByIDs, GetPinnedMessages, GetReactions, GetReplies, GetWebhook, ListChannelMembers, ListChannelWebhooks, PinMessage, PinMessage(other's), RemoveReaction, SendMessage, UnpinMessage, UnpinMessage(other's)
 private channel, not added: moderator
     not_found "channel not found"
         GetSpace
     ok
         ListPermissionOverrides
-    permission_denied "missing ManageWebhooks permission"
-        CreateWebhook, DeleteWebhook, GetWebhook, ListChannelWebhooks
     permission_denied "no access to this channel"
-        AckMessage, AddReaction, DeleteMessage, DeleteMessage(other's), EditMessage, EditMessage(missing), GetMessages, GetMessagesByIDs, GetPinnedMessages, GetReactions, GetReplies, ListChannelMembers, PinMessage, PinMessage(other's), RemoveReaction, SendMessage, UnpinMessage, UnpinMessage(other's)
+        AckMessage, AddReaction, CreateWebhook, DeleteMessage, DeleteMessage(other's), DeleteWebhook, EditMessage, EditMessage(missing), GetMessages, GetMessagesByIDs, GetPinnedMessages, GetReactions, GetReplies, GetWebhook, ListChannelMembers, ListChannelWebhooks, PinMessage, PinMessage(other's), RemoveReaction, SendMessage, UnpinMessage, UnpinMessage(other's)
 private channel, not added: stranger
     not_found "channel not found"
         GetSpace
@@ -146,35 +140,29 @@ private channel, not added, user override allows ViewChannel: member
         GetSpace
     ok
         ListPermissionOverrides
-    permission_denied "missing ManageWebhooks permission"
-        CreateWebhook, DeleteWebhook, GetWebhook, ListChannelWebhooks
     permission_denied "no access to this channel"
-        AckMessage, AddReaction, DeleteMessage, DeleteMessage(other's), EditMessage, EditMessage(missing), GetMessages, GetMessagesByIDs, GetPinnedMessages, GetReactions, GetReplies, ListChannelMembers, PinMessage, PinMessage(other's), RemoveReaction, SendMessage, UnpinMessage, UnpinMessage(other's)
+        AckMessage, AddReaction, CreateWebhook, DeleteMessage, DeleteMessage(other's), DeleteWebhook, EditMessage, EditMessage(missing), GetMessages, GetMessagesByIDs, GetPinnedMessages, GetReactions, GetReplies, GetWebhook, ListChannelMembers, ListChannelWebhooks, PinMessage, PinMessage(other's), RemoveReaction, SendMessage, UnpinMessage, UnpinMessage(other's)
 private channel, not added, role override allows ViewChannel: member
     not_found "channel not found"
         GetSpace
     ok
         ListPermissionOverrides
-    permission_denied "missing ManageWebhooks permission"
-        CreateWebhook, DeleteWebhook, GetWebhook, ListChannelWebhooks
     permission_denied "no access to this channel"
-        AckMessage, AddReaction, DeleteMessage, DeleteMessage(other's), EditMessage, EditMessage(missing), GetMessages, GetMessagesByIDs, GetPinnedMessages, GetReactions, GetReplies, ListChannelMembers, PinMessage, PinMessage(other's), RemoveReaction, SendMessage, UnpinMessage, UnpinMessage(other's)
+        AckMessage, AddReaction, CreateWebhook, DeleteMessage, DeleteMessage(other's), DeleteWebhook, EditMessage, EditMessage(missing), GetMessages, GetMessagesByIDs, GetPinnedMessages, GetReactions, GetReplies, GetWebhook, ListChannelMembers, ListChannelWebhooks, PinMessage, PinMessage(other's), RemoveReaction, SendMessage, UnpinMessage, UnpinMessage(other's)
 private channel, not added, role override allows ViewChannel: timed out
     not_found "channel not found"
         GetSpace
     ok
         ListPermissionOverrides
-    permission_denied "missing ManageWebhooks permission"
-        CreateWebhook, DeleteWebhook, GetWebhook, ListChannelWebhooks
     permission_denied "no access to this channel"
-        AckMessage, AddReaction, DeleteMessage, DeleteMessage(other's), EditMessage, EditMessage(missing), GetMessages, GetMessagesByIDs, GetPinnedMessages, GetReactions, GetReplies, ListChannelMembers, PinMessage, PinMessage(other's), RemoveReaction, SendMessage, UnpinMessage, UnpinMessage(other's)
+        AckMessage, AddReaction, CreateWebhook, DeleteMessage, DeleteMessage(other's), DeleteWebhook, EditMessage, EditMessage(missing), GetMessages, GetMessagesByIDs, GetPinnedMessages, GetReactions, GetReplies, GetWebhook, ListChannelMembers, ListChannelWebhooks, PinMessage, PinMessage(other's), RemoveReaction, SendMessage, UnpinMessage, UnpinMessage(other's)
 private channel, not added, role override allows ViewChannel: moderator
     not_found "channel not found"
         GetSpace
     ok
-        CreateWebhook, DeleteWebhook, GetWebhook, ListChannelWebhooks, ListPermissionOverrides
+        ListPermissionOverrides
     permission_denied "no access to this channel"
-        AckMessage, AddReaction, DeleteMessage, DeleteMessage(other's), EditMessage, EditMessage(missing), GetMessages, GetMessagesByIDs, GetPinnedMessages, GetReactions, GetReplies, ListChannelMembers, PinMessage, PinMessage(other's), RemoveReaction, SendMessage, UnpinMessage, UnpinMessage(other's)
+        AckMessage, AddReaction, CreateWebhook, DeleteMessage, DeleteMessage(other's), DeleteWebhook, EditMessage, EditMessage(missing), GetMessages, GetMessagesByIDs, GetPinnedMessages, GetReactions, GetReplies, GetWebhook, ListChannelMembers, ListChannelWebhooks, PinMessage, PinMessage(other's), RemoveReaction, SendMessage, UnpinMessage, UnpinMessage(other's)
 private channel, added, user override denies ViewChannel: member
     not_found "message not found"
         EditMessage(missing)
@@ -213,28 +201,22 @@ public channel hidden from @everyone: member
         GetSpace
     ok
         ListPermissionOverrides
-    permission_denied "missing ManageWebhooks permission"
-        CreateWebhook, DeleteWebhook, GetWebhook, ListChannelWebhooks
     permission_denied "no access to this channel"
-        AckMessage, AddReaction, DeleteMessage, DeleteMessage(other's), EditMessage, EditMessage(missing), GetMessages, GetMessagesByIDs, GetPinnedMessages, GetReactions, GetReplies, ListChannelMembers, PinMessage, PinMessage(other's), RemoveReaction, SendMessage, UnpinMessage, UnpinMessage(other's)
+        AckMessage, AddReaction, CreateWebhook, DeleteMessage, DeleteMessage(other's), DeleteWebhook, EditMessage, EditMessage(missing), GetMessages, GetMessagesByIDs, GetPinnedMessages, GetReactions, GetReplies, GetWebhook, ListChannelMembers, ListChannelWebhooks, PinMessage, PinMessage(other's), RemoveReaction, SendMessage, UnpinMessage, UnpinMessage(other's)
 public channel hidden from @everyone: timed out
     not_found "channel not found"
         GetSpace
     ok
         ListPermissionOverrides
-    permission_denied "missing ManageWebhooks permission"
-        CreateWebhook, DeleteWebhook, GetWebhook, ListChannelWebhooks
     permission_denied "no access to this channel"
-        AckMessage, AddReaction, DeleteMessage, DeleteMessage(other's), EditMessage, EditMessage(missing), GetMessages, GetMessagesByIDs, GetPinnedMessages, GetReactions, GetReplies, ListChannelMembers, PinMessage, PinMessage(other's), RemoveReaction, SendMessage, UnpinMessage, UnpinMessage(other's)
+        AckMessage, AddReaction, CreateWebhook, DeleteMessage, DeleteMessage(other's), DeleteWebhook, EditMessage, EditMessage(missing), GetMessages, GetMessagesByIDs, GetPinnedMessages, GetReactions, GetReplies, GetWebhook, ListChannelMembers, ListChannelWebhooks, PinMessage, PinMessage(other's), RemoveReaction, SendMessage, UnpinMessage, UnpinMessage(other's)
 public channel hidden from @everyone: moderator
     not_found "channel not found"
         GetSpace
     ok
         ListPermissionOverrides
-    permission_denied "missing ManageWebhooks permission"
-        CreateWebhook, DeleteWebhook, GetWebhook, ListChannelWebhooks
     permission_denied "no access to this channel"
-        AckMessage, AddReaction, DeleteMessage, DeleteMessage(other's), EditMessage, EditMessage(missing), GetMessages, GetMessagesByIDs, GetPinnedMessages, GetReactions, GetReplies, ListChannelMembers, PinMessage, PinMessage(other's), RemoveReaction, SendMessage, UnpinMessage, UnpinMessage(other's)
+        AckMessage, AddReaction, CreateWebhook, DeleteMessage, DeleteMessage(other's), DeleteWebhook, EditMessage, EditMessage(missing), GetMessages, GetMessagesByIDs, GetPinnedMessages, GetReactions, GetReplies, GetWebhook, ListChannelMembers, ListChannelWebhooks, PinMessage, PinMessage(other's), RemoveReaction, SendMessage, UnpinMessage, UnpinMessage(other's)
 public channel hidden from @everyone: stranger
     not_found "channel not found"
         GetSpace
@@ -275,10 +257,8 @@ public channel, user override denies ViewChannel: member
         GetSpace
     ok
         ListPermissionOverrides
-    permission_denied "missing ManageWebhooks permission"
-        CreateWebhook, DeleteWebhook, GetWebhook, ListChannelWebhooks
     permission_denied "no access to this channel"
-        AckMessage, AddReaction, DeleteMessage, DeleteMessage(other's), EditMessage, EditMessage(missing), GetMessages, GetMessagesByIDs, GetPinnedMessages, GetReactions, GetReplies, ListChannelMembers, PinMessage, PinMessage(other's), RemoveReaction, SendMessage, UnpinMessage, UnpinMessage(other's)
+        AckMessage, AddReaction, CreateWebhook, DeleteMessage, DeleteMessage(other's), DeleteWebhook, EditMessage, EditMessage(missing), GetMessages, GetMessagesByIDs, GetPinnedMessages, GetReactions, GetReplies, GetWebhook, ListChannelMembers, ListChannelWebhooks, PinMessage, PinMessage(other's), RemoveReaction, SendMessage, UnpinMessage, UnpinMessage(other's)
 public channel in a hidden category: admin
     not_found "message not found"
         EditMessage(missing)
@@ -291,10 +271,8 @@ public channel in a hidden category: member
         GetSpace
     ok
         ListPermissionOverrides
-    permission_denied "missing ManageWebhooks permission"
-        CreateWebhook, DeleteWebhook, GetWebhook, ListChannelWebhooks
     permission_denied "no access to this channel"
-        AckMessage, AddReaction, DeleteMessage, DeleteMessage(other's), EditMessage, EditMessage(missing), GetMessages, GetMessagesByIDs, GetPinnedMessages, GetReactions, GetReplies, ListChannelMembers, PinMessage, PinMessage(other's), RemoveReaction, SendMessage, UnpinMessage, UnpinMessage(other's)
+        AckMessage, AddReaction, CreateWebhook, DeleteMessage, DeleteMessage(other's), DeleteWebhook, EditMessage, EditMessage(missing), GetMessages, GetMessagesByIDs, GetPinnedMessages, GetReactions, GetReplies, GetWebhook, ListChannelMembers, ListChannelWebhooks, PinMessage, PinMessage(other's), RemoveReaction, SendMessage, UnpinMessage, UnpinMessage(other's)
 public channel in a hidden category, user override allows ViewChannel: timed out
     not_found "message not found"
         EditMessage(missing)
@@ -381,16 +359,12 @@ hidden voice channel: admin
     ok
         AckMessage, AddReaction, DeleteMessage, DeleteMessage(other's), DeleteWebhook, EditMessage, GetMessages, GetMessagesByIDs, GetPinnedMessages, GetReactions, GetReplies, GetWebhook, ListChannelMembers, ListChannelWebhooks, ListPermissionOverrides, PinMessage, PinMessage(other's), RemoveReaction, SendMessage, UnpinMessage, UnpinMessage(other's)
 hidden voice channel: member
-    invalid_argument "webhooks can only be created on server text channels"
-        CreateWebhook
     not_found "channel not found"
         GetSpace
     ok
         ListPermissionOverrides
-    permission_denied "missing ManageWebhooks permission"
-        DeleteWebhook, GetWebhook, ListChannelWebhooks
     permission_denied "no access to this channel"
-        AckMessage, AddReaction, DeleteMessage, DeleteMessage(other's), EditMessage, EditMessage(missing), GetMessages, GetMessagesByIDs, GetPinnedMessages, GetReactions, GetReplies, ListChannelMembers, PinMessage, PinMessage(other's), RemoveReaction, SendMessage, UnpinMessage, UnpinMessage(other's)
+        AckMessage, AddReaction, CreateWebhook, DeleteMessage, DeleteMessage(other's), DeleteWebhook, EditMessage, EditMessage(missing), GetMessages, GetMessagesByIDs, GetPinnedMessages, GetReactions, GetReplies, GetWebhook, ListChannelMembers, ListChannelWebhooks, PinMessage, PinMessage(other's), RemoveReaction, SendMessage, UnpinMessage, UnpinMessage(other's)
 text chat of a hidden voice channel: admin
     not_found "message not found"
         EditMessage(missing)
@@ -403,19 +377,15 @@ text chat of a hidden voice channel: member
         GetSpace
     ok
         ListPermissionOverrides
-    permission_denied "missing ManageWebhooks permission"
-        CreateWebhook, DeleteWebhook, GetWebhook, ListChannelWebhooks
     permission_denied "no access to this channel"
-        AckMessage, AddReaction, DeleteMessage, DeleteMessage(other's), EditMessage, EditMessage(missing), GetMessages, GetMessagesByIDs, GetPinnedMessages, GetReactions, GetReplies, ListChannelMembers, PinMessage, PinMessage(other's), RemoveReaction, SendMessage, UnpinMessage, UnpinMessage(other's)
+        AckMessage, AddReaction, CreateWebhook, DeleteMessage, DeleteMessage(other's), DeleteWebhook, EditMessage, EditMessage(missing), GetMessages, GetMessagesByIDs, GetPinnedMessages, GetReactions, GetReplies, GetWebhook, ListChannelMembers, ListChannelWebhooks, PinMessage, PinMessage(other's), RemoveReaction, SendMessage, UnpinMessage, UnpinMessage(other's)
 text chat of a private voice channel, not added: other
     not_found "channel not found"
         GetSpace
     ok
         ListPermissionOverrides
-    permission_denied "missing ManageWebhooks permission"
-        CreateWebhook, DeleteWebhook, GetWebhook, ListChannelWebhooks
     permission_denied "no access to this channel"
-        AckMessage, AddReaction, DeleteMessage, DeleteMessage(other's), EditMessage, EditMessage(missing), GetMessages, GetMessagesByIDs, GetPinnedMessages, GetReactions, GetReplies, ListChannelMembers, PinMessage, PinMessage(other's), RemoveReaction, SendMessage, UnpinMessage, UnpinMessage(other's)
+        AckMessage, AddReaction, CreateWebhook, DeleteMessage, DeleteMessage(other's), DeleteWebhook, EditMessage, EditMessage(missing), GetMessages, GetMessagesByIDs, GetPinnedMessages, GetReactions, GetReplies, GetWebhook, ListChannelMembers, ListChannelWebhooks, PinMessage, PinMessage(other's), RemoveReaction, SendMessage, UnpinMessage, UnpinMessage(other's)
 text chat of a private voice channel, added: member
     not_found "message not found"
         EditMessage(missing)
@@ -460,10 +430,6 @@ active DM: other
     permission_denied "not the message author"
         DeleteMessage(other's)
 active DM: stranger
-    invalid_argument "webhooks are not available for DM channels"
-        ListChannelWebhooks
-    invalid_argument "webhooks can only be created on server text channels"
-        CreateWebhook
     not_found "channel not found"
         GetSpace
     not_found "webhook not found"
@@ -471,12 +437,8 @@ active DM: stranger
     ok
         ListPermissionOverrides
     permission_denied "not a member of this server"
-        AckMessage, AddReaction, DeleteMessage, DeleteMessage(other's), EditMessage, EditMessage(missing), GetMessages, GetMessagesByIDs, GetPinnedMessages, GetReactions, GetReplies, ListChannelMembers, PinMessage, PinMessage(other's), RemoveReaction, SendMessage, UnpinMessage, UnpinMessage(other's)
+        AckMessage, AddReaction, CreateWebhook, DeleteMessage, DeleteMessage(other's), EditMessage, EditMessage(missing), GetMessages, GetMessagesByIDs, GetPinnedMessages, GetReactions, GetReplies, ListChannelMembers, ListChannelWebhooks, PinMessage, PinMessage(other's), RemoveReaction, SendMessage, UnpinMessage, UnpinMessage(other's)
 active DM: owner
-    invalid_argument "webhooks are not available for DM channels"
-        ListChannelWebhooks
-    invalid_argument "webhooks can only be created on server text channels"
-        CreateWebhook
     not_found "channel not found"
         GetSpace
     not_found "webhook not found"
@@ -484,7 +446,7 @@ active DM: owner
     ok
         ListPermissionOverrides
     permission_denied "not a member of this server"
-        AckMessage, AddReaction, DeleteMessage, DeleteMessage(other's), EditMessage, EditMessage(missing), GetMessages, GetMessagesByIDs, GetPinnedMessages, GetReactions, GetReplies, ListChannelMembers, PinMessage, PinMessage(other's), RemoveReaction, SendMessage, UnpinMessage, UnpinMessage(other's)
+        AckMessage, AddReaction, CreateWebhook, DeleteMessage, DeleteMessage(other's), EditMessage, EditMessage(missing), GetMessages, GetMessagesByIDs, GetPinnedMessages, GetReactions, GetReplies, ListChannelMembers, ListChannelWebhooks, PinMessage, PinMessage(other's), RemoveReaction, SendMessage, UnpinMessage, UnpinMessage(other's)
 pending DM sent by owner: owner
     failed_precondition "spaces are only available in server text channels"
         GetSpace
@@ -518,10 +480,6 @@ pending DM sent by owner: member
     permission_denied "not the message author"
         DeleteMessage(other's)
 pending DM sent by owner: stranger
-    invalid_argument "webhooks are not available for DM channels"
-        ListChannelWebhooks
-    invalid_argument "webhooks can only be created on server text channels"
-        CreateWebhook
     not_found "channel not found"
         GetSpace
     not_found "webhook not found"
@@ -529,7 +487,7 @@ pending DM sent by owner: stranger
     ok
         ListPermissionOverrides
     permission_denied "not a member of this server"
-        AckMessage, AddReaction, DeleteMessage, DeleteMessage(other's), EditMessage, EditMessage(missing), GetMessages, GetMessagesByIDs, GetPinnedMessages, GetReactions, GetReplies, ListChannelMembers, PinMessage, PinMessage(other's), RemoveReaction, SendMessage, UnpinMessage, UnpinMessage(other's)
+        AckMessage, AddReaction, CreateWebhook, DeleteMessage, DeleteMessage(other's), EditMessage, EditMessage(missing), GetMessages, GetMessagesByIDs, GetPinnedMessages, GetReactions, GetReplies, ListChannelMembers, ListChannelWebhooks, PinMessage, PinMessage(other's), RemoveReaction, SendMessage, UnpinMessage, UnpinMessage(other's)
 DM sent by admin, declined: admin
     failed_precondition "spaces are only available in server text channels"
         GetSpace
@@ -561,10 +519,6 @@ DM sent by admin, declined: member
     permission_denied "not the message author"
         DeleteMessage(other's)
 DM sent by admin, declined: stranger
-    invalid_argument "webhooks are not available for DM channels"
-        ListChannelWebhooks
-    invalid_argument "webhooks can only be created on server text channels"
-        CreateWebhook
     not_found "channel not found"
         GetSpace
     not_found "webhook not found"
@@ -572,7 +526,7 @@ DM sent by admin, declined: stranger
     ok
         ListPermissionOverrides
     permission_denied "not a member of this server"
-        AckMessage, AddReaction, DeleteMessage, DeleteMessage(other's), EditMessage, EditMessage(missing), GetMessages, GetMessagesByIDs, GetPinnedMessages, GetReactions, GetReplies, ListChannelMembers, PinMessage, PinMessage(other's), RemoveReaction, SendMessage, UnpinMessage, UnpinMessage(other's)
+        AckMessage, AddReaction, CreateWebhook, DeleteMessage, DeleteMessage(other's), EditMessage, EditMessage(missing), GetMessages, GetMessagesByIDs, GetPinnedMessages, GetReactions, GetReplies, ListChannelMembers, ListChannelWebhooks, PinMessage, PinMessage(other's), RemoveReaction, SendMessage, UnpinMessage, UnpinMessage(other's)
 DM where the other person blocked the caller: member
     failed_precondition "spaces are only available in server text channels"
         GetSpace
@@ -619,10 +573,6 @@ group DM: member
     permission_denied "not the message author"
         DeleteMessage(other's)
 group DM: stranger
-    invalid_argument "webhooks are not available for DM channels"
-        ListChannelWebhooks
-    invalid_argument "webhooks can only be created on server text channels"
-        CreateWebhook
     not_found "channel not found"
         GetSpace
     not_found "webhook not found"
@@ -630,7 +580,7 @@ group DM: stranger
     ok
         ListPermissionOverrides
     permission_denied "not a member of this server"
-        AckMessage, AddReaction, DeleteMessage, DeleteMessage(other's), EditMessage, EditMessage(missing), GetMessages, GetMessagesByIDs, GetPinnedMessages, GetReactions, GetReplies, ListChannelMembers, PinMessage, PinMessage(other's), RemoveReaction, SendMessage, UnpinMessage, UnpinMessage(other's)
+        AckMessage, AddReaction, CreateWebhook, DeleteMessage, DeleteMessage(other's), EditMessage, EditMessage(missing), GetMessages, GetMessagesByIDs, GetPinnedMessages, GetReactions, GetReplies, ListChannelMembers, ListChannelWebhooks, PinMessage, PinMessage(other's), RemoveReaction, SendMessage, UnpinMessage, UnpinMessage(other's)
 rules not acknowledged, public channel: member
     not_found "message not found"
         EditMessage(missing)

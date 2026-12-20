@@ -306,6 +306,74 @@ func TestLeaveGroupDM(t *testing.T) {
 }
 
 // outcome is what a caller is told: "ok", or the code and message.
+// Managing a channel's webhooks needs Manage Webhooks and seeing the channel:
+// an override can give View Channel in a private channel, but only being added
+// to it lets someone see it.
+func TestWebhooksInChannelYouCannotSee(t *testing.T) {
+	w := newAccessWorld(t)
+	private := w.text("private", true)
+	w.overrideRole(private, w.moderatorRoleID, permissions.ViewChannel, 0)
+	hook := w.webhook(private)
+	mod := w.as("moderator")
+	denied := `permission_denied "no access to this channel"`
+
+	_, err := w.svc.CreateWebhook(mod, connect.NewRequest(&v1.CreateWebhookRequest{ChannelId: private, Name: "hook"}))
+	if got := outcome(err); got != denied {
+		t.Errorf("CreateWebhook = %s, want %s", got, denied)
+	}
+	_, err = w.svc.ListChannelWebhooks(mod, connect.NewRequest(&v1.ListChannelWebhooksRequest{ChannelId: private}))
+	if got := outcome(err); got != denied {
+		t.Errorf("ListChannelWebhooks = %s, want %s", got, denied)
+	}
+	name := "renamed"
+	calls := map[string]func() error{
+		"GetWebhook": func() error {
+			_, err := w.svc.GetWebhook(mod, connect.NewRequest(&v1.GetWebhookRequest{WebhookId: hook}))
+			return err
+		},
+		"UpdateWebhook": func() error {
+			_, err := w.svc.UpdateWebhook(mod, connect.NewRequest(&v1.UpdateWebhookRequest{WebhookId: hook, Name: &name}))
+			return err
+		},
+		"RegenerateWebhookToken": func() error {
+			_, err := w.svc.RegenerateWebhookToken(mod, connect.NewRequest(&v1.RegenerateWebhookTokenRequest{WebhookId: hook}))
+			return err
+		},
+		"ListWebhookDeliveries": func() error {
+			_, err := w.svc.ListWebhookDeliveries(mod, connect.NewRequest(&v1.ListWebhookDeliveriesRequest{WebhookId: hook}))
+			return err
+		},
+		"SendTestWebhookMessage": func() error {
+			_, err := w.svc.SendTestWebhookMessage(mod, connect.NewRequest(&v1.SendTestWebhookMessageRequest{WebhookId: hook}))
+			return err
+		},
+		"DeleteWebhook": func() error {
+			_, err := w.svc.DeleteWebhook(mod, connect.NewRequest(&v1.DeleteWebhookRequest{WebhookId: hook}))
+			return err
+		},
+	}
+	for _, call := range slices.Sorted(maps.Keys(calls)) {
+		if got := outcome(calls[call]()); got != denied {
+			t.Errorf("%s = %s, want %s", call, got, denied)
+		}
+	}
+	got, err := w.svc.webhookStore.GetWebhook(context.Background(), hook)
+	if err != nil || got.Name != "hook" {
+		t.Errorf("the webhook was changed or deleted: %+v, %v", got, err)
+	}
+
+	// Listing the server's webhooks leaves out those of channels you can't see.
+	for user, want := range map[string]int{"moderator": 0, "admin": 1} {
+		resp, err := w.svc.ListServerWebhooks(w.as(user), connect.NewRequest(&v1.ListServerWebhooksRequest{ServerId: w.serverID}))
+		if err != nil {
+			t.Fatalf("ListServerWebhooks as %s: %v", user, err)
+		}
+		if n := len(resp.Msg.Webhooks); n != want {
+			t.Errorf("ListServerWebhooks as %s lists %d webhooks, want %d", user, n, want)
+		}
+	}
+}
+
 func outcome(err error) string {
 	if err == nil {
 		return "ok"

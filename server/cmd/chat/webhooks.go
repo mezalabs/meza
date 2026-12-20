@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -56,30 +57,17 @@ func (s *chatService) CreateWebhook(ctx context.Context, req *connect.Request[v1
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New(`source must be "generic" or "github"`))
 	}
 
-	ch, err := s.chatStore.GetChannel(ctx, req.Msg.ChannelId)
+	ch, err := s.openChannel(ctx, userID, req.Msg.ChannelId, 0)
 	if err != nil {
-		if errors.Is(err, store.ErrNotFound) {
-			return nil, connect.NewError(connect.CodeNotFound, errors.New("channel not found"))
-		}
-		slog.Error("get channel for webhook", "err", err)
-		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
+		return nil, err
 	}
 
 	// Webhooks are only allowed on server text channels.
 	if ch.ServerID == "" || ch.Type != 1 {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("webhooks can only be created on server text channels"))
 	}
-
-	if err := s.requireMembership(ctx, userID, ch.ServerID); err != nil {
+	if err := ch.require(ctx, permissions.ManageWebhooks); err != nil {
 		return nil, err
-	}
-
-	perms, permErr := s.resolvePermissions(ctx, userID, ch.ServerID, ch.ID)
-	if permErr != nil {
-		return nil, permErr
-	}
-	if !permissions.Has(perms, permissions.ManageWebhooks) {
-		return nil, connect.NewError(connect.CodePermissionDenied, errors.New("missing ManageWebhooks permission"))
 	}
 
 	// Enforce limits.
@@ -201,29 +189,15 @@ func (s *chatService) ListChannelWebhooks(ctx context.Context, req *connect.Requ
 		return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("missing user"))
 	}
 
-	ch, err := s.chatStore.GetChannel(ctx, req.Msg.ChannelId)
+	ch, err := s.openChannel(ctx, userID, req.Msg.ChannelId, 0)
 	if err != nil {
-		if errors.Is(err, store.ErrNotFound) {
-			return nil, connect.NewError(connect.CodeNotFound, errors.New("channel not found"))
-		}
-		slog.Error("get channel for webhook list", "err", err)
-		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
+		return nil, err
 	}
-
 	if ch.ServerID == "" {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("webhooks are not available for DM channels"))
 	}
-
-	if err := s.requireMembership(ctx, userID, ch.ServerID); err != nil {
+	if err := ch.require(ctx, permissions.ManageWebhooks); err != nil {
 		return nil, err
-	}
-
-	perms, permErr := s.resolvePermissions(ctx, userID, ch.ServerID, ch.ID)
-	if permErr != nil {
-		return nil, permErr
-	}
-	if !permissions.Has(perms, permissions.ManageWebhooks) {
-		return nil, connect.NewError(connect.CodePermissionDenied, errors.New("missing ManageWebhooks permission"))
 	}
 
 	webhooks, err := s.webhookStore.ListByChannel(ctx, ch.ID)
@@ -274,6 +248,17 @@ func (s *chatService) ListServerWebhooks(ctx context.Context, req *connect.Reque
 		slog.Error("list server webhooks", "err", err)
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
+	// Only those of channels the caller can see.
+	visible, err := s.chatStore.ListChannels(ctx, req.Msg.ServerId, userID)
+	if err != nil {
+		slog.Error("list channels for server webhooks", "err", err)
+		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
+	}
+	canSee := make(map[string]bool, len(visible))
+	for _, ch := range visible {
+		canSee[ch.ID] = true
+	}
+	webhooks = slices.DeleteFunc(webhooks, func(w *models.Webhook) bool { return !canSee[w.ChannelID] })
 
 	return connect.NewResponse(&v1.ListServerWebhooksResponse{
 		Webhooks: s.webhooksToProto(webhooks),
@@ -426,8 +411,8 @@ func deliveryToProto(d *models.WebhookDelivery) *v1.WebhookDelivery {
 	}
 }
 
-// requireManagedWebhook loads a webhook and checks that the caller is a member
-// of its server with ManageWebhooks on its channel.
+// requireManagedWebhook loads a webhook and checks that the caller can see its
+// channel and holds ManageWebhooks there.
 func (s *chatService) requireManagedWebhook(ctx context.Context, webhookID string) (*models.Webhook, error) {
 	userID, ok := auth.UserIDFromContext(ctx)
 	if !ok {
@@ -443,16 +428,8 @@ func (s *chatService) requireManagedWebhook(ctx context.Context, webhookID strin
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
 
-	if err := s.requireMembership(ctx, userID, webhook.ServerID); err != nil {
+	if _, err := s.openChannel(ctx, userID, webhook.ChannelID, permissions.ManageWebhooks); err != nil {
 		return nil, err
-	}
-
-	perms, permErr := s.resolvePermissions(ctx, userID, webhook.ServerID, webhook.ChannelID)
-	if permErr != nil {
-		return nil, permErr
-	}
-	if !permissions.Has(perms, permissions.ManageWebhooks) {
-		return nil, connect.NewError(connect.CodePermissionDenied, errors.New("missing ManageWebhooks permission"))
 	}
 	return webhook, nil
 }
