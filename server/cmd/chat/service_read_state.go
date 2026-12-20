@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
+	"time"
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
@@ -12,6 +14,7 @@ import (
 	v1 "github.com/mezalabs/meza/gen/meza/v1"
 	"github.com/mezalabs/meza/internal/auth"
 	"github.com/mezalabs/meza/internal/models"
+	"github.com/mezalabs/meza/internal/notifyprefs"
 	"github.com/mezalabs/meza/internal/subjects"
 )
 
@@ -66,18 +69,21 @@ func (s *chatService) AckMessage(ctx context.Context, req *connect.Request[v1.Ac
 		}
 	}
 
-	// Compute new unread count.
-	unreadCount, err := s.messageStore.CountMessagesAfter(ctx, req.Msg.ChannelId, messageID)
-	if err != nil {
-		slog.Error("counting unread messages", "err", err, "user", userID, "channel", req.Msg.ChannelId)
-		// Non-fatal: return 0 count rather than failing the RPC.
-		unreadCount = 0
-	}
-
 	readState := &v1.ReadState{
 		ChannelId:         req.Msg.ChannelId,
 		LastReadMessageId: messageID,
-		UnreadCount:       unreadCount,
+	}
+	unread, err := s.messageStore.UnreadAfter(ctx, req.Msg.ChannelId, messageID, userID)
+	if err != nil {
+		slog.Error("counting unread messages", "err", err, "user", userID, "channel", req.Msg.ChannelId)
+		// Non-fatal: return 0 count rather than failing the RPC.
+	} else {
+		readState.UnreadCount = unread.Count
+		if mentions, err := s.countMentions(ctx, ch, userID, unread); err != nil {
+			slog.Error("counting unread mentions", "err", err, "user", userID, "channel", req.Msg.ChannelId)
+		} else {
+			readState.MentionCount = &mentions
+		}
 	}
 
 	// Publish read state update to the user's personal NATS subject
@@ -96,4 +102,31 @@ func (s *chatService) AckMessage(ctx context.Context, req *connect.Request[v1.Ac
 	}
 
 	return connect.NewResponse(&v1.AckMessageResponse{ReadState: readState}), nil
+}
+
+// countMentions says how many of the unread messages count as mentions of the
+// user. It reads settings and roles only when the answer depends on them;
+// usually an acknowledgement leaves nothing unread.
+func (s *chatService) countMentions(ctx context.Context, ch *models.Channel, userID string, unread models.Unread) (int32, error) {
+	isDM := ch.ServerID == ""
+	if unread.Count == 0 || (!isDM && len(unread.Mentions) == 0) {
+		return 0, nil
+	}
+	scoped, err := s.notificationPrefStore.GetScopedPreferencesForUsers(ctx, []string{userID}, ch.ServerID, ch.ChannelGroupID, ch.ID)
+	if err != nil {
+		return 0, err
+	}
+	var prefs notifyprefs.Scoped
+	if p := scoped[userID]; p != nil {
+		prefs = *p
+	}
+	var roleIDs []string
+	if slices.ContainsFunc(unread.Mentions, func(m models.UnreadMention) bool { return len(m.RoleIDs) > 0 }) && !isDM {
+		member, err := s.chatStore.GetMember(ctx, userID, ch.ServerID)
+		if err != nil {
+			return 0, err
+		}
+		roleIDs = member.RoleIDs
+	}
+	return notifyprefs.CountMentions(notifyprefs.Resolve(prefs, time.Now()), isDM, roleIDs, unread), nil
 }

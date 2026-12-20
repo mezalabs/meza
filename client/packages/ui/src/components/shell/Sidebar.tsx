@@ -23,6 +23,7 @@ import {
   playSound,
   resolveIconUrl,
   resolveMediaUrl,
+  serverChannelIds,
   useAudioSettingsStore,
   useAuthStore,
   useChannelGroupStore,
@@ -68,10 +69,12 @@ import {
   type ReactNode,
   useCallback,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
 } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import { useDisplayName } from '../../hooks/useDisplayName.ts';
 import { useLocalSpeaking } from '../../hooks/useLocalSpeaking.ts';
 import { useMobile } from '../../hooks/useMobile.ts';
@@ -93,6 +96,7 @@ import { NotificationSheet } from '../notifications/NotificationSheet.tsx';
 import { ServerNotificationsDialog } from '../notifications/ServerNotificationsDialog.tsx';
 import {
   type SheetTarget,
+  useMentionSum,
   useNotifyUi,
   useOwnMuted,
   useServerBellOff,
@@ -137,6 +141,8 @@ import {
   HoverReveal,
   MUTED,
   PARTICIPANT_ROW,
+  RailCount,
+  RailUnreadMark,
   ROW,
   ROW_ICON_SIZE,
   RowIcon,
@@ -147,6 +153,7 @@ import {
   SPEAKING_RING,
   TRAILING_ICON_SIZE,
   Trailing,
+  UnreadMark,
 } from './sidebarPrimitives.tsx';
 
 const EMPTY_CHANNELS: {
@@ -508,13 +515,11 @@ export function Sidebar({ style }: { style?: React.CSSProperties }) {
                 <MezaIcon className="size-7 md:size-6" />
               </button>
               {totalDMNotifications > 0 && !showDMs && (
-                <span
-                  role="img"
-                  aria-label={`${totalDMNotifications} unread`}
-                  className="pointer-events-none absolute -bottom-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-accent px-1 text-[10px] font-bold leading-none text-black ring-2 ring-bg-overlay"
-                >
-                  {totalDMNotifications > 9 ? '9+' : totalDMNotifications}
-                </span>
+                <RailCount
+                  count={totalDMNotifications}
+                  max={9}
+                  label={`${totalDMNotifications} unread`}
+                />
               )}
             </RailItem>
 
@@ -1301,7 +1306,8 @@ const RAIL_GLYPH = 20;
 
 /**
  * One server rail slot, with the indicator pill flush to the rail's left
- * edge: 8px for unread, 20px on hover, 32px and mint when selected.
+ * edge: 20px on hover, 32px and mint when selected. Unread is marked on the
+ * tile instead (RailUnreadMark).
  */
 // Forwards ref and props: as ObjectMenu's child it receives the context-menu
 // trigger's handlers through Radix Slot.
@@ -1309,10 +1315,9 @@ const RailItem = forwardRef<
   HTMLDivElement,
   ComponentPropsWithoutRef<'div'> & {
     selected?: boolean;
-    unread?: boolean;
   }
 >(function RailItem(
-  { selected = false, unread = false, children, className = '', ...rest },
+  { selected = false, children, className = '', ...rest },
   ref,
 ) {
   return (
@@ -1326,9 +1331,7 @@ const RailItem = forwardRef<
         className={`pointer-events-none absolute left-0 top-1/2 w-1 -translate-y-1/2 rounded-r-full transition-[height,opacity] duration-150 ${
           selected
             ? 'h-8 bg-accent'
-            : unread
-              ? 'h-2 bg-text group-hover/rail:h-5'
-              : 'h-2 bg-text opacity-0 group-hover/rail:h-5 group-hover/rail:opacity-100'
+            : 'h-2 bg-text opacity-0 group-hover/rail:h-5 group-hover/rail:opacity-100'
         }`}
       />
       <div className="relative">{children}</div>
@@ -1350,12 +1353,13 @@ function ServerIcon({
   onSelect: () => void;
 }) {
   const [hovered, setHovered] = useState(false);
-  const serverChannels = useChannelStore((s) => s.byServer[serverId]);
-  const channelIds = useMemo(
-    () => (serverChannels ?? []).map((ch) => ch.id),
-    [serverChannels],
+  const channelIds = useChannelStore(
+    useShallow((s) => serverChannelIds(s, serverId)),
   );
   const hasUnread = useVisibleUnreadSum(channelIds) > 0;
+  const mentions = useMentionSum(channelIds);
+  const marked = hasUnread || mentions > 0;
+  const markId = useId();
 
   // Show the static thumbnail by default; swap to the full (possibly animated) URL on hover.
   // resolveMediaUrl handles both origin and federated server URLs/tokens.
@@ -1369,13 +1373,14 @@ function ServerIcon({
   return (
     // Leaving or managing a federated server happens on its origin.
     <ObjectMenu body={ServerMenu} props={{ serverId }} disabled={federated}>
-      <RailItem selected={isSelected} unread={hasUnread}>
+      <RailItem selected={isSelected}>
         <button
           type="button"
           className={`${RAIL_TILE} ${muted && !isSelected ? MUTED : ''} ${
             isSelected ? (iconSrc ? '' : RAIL_SELECTED) : RAIL_IDLE
           }`}
           aria-current={isSelected ? 'page' : undefined}
+          aria-describedby={marked ? markId : undefined}
           title={serverName}
           onMouseEnter={() => setHovered(true)}
           onMouseLeave={() => setHovered(false)}
@@ -1387,8 +1392,10 @@ function ServerIcon({
             serverName.charAt(0).toUpperCase()
           )}
         </button>
-        {/* Outside the button: its overflow-hidden would clip the badge. */}
-        {muted && (
+        {/* Outside the button: its overflow-hidden would clip these. A muted
+            server has only mentions to show, and they take the bell's place. */}
+        <RailUnreadMark id={markId} unread={hasUnread} mentions={mentions} />
+        {muted && !marked && (
           <span className="pointer-events-none absolute -bottom-1 -right-1 flex size-4 items-center justify-center rounded-full bg-bg-overlay text-text-subtle">
             <BellSimpleSlashIcon size={11} weight="fill" aria-hidden="true" />
           </span>
@@ -1559,13 +1566,14 @@ function SidebarChannelItem({
   const focusedPaneId = useTilingStore((s) => s.focusedPaneId);
   const setPaneContent = useTilingStore((s) => s.setPaneContent);
   const focusedContent = useTilingStore((s) => s.panes[s.focusedPaneId]);
-  // For voice channels, show unread count from the companion text channel.
+  // For voice channels, show what is unread in the companion text channel.
   const unreadChannelId = voiceTextChannelId || channelId;
   const place = useMemo(
     () => ({ serverId, categoryId: channelGroupId }),
     [serverId, channelGroupId],
   );
-  const unreadCount = useVisibleUnread(unreadChannelId, place);
+  const hasUnread = useVisibleUnread(unreadChannelId, place) > 0;
+  const mentions = useMentionSum([unreadChannelId]);
 
   const { connect: voiceConnect } = useVoiceConnection();
   const isVoice = channelType === ChannelType.VOICE;
@@ -1585,7 +1593,6 @@ function SidebarChannelItem({
 
   const channelDataType = isVoice ? 'voice' : isPrivate ? 'private' : 'text';
   const ownMuted = useOwnMuted('channel', channelId);
-  const hasUnread = unreadCount > 0;
 
   // Check if this channel has diverged permissions from its category
   const permissionsSynced = useChannelStore((s) => {
@@ -1731,9 +1738,7 @@ function SidebarChannelItem({
             {ownMuted && (
               <RowIndicator icon={BellSimpleSlashIcon} label="Muted" />
             )}
-            {hasUnread && (
-              <CountBadge count={unreadCount} label={`${unreadCount} unread`} />
-            )}
+            <UnreadMark unread={hasUnread} mentions={mentions} />
             {serverId && (
               <HoverReveal pinned={active}>
                 <SidebarIconButton

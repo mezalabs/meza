@@ -529,7 +529,11 @@ export type {
 } from './store/channel-groups.ts';
 export { useChannelGroupStore } from './store/channel-groups.ts';
 export type { ChannelActions, ChannelState } from './store/channels.ts';
-export { findChannel, useChannelStore } from './store/channels.ts';
+export {
+  findChannel,
+  serverChannelIds,
+  useChannelStore,
+} from './store/channels.ts';
 export type { DMActions, DMState } from './store/dms.ts';
 export { useDMStore } from './store/dms.ts';
 export type { EmojiActions, EmojiState } from './store/emojis.ts';

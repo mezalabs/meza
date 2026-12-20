@@ -87,7 +87,7 @@ connections and routes messages between clients and NATS.
 
 ### Channel Subscriptions
 
-A client gets live events (messages, typing, reactions, pins, Space updates) only from channels its user has access to, under the same rule as channel keys: `ChannelPermissionStore.AccessibleChannels` is `HasChannelAccess` for many users and channels at once. It takes the same seven queries however many servers the user is in. READY's `channel_ids` and `read_states` are limited to those channels too.
+A client gets live events (messages, typing, reactions, pins, Space updates) only from channels its user has access to, under the same rule as channel keys: `ChannelPermissionStore.AccessibleChannels` is `HasChannelAccess` for many users and channels at once. It takes the same seven queries however many servers the user is in. READY's `channel_ids` and `read_states` are limited to those channels too. Each read state has `unread_count` and `mention_count`, how many of the unread messages count as mentions under the rules in `internal/notifyprefs`. Both come from one read of the channel's newest 1000 messages after the marker. `mention_count` is left out when it can't be told; clients then keep the count they made from live messages. `server_channels` says which server and category each channel is in (`{server: {category or "": [channels]}}`), because a client loads a server's channels only when it is opened.
 
 Subscriptions follow changes while connected (`server/cmd/gateway/subscriptions.go`):
 

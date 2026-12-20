@@ -47,6 +47,7 @@ import {
 } from '../lib/cached-fetch.ts';
 import { maybeShowDesktopNotification } from '../notify/desktop-notifier.ts';
 import {
+  channelPlace,
   decideForMessage,
   loadNotificationPreferences,
 } from '../notify/prefs.ts';
@@ -96,8 +97,12 @@ function validateReadyPayload(data: unknown): data is {
     channel_id: string;
     last_read_message_id: string;
     unread_count: number;
+    /** Missing when the server doesn't know, or is older. */
+    mention_count?: number;
   }>;
   member_roles?: Record<string, string[]> | null;
+  /** { [serverId]: { [categoryId or '']: channelId[] } }; not from older servers. */
+  server_channels?: Record<string, Record<string, string[]>> | null;
 } {
   if (data === null || typeof data !== 'object') return false;
   const obj = data as Record<string, unknown>;
@@ -112,7 +117,8 @@ function validateReadyPayload(data: unknown): data is {
       return false;
   }
 
-  // read_states must be an array of { channel_id, last_read_message_id, unread_count }
+  // read_states must be an array of { channel_id, last_read_message_id,
+  // unread_count, mention_count? }
   if ('read_states' in obj && obj.read_states !== null) {
     if (!Array.isArray(obj.read_states)) return false;
     for (const rs of obj.read_states) {
@@ -120,6 +126,11 @@ function validateReadyPayload(data: unknown): data is {
       if (typeof rs.channel_id !== 'string') return false;
       if (typeof rs.last_read_message_id !== 'string') return false;
       if (typeof rs.unread_count !== 'number') return false;
+      if (
+        rs.mention_count !== undefined &&
+        typeof rs.mention_count !== 'number'
+      )
+        return false;
     }
   }
 
@@ -130,6 +141,20 @@ function validateReadyPayload(data: unknown): data is {
     for (const ids of Object.values(mr as Record<string, unknown>)) {
       if (!Array.isArray(ids) || !ids.every((id) => typeof id === 'string'))
         return false;
+    }
+  }
+
+  if ('server_channels' in obj && obj.server_channels !== null) {
+    const isRecord = (v: unknown): v is Record<string, unknown> =>
+      typeof v === 'object' && v !== null && !Array.isArray(v);
+    const sc = obj.server_channels;
+    if (!isRecord(sc)) return false;
+    for (const categories of Object.values(sc)) {
+      if (!isRecord(categories)) return false;
+      for (const ids of Object.values(categories)) {
+        if (!Array.isArray(ids) || !ids.every((id) => typeof id === 'string'))
+          return false;
+      }
     }
   }
 
@@ -621,6 +646,9 @@ function dispatch(op: GatewayOpCode, payload: Uint8Array) {
         // Events may have been missed before this READY: channel windows
         // fetched earlier are no longer known to be current.
         onGatewayReady();
+        useChannelStore
+          .getState()
+          .setReadyPlaces(readyData.server_channels ?? {});
         if (Array.isArray(readyData.read_states)) {
           useReadStateStore.getState().setReadStates(
             readyData.read_states.map(
@@ -628,10 +656,12 @@ function dispatch(op: GatewayOpCode, payload: Uint8Array) {
                 channel_id: string;
                 last_read_message_id: string;
                 unread_count: number;
+                mention_count?: number;
               }) => ({
                 channelId: rs.channel_id,
                 lastReadMessageId: rs.last_read_message_id,
                 unreadCount: rs.unread_count,
+                mentionCount: rs.mention_count,
               }),
             ),
           );
@@ -789,11 +819,7 @@ function dispatch(op: GatewayOpCode, payload: Uint8Array) {
         // Classify the channel once: known DM, server channel, or unknown
         // (likely a new DM from a friend that hasn't been fetched yet).
         const knownDM = isDMChannel(msg.channelId);
-        const isServerCh =
-          !knownDM &&
-          Object.values(useChannelStore.getState().byServer).some((chs) =>
-            chs.some((c) => c.id === msg.channelId),
-          );
+        const isServerCh = !knownDM && !!channelPlace(msg.channelId).serverId;
         const likelyDM = knownDM || !isServerCh;
 
         // Increment unread count for messages from other users, but only if
@@ -1074,11 +1100,16 @@ function dispatch(op: GatewayOpCode, payload: Uint8Array) {
         event.payload.case === 'readStateUpdate' &&
         event.payload.value
       ) {
-        const { channelId, lastReadMessageId, unreadCount } =
+        const { channelId, lastReadMessageId, unreadCount, mentionCount } =
           event.payload.value;
         useReadStateStore
           .getState()
-          .applyServerReadState(channelId, lastReadMessageId, unreadCount);
+          .applyServerReadState(
+            channelId,
+            lastReadMessageId,
+            unreadCount,
+            mentionCount,
+          );
       } else if (
         event.payload.case === 'channelMemberAdd' &&
         event.payload.value

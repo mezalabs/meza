@@ -322,13 +322,13 @@ test('Journey 2: Communication', async ({ browser }, testInfo) => {
     // Alice should see unread indicator on general
     const channelNav = alicePage.locator('nav[aria-label="Channels"]');
     await expect(
-      channelNav.getByRole('button', { name: /general \d+/ }),
+      channelNav.getByRole('button', { name: /general Unread messages/ }),
     ).toBeVisible();
 
     // Alice clicks general → unread clears
     await alice.selectChannel('general');
     await expect(
-      channelNav.getByRole('button', { name: /general \d+/ }),
+      channelNav.getByRole('button', { name: /general Unread messages/ }),
     ).toHaveCount(0);
   });
 

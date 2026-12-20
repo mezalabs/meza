@@ -2231,8 +2231,12 @@ type ReadState struct {
 	ChannelId         string                 `protobuf:"bytes,1,opt,name=channel_id,json=channelId,proto3" json:"channel_id,omitempty"`
 	LastReadMessageId string                 `protobuf:"bytes,2,opt,name=last_read_message_id,json=lastReadMessageId,proto3" json:"last_read_message_id,omitempty"`
 	UnreadCount       int32                  `protobuf:"varint,3,opt,name=unread_count,json=unreadCount,proto3" json:"unread_count,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// How many of the unread messages count as mentions of the user (every one
+	// does in a DM), after their notification settings. Absent means unknown,
+	// not zero: an older server, or a lookup that failed.
+	MentionCount  *int32 `protobuf:"varint,4,opt,name=mention_count,json=mentionCount,proto3,oneof" json:"mention_count,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ReadState) Reset() {
@@ -2282,6 +2286,13 @@ func (x *ReadState) GetLastReadMessageId() string {
 func (x *ReadState) GetUnreadCount() int32 {
 	if x != nil {
 		return x.UnreadCount
+	}
+	return 0
+}
+
+func (x *ReadState) GetMentionCount() int32 {
+	if x != nil && x.MentionCount != nil {
+		return *x.MentionCount
 	}
 	return 0
 }
@@ -3334,12 +3345,14 @@ const file_meza_v1_models_proto_rawDesc = "" +
 	"\rReactionGroup\x12\x14\n" +
 	"\x05emoji\x18\x01 \x01(\tR\x05emoji\x12\x0e\n" +
 	"\x02me\x18\x02 \x01(\bR\x02me\x12\x19\n" +
-	"\buser_ids\x18\x03 \x03(\tR\auserIds\"~\n" +
+	"\buser_ids\x18\x03 \x03(\tR\auserIds\"\xba\x01\n" +
 	"\tReadState\x12\x1d\n" +
 	"\n" +
 	"channel_id\x18\x01 \x01(\tR\tchannelId\x12/\n" +
 	"\x14last_read_message_id\x18\x02 \x01(\tR\x11lastReadMessageId\x12!\n" +
-	"\funread_count\x18\x03 \x01(\x05R\vunreadCount\"\xd0\x01\n" +
+	"\funread_count\x18\x03 \x01(\x05R\vunreadCount\x12(\n" +
+	"\rmention_count\x18\x04 \x01(\x05H\x00R\fmentionCount\x88\x01\x01B\x10\n" +
+	"\x0e_mention_count\"\xd0\x01\n" +
 	"\x10AudioPreferences\x12+\n" +
 	"\x11noise_suppression\x18\x01 \x01(\bR\x10noiseSuppression\x12+\n" +
 	"\x11echo_cancellation\x18\x02 \x01(\bR\x10echoCancellation\x12*\n" +
@@ -3559,6 +3572,7 @@ func file_meza_v1_models_proto_init() {
 	file_meza_v1_models_proto_msgTypes[3].OneofWrappers = []any{}
 	file_meza_v1_models_proto_msgTypes[7].OneofWrappers = []any{}
 	file_meza_v1_models_proto_msgTypes[10].OneofWrappers = []any{}
+	file_meza_v1_models_proto_msgTypes[20].OneofWrappers = []any{}
 	file_meza_v1_models_proto_msgTypes[22].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{

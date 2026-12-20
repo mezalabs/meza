@@ -272,6 +272,10 @@ message ReadState {
   string channel_id = 1;
   string last_read_message_id = 2;
   int32 unread_count = 3;
+  // How many of the unread messages count as mentions of the user (every one
+  // does in a DM), after their notification settings. Absent means unknown,
+  // not zero: an older server, or a lookup that failed.
+  optional int32 mention_count = 4;
 }
 
 // Audio Preferences

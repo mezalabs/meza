@@ -112,7 +112,7 @@ func main() {
 		}
 	}
 
-	gw := NewGatewayWithOrigins(chatStore, store.NewChannelPermissionStore(pool), readStateStore, messageStore, chatClient, nc, origins, tokenBlocklist)
+	gw := NewGatewayWithOrigins(chatStore, store.NewChannelPermissionStore(pool), readStateStore, store.NewNotificationPreferenceStore(pool), messageStore, chatClient, nc, origins, tokenBlocklist)
 	gw.ed25519Keys = ed25519Keys
 	gw.instanceURL = cfg.InstanceURL
 	gw.verificationCache = auth.NewVerificationCache()

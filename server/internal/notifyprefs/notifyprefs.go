@@ -12,6 +12,7 @@
 package notifyprefs
 
 import (
+	"slices"
 	"time"
 
 	"github.com/mezalabs/meza/internal/models"
@@ -23,6 +24,25 @@ type Scoped struct {
 	Server   *models.NotificationPreference
 	Category *models.NotificationPreference
 	Channel  *models.NotificationPreference
+}
+
+// ScopedFor picks from all of one user's rows those that apply to a channel.
+// serverID and categoryID are empty for a DM.
+func ScopedFor(prefs []*models.NotificationPreference, serverID, categoryID, channelID string) Scoped {
+	var s Scoped
+	for _, p := range prefs {
+		switch {
+		case p.ScopeType == models.NotifyScopeGlobal:
+			s.Global = p
+		case p.ScopeType == models.NotifyScopeServer && serverID != "" && p.ScopeID == serverID:
+			s.Server = p
+		case p.ScopeType == models.NotifyScopeCategory && categoryID != "" && p.ScopeID == categoryID:
+			s.Category = p
+		case p.ScopeType == models.NotifyScopeChannel && p.ScopeID == channelID:
+			s.Channel = p
+		}
+	}
+	return s
 }
 
 // Resolved is the user's effective setting for the channel.
@@ -93,6 +113,29 @@ func Decide(r Resolved, m Message) Decision {
 	default:
 		return Decision{Notify: true, Mention: mention}
 	}
+}
+
+// CountMentions says how many unread messages count as mentions, by the same
+// rules as Decide. In a DM every message is one. roleIDs are the roles the
+// reader holds in the channel's server.
+func CountMentions(r Resolved, isDM bool, roleIDs []string, u models.Unread) int32 {
+	var n int32
+	if Decide(r, Message{IsDM: isDM}).Mention {
+		n = u.Count - int32(len(u.Mentions))
+	}
+	for _, m := range u.Mentions {
+		if Decide(r, Message{
+			IsDM:          isDM,
+			DirectMention: m.Direct,
+			Everyone:      !isDM && m.Everyone,
+			RoleMention: !isDM && slices.ContainsFunc(m.RoleIDs, func(id string) bool {
+				return slices.Contains(roleIDs, id)
+			}),
+		}).Mention {
+			n++
+		}
+	}
+	return n
 }
 
 // MobilePlatform reports whether a device platform is covered by the server's

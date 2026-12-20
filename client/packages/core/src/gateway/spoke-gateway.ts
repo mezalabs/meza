@@ -12,6 +12,7 @@ import {
   GatewayOpCode,
 } from '@meza/gen/meza/v1/gateway_pb.ts';
 import { removeSpokeTransport } from '../api/federation-transport.ts';
+import { decideForMessage } from '../notify/prefs.ts';
 import { useAuthStore } from '../store/auth.ts';
 import { useChannelGroupStore } from '../store/channel-groups.ts';
 import { useChannelStore } from '../store/channels.ts';
@@ -316,11 +317,16 @@ function dispatchSpokeEvent(
     if (msg.authorId !== currentUserId) {
       const viewed = useGatewayStore.getState().viewedChannelIds;
       if (!viewed[msg.channelId]) {
-        // Spoke channels are server channels, not DMs — only count explicit mentions.
-        if (
-          msg.mentionedUserIds.includes(currentUserId ?? '') ||
-          msg.mentionEveryone
-        ) {
+        // Spoke channels are server channels, not DMs.
+        const { mention } = decideForMessage({
+          channelId: msg.channelId,
+          isDM: false,
+          currentUserId,
+          mentionedUserIds: msg.mentionedUserIds,
+          mentionedRoleIds: msg.mentionedRoleIds,
+          mentionEveryone: msg.mentionEveryone,
+        });
+        if (mention) {
           useReadStateStore
             .getState()
             .incrementUnreadWithMention(msg.channelId);
@@ -427,10 +433,16 @@ function dispatchSpokeEvent(
 
     // --- Read state ---
   } else if (event.payload.case === 'readStateUpdate' && event.payload.value) {
-    const { channelId, lastReadMessageId, unreadCount } = event.payload.value;
+    const { channelId, lastReadMessageId, unreadCount, mentionCount } =
+      event.payload.value;
     useReadStateStore
       .getState()
-      .applyServerReadState(channelId, lastReadMessageId, unreadCount);
+      .applyServerReadState(
+        channelId,
+        lastReadMessageId,
+        unreadCount,
+        mentionCount,
+      );
 
     // --- Presence ---
   } else if (event.payload.case === 'presenceUpdate' && event.payload.value) {

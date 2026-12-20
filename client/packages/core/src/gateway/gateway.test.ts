@@ -4,20 +4,28 @@ import {
   GatewayEnvelopeSchema,
   GatewayOpCode,
 } from '@meza/gen/meza/v1/gateway_pb.ts';
+import {
+  ChannelSchema,
+  MessageSchema,
+  ReadStateSchema,
+} from '@meza/gen/meza/v1/models_pb.ts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   CACHE_KEY,
   cachedFetch,
   clearCachedFetches,
 } from '../lib/cached-fetch.ts';
+import { channelPlace } from '../notify/prefs.ts';
 import { useAuthStore } from '../store/auth.ts';
-import { useChannelStore } from '../store/channels.ts';
+import { serverChannelIds, useChannelStore } from '../store/channels.ts';
 import { useEmojiStore } from '../store/emojis.ts';
 import { useGatewayStore } from '../store/gateway.ts';
 import { useMemberStore } from '../store/members.ts';
 import { useMessageStore } from '../store/messages.ts';
+import { useNotificationPrefsStore } from '../store/notificationPrefs.ts';
 import { usePinStore } from '../store/pins.ts';
 import { useReactionStore } from '../store/reactions.ts';
+import { useReadStateStore } from '../store/read-state.ts';
 import { useRoleStore } from '../store/roles.ts';
 import { useServerStore } from '../store/servers.ts';
 import { useSoundStore } from '../store/sounds.ts';
@@ -218,6 +226,7 @@ beforeEach(() => {
   });
   useChannelStore.setState({
     byServer: {},
+    readyPlaces: {},
     isLoading: false,
     error: null,
   });
@@ -1352,6 +1361,110 @@ describe('gateway', () => {
       expect(keyMocks.redistributeChannelKeys).toHaveBeenCalledWith(['kept'], {
         onlyNewRecipients: true,
       });
+    });
+
+    it('takes mention counts from READY and from later read states', async () => {
+      useReadStateStore.getState().reset();
+      const sock = await connectAndOpen();
+      const mentions = () =>
+        Object.fromEntries(
+          Object.entries(useReadStateStore.getState().byChannel).map(
+            ([id, rs]) => [id, rs.mentionOrDmCount],
+          ),
+        );
+      const state = (channel_id: string, mention_count?: number) => ({
+        channel_id,
+        last_read_message_id: '01',
+        unread_count: 3,
+        mention_count,
+      });
+      const ready = (read_states: object[]) =>
+        deliverEnvelope(
+          sock,
+          GatewayOpCode.GATEWAY_OP_READY,
+          new TextEncoder().encode(JSON.stringify({ read_states })),
+        );
+      ready([state('ch', 2), state('plain', 0)]);
+      expect(mentions()).toEqual({ ch: 2, plain: 0 });
+      // An older server leaves the count out.
+      ready([state('ch'), state('plain')]);
+      expect(mentions()).toEqual({ ch: 2, plain: 0 });
+
+      const update = (value: object) =>
+        deliverEnvelope(
+          sock,
+          GatewayOpCode.GATEWAY_OP_EVENT,
+          toBinary(
+            EventSchema,
+            create(EventSchema, {
+              payload: {
+                case: 'readStateUpdate',
+                value: create(ReadStateSchema, {
+                  channelId: 'ch',
+                  unreadCount: 2,
+                  ...value,
+                }),
+              },
+            }),
+          ),
+        );
+      update({ lastReadMessageId: '02' });
+      expect(mentions().ch).toBe(2);
+      update({ lastReadMessageId: '03', mentionCount: 1 });
+      expect(mentions().ch).toBe(1);
+      update({ lastReadMessageId: '04', mentionCount: 0 });
+      expect(mentions().ch).toBe(0);
+    });
+
+    it('does not take a message in a server not opened yet for a DM', async () => {
+      useReadStateStore.getState().reset();
+      useNotificationPrefsStore.getState().reset();
+      const sock = await connectAndOpen();
+      const ready = (data: object) =>
+        deliverEnvelope(
+          sock,
+          GatewayOpCode.GATEWAY_OP_READY,
+          new TextEncoder().encode(JSON.stringify(data)),
+        );
+      const receive = (id: string, channelId: string) =>
+        deliverEnvelope(
+          sock,
+          GatewayOpCode.GATEWAY_OP_EVENT,
+          toBinary(
+            EventSchema,
+            create(EventSchema, {
+              payload: {
+                case: 'messageCreate',
+                value: create(MessageSchema, { id, channelId, authorId: 'x' }),
+              },
+            }),
+          ),
+        );
+      ready({ server_channels: { srv: { '': ['plain'], cat: ['sorted'] } } });
+      receive('m1', 'plain');
+      receive('m2', 'dm');
+      const { byChannel } = useReadStateStore.getState();
+      expect(byChannel.plain).toMatchObject({
+        unreadCount: 1,
+        mentionOrDmCount: 0,
+      });
+      expect(byChannel.dm?.mentionOrDmCount).toBe(1);
+
+      // The server's icon and a category's settings know the channels too,
+      // until the server's own list replaces what READY said.
+      const channels = () =>
+        serverChannelIds(useChannelStore.getState(), 'srv').sort();
+      expect(channels()).toEqual(['plain', 'sorted']);
+      expect(channelPlace('sorted')).toEqual({
+        serverId: 'srv',
+        categoryId: 'cat',
+      });
+      useChannelStore
+        .getState()
+        .setChannels('srv', [
+          create(ChannelSchema, { id: 'plain', serverId: 'srv' }),
+        ]);
+      expect(channels()).toEqual(['plain']);
     });
 
     it('channelDelete disconnects voice if active channel', async () => {
