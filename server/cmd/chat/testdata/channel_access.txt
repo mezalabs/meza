@@ -340,19 +340,15 @@ active DM: other
 active DM: stranger
     not_found "channel not found"
         GetSpace
-    ok
-        GetMessagesByIDs, GetReplies
     permission_denied "not a member of this server"
-        AckMessage, AddReaction, DeleteMessage, DeleteMessage(other's), EditMessage, EditMessage(missing), GetReactions, PinMessage, PinMessage(other's), RemoveReaction, SendMessage, UnpinMessage, UnpinMessage(other's)
+        AckMessage, AddReaction, DeleteMessage, DeleteMessage(other's), EditMessage, EditMessage(missing), GetMessagesByIDs, GetReactions, GetReplies, PinMessage, PinMessage(other's), RemoveReaction, SendMessage, UnpinMessage, UnpinMessage(other's)
     permission_denied "not a member"
         GetMessages, GetPinnedMessages, ListChannelMembers
 active DM: owner
     not_found "channel not found"
         GetSpace
-    ok
-        GetMessagesByIDs, GetReplies
     permission_denied "not a member of this server"
-        AckMessage, AddReaction, DeleteMessage, DeleteMessage(other's), EditMessage, EditMessage(missing), GetReactions, PinMessage, PinMessage(other's), RemoveReaction, SendMessage, UnpinMessage, UnpinMessage(other's)
+        AckMessage, AddReaction, DeleteMessage, DeleteMessage(other's), EditMessage, EditMessage(missing), GetMessagesByIDs, GetReactions, GetReplies, PinMessage, PinMessage(other's), RemoveReaction, SendMessage, UnpinMessage, UnpinMessage(other's)
     permission_denied "not a member"
         GetMessages, GetPinnedMessages, ListChannelMembers
 pending DM sent by owner: owner
@@ -378,10 +374,8 @@ pending DM sent by owner: member
 pending DM sent by owner: stranger
     not_found "channel not found"
         GetSpace
-    ok
-        GetMessagesByIDs, GetReplies
     permission_denied "not a member of this server"
-        AckMessage, AddReaction, DeleteMessage, DeleteMessage(other's), EditMessage, EditMessage(missing), GetReactions, PinMessage, PinMessage(other's), RemoveReaction, SendMessage, UnpinMessage, UnpinMessage(other's)
+        AckMessage, AddReaction, DeleteMessage, DeleteMessage(other's), EditMessage, EditMessage(missing), GetMessagesByIDs, GetReactions, GetReplies, PinMessage, PinMessage(other's), RemoveReaction, SendMessage, UnpinMessage, UnpinMessage(other's)
     permission_denied "not a member"
         GetMessages, GetPinnedMessages, ListChannelMembers
 DM sent by admin, declined: admin
@@ -405,10 +399,8 @@ DM sent by admin, declined: member
 DM sent by admin, declined: stranger
     not_found "channel not found"
         GetSpace
-    ok
-        GetMessagesByIDs, GetReplies
     permission_denied "not a member of this server"
-        AckMessage, AddReaction, DeleteMessage, DeleteMessage(other's), EditMessage, EditMessage(missing), GetReactions, PinMessage, PinMessage(other's), RemoveReaction, SendMessage, UnpinMessage, UnpinMessage(other's)
+        AckMessage, AddReaction, DeleteMessage, DeleteMessage(other's), EditMessage, EditMessage(missing), GetMessagesByIDs, GetReactions, GetReplies, PinMessage, PinMessage(other's), RemoveReaction, SendMessage, UnpinMessage, UnpinMessage(other's)
     permission_denied "not a member"
         GetMessages, GetPinnedMessages, ListChannelMembers
 DM where the other person blocked the caller: member
@@ -441,10 +433,8 @@ group DM: member
 group DM: stranger
     not_found "channel not found"
         GetSpace
-    ok
-        GetMessagesByIDs, GetReplies
     permission_denied "not a member of this server"
-        AckMessage, AddReaction, DeleteMessage, DeleteMessage(other's), EditMessage, EditMessage(missing), GetReactions, PinMessage, PinMessage(other's), RemoveReaction, SendMessage, UnpinMessage, UnpinMessage(other's)
+        AckMessage, AddReaction, DeleteMessage, DeleteMessage(other's), EditMessage, EditMessage(missing), GetMessagesByIDs, GetReactions, GetReplies, PinMessage, PinMessage(other's), RemoveReaction, SendMessage, UnpinMessage, UnpinMessage(other's)
     permission_denied "not a member"
         GetMessages, GetPinnedMessages, ListChannelMembers
 rules not acknowledged, public channel: member

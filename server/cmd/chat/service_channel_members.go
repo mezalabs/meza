@@ -200,6 +200,16 @@ func (s *chatService) removeGroupDMMember(ctx context.Context, ch *models.Channe
 		if ch.DMInitiatorID == callerID {
 			return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("group DM creator must transfer ownership before leaving"))
 		}
+		// Leaving twice is fine, but must not tell the group again: nor may
+		// someone who was never in it.
+		isMember, err := s.chatStore.IsChannelMember(ctx, ch.ID, callerID)
+		if err != nil {
+			slog.Error("checking group DM membership", "err", err, "channel", ch.ID, "user", callerID)
+			return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
+		}
+		if !isMember {
+			return connect.NewResponse(&v1.RemoveChannelMemberResponse{}), nil
+		}
 	} else {
 		// Only the creator can remove others.
 		if ch.DMInitiatorID != callerID {

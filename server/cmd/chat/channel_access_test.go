@@ -244,6 +244,46 @@ func TestPinOwnMessageInHiddenChannel(t *testing.T) {
 	}
 }
 
+// Only a DM's participants can read it, also by message ID.
+func TestReadDMByMessageID(t *testing.T) {
+	w := newAccessWorld(t)
+	dm := w.dm("member", "other", "active")
+	msg := w.post(dm, "member")
+	for user, want := range map[string]string{
+		"other":    "ok",
+		"stranger": `permission_denied "not a member of this server"`,
+		"owner":    `permission_denied "not a member of this server"`,
+	} {
+		_, err := w.svc.GetMessagesByIDs(w.as(user), connect.NewRequest(&v1.GetMessagesByIDsRequest{ChannelId: dm, MessageIds: []string{msg}}))
+		if got := outcome(err); got != want {
+			t.Errorf("GetMessagesByIDs as %s = %s, want %s", user, got, want)
+		}
+		_, err = w.svc.GetReplies(w.as(user), connect.NewRequest(&v1.GetRepliesRequest{ChannelId: dm, MessageId: msg}))
+		if got := outcome(err); got != want {
+			t.Errorf("GetReplies as %s = %s, want %s", user, got, want)
+		}
+	}
+}
+
+// Leaving a group DM posts a message there, so only someone in it may, once.
+func TestLeaveGroupDM(t *testing.T) {
+	w := newAccessWorld(t)
+	group, err := w.svc.chatStore.CreateGroupDMChannel(context.Background(), w.users["owner"], "group", []string{w.users["owner"], w.users["member"], w.users["other"]})
+	w.must("CreateGroupDMChannel", err)
+	for _, step := range []struct {
+		user  string
+		posts int // messages in the group afterwards
+	}{{"stranger", 0}, {"member", 1}, {"member", 1}} {
+		_, err := w.svc.RemoveChannelMember(w.as(step.user), connect.NewRequest(&v1.RemoveChannelMemberRequest{ChannelId: group.ID, UserId: w.users[step.user]}))
+		w.must("RemoveChannelMember", err)
+		msgs, _, err := w.messages.GetMessages(context.Background(), group.ID, store.GetMessagesOpts{Limit: 10})
+		w.must("GetMessages", err)
+		if len(msgs) != step.posts {
+			t.Errorf("after %s left: %d messages in the group, want %d", step.user, len(msgs), step.posts)
+		}
+	}
+}
+
 // outcome is what a caller is told: "ok", or the code and message.
 func outcome(err error) string {
 	if err == nil {
