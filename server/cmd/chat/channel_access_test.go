@@ -204,6 +204,46 @@ func (w *accessWorld) pin(channelID, messageID string) {
 	w.must("PinMessage", w.svc.pinStore.PinMessage(context.Background(), channelID, messageID, w.users["owner"]))
 }
 
+// Someone who can no longer see a channel can't pin or unpin their own
+// messages there, and isn't told whether a message exists.
+func TestPinOwnMessageInHiddenChannel(t *testing.T) {
+	w := newAccessWorld(t)
+	private, public := w.text("private", true), w.text("public", false)
+	w.join(private, "member")
+
+	for _, id := range []string{private, public} {
+		msg := w.post(id, "member")
+		_, err := w.svc.PinMessage(w.as("member"), connect.NewRequest(&v1.PinMessageRequest{ChannelId: id, MessageId: msg}))
+		w.must("PinMessage while visible", err)
+		_, err = w.svc.UnpinMessage(w.as("member"), connect.NewRequest(&v1.UnpinMessageRequest{ChannelId: id, MessageId: msg}))
+		w.must("UnpinMessage while visible", err)
+	}
+
+	_, err := w.svc.RemoveChannelMember(w.as("owner"), connect.NewRequest(&v1.RemoveChannelMemberRequest{ChannelId: private, UserId: w.users["member"]}))
+	w.must("RemoveChannelMember", err)
+	w.overrideRole(public, w.serverID, 0, permissions.ViewChannel)
+
+	for name, id := range map[string]string{"private": private, "public": public} {
+		pinned, unpinned := w.post(id, "member"), w.post(id, "member")
+		w.pin(id, pinned)
+		for _, msg := range []string{pinned, unpinned, models.NewID()} {
+			_, pinErr := w.svc.PinMessage(w.as("member"), connect.NewRequest(&v1.PinMessageRequest{ChannelId: id, MessageId: msg}))
+			_, unpinErr := w.svc.UnpinMessage(w.as("member"), connect.NewRequest(&v1.UnpinMessageRequest{ChannelId: id, MessageId: msg}))
+			for what, err := range map[string]error{"PinMessage": pinErr, "UnpinMessage": unpinErr} {
+				if got, want := outcome(err), `permission_denied "no access to this channel"`; got != want {
+					t.Errorf("%s in a hidden %s channel = %s, want %s", what, name, got, want)
+				}
+			}
+		}
+		if ok, err := w.svc.pinStore.IsPinned(context.Background(), id, pinned); err != nil || !ok {
+			t.Errorf("%s: the pin was removed (%v)", name, err)
+		}
+		if ok, err := w.svc.pinStore.IsPinned(context.Background(), id, unpinned); err != nil || ok {
+			t.Errorf("%s: the message was pinned (%v)", name, err)
+		}
+	}
+}
+
 // outcome is what a caller is told: "ok", or the code and message.
 func outcome(err error) string {
 	if err == nil {
@@ -471,7 +511,7 @@ func TestChannelAccessQueries(t *testing.T) {
 		{"GetReactions", "private", private, "member", 3, 3},
 		{"AckMessage", "public", public, "member", 9, 3},
 		{"AckMessage", "private", private, "member", 4, 4},
-		{"PinMessage", "public", public, "member", 2, 2},
+		{"PinMessage", "public", public, "member", 8, 2},
 	} {
 		count := func() int64 {
 			own, others := w.post(tc.channelID, tc.caller), w.post(tc.channelID, "other")

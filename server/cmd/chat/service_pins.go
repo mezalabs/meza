@@ -35,6 +35,9 @@ func (s *chatService) PinMessage(ctx context.Context, req *connect.Request[v1.Pi
 	if !isMember {
 		return nil, connect.NewError(connect.CodePermissionDenied, errors.New("not a member of this server"))
 	}
+	if err := s.requireChannelAccess(ctx, ch, userID); err != nil {
+		return nil, err
+	}
 
 	// Fetch the message and verify it exists and is not deleted.
 	msg, err := s.messageStore.GetMessage(ctx, req.Msg.ChannelId, req.Msg.MessageId)
@@ -107,6 +110,9 @@ func (s *chatService) UnpinMessage(ctx context.Context, req *connect.Request[v1.
 	}
 	if !isMember {
 		return nil, connect.NewError(connect.CodePermissionDenied, errors.New("not a member of this server"))
+	}
+	if err := s.requireChannelAccess(ctx, ch, userID); err != nil {
+		return nil, err
 	}
 
 	// Verify message is pinned.

@@ -65,21 +65,13 @@ private channel, not added: admin
 private channel, not added: member
     not_found "channel not found"
         GetSpace
-    ok
-        PinMessage, UnpinMessage
-    permission_denied "missing permission"
-        PinMessage(other's), UnpinMessage(other's)
     permission_denied "no access to this channel"
-        AckMessage, AddReaction, DeleteMessage, DeleteMessage(other's), EditMessage, EditMessage(missing), GetMessages, GetMessagesByIDs, GetPinnedMessages, GetReactions, GetReplies, ListChannelMembers, RemoveReaction, SendMessage
+        AckMessage, AddReaction, DeleteMessage, DeleteMessage(other's), EditMessage, EditMessage(missing), GetMessages, GetMessagesByIDs, GetPinnedMessages, GetReactions, GetReplies, ListChannelMembers, PinMessage, PinMessage(other's), RemoveReaction, SendMessage, UnpinMessage, UnpinMessage(other's)
 private channel, not added: timed out
     not_found "channel not found"
         GetSpace
-    ok
-        PinMessage, UnpinMessage
-    permission_denied "missing permission"
-        PinMessage(other's), UnpinMessage(other's)
     permission_denied "no access to this channel"
-        AckMessage, AddReaction, DeleteMessage, DeleteMessage(other's), EditMessage, EditMessage(missing), GetMessages, GetMessagesByIDs, GetPinnedMessages, GetReactions, GetReplies, ListChannelMembers, RemoveReaction, SendMessage
+        AckMessage, AddReaction, DeleteMessage, DeleteMessage(other's), EditMessage, EditMessage(missing), GetMessages, GetMessagesByIDs, GetPinnedMessages, GetReactions, GetReplies, ListChannelMembers, PinMessage, PinMessage(other's), RemoveReaction, SendMessage, UnpinMessage, UnpinMessage(other's)
 private channel, not added: stranger
     not_found "channel not found"
         GetSpace
@@ -116,30 +108,18 @@ private channel, added: timed out
 private channel, not added, user override allows ViewChannel: member
     not_found "channel not found"
         GetSpace
-    ok
-        PinMessage, UnpinMessage
-    permission_denied "missing permission"
-        PinMessage(other's), UnpinMessage(other's)
     permission_denied "no access to this channel"
-        AckMessage, AddReaction, DeleteMessage, DeleteMessage(other's), EditMessage, EditMessage(missing), GetMessages, GetMessagesByIDs, GetPinnedMessages, GetReactions, GetReplies, ListChannelMembers, RemoveReaction, SendMessage
+        AckMessage, AddReaction, DeleteMessage, DeleteMessage(other's), EditMessage, EditMessage(missing), GetMessages, GetMessagesByIDs, GetPinnedMessages, GetReactions, GetReplies, ListChannelMembers, PinMessage, PinMessage(other's), RemoveReaction, SendMessage, UnpinMessage, UnpinMessage(other's)
 private channel, not added, role override allows ViewChannel: member
     not_found "channel not found"
         GetSpace
-    ok
-        PinMessage, UnpinMessage
-    permission_denied "missing permission"
-        PinMessage(other's), UnpinMessage(other's)
     permission_denied "no access to this channel"
-        AckMessage, AddReaction, DeleteMessage, DeleteMessage(other's), EditMessage, EditMessage(missing), GetMessages, GetMessagesByIDs, GetPinnedMessages, GetReactions, GetReplies, ListChannelMembers, RemoveReaction, SendMessage
+        AckMessage, AddReaction, DeleteMessage, DeleteMessage(other's), EditMessage, EditMessage(missing), GetMessages, GetMessagesByIDs, GetPinnedMessages, GetReactions, GetReplies, ListChannelMembers, PinMessage, PinMessage(other's), RemoveReaction, SendMessage, UnpinMessage, UnpinMessage(other's)
 private channel, not added, role override allows ViewChannel: timed out
     not_found "channel not found"
         GetSpace
-    ok
-        PinMessage, UnpinMessage
-    permission_denied "missing permission"
-        PinMessage(other's), UnpinMessage(other's)
     permission_denied "no access to this channel"
-        AckMessage, AddReaction, DeleteMessage, DeleteMessage(other's), EditMessage, EditMessage(missing), GetMessages, GetMessagesByIDs, GetPinnedMessages, GetReactions, GetReplies, ListChannelMembers, RemoveReaction, SendMessage
+        AckMessage, AddReaction, DeleteMessage, DeleteMessage(other's), EditMessage, EditMessage(missing), GetMessages, GetMessagesByIDs, GetPinnedMessages, GetReactions, GetReplies, ListChannelMembers, PinMessage, PinMessage(other's), RemoveReaction, SendMessage, UnpinMessage, UnpinMessage(other's)
 private channel, added, user override denies ViewChannel: member
     not_found "message not found"
         EditMessage(missing)
@@ -174,21 +154,13 @@ public channel hidden from @everyone: admin
 public channel hidden from @everyone: member
     not_found "channel not found"
         GetSpace
-    ok
-        PinMessage, UnpinMessage
-    permission_denied "missing permission"
-        PinMessage(other's), UnpinMessage(other's)
     permission_denied "no access to this channel"
-        AckMessage, AddReaction, DeleteMessage, DeleteMessage(other's), EditMessage, EditMessage(missing), GetMessages, GetMessagesByIDs, GetPinnedMessages, GetReactions, GetReplies, ListChannelMembers, RemoveReaction, SendMessage
+        AckMessage, AddReaction, DeleteMessage, DeleteMessage(other's), EditMessage, EditMessage(missing), GetMessages, GetMessagesByIDs, GetPinnedMessages, GetReactions, GetReplies, ListChannelMembers, PinMessage, PinMessage(other's), RemoveReaction, SendMessage, UnpinMessage, UnpinMessage(other's)
 public channel hidden from @everyone: timed out
     not_found "channel not found"
         GetSpace
-    ok
-        PinMessage, UnpinMessage
-    permission_denied "missing permission"
-        PinMessage(other's), UnpinMessage(other's)
     permission_denied "no access to this channel"
-        AckMessage, AddReaction, DeleteMessage, DeleteMessage(other's), EditMessage, EditMessage(missing), GetMessages, GetMessagesByIDs, GetPinnedMessages, GetReactions, GetReplies, ListChannelMembers, RemoveReaction, SendMessage
+        AckMessage, AddReaction, DeleteMessage, DeleteMessage(other's), EditMessage, EditMessage(missing), GetMessages, GetMessagesByIDs, GetPinnedMessages, GetReactions, GetReplies, ListChannelMembers, PinMessage, PinMessage(other's), RemoveReaction, SendMessage, UnpinMessage, UnpinMessage(other's)
 public channel hidden from @everyone: stranger
     not_found "channel not found"
         GetSpace
@@ -225,12 +197,8 @@ public channel hidden from @everyone, role override allows ViewChannel: timed ou
 public channel, user override denies ViewChannel: member
     not_found "channel not found"
         GetSpace
-    ok
-        PinMessage, UnpinMessage
-    permission_denied "missing permission"
-        PinMessage(other's), UnpinMessage(other's)
     permission_denied "no access to this channel"
-        AckMessage, AddReaction, DeleteMessage, DeleteMessage(other's), EditMessage, EditMessage(missing), GetMessages, GetMessagesByIDs, GetPinnedMessages, GetReactions, GetReplies, ListChannelMembers, RemoveReaction, SendMessage
+        AckMessage, AddReaction, DeleteMessage, DeleteMessage(other's), EditMessage, EditMessage(missing), GetMessages, GetMessagesByIDs, GetPinnedMessages, GetReactions, GetReplies, ListChannelMembers, PinMessage, PinMessage(other's), RemoveReaction, SendMessage, UnpinMessage, UnpinMessage(other's)
 public channel in a hidden category: admin
     not_found "message not found"
         EditMessage(missing)
@@ -241,12 +209,8 @@ public channel in a hidden category: admin
 public channel in a hidden category: member
     not_found "channel not found"
         GetSpace
-    ok
-        PinMessage, UnpinMessage
-    permission_denied "missing permission"
-        PinMessage(other's), UnpinMessage(other's)
     permission_denied "no access to this channel"
-        AckMessage, AddReaction, DeleteMessage, DeleteMessage(other's), EditMessage, EditMessage(missing), GetMessages, GetMessagesByIDs, GetPinnedMessages, GetReactions, GetReplies, ListChannelMembers, RemoveReaction, SendMessage
+        AckMessage, AddReaction, DeleteMessage, DeleteMessage(other's), EditMessage, EditMessage(missing), GetMessages, GetMessagesByIDs, GetPinnedMessages, GetReactions, GetReplies, ListChannelMembers, PinMessage, PinMessage(other's), RemoveReaction, SendMessage, UnpinMessage, UnpinMessage(other's)
 public channel in a hidden category, user override allows ViewChannel: timed out
     not_found "message not found"
         EditMessage(missing)
@@ -325,12 +289,8 @@ hidden voice channel: admin
 hidden voice channel: member
     failed_precondition "spaces are only available in server text channels"
         GetSpace
-    ok
-        PinMessage, UnpinMessage
-    permission_denied "missing permission"
-        PinMessage(other's), UnpinMessage(other's)
     permission_denied "no access to this channel"
-        AckMessage, AddReaction, DeleteMessage, DeleteMessage(other's), EditMessage, EditMessage(missing), GetMessages, GetMessagesByIDs, GetPinnedMessages, GetReactions, GetReplies, ListChannelMembers, RemoveReaction, SendMessage
+        AckMessage, AddReaction, DeleteMessage, DeleteMessage(other's), EditMessage, EditMessage(missing), GetMessages, GetMessagesByIDs, GetPinnedMessages, GetReactions, GetReplies, ListChannelMembers, PinMessage, PinMessage(other's), RemoveReaction, SendMessage, UnpinMessage, UnpinMessage(other's)
 text chat of a hidden voice channel: admin
     not_found "message not found"
         EditMessage(missing)
@@ -341,21 +301,13 @@ text chat of a hidden voice channel: admin
 text chat of a hidden voice channel: member
     not_found "channel not found"
         GetSpace
-    ok
-        PinMessage, UnpinMessage
-    permission_denied "missing permission"
-        PinMessage(other's), UnpinMessage(other's)
     permission_denied "no access to this channel"
-        AckMessage, AddReaction, DeleteMessage, DeleteMessage(other's), EditMessage, EditMessage(missing), GetMessages, GetMessagesByIDs, GetPinnedMessages, GetReactions, GetReplies, ListChannelMembers, RemoveReaction, SendMessage
+        AckMessage, AddReaction, DeleteMessage, DeleteMessage(other's), EditMessage, EditMessage(missing), GetMessages, GetMessagesByIDs, GetPinnedMessages, GetReactions, GetReplies, ListChannelMembers, PinMessage, PinMessage(other's), RemoveReaction, SendMessage, UnpinMessage, UnpinMessage(other's)
 text chat of a private voice channel, not added: other
     not_found "channel not found"
         GetSpace
-    ok
-        PinMessage, UnpinMessage
-    permission_denied "missing permission"
-        PinMessage(other's), UnpinMessage(other's)
     permission_denied "no access to this channel"
-        AckMessage, AddReaction, DeleteMessage, DeleteMessage(other's), EditMessage, EditMessage(missing), GetMessages, GetMessagesByIDs, GetPinnedMessages, GetReactions, GetReplies, ListChannelMembers, RemoveReaction, SendMessage
+        AckMessage, AddReaction, DeleteMessage, DeleteMessage(other's), EditMessage, EditMessage(missing), GetMessages, GetMessagesByIDs, GetPinnedMessages, GetReactions, GetReplies, ListChannelMembers, PinMessage, PinMessage(other's), RemoveReaction, SendMessage, UnpinMessage, UnpinMessage(other's)
 text chat of a private voice channel, added: member
     not_found "message not found"
         EditMessage(missing)
