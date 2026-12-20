@@ -18,6 +18,10 @@ import {
   StarIcon,
 } from '@phosphor-icons/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCoarsePointer } from '../../hooks/useCoarsePointer.ts';
+import { MenuView } from '../../menus/MenuView.tsx';
+import { ObjectMenu } from '../../menus/ObjectMenu.tsx';
+import type { MenuEntry } from '../../menus/types.ts';
 import {
   recordPlayedSound,
   toggleFavoriteSound,
@@ -50,7 +54,8 @@ export interface SoundboardPanelProps {
 /**
  * The soundboard: search, then Favorites, Recent, the server's sounds and
  * your own, as large emoji tiles. Click plays to the call; the speaker on a
- * tile previews it to you alone. Arrow keys move between tiles.
+ * tile previews it to you alone. Holding or right-clicking a tile opens its
+ * menu. Arrow keys move between tiles.
  */
 export function SoundboardPanel({
   serverId,
@@ -71,6 +76,7 @@ export function SoundboardPanel({
   const canPlay = useVoiceStore((s) => s.canUseSoundboard);
   const [query, setQuery] = useState('');
   const coolingDown = useCoolingDown();
+  const touch = useCoarsePointer();
   const gridRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -146,6 +152,11 @@ export function SoundboardPanel({
         <p className="mx-3 mb-2 rounded-md bg-warning/10 px-3 py-2 text-xs text-warning">
           You can preview sounds, but you don't have permission to play them in
           this channel.
+        </p>
+      )}
+      {touch && (
+        <p className="px-3 pb-1 text-xs text-text-muted">
+          Touch and hold a sound for more options.
         </p>
       )}
       <div ref={gridRef} className="min-h-0 flex-1 overflow-y-auto px-3 pb-3">
@@ -268,6 +279,59 @@ function PanelHeader({
   );
 }
 
+/** A sound's menu: what the buttons on its tile do, for touch. */
+function SoundMenu({
+  sound,
+  favorite,
+  onEdit,
+}: {
+  sound: SoundboardSound;
+  favorite: boolean;
+  onEdit?: () => void;
+}) {
+  const entries: MenuEntry[] = [
+    {
+      kind: 'action',
+      id: 'preview',
+      label: 'Preview',
+      hint: 'Only you hear it',
+      group: 'primary',
+    },
+    {
+      kind: 'action',
+      id: 'favorite',
+      label: favorite ? 'Unfavorite' : 'Favorite',
+      group: 'primary',
+    },
+  ];
+  if (onEdit)
+    entries.push({
+      kind: 'action',
+      id: 'edit',
+      label: 'Edit',
+      group: 'manage',
+    });
+  return (
+    <MenuView
+      title={sound.name}
+      entries={entries}
+      onSelect={(id) => {
+        if (id === 'preview') previewSoundboardSound(sound);
+        else if (id === 'favorite') toggleFavoriteSound(sound.id);
+        else if (id === 'edit') onEdit?.();
+      }}
+    />
+  );
+}
+
+/**
+ * The buttons over a tile show on hover, and only take the pointer then: on
+ * touch, where there is no hover, a tap on them plays the sound.
+ */
+const tileButtonClass =
+  'pointer-events-none absolute flex size-7 items-center justify-center rounded-md transition-opacity group-hover:pointer-events-auto';
+const hoverButtonClass = `${tileButtonClass} bg-bg-elevated/90 text-text-muted opacity-0 group-hover:opacity-100`;
+
 function SoundTile({
   sound,
   serverId,
@@ -289,103 +353,103 @@ function SoundTile({
   const live = play && !play.preview;
 
   return (
-    <div className="group relative">
-      <button
-        type="button"
-        data-sound-tile
-        aria-disabled={!canPlay || coolingDown}
-        aria-label={`Play ${sound.name}${favorite ? ', favorite' : ''}`}
-        onClick={() => {
-          if (!canPlay || coolingDown) return;
-          stopPreview();
-          playSoundboardSound(sound).then((ok) => {
-            if (ok) recordPlayedSound(sound.id);
-          });
-        }}
-        onKeyDown={(e) => {
-          if (e.key === 'f') {
-            e.preventDefault();
-            toggleFavoriteSound(sound.id);
-          } else if (e.key === 'p') {
-            e.preventDefault();
-            previewSoundboardSound(sound);
-          } else if (e.key === 'e' && onEdit) {
-            e.preventDefault();
-            onEdit();
-          }
-        }}
-        className={`flex aspect-square w-full flex-col items-center justify-center gap-1.5 rounded-lg px-1.5 pt-2 pb-1.5 transition-[background-color,transform] motion-safe:active:scale-95 ${
-          live
-            ? 'bg-accent-subtle ring-2 ring-accent'
-            : 'bg-bg-tertiary hover:bg-bg-hover'
-        } ${!canPlay || (coolingDown && !live) ? 'cursor-default opacity-70' : ''}`}
-      >
-        <span className="relative flex size-11 items-center justify-center">
-          {play && <ProgressRing play={play} />}
-          {sound.emoji ? (
-            <EmojiDisplay
-              emoji={sound.emoji}
-              serverId={serverId}
-              fontSize={28}
-              imgClassName="size-7 object-contain"
-            />
-          ) : (
-            <MegaphoneSimpleIcon
-              size={24}
-              weight="fill"
-              className="text-text-muted"
-              aria-hidden="true"
-            />
-          )}
-        </span>
-        <span className="w-full truncate text-center text-xs font-medium text-text">
-          {sound.name}
-        </span>
-      </button>
-      <button
-        type="button"
-        tabIndex={-1}
-        aria-label={`Preview ${sound.name}`}
-        title="Preview (only you hear it)"
-        onPointerEnter={() => previewSoundboardSound(sound)}
-        onPointerLeave={stopPreview}
-        onClick={() => previewSoundboardSound(sound)}
-        className="absolute top-1 right-1 flex size-7 items-center justify-center rounded-md bg-bg-elevated/90 text-text-muted opacity-0 transition-opacity group-hover:opacity-100 hover:text-text"
-      >
-        <SpeakerHighIcon size={14} aria-hidden="true" />
-      </button>
-      <button
-        type="button"
-        tabIndex={-1}
-        aria-label={
-          favorite ? `Unfavorite ${sound.name}` : `Favorite ${sound.name}`
-        }
-        aria-pressed={favorite}
-        onClick={() => toggleFavoriteSound(sound.id)}
-        className={`absolute top-1 left-1 flex size-7 items-center justify-center rounded-md transition-opacity hover:text-warning ${
-          favorite
-            ? 'text-warning'
-            : 'bg-bg-elevated/90 text-text-muted opacity-0 group-hover:opacity-100'
-        }`}
-      >
-        <StarIcon
-          size={14}
-          weight={favorite ? 'fill' : 'regular'}
-          aria-hidden="true"
-        />
-      </button>
-      {onEdit && (
+    <ObjectMenu body={SoundMenu} props={{ sound, favorite, onEdit }}>
+      <div className="group relative">
+        <button
+          type="button"
+          data-sound-tile
+          aria-disabled={!canPlay || coolingDown}
+          aria-label={`Play ${sound.name}${favorite ? ', favorite' : ''}`}
+          onClick={() => {
+            if (!canPlay || coolingDown) return;
+            stopPreview();
+            playSoundboardSound(sound).then((ok) => {
+              if (ok) recordPlayedSound(sound.id);
+            });
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'f') {
+              e.preventDefault();
+              toggleFavoriteSound(sound.id);
+            } else if (e.key === 'p') {
+              e.preventDefault();
+              previewSoundboardSound(sound);
+            } else if (e.key === 'e' && onEdit) {
+              e.preventDefault();
+              onEdit();
+            }
+          }}
+          className={`flex aspect-square w-full flex-col items-center justify-center gap-1.5 rounded-lg px-1.5 pt-2 pb-1.5 transition-[background-color,transform] motion-safe:active:scale-95 ${
+            live
+              ? 'bg-accent-subtle ring-2 ring-accent'
+              : 'bg-bg-tertiary hover:bg-bg-hover'
+          } ${!canPlay || (coolingDown && !live) ? 'cursor-default opacity-70' : ''}`}
+        >
+          <span className="relative flex size-11 items-center justify-center">
+            {play && <ProgressRing play={play} />}
+            {sound.emoji ? (
+              <EmojiDisplay
+                emoji={sound.emoji}
+                serverId={serverId}
+                fontSize={28}
+                imgClassName="size-7 object-contain"
+              />
+            ) : (
+              <MegaphoneSimpleIcon
+                size={24}
+                weight="fill"
+                className="text-text-muted"
+                aria-hidden="true"
+              />
+            )}
+          </span>
+          <span className="w-full truncate text-center text-xs font-medium text-text">
+            {sound.name}
+          </span>
+        </button>
         <button
           type="button"
           tabIndex={-1}
-          aria-label={`Edit ${sound.name}`}
-          onClick={onEdit}
-          className="absolute right-1 bottom-6 flex size-7 items-center justify-center rounded-md bg-bg-elevated/90 text-text-muted opacity-0 transition-opacity group-hover:opacity-100 hover:text-text"
+          aria-label={`Preview ${sound.name}`}
+          title="Preview (only you hear it)"
+          onPointerEnter={() => previewSoundboardSound(sound)}
+          onPointerLeave={stopPreview}
+          onClick={() => previewSoundboardSound(sound)}
+          className={`${hoverButtonClass} top-1 right-1 hover:text-text`}
         >
-          <PencilSimpleIcon size={14} aria-hidden="true" />
+          <SpeakerHighIcon size={14} aria-hidden="true" />
         </button>
-      )}
-    </div>
+        <button
+          type="button"
+          tabIndex={-1}
+          aria-label={
+            favorite ? `Unfavorite ${sound.name}` : `Favorite ${sound.name}`
+          }
+          aria-pressed={favorite}
+          onClick={() => toggleFavoriteSound(sound.id)}
+          className={`top-1 left-1 hover:text-warning ${
+            favorite ? `${tileButtonClass} text-warning` : hoverButtonClass
+          }`}
+        >
+          <StarIcon
+            size={14}
+            weight={favorite ? 'fill' : 'regular'}
+            aria-hidden="true"
+          />
+        </button>
+        {onEdit && (
+          <button
+            type="button"
+            tabIndex={-1}
+            aria-label={`Edit ${sound.name}`}
+            onClick={onEdit}
+            className={`${hoverButtonClass} right-1 bottom-6 hover:text-text`}
+          >
+            <PencilSimpleIcon size={14} aria-hidden="true" />
+          </button>
+        )}
+      </div>
+    </ObjectMenu>
   );
 }
 
