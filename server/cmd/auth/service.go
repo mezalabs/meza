@@ -342,6 +342,22 @@ func deriveFakeRecoveryBundle(secret, email string) (ciphertext, iv, salt []byte
 	return
 }
 
+// rotateRefreshToken replaces the old refresh token with the new one. Its
+// Connect error is CodeUnauthenticated only when the old token is used,
+// expired or unknown, since clients end the session on that; when the
+// database can't say, it is CodeUnavailable and the old token still works.
+func rotateRefreshToken(ctx context.Context, s store.AuthStorer, oldToken, newToken string) error {
+	err := s.RotateRefreshToken(ctx, hashToken(oldToken), hashToken(newToken), time.Now().Add(30*24*time.Hour))
+	if errors.Is(err, store.ErrNotFound) {
+		return connect.NewError(connect.CodeUnauthenticated, errors.New("refresh token not found or expired"))
+	}
+	if err != nil {
+		slog.Error("rotating refresh token", "err", err)
+		return connect.NewError(connect.CodeUnavailable, errors.New("temporarily unavailable"))
+	}
+	return nil
+}
+
 func (s *authService) RefreshToken(ctx context.Context, req *connect.Request[v1.RefreshTokenRequest]) (*connect.Response[v1.RefreshTokenResponse], error) {
 	if req.Msg.RefreshToken == "" {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("refresh_token is required"))
@@ -356,22 +372,13 @@ func (s *authService) RefreshToken(ctx context.Context, req *connect.Request[v1.
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("not a refresh token"))
 	}
 
-	tokenHash := hashToken(req.Msg.RefreshToken)
-	userID, deviceID, err := s.store.ConsumeRefreshToken(ctx, tokenHash)
+	newAccess, newRefresh, err := s.generateTokenPair(claims.UserID, claims.DeviceID)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("refresh token not found or expired"))
-	}
-
-	newAccess, newRefresh, err := s.generateTokenPair(userID, deviceID)
-	if err != nil {
-		slog.Error("generating tokens", "err", err, "user", userID)
+		slog.Error("generating tokens", "err", err, "user", claims.UserID)
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
-
-	newRefreshHash := hashToken(newRefresh)
-	if err := s.store.StoreRefreshToken(ctx, newRefreshHash, userID, deviceID, time.Now().Add(30*24*time.Hour)); err != nil {
-		slog.Error("storing refresh token", "err", err, "user", userID)
-		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
+	if err := rotateRefreshToken(ctx, s.store, req.Msg.RefreshToken, newRefresh); err != nil {
+		return nil, err
 	}
 
 	return connect.NewResponse(&v1.RefreshTokenResponse{

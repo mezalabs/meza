@@ -46,8 +46,8 @@ func NewOptionalConnectInterceptor(ed25519PubKey ed25519.PublicKey, opts ...Inte
 			}
 			// Check if the device has been revoked
 			if cfg.tokenBlocklist != nil && claims.DeviceID != "" {
-				if cfg.tokenBlocklist.IsDeviceBlocked(ctx, claims.DeviceID) {
-					return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("device has been revoked"))
+				if err := cfg.tokenBlocklist.CheckDevice(ctx, claims.DeviceID); err != nil {
+					return nil, deviceRefusal(err)
 				}
 			}
 			// Check if federated user is blocked from this RPC
@@ -101,8 +101,8 @@ func NewConnectInterceptor(ed25519PubKey ed25519.PublicKey, opts ...InterceptorO
 			}
 			// Check if the device has been revoked
 			if cfg.tokenBlocklist != nil && claims.DeviceID != "" {
-				if cfg.tokenBlocklist.IsDeviceBlocked(ctx, claims.DeviceID) {
-					return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("device has been revoked"))
+				if err := cfg.tokenBlocklist.CheckDevice(ctx, claims.DeviceID); err != nil {
+					return nil, deviceRefusal(err)
 				}
 			}
 			if cfg.userChecker != nil {
@@ -124,6 +124,14 @@ func NewConnectInterceptor(ed25519PubKey ed25519.PublicKey, opts ...InterceptorO
 			return next(ctx, req)
 		}
 	}
+}
+
+// deviceRefusal is the answer to a request whose device CheckDevice refused.
+func deviceRefusal(err error) error {
+	if errors.Is(err, ErrDeviceRevoked) {
+		return connect.NewError(connect.CodeUnauthenticated, ErrDeviceRevoked)
+	}
+	return connect.NewError(connect.CodeUnavailable, ErrBlocklistUnavailable)
 }
 
 // validateWithConfig validates a token using the interceptor's configured keys.
@@ -185,7 +193,8 @@ func WithBlockFederated() InterceptorOption {
 }
 
 // WithTokenBlocklist enables checking revoked device tokens against a Redis
-// blocklist. Tokens for blocked devices are rejected with CodeUnauthenticated.
+// blocklist. Tokens for blocked devices are rejected with CodeUnauthenticated,
+// and every device with CodeUnavailable while the blocklist can't be read.
 func WithTokenBlocklist(blocklist *TokenBlocklist) InterceptorOption {
 	return func(cfg *interceptorConfig) {
 		cfg.tokenBlocklist = blocklist

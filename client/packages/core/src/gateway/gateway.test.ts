@@ -1423,6 +1423,34 @@ describe('gateway', () => {
       expect(sockets.length).toBe(countBeforeFinal);
     });
 
+    // The gateway closes with 1013 right after IDENTIFY while it can't read
+    // its device blocklist: the socket opens, but READY never comes.
+    it('keeps the session and backs off while the gateway refuses everyone', async () => {
+      let sock = await connectAndOpen();
+      for (const delay of [1000, 2000, 4000, 8000]) {
+        sock.onclose?.();
+        const before = sockets.length;
+        await vi.advanceTimersByTimeAsync(delay - 1);
+        expect(sockets.length).toBe(before);
+        await vi.advanceTimersByTimeAsync(1);
+        expect(sockets.length).toBe(before + 1);
+        sock = latestSocket();
+        await openSocket(sock);
+      }
+      expect(useAuthStore.getState().isAuthenticated).toBe(true);
+
+      // Let in again: the next drop is retried quickly.
+      deliverEnvelope(
+        sock,
+        GatewayOpCode.GATEWAY_OP_READY,
+        new TextEncoder().encode('{}'),
+      );
+      sock.onclose?.();
+      const before = sockets.length;
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(sockets.length).toBe(before + 1);
+    });
+
     it('does not reconnect if no token is available', async () => {
       const sock = await connectAndOpen();
       useAuthStore.setState({ accessToken: null });

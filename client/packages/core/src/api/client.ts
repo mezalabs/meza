@@ -12,6 +12,7 @@ import {
   type RefreshTokenResponse,
   RefreshTokenResponseSchema,
 } from '@meza/gen/meza/v1/auth_pb.ts';
+import { EXCHANGE_TIMEOUT, RefreshDelayed } from '../auth/ownership.ts';
 import {
   assertAttached,
   currentAuth,
@@ -21,6 +22,11 @@ import {
   useAuthStore,
 } from '../store/auth.ts';
 import { getBaseUrl } from '../utils/platform.ts';
+import {
+  isRefreshUnavailable,
+  isRejectedRefresh,
+  refreshUnavailable,
+} from './session-auth.ts';
 
 const publicMethods = new Set([
   'meza.v1.AuthService/Register',
@@ -32,6 +38,37 @@ const publicMethods = new Set([
   'meza.v1.ChatService/ResolveInvite',
 ]);
 type Source = { owner: string; pairRevision: number };
+
+let retryTimer: ReturnType<typeof setTimeout> | undefined;
+/**
+ * Renew the session at `at` without waiting for a request to ask, so it
+ * recovers on its own once the server is back. Every window may set this
+ * timer: the claim lets one of them send, and a failure sets the next time.
+ */
+function retryLater(source: Source, at: number) {
+  clearTimeout(retryTimer);
+  retryTimer = setTimeout(
+    () => {
+      const { owner, isAuthenticated } = useAuthStore.getState();
+      if (owner === source.owner && isAuthenticated)
+        void refresh(source, true).catch(() => {});
+    },
+    Math.max(0, at - Date.now()),
+  );
+}
+async function exchange(refreshToken: string) {
+  // Not Connect's timeoutMs: it adds a header cross-origin servers must allow.
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), EXCHANGE_TIMEOUT);
+  try {
+    return await createClient(AuthService, transport).refreshToken(
+      { refreshToken },
+      { signal: abort.signal },
+    );
+  } finally {
+    clearTimeout(timer);
+  }
+}
 async function rotate(source: Source, protectedCall: boolean) {
   const { owner } = source;
   assertAttached(owner);
@@ -39,13 +76,19 @@ async function rotate(source: Source, protectedCall: boolean) {
   const claim = await repo.reserve(source, protectedCall);
   assertAttached(owner);
   if (claim.kind === 'send') {
-    const client = createClient(AuthService, transport);
     let pair: RefreshTokenResponse;
     try {
-      pair = await client.refreshToken({ refreshToken: claim.token });
+      pair = await exchange(claim.token);
     } catch (err) {
-      // Only an exchange failure finishes a failed claim. Timeouts while waiting,
-      // storage faults and ownership loss never authorize shared cleanup.
+      if (!isRejectedRefresh(err)) {
+        // No answer about the token: it may still be good, so the session
+        // stays. Other windows are freed and share the wait before a retry.
+        retryLater(source, await repo.release(claim.ticket));
+        throw refreshUnavailable(err);
+      }
+      // Only the server's rejection finishes a failed claim. Timeouts while
+      // waiting, storage faults and ownership loss never authorize shared
+      // cleanup.
       const snapshot = await repo.finish(claim.ticket, null);
       assertAttached(owner);
       publishAuth(owner, snapshot);
@@ -54,7 +97,16 @@ async function rotate(source: Source, protectedCall: boolean) {
     await repo.finish(claim.ticket, pair);
   } else if (claim.kind === 'wait') {
     // A timeout ends this waiter, not the claimant or the shared attachment.
-    await repo.wait(claim.ticket);
+    try {
+      await repo.wait(claim.ticket);
+    } catch (err) {
+      if (!(err instanceof RefreshDelayed)) throw err;
+      retryLater(source, err.at);
+      throw refreshUnavailable(err);
+    }
+  } else if (claim.kind === 'later') {
+    retryLater(source, claim.at);
+    throw refreshUnavailable();
   }
   return currentAuth(owner);
 }
@@ -102,8 +154,9 @@ const interceptor: Interceptor = (next) => async (req) => {
       const active = await refresh(issued, true);
       assertAttached(owner);
       req.header.set('Authorization', `Bearer ${active.tuple.accessToken}`);
-    } catch {
-      throw err;
+    } catch (failure) {
+      // "Unauthenticated" would read as a lost session; this one is intact.
+      throw isRefreshUnavailable(failure) ? failure : err;
     }
     return next(req);
   }

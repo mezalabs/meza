@@ -87,7 +87,8 @@ All services use standard ConnectRPC error codes:
 
 | Code | When |
 |------|------|
-| `CodeUnauthenticated` | Missing or invalid JWT |
+| `CodeUnauthenticated` | Missing or invalid JWT, revoked device, or (from `RefreshToken`) a refresh token that is invalid, used or expired |
+| `CodeUnavailable` | The credentials could not be checked because Redis or Postgres is down. Keep the session and retry with backoff |
 | `CodePermissionDenied` | User lacks required permission |
 | `CodeNotFound` | Resource doesn't exist |
 | `CodeAlreadyExists` | Duplicate resource (e.g., username taken) |

@@ -99,6 +99,8 @@ A new kind of change to who sees a channel or category must publish one of the t
 
 If a reload fails, the gateway drops the subscriptions it was checking (the server's channels, or everything for that user), keeps the connection open and retries with backoff; events sent meanwhile are missed until the client next fetches. If the first load at connect fails, it closes the connection and the client reconnects.
 
+A refused IDENTIFY closes the socket with 1008 (policy violation), or with 1013 (try again later) if the device blocklist can't be read. The client reconnects with backoff after either; it never signs out because of a closed socket.
+
 ### Channel and Category Visibility
 
 `ListChannels`, the gateway and every check on reading a channel go by the same channel access rule ([ENCRYPTION.md](ENCRYPTION.md)), so a private channel shows only to its members, the server owner and administrators, and a `ViewChannel` override doesn't open it. In permission checks, being a member of a private channel counts as a `ViewChannel` allow on it.
@@ -150,7 +152,7 @@ The interceptor supports: user existence checks, Ed25519 dual validation (EdDSA 
 2. Check verification cache
 3. Dual validation: Ed25519 (pinned EdDSA) → HMAC fallback (pinned HS256)
 4. Reject refresh tokens and federation assertion tokens
-5. Check device blocklist
+5. Check device blocklist: a revoked device gets `CodeUnauthenticated` (401). If Redis can't be read, the request is still refused, with `CodeUnavailable` (503)
 6. Verify user existence (optional)
 7. Block federated users (optional)
 8. Inject `userID` + `deviceID` into context
@@ -248,6 +250,7 @@ All services have per-IP rate limiting using in-memory token buckets:
 ## Error Handling Conventions
 
 - Use ConnectRPC error codes consistently (`CodeUnauthenticated`, `CodePermissionDenied`, `CodeNotFound`, `CodeAlreadyExists`, `CodeInvalidArgument`, `CodeInternal`)
+- `CodeUnauthenticated` means the credential itself was checked and refused. When a dependency needed to check it is down, answer `CodeUnavailable`: clients renew or end the session on the former
 - Wrap errors with context: `fmt.Errorf("insert message %s: %w", id, err)`
 - Never expose internal error messages to clients
 

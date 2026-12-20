@@ -62,6 +62,7 @@ type UpdateUserParams struct {
 // AuthStorer provides access to user authentication data in Postgres.
 type AuthStorer interface {
 	CreateUser(ctx context.Context, user *models.User, authKeyHash string, salt []byte, encryptedBundle models.EncryptedBundle) (*models.User, error)
+	// GetUserByID returns an error wrapping ErrNotFound if there is no such user.
 	GetUserByID(ctx context.Context, userID string) (*models.User, error)
 	GetUsersByIDs(ctx context.Context, userIDs []string) ([]*models.User, error)
 	// GetUserDisplayName returns just display name and username for a user — a
@@ -75,7 +76,11 @@ type AuthStorer interface {
 	GetSalt(ctx context.Context, email string) ([]byte, error)
 	GetSaltByUsername(ctx context.Context, username string) ([]byte, error)
 	StoreRefreshToken(ctx context.Context, tokenHash, userID, deviceID string, expiresAt time.Time) error
-	ConsumeRefreshToken(ctx context.Context, tokenHash string) (userID, deviceID string, err error)
+	// RotateRefreshToken replaces a refresh token with a new one for the same
+	// user and device, atomically: if it fails, the old token still works.
+	// Returns an error wrapping ErrNotFound if the old token is unknown, used
+	// or expired; any other error says nothing about the token.
+	RotateRefreshToken(ctx context.Context, oldHash, newHash string, expiresAt time.Time) error
 	DeleteRefreshTokensByUser(ctx context.Context, userID string) error
 	DeleteRefreshTokensByDevice(ctx context.Context, userID, deviceID string) error
 	GetKeyBundle(ctx context.Context, userID string) (*models.EncryptedBundle, error)
@@ -374,6 +379,8 @@ type DeviceStorer interface {
 	GetUserDevices(ctx context.Context, userID string) ([]*models.Device, error)
 	GetPushEnabledDevices(ctx context.Context, userID string) ([]*models.Device, error)
 	GetPushEnabledDevicesForUsers(ctx context.Context, userIDs []string) (map[string][]*models.Device, error)
+	// DeleteDevice and DeleteAllOtherDevices also delete the devices' refresh
+	// tokens, which would otherwise outlive the blocklist entry.
 	DeleteDevice(ctx context.Context, userID, deviceID string) error
 	DeleteAllOtherDevices(ctx context.Context, userID, currentDeviceID string) ([]string, error)
 	TouchLastSeen(ctx context.Context, userID, deviceID string) error

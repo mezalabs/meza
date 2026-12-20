@@ -327,13 +327,16 @@ Use ULIDs (Universally Unique Lexicographically Sortable Identifiers):
 - **Dual validation (CVE-2016-5431 prevention):** When Ed25519 keys are configured, `ValidateTokenDual` performs two-pass verification — Ed25519 first (pinned to `EdDSA` via `jwt.WithValidMethods`), then HMAC fallback (pinned to `HS256`). Key material is never mixed between algorithms.
 - **Federation assertion rejection:** `extractClaims` rejects any token with a `purpose` claim, ensuring federation assertion tokens cannot be used as access tokens.
 - **Verification cache:** SHA-256 keyed cache (max 50k entries) avoids repeated Ed25519 verification (~35us/op) on the hot path.
-- **Device blocklist:** Tokens for revoked devices are rejected via Redis-backed blocklist.
+- **Device blocklist:** Tokens for revoked devices are rejected via Redis-backed blocklist. While Redis can't be read, every device is refused, with `unavailable` (HTTP 503) rather than `unauthenticated`.
 
 ### Token Policies
 
 - Access token: 1 hour TTL
 - Refresh token: 30 day TTL, stored in HttpOnly cookie
-- Refresh rotation: each refresh issues a new refresh token, old one invalidated
+- Refresh rotation: each refresh issues a new refresh token, old one invalidated, in one transaction. If the new token can't be stored, the old one still works
+- `RefreshToken` answers `unauthenticated` only when the refresh token is invalid, used or expired, because clients end the session on that. When the database can't say, it answers `unavailable` and clients keep the session (see [CLIENT.md](CLIENT.md#session-renewal))
+- A reply lost after the rotation committed still ends the session: the client retries with a token the server has already used
+- Revoking a device deletes its refresh tokens as well as blocking its access tokens
 - Federation assertion: 60 second TTL, audience-scoped, single-use (JTI replay protection)
 
 ---

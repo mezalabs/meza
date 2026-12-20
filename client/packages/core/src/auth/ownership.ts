@@ -35,6 +35,15 @@ const ROW = 'origin-auth/v1'; // not the crypto bundle's 'current' key
 const MARKER = 'meza:origin_auth_format';
 const FORMAT = 1;
 const TIMEOUT = 5000;
+/** How long an exchange may take; its claimant gives up after this. */
+export const EXCHANGE_TIMEOUT = 30_000;
+// A claim older than this has no claimant left: its window was closed or
+// reloaded mid-exchange. The next caller may send the token again. If the lost
+// exchange had spent it, the server refuses and the session ends, which is no
+// worse than waiting for a claimant that will never come back.
+const CLAIM_LIFETIME = 2 * EXCHANGE_TIMEOUT;
+const RETRY_FIRST = 1000;
+const RETRY_MAX = 60_000;
 const id = () => bytesToHex(crypto.getRandomValues(new Uint8Array(16)));
 
 interface Boundary {
@@ -49,7 +58,10 @@ interface Row extends Boundary {
   digest: string | null;
   directorySeal?: string;
   cacheRevision?: number;
-  claim: { attempt: string; protected: boolean } | null;
+  // `since` is absent on claims written by older versions.
+  claim: { attempt: string; protected: boolean; since?: number } | null;
+  /** Set while exchanges fail without an answer about the token. */
+  retry?: { failures: number; at: number };
 }
 export type Active = Boundary & {
   status: 'active';
@@ -66,6 +78,7 @@ type Claim = Ticket & { readonly [claimant]: true };
 type Reservation =
   | { kind: 'send'; ticket: Claim; token: string }
   | { kind: 'wait'; ticket: Ticket }
+  | { kind: 'later'; at: number }
   | { kind: 'rotated'; session: Active };
 
 export class StalledRefresh extends Error {
@@ -73,10 +86,26 @@ export class StalledRefresh extends Error {
     super('Refresh stalled; sign in again');
   }
 }
+/** The exchange this caller waited for failed; nobody may retry before `at`. */
+export class RefreshDelayed extends Error {
+  readonly at: number;
+  constructor(at: number) {
+    super('Refresh delayed');
+    this.at = at;
+  }
+}
 class Superseded extends Error {
   constructor() {
     super('Session superseded');
   }
+}
+/** When to retry, in every window, or null if that time has come. */
+function retryAt(row: Row) {
+  const now = Date.now();
+  // A time further off than the longest delay means the clock was set back.
+  return row.retry && row.retry.at > now && row.retry.at <= now + RETRY_MAX
+    ? row.retry.at
+    : null;
 }
 const unavailable = () => new Error('Auth storage unavailable');
 function signedOut(api: string, revision: number): Row {
@@ -200,7 +229,10 @@ async function transact<T>(
         value = work(row, store);
       } catch (err) {
         // Don't expose DOM/parse errors containing stored input.
-        error = err instanceof Superseded ? err : unavailable();
+        error =
+          err instanceof Superseded || err instanceof RefreshDelayed
+            ? err
+            : unavailable();
         tx.abort();
       }
     };
@@ -524,11 +556,23 @@ export class OriginOwnership {
       const session = this.active(row, owner);
       if (row.pairRevision > pairRevision) return { kind: 'rotated', session };
       if (row.pairRevision !== pairRevision) throw new Superseded();
-      const send = row.claim === null;
-      if (send || (protectedCall && !row.claim?.protected)) {
+      const now = Date.now();
+      const age = now - (row.claim?.since ?? now);
+      const abandoned = Math.abs(age) > CLAIM_LIFETIME;
+      const send = row.claim === null || abandoned;
+      if (row.claim === null) {
+        const at = retryAt(row);
+        if (at !== null) return { kind: 'later', at };
+      }
+      if (
+        send ||
+        row.claim?.since === undefined ||
+        (protectedCall && !row.claim.protected)
+      ) {
         row.claim = {
-          attempt: row.claim?.attempt ?? id(),
-          protected: protectedCall,
+          attempt: send ? id() : (row.claim?.attempt ?? id()),
+          protected: protectedCall || !!row.claim?.protected,
+          since: send ? now : (row.claim?.since ?? now),
         };
         row.revision++;
         store.put(row);
@@ -544,7 +588,29 @@ export class OriginOwnership {
         : { kind: 'wait', ticket };
     });
   }
-  // Only a claimant invokes finish; a waiter timeout is NOT an exchange failure.
+  // The exchange failed without an answer about the token (server down, no
+  // network, timeout). Free the claim for every window, keep the session, and
+  // make them all hold off until the returned time.
+  async release(ticket: Claim): Promise<number> {
+    const { owner, pairRevision, attempt } = ticket;
+    if (!ticket[claimant]) throw new Superseded();
+    return transact(this.api, (row, store) => {
+      this.active(row, owner);
+      if (row.pairRevision !== pairRevision || row.claim?.attempt !== attempt)
+        throw new Superseded();
+      const failures = (row.retry?.failures ?? 0) + 1;
+      const delay = Math.min(RETRY_FIRST * 2 ** (failures - 1), RETRY_MAX);
+      // Jitter: a server coming back should not meet every client at once.
+      const at = Date.now() + Math.ceil(delay * (0.5 + Math.random() / 2));
+      row.retry = { failures, at };
+      row.claim = null;
+      row.revision++;
+      store.put(row);
+      return at;
+    });
+  }
+  // Only a claimant invokes finish, with the new pair, or with null when the
+  // server rejected the token; a waiter timeout is NOT an exchange failure.
   async finish(
     ticket: Claim,
     pair: Pick<Tuple, 'accessToken' | 'refreshToken'> | null,
@@ -559,9 +625,14 @@ export class OriginOwnership {
       this.api,
       (row, store) => {
         const session = this.active(row, owner);
-        if (row.pairRevision !== pairRevision || row.claim?.attempt !== attempt)
+        // A pair for this revision is the only one the server will ever issue
+        // for it, so keep it even if the claim was since taken over.
+        if (
+          row.pairRevision !== pairRevision ||
+          (next === null && row.claim?.attempt !== attempt)
+        )
           throw new Superseded();
-        if (next === null && row.claim.protected) {
+        if (next === null && row.claim?.protected) {
           return close(
             row,
             store,
@@ -580,6 +651,7 @@ export class OriginOwnership {
             ...next,
           });
           row.pairRevision++;
+          delete row.retry;
         }
         row.claim = null;
         row.revision++;
@@ -597,7 +669,10 @@ export class OriginOwnership {
       const winner = await transact(this.api, (row) => {
         const session = this.active(row, owner);
         if (row.pairRevision > pairRevision) return session;
-        if (row.claim?.attempt !== attempt) throw new Superseded();
+        if (row.claim?.attempt !== attempt) {
+          const at = row.claim === null ? retryAt(row) : null;
+          throw at === null ? new Superseded() : new RefreshDelayed(at);
+        }
         return null;
       });
       if (winner) return winner;

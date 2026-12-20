@@ -392,7 +392,7 @@ func (s *idorMockAuthStore) GetSaltByUsername(context.Context, string) ([]byte, 
 func (s *idorMockAuthStore) StoreRefreshToken(context.Context, string, string, string, time.Time) error {
 	panic("not implemented")
 }
-func (s *idorMockAuthStore) ConsumeRefreshToken(context.Context, string) (string, string, error) {
+func (s *idorMockAuthStore) RotateRefreshToken(context.Context, string, string, time.Time) error {
 	panic("not implemented")
 }
 func (s *idorMockAuthStore) DeleteRefreshTokensByUser(context.Context, string) error {

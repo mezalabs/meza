@@ -156,7 +156,7 @@ let lastRedistributeTime = 0;
 const REDISTRIBUTE_COOLDOWN_MS = 5_000; // debounce flapping connections; UPSERT makes dupes safe
 let lastReconnectRefetch = 0;
 // Coalesce the reconnect-driven refetch. A flaky network can connect → READY →
-// drop repeatedly, and onopen resets the backoff to 1s, so without this the full
+// drop repeatedly, and READY resets the backoff to 1s, so without this the full
 // refetch fan-out (ChannelView messages + every Sidebar list) would re-fire about
 // once a second. Reset only on a full teardown (logout), never on a preserve-
 // reconnect pause, since connect()'s own teardown preserves — resetting there
@@ -482,8 +482,7 @@ export async function connect({ owner }: { owner: string }) {
     );
     lastHeartbeatAck = Date.now();
     startHeartbeat();
-    reconnectDelay = 1000;
-    reconnectAttempts = 0;
+    reconnectAttempts = 0; // the server is reachable; READY resets the delay
     useGatewayStore.getState().setStatus('connected');
     useGatewayStore.getState().setReconnectAttempt(0);
     // Always tell the server we're ONLINE (so it knows we're connected).
@@ -605,6 +604,9 @@ function dispatch(op: GatewayOpCode, payload: Uint8Array) {
           scheduleReconnect();
           return;
         }
+        // Reset only now: a gateway that accepts sockets but can't let anyone
+        // in (its device blocklist is down) must not be retried every second.
+        reconnectDelay = 1000;
         // Events may have been missed before this READY: channel windows
         // fetched earlier are no longer known to be current.
         onGatewayReady();

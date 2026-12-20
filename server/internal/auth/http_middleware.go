@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"crypto/ed25519"
+	"errors"
 	"net/http"
 	"strings"
 )
@@ -34,7 +35,7 @@ func WithHTTPTokenBlocklist(blocklist *TokenBlocklist) HTTPAuthOption {
 // Authorization header ("Bearer <token>") or a "token" query parameter. On
 // success it injects the user ID and device ID into the request context
 // (retrievable via UserIDFromContext / DeviceIDFromContext). On failure it
-// responds with 401 Unauthorized.
+// responds with 401 Unauthorized, or 503 if the device blocklist can't be read.
 func RequireHTTPAuth(ed25519PubKey ed25519.PublicKey, opts ...HTTPAuthOption) func(http.Handler) http.Handler {
 	var cfg httpAuthConfig
 	for _, o := range opts {
@@ -64,8 +65,12 @@ func RequireHTTPAuth(ed25519PubKey ed25519.PublicKey, opts ...HTTPAuthOption) fu
 
 			// Check if the device has been revoked.
 			if cfg.tokenBlocklist != nil && claims.DeviceID != "" {
-				if cfg.tokenBlocklist.IsDeviceBlocked(r.Context(), claims.DeviceID) {
-					http.Error(w, "device has been revoked", http.StatusUnauthorized)
+				if err := cfg.tokenBlocklist.CheckDevice(r.Context(), claims.DeviceID); err != nil {
+					status := http.StatusServiceUnavailable
+					if errors.Is(err, ErrDeviceRevoked) {
+						status = http.StatusUnauthorized
+					}
+					http.Error(w, err.Error(), status)
 					return
 				}
 			}

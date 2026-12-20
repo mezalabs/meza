@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"maps"
@@ -494,6 +495,11 @@ func (gw *Gateway) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 	claims, err := gw.authenticateFirstMessage(conn)
 	if err != nil {
 		slog.Warn("websocket auth failed", "err", err, "remote", r.RemoteAddr)
+		if errors.Is(err, auth.ErrBlocklistUnavailable) {
+			// Nothing is wrong with the token; the client should come back.
+			conn.Close(websocket.StatusTryAgainLater, "temporarily unavailable")
+			return
+		}
 		conn.Close(websocket.StatusPolicyViolation, "authentication failed")
 		return
 	}
@@ -727,8 +733,10 @@ func (gw *Gateway) authenticateFirstMessage(conn *websocket.Conn) (*auth.Claims,
 	}
 
 	// Check if the device has been revoked (must run even for cached claims)
-	if gw.tokenBlocklist != nil && gw.tokenBlocklist.IsDeviceBlocked(ctx, claims.DeviceID) {
-		return nil, fmt.Errorf("device has been revoked")
+	if gw.tokenBlocklist != nil {
+		if err := gw.tokenBlocklist.CheckDevice(ctx, claims.DeviceID); err != nil {
+			return nil, err
+		}
 	}
 
 	return claims, nil

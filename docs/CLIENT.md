@@ -384,9 +384,19 @@ The gateway WebSocket client is implemented in `packages/core/src/gateway/gatewa
 - **Protocol:** Binary Protobuf-encoded `GatewayEnvelope` frames
 - **Opcodes:** IDENTIFY, READY, HEARTBEAT, HEARTBEAT_ACK, EVENT, SEND_MESSAGE, TYPING_START, RESUME
 - **Connection flow:** WebSocket connect → IDENTIFY with JWT → receive READY (user data, servers, channels) → begin heartbeat loop
-- **Auto-reconnect:** Exponential backoff with jitter, configurable max attempts
+- **Auto-reconnect:** Exponential backoff from 1 to 30 seconds, reset by READY. Gives up after 10 attempts in a row that never open a socket
 - **Event dispatch:** Incoming events are decoded and dispatched to the appropriate Zustand stores (messages, presence, typing, channels, members, voice state)
 - **Resumption:** On reconnect, sends RESUME with session ID and last sequence number to replay missed events
+
+### Session renewal
+
+When a request is answered `unauthenticated`, `packages/core/src/api/client.ts` exchanges the refresh token for a new pair and repeats the request. A claim stored in IndexedDB (`auth/ownership.ts`) lets only one window send the token.
+
+- **The server rejects the refresh token** (`unauthenticated` with a Connect error body): the session ends in every window. This deletes the login, identity key bundle, cached channel keys, cached public keys, key verifications and local settings from the device.
+- **Anything else** (`unavailable`, `internal`, no network, no answer in 30 seconds): nothing is deleted. The claim is released, the request fails with `unavailable`, and the client retries on its own after 1 second, doubling to 60, with jitter. All windows share that wait, so an outage costs one refresh per delay however many requests fail.
+- **The window holding the claim is closed or reloaded:** the claim expires after 60 seconds and another window may take it.
+
+Federated servers renew the same way per server, in memory. Only a rejection marks the server as failed; its membership is kept either way.
 
 ### Gateway Provider (React)
 

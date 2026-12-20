@@ -158,8 +158,7 @@ export function connectSpoke(instanceUrl: string): void {
     );
     gw.lastHeartbeatAck = Date.now();
     gw.lastHeartbeatSent = Date.now();
-    gw.reconnectDelay = 1000;
-    gw.reconnectAttempts = 0;
+    gw.reconnectAttempts = 0; // reachable; READY resets the delay
     startHeartbeatCoordinator();
   };
 
@@ -272,6 +271,7 @@ function dispatchSpokeOp(
 
   switch (op) {
     case GatewayOpCode.GATEWAY_OP_READY:
+      gw.reconnectDelay = 1000;
       updateStatus(instanceUrl, 'connected');
       break;
 
