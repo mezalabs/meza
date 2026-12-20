@@ -2,8 +2,13 @@ package store
 
 import (
 	"context"
+	"fmt"
+	"maps"
 	"slices"
 	"testing"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/mezalabs/meza/internal/models"
 	"github.com/mezalabs/meza/internal/permissions"
@@ -62,11 +67,30 @@ func TestAccessibleChannels_MatchesHasChannelAccess(t *testing.T) {
 	other := newFixture(t, f.pool)
 	override(&other.channelID, nil, nil, &bob, permissions.ViewChannel, 0)
 
+	var userIDs []string
+	for _, n := range f.all() {
+		userIDs = append(userIDs, f.ids[n])
+	}
+	all, err := s.AccessibleChannels(ctx, userIDs, "")
+	if err != nil {
+		t.Fatalf("AccessibleChannels: %v", err)
+	}
+	inServer, err := s.AccessibleChannels(ctx, userIDs, f.serverID)
+	if err != nil {
+		t.Fatalf("AccessibleChannels in one server: %v", err)
+	}
 	for _, n := range f.all() {
 		uid := f.ids[n]
-		got, err := s.AccessibleChannels(ctx, uid)
-		if err != nil {
-			t.Fatalf("AccessibleChannels(%s): %v", n, err)
+		for id, srv := range all[uid] {
+			if want := channels[id] != "dm"; want != (srv == f.serverID) {
+				t.Errorf("%s: server of %s = %q", n, nameOr(channels, id), srv)
+			}
+		}
+		// One server's answer is the whole one without the DMs.
+		scoped := maps.Clone(all[uid])
+		maps.DeleteFunc(scoped, func(_, srv string) bool { return srv != f.serverID })
+		if !maps.Equal(inServer[uid], scoped) {
+			t.Errorf("AccessibleChannels(%s) in one server = %v, want %v", n, inServer[uid], scoped)
 		}
 		viaChat, err := cs.GetUserChannels(ctx, uid)
 		if err != nil {
@@ -85,7 +109,7 @@ func TestAccessibleChannels_MatchesHasChannelAccess(t *testing.T) {
 				want = append(want, name)
 			}
 		}
-		for _, id := range got {
+		for id := range all[uid] {
 			gotNames = append(gotNames, nameOr(channels, id))
 		}
 		slices.Sort(gotNames)
@@ -110,11 +134,7 @@ func TestAccessibleChannels_MatchesHasChannelAccess(t *testing.T) {
 		{"charlie", lounge, false}, {"bob", lounge, true},
 		{"bob", dm, true}, {"erin", dm, false},
 	} {
-		got, err := s.AccessibleChannels(ctx, f.ids[c.user])
-		if err != nil {
-			t.Fatal(err)
-		}
-		if slices.Contains(got, c.channel) != c.want {
+		if _, got := all[f.ids[c.user]][c.channel]; got != c.want {
 			t.Errorf("%s sees %s = %v, want %v", c.user, channels[c.channel], !c.want, c.want)
 		}
 	}
@@ -125,4 +145,52 @@ func nameOr(names map[string]string, id string) string {
 		return n
 	}
 	return "unknown:" + id
+}
+
+type queryCounter struct{ n int }
+
+func (q *queryCounter) TraceQueryStart(ctx context.Context, _ *pgx.Conn, _ pgx.TraceQueryStartData) context.Context {
+	q.n++
+	return ctx
+}
+func (q *queryCounter) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
+
+// Connecting costs the same few queries in 1 server or 40.
+func TestAccessibleChannelsQueryCount(t *testing.T) {
+	pool := newTestPool(t)
+	counter := &queryCounter{}
+	cfg := pool.Config()
+	cfg.ConnConfig.Tracer = counter
+	traced, err := pgxpool.NewWithConfig(context.Background(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer traced.Close()
+	s := NewChannelPermissionStore(traced)
+
+	f := newFixture(t, pool)
+	user := f.addMember(t, "member")
+	query := func(wantChannels int) int {
+		t.Helper()
+		counter.n = 0
+		got, err := s.AccessibleChannels(context.Background(), []string{user}, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got[user]) != wantChannels {
+			t.Errorf("got %d channels, want %d", len(got[user]), wantChannels)
+		}
+		return counter.n
+	}
+	one := query(1)
+	for i := 1; i < 40; i++ {
+		g := newFixture(t, pool)
+		f.exec(t, `INSERT INTO members (user_id, server_id) VALUES ($1, $2)`, user, g.serverID)
+		for j := range 3 {
+			f.exec(t, `INSERT INTO channels (id, server_id, name, type) VALUES ($1, $2, $3, 1)`, models.NewID(), g.serverID, fmt.Sprint(j))
+		}
+	}
+	if many := query(1 + 39*4); many != one || one > 6 {
+		t.Errorf("%d queries for 1 server, %d for 40; want the same, at most 6", one, many)
+	}
 }

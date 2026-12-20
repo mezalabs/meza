@@ -99,7 +99,7 @@ One rule, **channel access**, decides who may see a channel's messages and hold 
 
 For a private channel, nothing that grants `ViewChannel` widens it: not a role or user override that allows `ViewChannel`, and not a missing `@everyone` deny (which "Sync permissions" with a category removes, and a copied category override can replace). A timeout never changes channel access, on public or private channels: it neither grants nor removes `ViewChannel`.
 
-The server implements the rule once, in `ChannelPermissionStore` (`HasChannelAccess`, `FilterChannelAccess`, `ListChannelAccessMembers`, in `server/internal/store/channel_permission_store.go`). The Key Service checks every caller and every envelope recipient against it, media uses it for chat attachments, and `CanReadChannelHistory` is channel access plus `ReadMessageHistory`. The client applies the same rule to private channels before it wraps a key (`crypto/private-channel-recipients.ts`), so a server that lists the wrong recipients can't get a private key out of it.
+The server implements the rule once, in `ChannelPermissionStore` (`HasChannelAccess`, `FilterChannelAccess`, `ListChannelAccessMembers`, `AccessibleChannels`, in `server/internal/store/channel_permission_store.go`). The Key Service checks every caller and every envelope recipient against it, media uses it for chat attachments, the gateway for live events, and `CanReadChannelHistory` is channel access plus `ReadMessageHistory`. The client applies the same rule to private channels before it wraps a key (`crypto/private-channel-recipients.ts`), so a server that lists the wrong recipients can't get a private key out of it.
 
 ### Key Lifecycle
 

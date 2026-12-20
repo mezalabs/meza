@@ -32,6 +32,11 @@ type mockChatStoreGW struct {
 	chans    map[string]*models.Channel
 	// userServers lists the servers ListServers returns for each user.
 	userServers map[string][]string
+	// channelServers says which server a channel is in; by default the
+	// user's first, or none (a DM) if they have no servers.
+	channelServers map[string]string
+	down           bool // AccessibleChannels fails
+	accessCalls    int
 }
 
 func newMockChatStoreGW() *mockChatStoreGW {
@@ -45,10 +50,32 @@ func newMockChatStoreGW() *mockChatStoreGW {
 	}
 }
 
-func (m *mockChatStoreGW) GetUserChannels(_ context.Context, userID string) ([]string, error) {
+func (m *mockChatStoreGW) GetUserChannels(context.Context, string) ([]string, error) {
+	return nil, fmt.Errorf("the gateway must use AccessibleChannels")
+}
+
+// AccessibleChannels makes the mock the gateway's channelAccess too.
+func (m *mockChatStoreGW) AccessibleChannels(_ context.Context, userIDs []string, serverID string) (map[string]map[string]string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.channels[userID], nil
+	m.accessCalls++
+	if m.down {
+		return nil, fmt.Errorf("postgres is down")
+	}
+	access := make(map[string]map[string]string)
+	for _, u := range userIDs {
+		access[u] = make(map[string]string)
+		for _, ch := range m.channels[u] {
+			srv, ok := m.channelServers[ch]
+			if !ok && len(m.userServers[u]) > 0 {
+				srv = m.userServers[u][0]
+			}
+			if serverID == "" || srv == serverID {
+				access[u][ch] = srv
+			}
+		}
+	}
+	return access, nil
 }
 
 func (m *mockChatStoreGW) CreateServer(_ context.Context, name, ownerID string, _ *string, _ bool) (*models.Server, error) {
@@ -275,7 +302,7 @@ func setupGatewayTest(t *testing.T, userID string, channelIDs []string) (*httpte
 	// Dummy chat client (won't be used in most tests)
 	chatClient := mezav1connect.NewChatServiceClient(http.DefaultClient, "http://localhost:1")
 
-	gw := NewGatewayWithOrigins(chatStore, &mockReadStateStoreGW{}, &mockMessageStoreGW{}, chatClient, nc, []string{"*"}, nil)
+	gw := NewGatewayWithOrigins(chatStore, chatStore, &mockReadStateStoreGW{}, &mockMessageStoreGW{}, chatClient, nc, []string{"*"}, nil)
 	gw.ed25519Keys = testutil.TestEd25519Keys
 	gw.verificationCache = auth.NewVerificationCache()
 	ctx, cancel := context.WithCancel(context.Background())
@@ -534,7 +561,7 @@ func TestRefreshClientChannelsOnMembershipChange(t *testing.T) {
 	mockStore.channels[userID] = []string{newChannel}
 	mockStore.mu.Unlock()
 
-	// Publish to the user's subscription subject to trigger refreshClientChannels.
+	// Publish to the user's subscription subject to trigger a reload.
 	if err := nc.Publish(subjects.UserSubscription(userID), nil); err != nil {
 		t.Fatalf("publish user subscription: %v", err)
 	}
@@ -567,7 +594,7 @@ func TestRefreshClientChannelsOnMembershipChange(t *testing.T) {
 	if client == nil {
 		t.Fatal("client not found in gateway")
 	}
-	if len(client.Channels) != 1 || client.Channels[0] != newChannel {
+	if _, ok := client.Channels[newChannel]; !ok || len(client.Channels) != 1 {
 		t.Errorf("client.Channels = %v, want [%s]", client.Channels, newChannel)
 	}
 
@@ -690,7 +717,7 @@ func TestServerAccessChangeUpdatesLiveEvents(t *testing.T) {
 	mockStore.mu.Unlock()
 	nc.Publish(subjects.ServerAccess(models.NewID()), nil)
 	nc.Flush()
-	time.Sleep(refreshDebounceDelay + accessRefreshSpread(1) + 200*time.Millisecond)
+	time.Sleep(refreshDebounceDelay + 200*time.Millisecond)
 	waitForChannel(t, gw, hidden, false)
 
 	// Shown again.

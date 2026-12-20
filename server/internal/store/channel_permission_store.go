@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -25,8 +26,8 @@ func NewChannelPermissionStore(pool *pgxpool.Pool) *ChannelPermissionStore {
 
 // Channel access is the one rule for who may see a channel's messages and
 // hold its key. The key service checks every key operation and every envelope
-// recipient against it, media uses it for chat attachments, and
-// CanReadChannelHistory builds on it. It matches the chat service's
+// recipient against it, media uses it for chat attachments, the gateway for
+// live events (AccessibleChannels), and CanReadChannelHistory builds on it. It matches the chat service's
 // requireChannelAccess:
 //
 //   - a public server channel: server members with ViewChannel, resolved from
@@ -340,32 +341,38 @@ func (s *ChannelPermissionStore) channelAccess(ctx context.Context, channelID st
 		return nil, fmt.Errorf("lookup channel server: %w", err)
 	}
 	if private {
-		return s.privateChannelAccess(ctx, channelID, serverID, ownerID, q)
+		return s.privateChannelAccess(ctx, channelID, q)
 	}
 	return s.publicChannelAccess(ctx, channelID, serverID, ownerID, channelGroupID, q)
 }
 
-// privateChannelAccess lists the server members who are channel members, the
-// owner, or administrators (through @everyone or any of their roles).
-func (s *ChannelPermissionStore) privateChannelAccess(ctx context.Context, channelID, serverID, ownerID string, q accessQuery) ([]MemberPublicKey, error) {
-	filtered, only := q.filter()
-	rows, err := s.pool.Query(ctx,
-		`SELECT m.user_id, u.signing_public_key
-		 FROM members m
-		 JOIN users u ON u.id = m.user_id
-		 WHERE m.server_id = $1
-		   AND ($3 = '' OR m.user_id > $3)
-		   AND (NOT $5::bool OR m.user_id = ANY($6::text[]))
-		   AND (m.user_id = $7
-		        OR EXISTS (SELECT 1 FROM channel_members cm WHERE cm.channel_id = $2 AND cm.user_id = m.user_id)
-		        OR EXISTS (SELECT 1 FROM roles r WHERE r.id = $1 AND r.permissions & $8 <> 0)
+// privateAccessSQL is the private half of the channel access rule: whether
+// member m of server s may see its private channel c, as a channel member, the
+// owner, or an administrator (through @everyone or any of their roles).
+var privateAccessSQL = fmt.Sprintf(`(m.user_id = s.owner_id
+		        OR EXISTS (SELECT 1 FROM channel_members cm WHERE cm.channel_id = c.id AND cm.user_id = m.user_id)
+		        OR EXISTS (SELECT 1 FROM roles r WHERE r.id = m.server_id AND r.permissions & %[1]d <> 0)
 		        OR EXISTS (SELECT 1 FROM member_roles mr
 		                   JOIN roles r ON r.id = mr.role_id AND r.server_id = mr.server_id
 		                   WHERE mr.user_id = m.user_id AND mr.server_id = m.server_id
-		                     AND r.permissions & $8 <> 0))
+		                     AND r.permissions & %[1]d <> 0))`, permissions.Administrator)
+
+// privateChannelAccess lists who may see a private channel.
+func (s *ChannelPermissionStore) privateChannelAccess(ctx context.Context, channelID string, q accessQuery) ([]MemberPublicKey, error) {
+	filtered, only := q.filter()
+	rows, err := s.pool.Query(ctx,
+		`SELECT m.user_id, u.signing_public_key
+		 FROM channels c
+		 JOIN servers s ON s.id = c.server_id
+		 JOIN members m ON m.server_id = c.server_id
+		 JOIN users u ON u.id = m.user_id
+		 WHERE c.id = $1
+		   AND ($2 = '' OR m.user_id > $2)
+		   AND (NOT $4::bool OR m.user_id = ANY($5::text[]))
+		   AND `+privateAccessSQL+`
 		 ORDER BY m.user_id ASC
-		 LIMIT $4`,
-		serverID, channelID, q.cursor, q.limit, filtered, only, ownerID, permissions.Administrator,
+		 LIMIT $3`,
+		channelID, q.cursor, q.limit, filtered, only,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("list private channel access: %w", err)
@@ -381,6 +388,64 @@ func (s *ChannelPermissionStore) privateChannelAccess(ctx context.Context, chann
 		result = append(result, mk)
 	}
 	return result, rows.Err()
+}
+
+// viewMember is a server member as the public half of the channel access rule
+// sees them.
+type viewMember struct {
+	userID, serverID string
+	owner            bool
+	timedOutUntil    *time.Time
+	everyonePerms    int64
+	roleIDs          []string
+	rolePerms        []int64 // of the roles in roleIDs that exist in the server
+}
+
+func (m *viewMember) setRolePerms(permsByRole map[string]int64) {
+	for _, id := range m.roleIDs {
+		if p, ok := permsByRole[id]; ok {
+			m.rolePerms = append(m.rolePerms, p)
+		}
+	}
+}
+
+// viewOverride is one override on a channel or (group) on its category.
+type viewOverride struct {
+	permissions.Override
+	roleID, userID *string // one is set
+	group          bool
+}
+
+// canView is the public half of the channel access rule: whether the member
+// has ViewChannel on a public channel, given every override on the channel and
+// its category. Overrides for other roles and users are ignored.
+func (m *viewMember) canView(overrides []viewOverride, nowUnix int64) bool {
+	input := permissions.ResolveInput{
+		EveryonePerms: m.everyonePerms,
+		RolePerms:     m.rolePerms,
+		IsOwner:       m.owner,
+	}
+	if m.timedOutUntil != nil {
+		input.TimedOutUntil = m.timedOutUntil.Unix()
+	}
+	for _, o := range overrides {
+		switch {
+		case o.roleID != nil && (*o.roleID == m.serverID || slices.Contains(m.roleIDs, *o.roleID)): // @everyone shares the server's ID
+			if o.group {
+				input.GroupRoleOverrides = append(input.GroupRoleOverrides, o.Override)
+			} else {
+				input.ChannelRoleOverrides = append(input.ChannelRoleOverrides, o.Override)
+			}
+		case o.userID != nil && *o.userID == m.userID:
+			ovr := o.Override
+			if o.group {
+				input.GroupUserOverride = &ovr
+			} else {
+				input.ChannelUserOverride = &ovr
+			}
+		}
+	}
+	return permissions.Has(permissions.ResolveEffective(input, nowUnix), permissions.ViewChannel)
 }
 
 // publicChannelAccess lists the server members with ViewChannel on a public
@@ -428,23 +493,10 @@ func (s *ChannelPermissionStore) publicChannelAccess(ctx context.Context, channe
 	// 3. Get ALL overrides (role + user) for this channel and its category.
 	//    Role overrides are matched per-member by role ID.
 	//    User overrides are matched per-member by user ID.
-	type roleOverride struct {
-		RoleID string
-		Scope  string // "group" or "channel"
-		Allow  int64
-		Deny   int64
-	}
-	type userOverride struct {
-		Scope string // "group" or "channel"
-		Allow int64
-		Deny  int64
-	}
-	var allRoleOverrides []roleOverride
-	userOverridesMap := make(map[string][]userOverride) // user_id -> overrides
+	var overrides []viewOverride
 	rows, err = s.pool.Query(ctx,
 		`SELECT po.role_id, po.user_id,
-		        CASE WHEN po.channel_group_id IS NOT NULL THEN 'group' ELSE 'channel' END AS scope,
-		        po.allow, po.deny
+		        po.channel_group_id IS NOT NULL, po.allow, po.deny
 		 FROM permission_overrides po
 		 WHERE po.channel_id = $1 OR po.channel_group_id = $2`,
 		channelID, channelGroupID,
@@ -453,22 +505,12 @@ func (s *ChannelPermissionStore) publicChannelAccess(ctx context.Context, channe
 		return nil, fmt.Errorf("lookup overrides: %w", err)
 	}
 	for rows.Next() {
-		var roleID, userID *string
-		var scope string
-		var allow, deny int64
-		if err := rows.Scan(&roleID, &userID, &scope, &allow, &deny); err != nil {
+		var o viewOverride
+		if err := rows.Scan(&o.roleID, &o.userID, &o.group, &o.Allow, &o.Deny); err != nil {
 			rows.Close()
 			return nil, fmt.Errorf("scan override: %w", err)
 		}
-		if roleID != nil {
-			allRoleOverrides = append(allRoleOverrides, roleOverride{
-				RoleID: *roleID, Scope: scope, Allow: allow, Deny: deny,
-			})
-		} else if userID != nil {
-			userOverridesMap[*userID] = append(userOverridesMap[*userID], userOverride{
-				Scope: scope, Allow: allow, Deny: deny,
-			})
-		}
+		overrides = append(overrides, o)
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
@@ -481,7 +523,7 @@ func (s *ChannelPermissionStore) publicChannelAccess(ctx context.Context, channe
 	// permission check. Skip the expensive per-member ResolveEffective loop and
 	// run a simple paginated query instead. This avoids O(M * O) in-memory
 	// filtering that would timeout for large servers (125k+ members).
-	if len(allRoleOverrides) == 0 && len(userOverridesMap) == 0 && permissions.Has(everyonePerms, permissions.ViewChannel) {
+	if len(overrides) == 0 && permissions.Has(everyonePerms, permissions.ViewChannel) {
 		rows, err = s.pool.Query(ctx,
 			`SELECT m.user_id, u.signing_public_key
 			 FROM members m
@@ -545,84 +587,18 @@ func (s *ChannelPermissionStore) publicChannelAccess(ctx context.Context, channe
 		rowCount := 0
 		for rows.Next() {
 			rowCount++
-			var userID string
-			var timedOutUntil *time.Time
+			m := viewMember{everyonePerms: everyonePerms}
 			var pubKey []byte
-			var memberRoleIDs []string
-			if err := rows.Scan(&userID, &timedOutUntil, &pubKey, &memberRoleIDs); err != nil {
+			if err := rows.Scan(&m.userID, &m.timedOutUntil, &pubKey, &m.roleIDs); err != nil {
 				rows.Close()
 				return nil, fmt.Errorf("scan member: %w", err)
 			}
-			currentCursor = userID
+			currentCursor = m.userID
+			m.serverID, m.owner = serverID, m.userID == ownerID
+			m.setRolePerms(rolePermsMap)
 
-			// Owner always has ViewChannel.
-			if userID == ownerID {
-				result = append(result, MemberPublicKey{UserID: userID, SigningPublicKey: pubKey})
-				if len(result) >= limit {
-					break
-				}
-				continue
-			}
-
-			// Build role permissions for this member.
-			var rolePerms []int64
-			for _, rid := range memberRoleIDs {
-				if p, ok := rolePermsMap[rid]; ok {
-					rolePerms = append(rolePerms, p)
-				}
-			}
-
-			// Build overrides for this member's roles.
-			memberRoleSet := make(map[string]bool, len(memberRoleIDs)+1)
-			memberRoleSet[serverID] = true // @everyone
-			for _, rid := range memberRoleIDs {
-				memberRoleSet[rid] = true
-			}
-
-			var groupOverrides, channelOverrides []permissions.Override
-			for _, ro := range allRoleOverrides {
-				if !memberRoleSet[ro.RoleID] {
-					continue
-				}
-				ovr := permissions.Override{Allow: ro.Allow, Deny: ro.Deny}
-				if ro.Scope == "group" {
-					groupOverrides = append(groupOverrides, ovr)
-				} else {
-					channelOverrides = append(channelOverrides, ovr)
-				}
-			}
-
-			// Look up user-level overrides for this specific member.
-			var groupUserOverride, channelUserOverride *permissions.Override
-			if uovrs, ok := userOverridesMap[userID]; ok {
-				for i := range uovrs {
-					ovr := permissions.Override{Allow: uovrs[i].Allow, Deny: uovrs[i].Deny}
-					if uovrs[i].Scope == "group" {
-						groupUserOverride = &ovr
-					} else {
-						channelUserOverride = &ovr
-					}
-				}
-			}
-
-			var timedOutUnix int64
-			if timedOutUntil != nil {
-				timedOutUnix = timedOutUntil.Unix()
-			}
-
-			input := permissions.ResolveInput{
-				EveryonePerms:        everyonePerms,
-				RolePerms:            rolePerms,
-				TimedOutUntil:        timedOutUnix,
-				GroupRoleOverrides:   groupOverrides,
-				ChannelRoleOverrides: channelOverrides,
-				GroupUserOverride:    groupUserOverride,
-				ChannelUserOverride:  channelUserOverride,
-			}
-
-			effective := permissions.ResolveEffective(input, nowUnix)
-			if permissions.Has(effective, permissions.ViewChannel) {
-				result = append(result, MemberPublicKey{UserID: userID, SigningPublicKey: pubKey})
+			if m.canView(overrides, nowUnix) {
+				result = append(result, MemberPublicKey{UserID: m.userID, SigningPublicKey: pubKey})
 				if len(result) >= limit {
 					break
 				}
@@ -709,162 +685,158 @@ func (s *ChannelPermissionStore) isDMParticipant(ctx context.Context, channelID,
 	return exists, nil
 }
 
-// AccessibleChannels returns every channel the user has channel access to
-// (see HasChannelAccess): server channels by that rule, plus the DMs and
-// group DMs they take part in. It answers for all of the user's servers in
-// a fixed number of queries, so the gateway can use it to decide which
-// channels' live events a connection receives.
-func (s *ChannelPermissionStore) AccessibleChannels(ctx context.Context, userID string) ([]string, error) {
-	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+// AccessibleChannels returns, for each of userIDs, the channels they have
+// access to (see HasChannelAccess), each mapped to its server ID, or "" for a
+// DM. With a serverID it looks at that server's channels only and skips DMs.
+// A user with none is absent.
+//
+// It is HasChannelAccess for many users and channels at once, through the same
+// privateAccessSQL and canView: a handful of queries however many servers,
+// channels and users there are. Any error returns no result at all.
+func (s *ChannelPermissionStore) AccessibleChannels(ctx context.Context, userIDs []string, serverID string) (map[string]map[string]string, error) {
+	ctx, cancel := context.WithTimeout(ctx, defaultQueryTimeout)
 	defer cancel()
 
-	// The user's memberships: owner, timeout and the permissions of
-	// @everyone and each role they hold.
-	type membership struct {
-		ownerID       string
-		perms         permissions.ResolveInput
-		administrator bool
+	access := make(map[string]map[string]string, len(userIDs))
+	grant := func(userID, channelID, serverID string) {
+		if access[userID] == nil {
+			access[userID] = make(map[string]string)
+		}
+		access[userID][channelID] = serverID
 	}
-	servers := make(map[string]*membership)
-	var serverIDs, allRoleIDs []string // allRoleIDs includes each @everyone (the server ID)
-	rows, err := s.pool.Query(ctx,
-		`SELECT m.server_id, s.owner_id, m.timed_out_until,
-		        COALESCE((SELECT permissions FROM roles WHERE id = m.server_id), 0),
-		        COALESCE(ARRAY_AGG(r.id) FILTER (WHERE r.id IS NOT NULL), '{}'),
-		        COALESCE(ARRAY_AGG(r.permissions) FILTER (WHERE r.id IS NOT NULL), '{}')
+
+	// The memberships, and the roles they hold.
+	members := make(map[string][]*viewMember) // by server ID
+	var roleIDs []string                      // held roles, and @everyone, which shares its server's ID
+	var m viewMember
+	err := s.each(ctx, `SELECT m.user_id, m.server_id, m.user_id = s.owner_id, m.timed_out_until,
+		        COALESCE(ARRAY_AGG(mr.role_id) FILTER (WHERE mr.role_id IS NOT NULL), '{}')
 		 FROM members m
 		 JOIN servers s ON s.id = m.server_id
 		 LEFT JOIN member_roles mr ON mr.user_id = m.user_id AND mr.server_id = m.server_id
-		 LEFT JOIN roles r ON r.id = mr.role_id AND r.server_id = mr.server_id
-		 WHERE m.user_id = $1
-		 GROUP BY m.server_id, s.owner_id, m.timed_out_until`,
-		userID,
-	)
+		 WHERE m.user_id = ANY($1) AND ($2 = '' OR m.server_id = $2)
+		 GROUP BY m.user_id, m.server_id, s.owner_id, m.timed_out_until`,
+		[]any{userIDs, serverID},
+		[]any{&m.userID, &m.serverID, &m.owner, &m.timedOutUntil, &m.roleIDs}, func() {
+			member := m
+			m = viewMember{} // the next row must not share roleIDs or timedOutUntil
+			members[member.serverID] = append(members[member.serverID], &member)
+			roleIDs = append(roleIDs, member.roleIDs...)
+		})
 	if err != nil {
-		return nil, fmt.Errorf("list memberships: %w", err)
+		return nil, fmt.Errorf("lookup memberships: %w", err)
 	}
-	for rows.Next() {
-		var serverID string
-		var timedOutUntil *time.Time
-		m := &membership{}
-		var roleIDs []string
-		if err := rows.Scan(&serverID, &m.ownerID, &timedOutUntil, &m.perms.EveryonePerms, &roleIDs, &m.perms.RolePerms); err != nil {
-			rows.Close()
-			return nil, fmt.Errorf("scan membership: %w", err)
-		}
-		if timedOutUntil != nil {
-			m.perms.TimedOutUntil = timedOutUntil.Unix()
-		}
-		base := m.perms.EveryonePerms | permissions.Combine(m.perms.RolePerms...)
-		m.administrator = permissions.Has(base, permissions.Administrator)
-		servers[serverID] = m
-		serverIDs = append(serverIDs, serverID)
-		allRoleIDs = append(append(allRoleIDs, serverID), roleIDs...)
+	serverIDs := make([]string, 0, len(members))
+	for id := range members {
+		serverIDs = append(serverIDs, id)
 	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("iterate memberships: %w", err)
+	roleIDs = append(roleIDs, serverIDs...)
+	slices.Sort(roleIDs)
+	roleIDs = slices.Compact(roleIDs)
+
+	permsByRole := make(map[string]map[string]int64) // server ID -> role ID -> permissions
+	var id, srv string
+	var perms int64
+	err = s.each(ctx, `SELECT id, server_id, permissions FROM roles WHERE id = ANY($1) AND server_id = ANY($2)`,
+		[]any{roleIDs, serverIDs}, []any{&id, &srv, &perms}, func() {
+			if permsByRole[srv] == nil {
+				permsByRole[srv] = make(map[string]int64)
+			}
+			permsByRole[srv][id] = perms
+		})
+	if err != nil {
+		return nil, fmt.Errorf("lookup role permissions: %w", err)
+	}
+	for srv, ms := range members {
+		for _, m := range ms {
+			m.everyonePerms = permsByRole[srv][srv]
+			m.setRolePerms(permsByRole[srv])
+		}
 	}
 
-	// Overrides that apply to the user in those servers: on their roles,
-	// @everyone included, or on them, keyed by channel or category.
-	type scoped struct{ role, user []permissions.Override }
-	overrides := make(map[string]*scoped) // channel or category ID -> overrides
-	if len(serverIDs) > 0 {
-		rows, err = s.pool.Query(ctx,
-			`SELECT COALESCE(po.channel_id, po.channel_group_id), po.role_id IS NOT NULL, po.allow, po.deny
-			 FROM permission_overrides po
-			 WHERE (po.role_id = ANY($2) OR po.user_id = $1)
-			   AND (po.channel_id IN (SELECT id FROM channels WHERE server_id = ANY($3))
-			        OR po.channel_group_id IN (SELECT id FROM channel_groups WHERE server_id = ANY($3)))`,
-			userID, allRoleIDs, serverIDs,
-		)
+	// Public channels, with the overrides on them and on their categories.
+	type channel struct{ id, serverID, groupID string }
+	channels := make(map[string][]channel) // by server ID
+	var channelIDs, groupIDs []string
+	var c channel
+	err = s.each(ctx, `SELECT id, server_id, COALESCE(channel_group_id, '') FROM channels
+		 WHERE server_id = ANY($1) AND NOT is_private`,
+		[]any{serverIDs}, []any{&c.id, &c.serverID, &c.groupID}, func() {
+			channels[c.serverID] = append(channels[c.serverID], c)
+			channelIDs = append(channelIDs, c.id)
+			if c.groupID != "" {
+				groupIDs = append(groupIDs, c.groupID)
+			}
+		})
+	if err != nil {
+		return nil, fmt.Errorf("lookup public channels: %w", err)
+	}
+	slices.Sort(groupIDs)
+	groupIDs = slices.Compact(groupIDs)
+
+	overrides := make(map[string][]viewOverride) // by channel or category ID
+	var target string
+	var o viewOverride
+	err = s.each(ctx, `SELECT COALESCE(channel_id, channel_group_id), channel_group_id IS NOT NULL, role_id, user_id, allow, deny
+		 FROM permission_overrides
+		 WHERE (channel_id = ANY($1) OR channel_group_id = ANY($2))
+		   AND (role_id = ANY($3) OR user_id = ANY($4))`,
+		[]any{channelIDs, groupIDs, roleIDs, userIDs},
+		[]any{&target, &o.group, &o.roleID, &o.userID, &o.Allow, &o.Deny}, func() {
+			overrides[target] = append(overrides[target], o)
+			o = viewOverride{}
+		})
+	if err != nil {
+		return nil, fmt.Errorf("lookup overrides: %w", err)
+	}
+
+	now := time.Now().Unix()
+	for srv, ms := range members {
+		for _, m := range ms {
+			// Most channels have no overrides, and all of those resolve alike.
+			plain := m.canView(nil, now)
+			for _, c := range channels[srv] {
+				can := plain
+				if on, above := overrides[c.id], overrides[c.groupID]; len(on)+len(above) > 0 {
+					can = m.canView(slices.Concat(above, on), now)
+				}
+				if can {
+					grant(m.userID, c.id, c.serverID)
+				}
+			}
+		}
+	}
+
+	var userID string
+	err = s.each(ctx, `SELECT m.user_id, c.id, c.server_id
+		 FROM channels c
+		 JOIN servers s ON s.id = c.server_id
+		 JOIN members m ON m.server_id = c.server_id
+		 WHERE c.server_id = ANY($1) AND c.is_private AND m.user_id = ANY($2)
+		   AND `+privateAccessSQL,
+		[]any{serverIDs, userIDs}, []any{&userID, &id, &srv}, func() { grant(userID, id, srv) })
+	if err != nil {
+		return nil, fmt.Errorf("lookup private channels: %w", err)
+	}
+
+	if serverID == "" {
+		err = s.each(ctx, `SELECT cm.user_id, c.id FROM channel_members cm
+			 JOIN channels c ON c.id = cm.channel_id
+			 WHERE cm.user_id = ANY($1) AND c.server_id IS NULL`,
+			[]any{userIDs}, []any{&userID, &id}, func() { grant(userID, id, "") })
 		if err != nil {
-			return nil, fmt.Errorf("list overrides: %w", err)
-		}
-		for rows.Next() {
-			var target string
-			var isRole bool
-			var o permissions.Override
-			if err := rows.Scan(&target, &isRole, &o.Allow, &o.Deny); err != nil {
-				rows.Close()
-				return nil, fmt.Errorf("scan override: %w", err)
-			}
-			sc := overrides[target]
-			if sc == nil {
-				sc = &scoped{}
-				overrides[target] = sc
-			}
-			if isRole {
-				sc.role = append(sc.role, o)
-			} else {
-				sc.user = append(sc.user, o)
-			}
-		}
-		rows.Close()
-		if err := rows.Err(); err != nil {
-			return nil, fmt.Errorf("iterate overrides: %w", err)
+			return nil, fmt.Errorf("lookup DMs: %w", err)
 		}
 	}
-	userOverride := func(target string) *permissions.Override {
-		if sc := overrides[target]; sc != nil && len(sc.user) > 0 {
-			return &sc.user[0] // one user override per target
-		}
-		return nil
-	}
-	roleOverrides := func(target string) []permissions.Override {
-		if sc := overrides[target]; sc != nil {
-			return sc.role
-		}
-		return nil
-	}
+	return access, nil
+}
 
-	// Every channel in those servers, plus the user's DMs.
-	rows, err = s.pool.Query(ctx,
-		`SELECT c.id, COALESCE(c.server_id, ''), COALESCE(c.channel_group_id, ''), c.is_private,
-		        EXISTS (SELECT 1 FROM channel_members cm WHERE cm.channel_id = c.id AND cm.user_id = $1)
-		 FROM channels c
-		 WHERE c.server_id = ANY($2)
-		 UNION ALL
-		 SELECT c.id, '', '', false, true
-		 FROM channels c
-		 JOIN channel_members cm ON cm.channel_id = c.id
-		 WHERE cm.user_id = $1 AND c.type IN (3, 4)`,
-		userID, serverIDs,
-	)
+// each runs a query and calls fn after scanning each row into dest.
+func (s *ChannelPermissionStore) each(ctx context.Context, sql string, args, dest []any, fn func()) error {
+	rows, err := s.pool.Query(ctx, sql, args...)
 	if err != nil {
-		return nil, fmt.Errorf("list channels: %w", err)
+		return err
 	}
-	defer rows.Close()
-
-	nowUnix := time.Now().Unix()
-	var result []string
-	for rows.Next() {
-		var channelID, serverID, groupID string
-		var private, channelMember bool
-		if err := rows.Scan(&channelID, &serverID, &groupID, &private, &channelMember); err != nil {
-			return nil, fmt.Errorf("scan channel: %w", err)
-		}
-		m := servers[serverID]
-		var ok bool
-		switch {
-		case m == nil: // a DM or group DM the user takes part in
-			ok = serverID == "" && channelMember
-		case m.ownerID == userID:
-			ok = true
-		case private:
-			ok = channelMember || m.administrator
-		default:
-			in := m.perms
-			in.GroupRoleOverrides = roleOverrides(groupID)
-			in.ChannelRoleOverrides = roleOverrides(channelID)
-			in.GroupUserOverride = userOverride(groupID)
-			in.ChannelUserOverride = userOverride(channelID)
-			ok = permissions.Has(permissions.ResolveEffective(in, nowUnix), permissions.ViewChannel)
-		}
-		if ok {
-			result = append(result, channelID)
-		}
-	}
-	return result, rows.Err()
+	_, err = pgx.ForEachRow(rows, dest, func() error { fn(); return nil })
+	return err
 }

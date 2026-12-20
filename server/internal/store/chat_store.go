@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -925,10 +927,13 @@ func (s *ChatStore) ListMemberUserIDs(ctx context.Context, serverID string) ([]s
 }
 
 // GetUserChannels returns the channels the user has channel access to, by the
-// rule in ChannelPermissionStore.HasChannelAccess. The gateway delivers live
-// events only for these, so a channel an override hides sends none.
+// rule in ChannelPermissionStore.HasChannelAccess.
 func (s *ChatStore) GetUserChannels(ctx context.Context, userID string) ([]string, error) {
-	return (&ChannelPermissionStore{pool: s.pool}).AccessibleChannels(ctx, userID)
+	access, err := (&ChannelPermissionStore{pool: s.pool}).AccessibleChannels(ctx, []string{userID}, "")
+	if err != nil {
+		return nil, err
+	}
+	return slices.Collect(maps.Keys(access[userID])), nil
 }
 
 func (s *ChatStore) AddChannelMember(ctx context.Context, channelID, userID string) error {

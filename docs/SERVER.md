@@ -79,11 +79,27 @@ connections and routes messages between clients and NATS.
 1. Client connects via WebSocket with JWT (query param or header)
 2. JWT validated, WebSocket upgraded with `meza.v1` subprotocol
 3. Client registered in memory (`user_id` → `Client`)
-4. Gateway subscribes to all NATS subjects for the user's channels + user-specific events. "The user's channels" are those they have channel access to (`ChannelPermissionStore.AccessibleChannels`, the rule `HasChannelAccess` applies), so a public channel an override hides sends them no live events. Any permission change (overrides, "Sync permissions", role edits, member roles, a channel's category or privacy, a new channel) publishes `meza.server.access.{server_id}`, and each gateway re-checks the channels of that server's connections, spread over one to ten seconds by connection count
+4. Gateway loads the user's servers and the channels they have access to, and routes those channels' events and the user's own to the client
 5. Read pump and write pump goroutines started (standard Go WebSocket pattern)
 6. Read pump: parses binary protobuf envelopes, publishes to appropriate NATS subject
 7. Write pump: drains send channel to WebSocket, sends pings every 30s
 8. On disconnect, client removed and NATS subscriptions unsubscribed
+
+### Channel Subscriptions
+
+A client gets live events (messages, typing, reactions, pins, Space updates) only from channels its user has access to, under the same rule as channel keys: `ChannelPermissionStore.AccessibleChannels` is `HasChannelAccess` for many users and channels at once. It takes the same six queries however many servers the user is in. READY's `channel_ids` and `read_states` are limited to those channels too.
+
+Subscriptions follow changes while connected (`server/cmd/gateway/subscriptions.go`):
+
+- **An empty `meza.user.subscription.{user_id}`** (joining or leaving a server, a DM or a private channel) reloads that user's connections.
+- **`meza.server.access.{server_id}`** (overrides, "Sync permissions", role edits, member roles, a channel's category or privacy, a new channel) reloads that server's channels for everyone connected in it, in one batch. It is internal and never forwarded to clients.
+- **A NATS reconnect** reloads every connection, about a thousand a second, since signals sent meanwhile were lost.
+
+A new kind of change to who sees a channel must publish one of the two signals after it commits. Changes within 150ms share a reload, so a hidden channel stops, and a new one starts, within about that time.
+
+If a reload fails, the gateway drops the subscriptions it was checking (the server's channels, or everything for that user), keeps the connection open and retries with backoff; events sent meanwhile are missed until the client next fetches. If the first load at connect fails, it closes the connection and the client reconnects.
+
+Events on the other `meza.server.*` subjects still go to every member of the server: channel names and topics in `CHANNEL_CREATE`/`CHANNEL_UPDATE` for a public channel hidden by an override, category names, and the channel IDs in override and key request events. Private channels' events only reach their subscribers.
 
 ### Key Constants
 
