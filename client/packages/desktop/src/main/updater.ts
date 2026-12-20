@@ -23,6 +23,11 @@ import {
 
 const { autoUpdater } = pkg;
 
+// Background checks: hourly, looked at on a short tick that also retries
+// failed ones.
+const CHECK_INTERVAL_MS = 60 * 60 * 1000;
+const TICK_MS = 5 * 60 * 1000;
+
 // How long "Restart to update" waits to learn of a newer release.
 const INSTALL_CHECK_TIMEOUT_MS = 5_000;
 
@@ -84,7 +89,10 @@ export function initAutoUpdater(win: BrowserWindow): void {
   // ── Serialized check guard ──────────────────────────────────────────
 
   let checkInFlight: Promise<UpdateCheckResult> | null = null;
-  let lastCheckAt = Date.now(); // the first check is scheduled below
+  // When the next background check is due: an hour after a check that reached
+  // the feed. One that failed (say, the network was still coming back after
+  // sleep) stays due, so the next tick or event tries again.
+  let nextCheckAt = Date.now() + CHECK_INTERVAL_MS; // first: see below
 
   async function serializedCheck(): Promise<UpdateCheckResult> {
     if (!canCheck(flow)) return 'available';
@@ -92,7 +100,6 @@ export function initAutoUpdater(win: BrowserWindow): void {
     if (checkInFlight) return checkInFlight;
     // Don't hide an update that is already on offer while looking again.
     if (flow.phase === 'none') sendStatus({ state: 'checking' });
-    lastCheckAt = Date.now();
     checkInFlight = runCheck().finally(() => {
       checkInFlight = null;
     });
@@ -102,6 +109,7 @@ export function initAutoUpdater(win: BrowserWindow): void {
   async function runCheck(): Promise<UpdateCheckResult> {
     try {
       const result = await autoUpdater.checkForUpdates();
+      nextCheckAt = result ? Date.now() + CHECK_INTERVAL_MS : 0;
       if (!result) {
         // The updater is off in this build (say, an AppImage run unpacked). It
         // sends no event, so "checking" has to be cleared here.
@@ -112,6 +120,7 @@ export function initAutoUpdater(win: BrowserWindow): void {
         ? 'available'
         : 'current';
     } catch (err) {
+      nextCheckAt = 0;
       log.error(`Update check failed: ${describeError(err)}`);
       // update:install stopped waiting for this check; the install goes on.
       if (flow.phase !== 'installing') {
@@ -253,17 +262,16 @@ export function initAutoUpdater(win: BrowserWindow): void {
   });
 
   // ── Background checks ───────────────────────────────────────────────
-  // Hourly by the wall clock, not by one long timer: timers stall while the
-  // computer sleeps, and a missed 'resume' must not stop checks for good. A
-  // short tick, waking, unlocking and focusing the window each check once the
-  // last check is an hour old.
+  // By the wall clock, not by one long timer: timers stall while the computer
+  // sleeps, and a missed 'resume' must not stop checks for good. A short
+  // tick, waking, unlocking and focusing the window each check once one is
+  // due. A due time over an hour away means the clock was set back.
 
-  const CHECK_INTERVAL_MS = 60 * 60 * 1000;
-  const TICK_MS = 5 * 60 * 1000;
   const WAKE_DELAY_MS = 5_000; // lets the network come back first
 
   function checkIfDue(): void {
-    if (Date.now() - lastCheckAt >= CHECK_INTERVAL_MS) serializedCheck();
+    const wait = nextCheckAt - Date.now();
+    if (wait <= 0 || wait > CHECK_INTERVAL_MS) serializedCheck();
   }
   const checkSoonIfDue = () => setTimeout(checkIfDue, WAKE_DELAY_MS);
 

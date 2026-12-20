@@ -203,14 +203,42 @@ describe('background checks', () => {
     updater.checkForUpdates.mockResolvedValue({ isUpdateAvailable: false });
   });
 
-  it('start 10s after launch, then run hourly, also after a failure', async () => {
-    updater.checkForUpdates.mockRejectedValue(new Error('bad feed'));
+  it('start 10s after launch, then run hourly', async () => {
     await vi.advanceTimersByTimeAsync(9_999);
     expect(calls()).toBe(0);
     await vi.advanceTimersByTimeAsync(1);
     expect(calls()).toBe(1);
     await vi.advanceTimersByTimeAsync(3 * (hour + tick));
     expect(calls()).toBe(4);
+  });
+
+  it('retry a failed check on the next tick, then go back to hourly', async () => {
+    updater.checkForUpdates.mockRejectedValueOnce(new Error('net::ERR_FAILED'));
+    await vi.advanceTimersByTimeAsync(10_000);
+    await vi.advanceTimersByTimeAsync(tick);
+    expect(calls()).toBe(2);
+    await vi.advanceTimersByTimeAsync(hour - tick);
+    expect(calls()).toBe(2);
+    await vi.advanceTimersByTimeAsync(2 * tick);
+    expect(calls()).toBe(3);
+  });
+
+  it('keep checking when the clock is set back', async () => {
+    await vi.advanceTimersByTimeAsync(10_000);
+    vi.setSystemTime(Date.now() - 24 * hour);
+    await vi.advanceTimersByTimeAsync(tick);
+    expect(calls()).toBe(2);
+  });
+
+  it('retry soon when a check on focus finds the network still down', async () => {
+    await vi.advanceTimersByTimeAsync(10_000);
+    vi.setSystemTime(Date.now() + 3 * hour); // woke from sleep
+    updater.checkForUpdates.mockRejectedValueOnce(
+      new Error('net::ERR_NETWORK_CHANGED'),
+    );
+    win.emit('focus');
+    await vi.advanceTimersByTimeAsync(tick);
+    expect(calls()).toBe(3);
   });
 
   it('keep running when the computer sleeps and never says it woke', async () => {
