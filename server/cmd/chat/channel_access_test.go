@@ -30,14 +30,15 @@ import (
 // accessWorld is a server, its members and their DMs on Postgres, with the
 // permission cache on. Messages are kept in memory.
 type accessWorld struct {
-	t        *testing.T
-	pool     *pgxpool.Pool
-	svc      *chatService
-	messages *mockMessageStore
-	queries  *queryCounter
-	serverID string
-	roleID   string // held by "member" and "timed out", and grants nothing
-	users    map[string]string
+	t               *testing.T
+	pool            *pgxpool.Pool
+	svc             *chatService
+	messages        *mockMessageStore
+	queries         *queryCounter
+	serverID        string
+	roleID          string // held by "member" and "timed out", and grants nothing
+	moderatorRoleID string // held by "moderator": ManageRoles and ManageWebhooks
+	users           map[string]string
 }
 
 // queryCounter counts the statements a pool runs.
@@ -78,12 +79,13 @@ func newAccessWorld(t *testing.T) *accessWorld {
 		ChannelGroupStore:       store.NewChannelGroupStore(pool),
 		PermissionOverrideStore: store.NewPermissionOverrideStore(pool),
 		SpaceStore:              store.NewSpaceStore(pool),
+		WebhookStore:            store.NewWebhookStore(pool),
 		NC:                      testutil.StartTestNATS(t),
 		RDB:                     rdb,
 		PermCache:               permissions.NewCache(rdb),
 	})
 
-	for _, name := range []string{"owner", "admin", "member", "timed out", "other", "stranger"} {
+	for _, name := range []string{"owner", "admin", "member", "timed out", "other", "moderator", "stranger"} {
 		id := models.NewID()
 		w.users[name] = id
 		w.exec(`INSERT INTO users (id, email, username) VALUES ($1, $2, $3)`, id, id+"@example.test", "u"+strings.ToLower(id))
@@ -91,10 +93,12 @@ func newAccessWorld(t *testing.T) *accessWorld {
 	srv, err := w.svc.CreateServer(w.as("owner"), connect.NewRequest(&v1.CreateServerRequest{Name: "srv"}))
 	w.must("CreateServer", err)
 	w.serverID = srv.Msg.Server.Id
-	for _, name := range []string{"admin", "member", "timed out", "other"} {
+	for _, name := range []string{"admin", "member", "timed out", "other", "moderator"} {
 		w.must("AddMember", w.svc.chatStore.AddMember(context.Background(), w.users[name], w.serverID))
 	}
 	w.grant("admin", w.role("admin", permissions.Administrator))
+	w.moderatorRoleID = w.role("moderator", permissions.ManageRoles|permissions.ManageWebhooks)
+	w.grant("moderator", w.moderatorRoleID)
 	w.roleID = w.role("crew", 0)
 	w.grant("member", w.roleID)
 	w.grant("timed out", w.roleID)
@@ -197,6 +201,23 @@ func (w *accessWorld) post(channelID, user string) string {
 		ChannelID: channelID, MessageID: id, AuthorID: w.users[user], EncryptedContent: []byte("hi"), CreatedAt: time.Now(),
 	}))
 	return id
+}
+
+// webhook adds a webhook to a server channel and returns its ID; the caller
+// removes it, so that a server never reaches its limit. Where none can exist, it returns
+// an ID no webhook has.
+func (w *accessWorld) webhook(channelID string) string {
+	w.t.Helper()
+	ch, err := w.svc.chatStore.GetChannel(context.Background(), channelID)
+	if err != nil || ch.ServerID == "" {
+		return models.NewID()
+	}
+	_, hash, err := store.GenerateWebhookToken()
+	w.must("GenerateWebhookToken", err)
+	now := time.Now()
+	hook := &models.Webhook{ID: models.NewID(), ChannelID: ch.ID, ServerID: ch.ServerID, Name: "hook", TokenHash: hash, Source: models.WebhookSourceGeneric, CreatedBy: w.users["owner"], CreatedAt: now, UpdatedAt: now}
+	w.must("CreateWebhook", w.svc.webhookStore.CreateWebhook(context.Background(), hook))
+	return hook.ID
 }
 
 func (w *accessWorld) pin(channelID, messageID string) {
@@ -349,8 +370,8 @@ var channelCalls = map[string]func(w *accessWorld, ctx context.Context, channelI
 		return err
 	},
 	"GetPinnedMessages": func(w *accessWorld, ctx context.Context, ch, _, _ string) error {
-		_, err := w.svc.GetPinnedMessages(ctx, connect.NewRequest(&v1.GetPinnedMessagesRequest{ChannelId: ch}))
-		return err
+		resp, err := w.svc.GetPinnedMessages(ctx, connect.NewRequest(&v1.GetPinnedMessagesRequest{ChannelId: ch}))
+		return emptyIf(err, err == nil && len(resp.Msg.PinnedMessages) == 0)
 	},
 	"AddReaction": func(w *accessWorld, ctx context.Context, ch, _, others string) error {
 		_, err := w.svc.AddReaction(ctx, connect.NewRequest(&v1.AddReactionRequest{ChannelId: ch, MessageId: others, Emoji: "👍"}))
@@ -361,8 +382,8 @@ var channelCalls = map[string]func(w *accessWorld, ctx context.Context, channelI
 		return err
 	},
 	"GetReactions": func(w *accessWorld, ctx context.Context, ch, _, others string) error {
-		_, err := w.svc.GetReactions(ctx, connect.NewRequest(&v1.GetReactionsRequest{ChannelId: ch, MessageIds: []string{others}}))
-		return err
+		resp, err := w.svc.GetReactions(ctx, connect.NewRequest(&v1.GetReactionsRequest{ChannelId: ch, MessageIds: []string{others}}))
+		return emptyIf(err, err == nil && len(resp.Msg.Reactions) == 0)
 	},
 	"AckMessage": func(w *accessWorld, ctx context.Context, ch, own, _ string) error {
 		_, err := w.svc.AckMessage(ctx, connect.NewRequest(&v1.AckMessageRequest{ChannelId: ch, MessageId: own}))
@@ -370,6 +391,33 @@ var channelCalls = map[string]func(w *accessWorld, ctx context.Context, channelI
 	},
 	"ListChannelMembers": func(w *accessWorld, ctx context.Context, ch, _, _ string) error {
 		_, err := w.svc.ListChannelMembers(ctx, connect.NewRequest(&v1.ListChannelMembersRequest{ChannelId: ch}))
+		return err
+	},
+	"ListPermissionOverrides": func(w *accessWorld, ctx context.Context, ch, _, _ string) error {
+		_, err := w.svc.ListPermissionOverrides(ctx, connect.NewRequest(&v1.ListPermissionOverridesRequest{TargetId: ch}))
+		return err
+	},
+	"CreateWebhook": func(w *accessWorld, ctx context.Context, ch, _, _ string) error {
+		resp, err := w.svc.CreateWebhook(ctx, connect.NewRequest(&v1.CreateWebhookRequest{ChannelId: ch, Name: "hook"}))
+		if err == nil {
+			w.exec(`DELETE FROM webhooks WHERE id = $1`, resp.Msg.Webhook.Id)
+		}
+		return err
+	},
+	"ListChannelWebhooks": func(w *accessWorld, ctx context.Context, ch, _, _ string) error {
+		_, err := w.svc.ListChannelWebhooks(ctx, connect.NewRequest(&v1.ListChannelWebhooksRequest{ChannelId: ch}))
+		return err
+	},
+	"GetWebhook": func(w *accessWorld, ctx context.Context, ch, _, _ string) error {
+		id := w.webhook(ch)
+		defer w.exec(`DELETE FROM webhooks WHERE id = $1`, id)
+		_, err := w.svc.GetWebhook(ctx, connect.NewRequest(&v1.GetWebhookRequest{WebhookId: id}))
+		return err
+	},
+	"DeleteWebhook": func(w *accessWorld, ctx context.Context, ch, _, _ string) error {
+		id := w.webhook(ch)
+		defer w.exec(`DELETE FROM webhooks WHERE id = $1`, id)
+		_, err := w.svc.DeleteWebhook(ctx, connect.NewRequest(&v1.DeleteWebhookRequest{WebhookId: id}))
 		return err
 	},
 	"GetSpace": func(w *accessWorld, ctx context.Context, ch, _, _ string) error {
@@ -382,9 +430,13 @@ var channelCalls = map[string]func(w *accessWorld, ctx context.Context, channelI
 	},
 }
 
+// errEmpty is what a call in channelCalls returns when it answered, but with
+// nothing in it.
+var errEmpty = errors.New("ok, but empty")
+
 func emptyIf(err error, empty bool) error {
 	if empty {
-		return errors.New("ok, but empty")
+		return errEmpty
 	}
 	return err
 }
@@ -402,7 +454,7 @@ func TestChannelAccessMatrix(t *testing.T) {
 			all = append(all, situation{name, c, channelID})
 		}
 	}
-	everyone := []string{"owner", "admin", "member", "timed out", "stranger"}
+	everyone := []string{"owner", "admin", "member", "timed out", "moderator", "stranger"}
 
 	add("public channel", w.text("public", false), everyone...)
 	add("missing channel", models.NewID(), "member")
@@ -418,6 +470,9 @@ func TestChannelAccessMatrix(t *testing.T) {
 	openedToRole := w.text("opened-to-role", true)
 	w.overrideRole(openedToRole, w.roleID, view, 0)
 	add("private channel, not added, role override allows ViewChannel", openedToRole, "member", "timed out")
+	openedToModerators := w.text("opened-to-moderators", true)
+	w.overrideRole(openedToModerators, w.moderatorRoleID, view, 0)
+	add("private channel, not added, role override allows ViewChannel", openedToModerators, "moderator")
 	deniedInside := w.text("denied-inside", true)
 	w.join(deniedInside, "member")
 	w.overrideUser(deniedInside, "member", 0, view)
@@ -484,9 +539,18 @@ func TestChannelAccessMatrix(t *testing.T) {
 					someone = "member"
 				}
 				own, others := w.post(s.channelID, s.caller), w.post(s.channelID, someone)
-				if strings.HasPrefix(name, "Unpin") && !strings.HasPrefix(s.name, "missing") {
-					w.pin(s.channelID, own)
-					w.pin(s.channelID, others)
+				if !strings.HasPrefix(s.name, "missing") {
+					switch {
+					case strings.HasPrefix(name, "Unpin"):
+						w.pin(s.channelID, own)
+						w.pin(s.channelID, others)
+					case name == "GetPinnedMessages":
+						w.pin(s.channelID, others)
+					case name == "GetReactions":
+						w.must("AddReaction", w.svc.reactionStore.AddReaction(context.Background(), &models.Reaction{
+							ChannelID: s.channelID, MessageID: others, UserID: w.users[someone], Emoji: "👍", CreatedAt: time.Now(),
+						}))
+					}
 				}
 				o := outcome(channelCalls[name](w, w.as(s.caller), s.channelID, own, others))
 				byOutcome[o] = append(byOutcome[o], name)
@@ -556,7 +620,7 @@ func TestChannelAccessQueries(t *testing.T) {
 		count := func() int64 {
 			own, others := w.post(tc.channelID, tc.caller), w.post(tc.channelID, "other")
 			before := w.queries.n.Load()
-			if err := channelCalls[tc.call](w, w.as(tc.caller), tc.channelID, own, others); err != nil {
+			if err := channelCalls[tc.call](w, w.as(tc.caller), tc.channelID, own, others); err != nil && !errors.Is(err, errEmpty) {
 				t.Errorf("%s: %v", tc.call, err)
 			}
 			return w.queries.n.Load() - before
