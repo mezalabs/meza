@@ -12,7 +12,7 @@ every shot and removes the stack. Images land in `output/` (gitignored).
 | Output                            | Size      | Upload to                                            |
 | --------------------------------- | --------- | ---------------------------------------------------- |
 | `output/iphone-6.9/*.jpg`         | 1320×2868 | App Store Connect → iPhone 6.9" Display              |
-| `output/ipad-13/*.jpg`            | 2064×2752 | App Store Connect → iPad 13" Display                 |
+| `output/ipad-13/*.jpg`            | 2752×2064 | App Store Connect → iPad 13" Display                 |
 | `output/play-phone/*.jpg`         | 1080×1920 | Play Console → Phone screenshots                     |
 | `output/play-tablet/*.jpg`        | 2560×1440 | Play Console → 7-inch and 10-inch tablet screenshots |
 | `output/play-feature-graphic.jpg` | 1024×500  | Play Console → Feature graphic                       |

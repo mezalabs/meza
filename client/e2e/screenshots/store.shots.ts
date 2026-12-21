@@ -163,19 +163,11 @@ const SHOTS: Shot[] = [
     },
   },
   {
-    // The server as a phone opens it: its channels, and who's in the call.
-    name: '03-server',
+    name: '03-self-host',
     caption: CAPTIONS.selfHost,
     forms: ['phone'],
-    open: async (page) => {
-      await openHub(page);
-      const channels = page.locator('nav[aria-label="Channels"]');
-      for (const name of ['crobhu', 'grassman', 'GORRILA']) {
-        await expect(channels.getByText(name, { exact: true })).toBeVisible({
-          timeout: 30_000,
-        });
-      }
-    },
+    prepare: stubSelfHostedServer,
+    open: joinSelfHostedServer,
   },
   {
     // The call in one pane, #general in another.
@@ -199,25 +191,90 @@ const SHOTS: Shot[] = [
     },
   },
   {
-    name: '04-members',
+    // The server as a phone opens it: its channels, and who's in the call,
+    // with nothing else on the screen.
+    name: '04-no-ads',
     caption: CAPTIONS.noAds,
+    forms: ['phone'],
     open: async (page) => {
       await openHub(page);
-      await page
-        .locator(GENERAL)
-        .filter({ hasText: /^general/ })
-        .click();
-      // A phone opens the list over the channel; a tablet beside it.
-      await page
-        .getByRole('button', { name: /^(Members|Show members)$/ })
-        .first()
-        .click();
-      await expect(
-        page.getByText('GORRILA', { exact: true }).last(),
-      ).toBeVisible();
+      const channels = page.locator('nav[aria-label="Channels"]');
+      for (const name of ['crobhu', 'grassman', 'GORRILA']) {
+        await expect(channels.getByText(name, { exact: true })).toBeVisible({
+          timeout: 30_000,
+        });
+      }
     },
   },
+  {
+    name: '04-self-host',
+    caption: CAPTIONS.selfHost,
+    forms: ['tablet'],
+    prepare: stubSelfHostedServer,
+    open: joinSelfHostedServer,
+  },
 ];
+
+/**
+ * A friend's server on their own Meza, joined from its invite link. The
+ * instance is answered here: meza.home.arpa is the name reserved for home
+ * networks, so it can't be anyone's real server.
+ */
+const SELF_HOSTED = {
+  url: 'https://meza.home.arpa',
+  inviteCode: 'k7f2q9xd',
+  name: 'the basement',
+  memberCount: 6,
+};
+
+async function stubSelfHostedServer(page: Page): Promise<void> {
+  // Our server would fetch the invite link to find the instance.
+  await page.route(
+    '**/meza.v1.FederationService/ResolveRemoteInvite',
+    (route) =>
+      route.fulfill({
+        json: {
+          instanceUrl: SELF_HOSTED.url,
+          inviteCode: SELF_HOSTED.inviteCode,
+        },
+      }),
+  );
+  // The preview comes from the instance itself, cross-origin.
+  await page.route(`${SELF_HOSTED.url}/**`, (route) => {
+    const cors = {
+      'access-control-allow-origin': '*',
+      'access-control-allow-headers': '*',
+      'access-control-allow-methods': 'POST, OPTIONS',
+    };
+    if (route.request().method() === 'OPTIONS') {
+      return route.fulfill({ status: 204, headers: cors });
+    }
+    if (!route.request().url().endsWith('/meza.v1.ChatService/ResolveInvite')) {
+      return route.abort();
+    }
+    return route.fulfill({
+      headers: cors,
+      json: {
+        server: { id: 'self-hosted', name: SELF_HOSTED.name },
+        memberCount: SELF_HOSTED.memberCount,
+      },
+    });
+  });
+}
+
+async function joinSelfHostedServer(page: Page): Promise<void> {
+  await openHub(page);
+  await page.getByRole('button', { name: 'Join server' }).click();
+  await page
+    .locator('#invite-code')
+    .fill(`${SELF_HOSTED.url}/invite/${SELF_HOSTED.inviteCode}`);
+  await page.getByRole('button', { name: 'Preview' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByText(SELF_HOSTED.name)).toBeVisible();
+  await expect(
+    dialog.getByRole('button', { name: 'Join Remote Server' }),
+  ).toBeVisible();
+}
 
 /** The friends in gamer-chat while each device's shots are taken. */
 const CALL: Voice = {

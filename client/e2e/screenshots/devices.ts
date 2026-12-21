@@ -49,13 +49,14 @@ export const DEVICES: StoreDevice[] = [
     frame: 'phone',
   },
   {
-    // iPad 13": 2064×2752. Required, as the app runs on iPad; scaled down
-    // for smaller iPads.
+    // iPad 13": 2752×2064 landscape. Required, as the app runs on iPad;
+    // scaled down for smaller iPads. Landscape, as the desktop layout's
+    // sidebar and panes are made for it: in portrait the chat is half empty.
     id: 'ipad-13',
     form: 'tablet',
-    viewport: { width: 1032, height: 1376 },
+    viewport: { width: 1376, height: 1032 },
     scale: 2,
-    storeViewport: { width: 768, height: 1024 },
+    storeViewport: { width: 1024, height: 768 },
     insets: { top: 0, bottom: 0 },
     statusBar: null,
     frame: 'tablet',
@@ -67,7 +68,9 @@ export const DEVICES: StoreDevice[] = [
     form: 'phone',
     viewport: { width: 360, height: 640 },
     scale: 3,
-    storeViewport: { width: 360, height: 640 },
+    // Taller than the device, so #general has room above its first message
+    // for the card, as on the iPhone.
+    storeViewport: { width: 405, height: 720 },
     insets: { top: 28, bottom: 16 },
     statusBar: 'android',
     frame: null,
