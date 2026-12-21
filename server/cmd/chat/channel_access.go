@@ -120,6 +120,8 @@ func missingPermission(perm int64) string {
 		return "missing AddReactions permission"
 	case permissions.ReadMessageHistory:
 		return "missing ReadMessageHistory permission"
+	case permissions.ManageWebhooks:
+		return "missing ManageWebhooks permission"
 	}
 	return "missing permission"
 }
