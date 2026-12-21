@@ -328,15 +328,32 @@ static bool is_true(const char *s)
 	return s && (!strcmp(s, "true") || !strcmp(s, "1"));
 }
 
-/* Decide whether a node is linked, now that its process is known. */
+/* An app's stream with inputs is a filter: it replays others. */
+static bool has_input_port(struct data *d, uint32_t node_id)
+{
+	struct port *p;
+	spa_list_for_each(p, &d->ports, link) if (p->node_id == node_id && !p->output)
+		return true;
+	return false;
+}
+
+/*
+ * Decide whether a node is linked, now that its process is known. Its ports
+ * may have come first (they do for streams there before the share), so they
+ * are looked at here as well as when they arrive.
+ */
 static void decide(struct node *n, pid_t pid)
 {
 	struct data *d = n->d;
 	n->known = true;
 	n->client_id = SPA_ID_INVALID;
 	int ours = pid > 0 ? in_tree(pid, d->root) : 0;
-	n->eligible = ours == 0;
-	if (ours != 0)
+	bool filter = has_input_port(d, n->id);
+	n->eligible = ours == 0 && !filter;
+	if (filter)
+		fprintf(stderr, NAME ": not linking %u (%s, pid %d): a filter\n",
+			n->id, n->name, (int)pid);
+	else if (ours != 0)
 		fprintf(stderr, NAME ": not linking %u (%s, pid %d): %s\n", n->id,
 			n->name, (int)pid, ours > 0 ? "Meza's" : "process unknown");
 	else

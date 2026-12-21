@@ -15,6 +15,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
@@ -187,8 +188,16 @@ async function until(what, check, ms = 5000) {
 }
 
 /** A WAV of silence, long enough for the whole run. */
+const silences = new Map();
+
+/**
+ * A long silent WAV file, written once: rewriting it would cut short a pw-cat
+ * already reading it.
+ */
 function silence(channels) {
   const file = path.join(root, `silence-${channels}.wav`);
+  if (silences.has(channels)) return file;
+  silences.set(channels, file);
   const rate = 8000;
   const seconds = 300;
   const data = rate * seconds * channels * 2;
@@ -205,7 +214,8 @@ function silence(channels) {
   header.writeUInt16LE(16, 34);
   header.write('data', 36);
   header.writeUInt32LE(data, 40);
-  writeFileSync(file, Buffer.concat([header, Buffer.alloc(data)]));
+  writeFileSync(`${file}.tmp`, Buffer.concat([header, Buffer.alloc(data)]));
+  renameSync(`${file}.tmp`, file);
   return file;
 }
 
@@ -395,9 +405,22 @@ async function main() {
     const h = runHelper(['--exclude-tree', String(meza.pid)]);
     const description = await h.ready();
     assert(description === DESCRIPTION, `described as ${description}`);
+    // Wait for everything read below: all three streams, and the two apps
+    // linked (the mono one on both sides).
     const g = await until('links', () => {
       const g = graph();
-      return g.mic && linkedInto(g, g.mic.id).size >= 2 ? g : null;
+      if (!g.mic) return null;
+      const [meza, other, mono] = ['meza-call', 'other-app', 'mono-app'].map(
+        (n) => nodeOfMediaName(g, n),
+      );
+      if (!meza || !other || !mono) return null;
+      const linked = linkedInto(g, g.mic.id);
+      const monoLinks = g.links.filter(
+        (l) =>
+          l.info['output-node-id'] === mono.id &&
+          l.info['input-node-id'] === g.mic.id,
+      );
+      return linked.has(other.id) && monoLinks.length >= 2 ? g : null;
     });
     const linked = linkedInto(g, g.mic.id);
     assert(
@@ -437,6 +460,75 @@ async function main() {
     assert(e.code === 0, `exited ${e.code ?? e.signal}`);
     assertClean(pristine, 'after stdin closed');
     assertSanitizerClean(h, 'stdin');
+  });
+
+  await test("an app's filter there before the share is not linked", async () => {
+    // A playback stream with an input port, like an effect an app puts on
+    // other streams, could replay Meza's sound. Its ports reach the helper
+    // before its properties, as with every stream there before a share.
+    const bin = path.join(root, 'test-filter');
+    const pkg = execFileSync('pkg-config', [
+      '--cflags',
+      '--libs',
+      'libpipewire-0.3',
+    ])
+      .toString()
+      .trim()
+      .split(/\s+/);
+    execFileSync('gcc', [
+      '-std=c11',
+      '-Wall',
+      '-Werror',
+      '-o',
+      bin,
+      path.join(import.meta.dirname, 'share-audio-test-filter.c'),
+      ...pkg,
+    ]);
+    const filter = start(bin, []);
+    appPids.set('filter', filter.pid);
+    try {
+      const portsOf = (g, node) =>
+        g.objects.filter(
+          (o) =>
+            o.type === 'PipeWire:Interface:Port' &&
+            o.info?.props?.['node.id'] === node.id,
+        );
+      await until('the filter', () => {
+        const g = graph();
+        const node = nodeOfMediaName(g, 'filter');
+        if (!node) return false;
+        const dirs = portsOf(g, node).map((p) => p.info.direction);
+        return dirs.includes('input') && dirs.includes('output');
+      });
+      const h = runHelper(['--exclude-tree', String(meza.pid)]);
+      await h.ready();
+      // Once a later app is linked, the helper has decided on the filter.
+      const g = await until('the other app linked', () => {
+        const g = graph();
+        const other = nodeOfMediaName(g, 'other-app');
+        return g.mic && other && linkedInto(g, g.mic.id).has(other.id)
+          ? g
+          : null;
+      });
+      await sleep(300);
+      const later = graph();
+      for (const snapshot of [g, later]) {
+        assert(
+          !linkedInto(snapshot, snapshot.mic.id).has(
+            nodeOfMediaName(snapshot, 'filter').id,
+          ),
+          'the filter is linked',
+        );
+      }
+      assert(/a filter/.test(h.err()), `not reported as a filter: ${h.err()}`);
+      h.child.stdin.end();
+      const e = await h.exited;
+      assert(e.code === 0, `exited ${e.code ?? e.signal}`);
+      assertSanitizerClean(h, 'filter');
+    } finally {
+      filter.kill('SIGKILL');
+      appPids.delete('filter');
+    }
   });
 
   await test('an app that starts mid-share is linked; one that stops is unlinked', async () => {
