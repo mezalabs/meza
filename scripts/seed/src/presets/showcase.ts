@@ -128,13 +128,18 @@ export async function runShowcase(config: SeedConfig): Promise<void> {
   const channelKeys = await seedChannelKeys(config, [HUB_SERVER_ID], [], users, 'sbysb');
   logBlank();
 
-  // Sent to #general, and to gamer-chat's companion chat, where it runs
-  // under the call while crobhu streams.
+  // Sent to #general, and its punchline to gamer-chat's companion chat,
+  // where it runs under the call while crobhu streams. Only the end: shown
+  // beside #general, the two chats shouldn't read the same.
   await seedMessages(
     config,
     [
       { channelId: HUB_CH_GENERAL, channelName: '#general (the hub)', messages: CONVERSATION },
-      { channelId: HUB_CH_GAMER_TEXT, channelName: 'gamer-chat chat (the hub)', messages: CONVERSATION },
+      {
+        channelId: HUB_CH_GAMER_TEXT,
+        channelName: 'gamer-chat chat (the hub)',
+        messages: [CONVERSATION[5], { ...CONVERSATION[6], replyToIndex: 0 }],
+      },
     ],
     users,
     channelKeys,
