@@ -165,8 +165,9 @@ export function ScreenPickerDialog({
 function ShareAudioToggle() {
   const id = useId();
   const hintId = useId();
-  const { checked, toggle, canExclude } = useShareAudioSetting();
+  const { checked, toggle, canExclude, note } = useShareAudioSetting();
   const echoes = canExclude === false;
+  const hint = echoes ? SHARE_AUDIO_WITH_CALL_HINT : note;
   return (
     <div className="mr-auto flex min-w-0 flex-col gap-1">
       <div className="flex items-center gap-2">
@@ -176,15 +177,15 @@ function ShareAudioToggle() {
           onChange={toggle}
           disabled={canExclude === null}
           size="sm"
-          aria-describedby={echoes ? hintId : undefined}
+          aria-describedby={hint ? hintId : undefined}
         />
         <label htmlFor={id} className="cursor-pointer text-sm text-text-muted">
           {echoes ? 'Share audio, including the call' : 'Share audio'}
         </label>
       </div>
-      {echoes && (
+      {hint && (
         <p id={hintId} className="max-w-xs text-xs text-text-subtle">
-          {SHARE_AUDIO_WITH_CALL_HINT}
+          {hint}
         </p>
       )}
     </div>

@@ -11,8 +11,24 @@ interface UserAgentDataLike {
   ) => Promise<{ platform?: string; platformVersion?: string }>;
 }
 
-let cached: boolean | null = null;
-let pending: Promise<boolean> | null = null;
+/** How this computer shares audio without Meza's own. */
+export interface OwnAudioSupport {
+  /** Whether Meza's own sound can be kept out of shared audio. */
+  canExclude: boolean;
+  /** Through the Linux desktop app's helper (utils/linuxShareAudio.ts). */
+  linuxHelper: boolean;
+  /** Linux Wayland, where the system picker says nothing of what it shared. */
+  wayland: boolean;
+}
+
+const NONE: OwnAudioSupport = {
+  canExclude: false,
+  linuxHelper: false,
+  wayland: false,
+};
+
+let cached: OwnAudioSupport | null = null;
+let pending: Promise<OwnAudioSupport> | null = null;
 
 async function readUaPlatform(): Promise<UaPlatform | null> {
   const uad = (navigator as Navigator & { userAgentData?: UserAgentDataLike })
@@ -24,16 +40,25 @@ async function readUaPlatform(): Promise<UaPlatform | null> {
   return { platform, platformVersion: v.platformVersion };
 }
 
+async function readSupport(): Promise<OwnAudioSupport> {
+  // Linux desktop: Chromium can't, the app's PipeWire helper may.
+  const linux = window.electronAPI?.screenShare?.linuxOwnAudio;
+  if (linux) {
+    const { available, wayland } = await linux.available();
+    return { canExclude: available, linuxHelper: available, wayland };
+  }
+  return { ...NONE, canExclude: canExcludeOwnAudio(await readUaPlatform()) };
+}
+
 /**
- * Whether this computer can share system audio without Meza's own sound
- * (see screenShareOwnAudio.ts). Looked up once; false until known or when
- * the browser can't say.
+ * Whether and how this computer can share system audio without Meza's own
+ * sound (see screenShareOwnAudio.ts). Looked up once; never rejects, and
+ * counts as "can't" when the browser can't say.
  */
-export function loadCanExcludeOwnAudio(): Promise<boolean> {
-  if (cached !== null) return Promise.resolve(cached);
-  pending ??= readUaPlatform()
-    .then(canExcludeOwnAudio)
-    .catch(() => false)
+export function loadOwnAudioSupport(): Promise<OwnAudioSupport> {
+  if (cached) return Promise.resolve(cached);
+  pending ??= readSupport()
+    .catch(() => NONE)
     .then((result) => {
       cached = result;
       return result;
@@ -41,13 +66,18 @@ export function loadCanExcludeOwnAudio(): Promise<boolean> {
   return pending;
 }
 
-/** React view of loadCanExcludeOwnAudio(); null while it is looked up. */
-export function useCanExcludeOwnAudio(): boolean | null {
-  const [value, setValue] = useState<boolean | null>(cached);
+/** loadOwnAudioSupport()'s canExclude. */
+export function loadCanExcludeOwnAudio(): Promise<boolean> {
+  return loadOwnAudioSupport().then((s) => s.canExclude);
+}
+
+/** React view of loadOwnAudioSupport(); null while it is looked up. */
+export function useOwnAudioSupport(): OwnAudioSupport | null {
+  const [value, setValue] = useState<OwnAudioSupport | null>(cached);
   useEffect(() => {
     if (value !== null) return;
     let live = true;
-    void loadCanExcludeOwnAudio().then((v) => {
+    void loadOwnAudioSupport().then((v) => {
       if (live) setValue(v);
     });
     return () => {
@@ -55,4 +85,10 @@ export function useCanExcludeOwnAudio(): boolean | null {
     };
   }, [value]);
   return value;
+}
+
+/** React view of loadCanExcludeOwnAudio(); null while it is looked up. */
+export function useCanExcludeOwnAudio(): boolean | null {
+  const support = useOwnAudioSupport();
+  return support ? support.canExclude : null;
 }

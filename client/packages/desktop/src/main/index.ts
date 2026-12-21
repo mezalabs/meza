@@ -22,6 +22,7 @@ import { registerIpcHandlers } from './ipc.js';
 import { installLinkGuard } from './linkGuard.js';
 import { createLinkPolicy } from './linkPolicy.js';
 import { restoreMonitorVolume } from './linuxMonitorVolume.js';
+import { registerLinuxShareAudio } from './linuxShareAudioIpc.js';
 import {
   type CapturableSource,
   type ListedSource,
@@ -383,7 +384,9 @@ app.whenReady().then(() => {
   // loopbackWithoutChrome device, which leaves this app's audio out:
   // Windows 11 process loopback, macOS 14.2+ Core Audio taps. Elsewhere
   // Chromium ignores the constraint and the renderer decides whether to
-  // share audio at all (screenShareOwnAudio.ts in @meza/ui). Keep 'loopback'
+  // share audio at all (screenShareOwnAudio.ts in @meza/ui). On Linux with
+  // PipeWire the renderer asks for no loopback and records the share audio
+  // helper's microphone instead (linuxShareAudioIpc.ts). Keep 'loopback'
   // here, never 'loopbackWithMute', which would silence the sharer's call.
   // On Linux, first undo the monitor volume older versions turned down
   // (linuxMonitorVolume.ts).
@@ -439,6 +442,7 @@ app.whenReady().then(() => {
   mainWindow = createWindow();
   registerIpcHandlers(mainWindow);
   registerVoiceHotkeys(mainWindow);
+  registerLinuxShareAudio(mainWindow, isWayland);
   createTray(mainWindow);
   setupDeepLinks(mainWindow);
 

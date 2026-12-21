@@ -309,6 +309,13 @@ jobs:
         working-directory: client/packages/desktop
         run: node scripts/build-voice-keys.mjs
 
+      # Linux: screen share audio without Meza's own. Built in Ubuntu 22.04
+      # (Docker) so it runs on glibc 2.35 / PipeWire 0.3.48 and up.
+      - name: Build the share audio helper (Linux)
+        if: matrix.platform == 'linux'
+        working-directory: client/packages/desktop
+        run: node scripts/build-share-audio.mjs --release
+
       - name: Package desktop app
         working-directory: client/packages/desktop
         shell: bash

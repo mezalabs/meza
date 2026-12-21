@@ -19,8 +19,10 @@
     "build": "electron-vite build && node scripts/verify-bundle.mjs",
     "package:mac": "DESKTOP_BUILD=1 pnpm --filter @meza/web build && electron-vite build && node scripts/verify-bundle.mjs && mkdir -p out/renderer && cp -r ../web/dist/* out/renderer/ && electron-builder --mac",
     "build:voice-keys": "node scripts/build-voice-keys.mjs",
+    "build:share-audio": "node scripts/build-share-audio.mjs",
+    "test:share-audio": "node scripts/build-share-audio.mjs --sanitize && node scripts/test-share-audio.mjs",
     "package:win": "node scripts/build-voice-keys.mjs && DESKTOP_BUILD=1 pnpm --filter @meza/web build && electron-vite build && node scripts/verify-bundle.mjs && mkdir -p out/renderer && cp -r ../web/dist/* out/renderer/ && electron-builder --win",
-    "package:linux": "DESKTOP_BUILD=1 pnpm --filter @meza/web build && electron-vite build && node scripts/verify-bundle.mjs && mkdir -p out/renderer && cp -r ../web/dist/* out/renderer/ && electron-builder --linux"
+    "package:linux": "node scripts/build-share-audio.mjs --release && DESKTOP_BUILD=1 pnpm --filter @meza/web build && electron-vite build && node scripts/verify-bundle.mjs && mkdir -p out/renderer && cp -r ../web/dist/* out/renderer/ && electron-builder --linux"
   },
   "dependencies": {
     "electron-store": "^12.0.0",

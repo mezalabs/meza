@@ -89,6 +89,18 @@ export interface ElectronAPI {
     }) => Promise<ScreenSource[] | null>;
     select: (sourceId: string) => Promise<{ success: boolean }>;
     openSettings: () => void;
+    /**
+     * Linux only, and absent in desktop apps up to 0.4.22: share audio
+     * without Meza's own, from a PipeWire virtual microphone that the
+     * renderer records by its label.
+     */
+    linuxOwnAudio?: {
+      available: () => Promise<{ available: boolean; wayland: boolean }>;
+      start: () => Promise<{ label: string } | { error: string }>;
+      stop: () => void;
+      /** The microphone ended during a share; returns an unsubscribe. */
+      onEnded: (callback: (why: string) => void) => () => void;
+    };
   };
   /** Absent in desktop apps up to 0.4.17. */
   uiTiming?: {

@@ -467,6 +467,42 @@ jobs:
           path: ${{ steps.scope.outputs.marker }}
           key: ${{ steps.scope.outputs.key }}
 
+  share-audio-helper:
+    name: Linux Share Audio Helper
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - id: scope
+        uses: ./.github/actions/ci-scope
+        with:
+          area: share-audio-helper
+          paths: client/packages/desktop/native client/packages/desktop/scripts
+
+      - uses: actions/setup-node@v4
+        if: steps.scope.outputs.run == 'true'
+        with:
+          node-version: 22
+
+      # In Ubuntu 22.04, the oldest PipeWire the helper supports; see the
+      # script. Its tests run their own PipeWire, never the runner's.
+      - name: Build and test under ASan and UBSan
+        if: steps.scope.outputs.run == 'true'
+        run: |
+          docker run --rm \
+            -v "$PWD/client/packages/desktop:/desktop" \
+            -v "$(dirname "$(dirname "$(command -v node)")"):/opt/node:ro" \
+            ubuntu:22.04 /desktop/scripts/ci-share-audio.sh
+
+      - name: Record the pass
+        if: steps.scope.outputs.run == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ steps.scope.outputs.marker }}
+          key: ${{ steps.scope.outputs.key }}
+
   android-build:
     name: Android Build
     runs-on: ubuntu-latest

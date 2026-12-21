@@ -3,6 +3,10 @@ import type { ScreenSource } from '@meza/core';
 import { useStreamSettingsStore, useToastStore } from '@meza/core';
 import { type LocalParticipant, ParticipantEvent, Track } from 'livekit-client';
 import { useCallback, useRef, useState } from 'react';
+import {
+  LINUX_OWN_AUDIO_FAILED_NOTICE,
+  publishLinuxShareAudio,
+} from '../utils/linuxShareAudio.ts';
 import { notePublishing } from '../utils/publishedShare.ts';
 import {
   audioFallbackNotice,
@@ -25,7 +29,7 @@ import {
   buildPublishOptions,
 } from '../utils/streamPresets.ts';
 import { startUiTiming, type UiTiming } from '../utils/uiTiming.ts';
-import { loadCanExcludeOwnAudio } from './useCanExcludeOwnAudio.ts';
+import { loadOwnAudioSupport } from './useCanExcludeOwnAudio.ts';
 
 // IMPORTANT: Module-level guard, NOT a useRef().
 // Two components (VoicePanel, VoiceConnectionBar) call this hook
@@ -105,16 +109,46 @@ async function startScreenShare(
   }
 }
 
-/** Whether to ask for audio, and whether this computer can leave ours out. */
-async function shareAudioPlan(): Promise<{
+interface ShareAudioPlan {
+  /** Whether the share has audio. */
   audio: boolean;
+  /** Whether this computer can leave ours out. */
   canExclude: boolean;
-}> {
-  const canExclude = await loadCanExcludeOwnAudio();
+  /**
+   * Linux: the audio comes from the desktop app's helper, published after
+   * the share starts; getDisplayMedia asks for none.
+   */
+  linuxHelper: boolean;
+}
+
+/** Whether to ask for audio, and how. */
+async function shareAudioPlan(): Promise<ShareAudioPlan> {
+  const { canExclude, linuxHelper } = await loadOwnAudioSupport();
   return {
     audio: wantsShareAudio(useStreamSettingsStore.getState(), canExclude),
     canExclude,
+    linuxHelper,
   };
+}
+
+/**
+ * Once a share is up with system audio planned: on Linux publish the
+ * helper's audio (or say it's sharing without sound), elsewhere check the
+ * captured audio leaves Meza out.
+ */
+async function finishShareAudio(
+  localParticipant: LocalParticipant,
+  plan: ShareAudioPlan,
+): Promise<void> {
+  if (!plan.audio) return;
+  const linux = window.electronAPI?.screenShare?.linuxOwnAudio;
+  if (plan.linuxHelper && linux) {
+    if (!(await publishLinuxShareAudio(localParticipant, linux))) {
+      useToastStore.getState().addToast(LINUX_OWN_AUDIO_FAILED_NOTICE, 'info');
+    }
+    return;
+  }
+  await dropOwnAudioIfLeaking(localParticipant, plan.canExclude);
 }
 
 /**
@@ -267,18 +301,18 @@ export function useScreenShareToggle(
       // call. Where Chromium can't keep the call out of system audio, it
       // isn't offered (systemAudio: 'exclude').
       const desktop = !!window.electronAPI;
-      const { audio: planned, canExclude } = await shareAudioPlan();
+      const plan = await shareAudioPlan();
       const audio = desktop
-        ? planned
+        ? plan.audio
         : useStreamSettingsStore.getState().shareAudio;
       try {
         await startScreenShare(
           localParticipant,
-          audio,
-          !desktop && audio && !canExclude,
+          audio && !plan.linuxHelper,
+          !desktop && audio && !plan.canExclude,
         );
         if (desktop && audio) {
-          await dropOwnAudioIfLeaking(localParticipant, canExclude);
+          await finishShareAudio(localParticipant, plan);
         } else if (desktop && !portalAudioHintShown) {
           portalAudioHintShown = true;
           useToastStore.getState().addToast(PORTAL_AUDIO_HINT, 'info');
@@ -307,10 +341,15 @@ export function useScreenShareToggle(
     const screenShare = window.electronAPI?.screenShare;
     isToggling = true;
     // Never rejects: an unknown platform counts as "can't exclude".
-    const { audio, canExclude } = await shareAudioPlan().catch(() => ({
+    const plan = await shareAudioPlan().catch(() => ({
       audio: false,
       canExclude: false,
+      linuxHelper: false,
     }));
+    const { audio } = plan;
+    // What getDisplayMedia is asked for: no system audio when the Linux
+    // helper provides it.
+    const loopback = audio && !plan.linuxHelper;
     try {
       const result = await screenShare?.select(sourceId);
       if (!result?.success) {
@@ -323,20 +362,20 @@ export function useScreenShareToggle(
       cancelPicker();
 
       try {
-        await startScreenShare(localParticipant, audio);
-        if (audio) await dropOwnAudioIfLeaking(localParticipant, canExclude);
+        await startScreenShare(localParticipant, loopback);
+        await finishShareAudio(localParticipant, plan);
         return;
       } catch (failure) {
         const canRetry =
           failure instanceof ScreenShareFailure &&
           shouldRetryWithoutAudio(failure.error, {
             phase: failure.phase,
-            audioRequested: audio,
+            audioRequested: loopback,
             ownPicker: true,
             canRetry: true,
           });
         if (!canRetry) {
-          reportFailure(failure, { audioRequested: audio, ownPicker: true });
+          reportFailure(failure, { audioRequested: loopback, ownPicker: true });
           return;
         }
         console.warn(

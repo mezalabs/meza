@@ -119,6 +119,34 @@ contextBridge.exposeInMainWorld('electronAPI', {
         success: boolean;
       }>,
     openSettings: () => ipcRenderer.send('screen-share:openSettings'),
+    // Linux: system audio without Meza's own (main/linuxShareAudioIpc.ts).
+    linuxOwnAudio:
+      process.platform === 'linux'
+        ? {
+            available: () =>
+              ipcRenderer.invoke(
+                'screen-share:own-audio:available',
+              ) as Promise<{
+                available: boolean;
+                wayland: boolean;
+              }>,
+            start: () =>
+              ipcRenderer.invoke('screen-share:own-audio:start') as Promise<
+                { label: string } | { error: string }
+              >,
+            stop: () => ipcRenderer.send('screen-share:own-audio:stop'),
+            onEnded: (callback: (why: string) => void) => {
+              const handler = (_event: unknown, why: string) => callback(why);
+              ipcRenderer.on('screen-share:own-audio:ended', handler);
+              return () => {
+                ipcRenderer.removeListener(
+                  'screen-share:own-audio:ended',
+                  handler,
+                );
+              };
+            },
+          }
+        : undefined,
   },
 
   // --- How long dialogs take to open (ui-timing.log) ---

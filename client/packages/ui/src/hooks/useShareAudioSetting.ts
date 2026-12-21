@@ -1,5 +1,6 @@
 import { useStreamSettingsStore } from '@meza/core';
-import { useCanExcludeOwnAudio } from './useCanExcludeOwnAudio.ts';
+import { WAYLAND_ALL_APPS_NOTE } from '../utils/linuxShareAudio.ts';
+import { useOwnAudioSupport } from './useCanExcludeOwnAudio.ts';
 
 export interface ShareAudioSetting {
   /** Whether a share from this computer asks for system audio. */
@@ -11,6 +12,11 @@ export interface ShareAudioSetting {
    * UI should say viewers will hear the call.
    */
   canExclude: boolean | null;
+  /**
+   * A line to show by the switch, or null: on Linux Wayland, that a window
+   * share's audio is still every app's but Meza's.
+   */
+  note: string | null;
 }
 
 /**
@@ -20,7 +26,8 @@ export interface ShareAudioSetting {
  * echo doesn't carry over to a computer without it, and back.
  */
 export function useShareAudioSetting(): ShareAudioSetting {
-  const canExclude = useCanExcludeOwnAudio();
+  const support = useOwnAudioSupport();
+  const canExclude = support ? support.canExclude : null;
   const shareAudio = useStreamSettingsStore((s) => s.shareAudio);
   const withCall = useStreamSettingsStore((s) => s.shareAudioWithCall);
   // Until known, show the conservative one; the hook resolves at once.
@@ -31,5 +38,7 @@ export function useShareAudioSetting(): ShareAudioSetting {
     if (filtered) store.setShareAudio(!checked);
     else store.setShareAudioWithCall(!checked);
   };
-  return { checked, toggle, canExclude };
+  const note =
+    support?.linuxHelper && support.wayland ? WAYLAND_ALL_APPS_NOTE : null;
+  return { checked, toggle, canExclude, note };
 }

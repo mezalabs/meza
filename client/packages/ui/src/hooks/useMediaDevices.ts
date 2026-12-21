@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { isShareAudioMic } from '../utils/linuxShareAudio.ts';
 
 interface MediaDeviceList {
   audioInputs: MediaDeviceInfo[];
@@ -17,7 +18,10 @@ export function useMediaDevices(): MediaDeviceList {
   const enumerate = useCallback(async () => {
     try {
       const devices = await navigator.mediaDevices.enumerateDevices();
-      const inputs = devices.filter((d) => d.kind === 'audioinput');
+      // A screen share's own microphone (Linux) is no one's to pick.
+      const inputs = devices.filter(
+        (d) => d.kind === 'audioinput' && !isShareAudioMic(d),
+      );
       const outputs = devices.filter((d) => d.kind === 'audiooutput');
       setAudioInputs(inputs);
       setAudioOutputs(outputs);
