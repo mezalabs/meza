@@ -50,3 +50,28 @@ export const ALL_PERMS = 2147483647;
 // TimeoutMembers(7) + MuteMembers(24) + DeafenMembers(25)
 export const MOD_PERMS =
   DEFAULT_EVERYONE_PERMS | (1 << 0) | (1 << 1) | (1 << 6) | (1 << 7) | (1 << 24) | (1 << 25);
+
+// ── Showcase preset (store screenshots) ──
+// A real conversation from friends who use Meza, shared with their permission.
+// The emails stay on SEED_EMAIL_DOMAIN so `--reset` removes these users too.
+export const SHOWCASE_USERS = {
+  sbysb: { email: 'sbysb@seed.meza.local', username: 'sbysb', password: 'password123' },
+  crobhu: { email: 'crobhu@seed.meza.local', username: 'crobhu', password: 'password123' },
+  grassman: { email: 'grassman@seed.meza.local', username: 'grassman', password: 'password123' },
+  rebelmine: { email: 'rebelmine@seed.meza.local', username: 'rebelmine', password: 'password123' },
+  gorrila: { email: 'gorrila@seed.meza.local', username: 'GORRILA', password: 'password123' },
+} as const;
+
+/** The account the screenshots sign in as. */
+export const SHOWCASE_VIEWER = SHOWCASE_USERS.sbysb;
+
+export const HUB_SERVER_ID = '01SEED000HUB0SERVER0000000'; // "the hub" (owner: sbysb)
+export const HUB_CH_GENERAL = '01SEED000HUB0CHGENERAL0000'; // text, default
+export const HUB_CH_FRIENDS = '01SEED000HUB0CHFRIENDS0000'; // private text
+export const HUB_CH_GAMER = '01SEED000HUB0CHGAMER000000'; // voice
+export const HUB_CH_VIP = '01SEED000HUB0CHVIP00000000'; // private voice
+export const HUB_CH_AFK = '01SEED000HUB0CHAFK00000000'; // voice
+// Each voice channel's companion text chat, shown under its call.
+export const HUB_CH_GAMER_TEXT = '01SEED000HUB0CHGAMERTXT000';
+export const HUB_CH_VIP_TEXT = '01SEED000HUB0CHVIPTXT00000';
+export const HUB_CH_AFK_TEXT = '01SEED000HUB0CHAFKTXT00000';

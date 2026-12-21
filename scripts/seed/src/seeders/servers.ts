@@ -135,7 +135,7 @@ export async function seedServers(users: Record<string, SeededUser>): Promise<vo
   logIndent('  #announcements (text)');
 }
 
-async function insertMember(userId: string, serverId: string): Promise<void> {
+export async function insertMember(userId: string, serverId: string): Promise<void> {
   await query(
     `INSERT INTO members (user_id, server_id, joined_at, updated_at, onboarding_completed_at, rules_acknowledged_at)
      VALUES ($1, $2, now(), now(), now(), now())
@@ -144,7 +144,7 @@ async function insertMember(userId: string, serverId: string): Promise<void> {
   );
 }
 
-async function insertChannel(
+export async function insertChannel(
   id: string,
   serverId: string,
   name: string,
@@ -162,7 +162,7 @@ async function insertChannel(
   );
 }
 
-async function insertChannelMember(channelId: string, userId: string): Promise<void> {
+export async function insertChannelMember(channelId: string, userId: string): Promise<void> {
   await query(
     `INSERT INTO channel_members (channel_id, user_id, added_at)
      VALUES ($1, $2, now())
@@ -171,7 +171,7 @@ async function insertChannelMember(channelId: string, userId: string): Promise<v
   );
 }
 
-async function insertMemberRole(userId: string, serverId: string, roleId: string): Promise<void> {
+export async function insertMemberRole(userId: string, serverId: string, roleId: string): Promise<void> {
   await query(
     `INSERT INTO member_roles (user_id, server_id, role_id)
      VALUES ($1, $2, $3)

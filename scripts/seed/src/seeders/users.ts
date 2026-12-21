@@ -31,14 +31,23 @@ export interface SeededUser {
  * After registration, logs in to get a JWT and registers the public key with KeyService.
  * Handles AlreadyExists gracefully by logging in to get a valid token.
  */
-export async function seedUsers(config: SeedConfig): Promise<Record<string, SeededUser>> {
+export interface SeedUserDef {
+  email: string;
+  username: string;
+  password: string;
+}
+
+export async function seedUsers(
+  config: SeedConfig,
+  defs: Record<string, SeedUserDef> = SEED_USERS,
+): Promise<Record<string, SeededUser>> {
   log('Creating users...');
 
   const authClient = createAuthClient(config);
   const result: Record<string, SeededUser> = {};
   const recoveryPhrases: Array<[string, string]> = [];
 
-  for (const [name, userDef] of Object.entries(SEED_USERS)) {
+  for (const [name, userDef] of Object.entries(defs)) {
     const salt = await deterministicSalt(userDef.username);
     const { masterKey, authKey } = await deriveKeys(userDef.password, salt);
 

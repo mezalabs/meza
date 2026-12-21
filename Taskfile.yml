@@ -267,6 +267,13 @@ tasks:
     cmds:
       - WORKTREE_ID={{.WORKTREE_ID}} bash scripts/e2e-stack.sh {{.CLI_ARGS}}
 
+  screenshots:
+    desc: Capture the app store screenshots on a throwaway stack (output in client/e2e/screenshots/output)
+    cmds:
+      # From empty, so a renamed or dropped shot doesn't linger to be uploaded.
+      - rm -rf client/e2e/screenshots/output
+      - WORKTREE_ID={{.WORKTREE_ID}} MEZA_E2E_RUN=screenshots bash scripts/e2e-stack.sh {{.CLI_ARGS}}
+
   test:e2e:smoke:
     desc: Run the stack check, actors setup and journey 1 on a throwaway stack as a quick smoke test
     cmds:

@@ -80,6 +80,7 @@ server/mls
 client/e2e/.auth/
 client/e2e/test-results/
 client/e2e/playwright-report/
+client/e2e/screenshots/output/
 client/e2e/blob-report/
 
 # Internal development documentation

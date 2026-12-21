@@ -9,6 +9,9 @@
 # that block, wipes E2E data in it, runs Playwright, then tears it all down.
 # Dev stacks, this worktree's included, are never touched.
 #
+# MEZA_E2E_RUN=screenshots runs the store screenshot capture instead
+# (client/e2e/screenshots).
+#
 # MEZA_E2E_KEEP=1 leaves the stack running afterwards for debugging; stop it
 # with `task test:e2e:down`.
 set -euo pipefail
@@ -117,6 +120,16 @@ curl -fsS "$BASE_URL/__meza/stack.json" 2>/dev/null | grep -q "\"$MEZA_STACK_ID\
 
 echo "Checking the seed script's database access..."
 (cd scripts/seed && pnpm install --frozen-lockfile --silent && pnpm test:db)
+
+# MEZA_E2E_RUN=screenshots (task screenshots) seeds the showcase data and
+# captures the store screenshots instead of running the journeys.
+if [[ "${MEZA_E2E_RUN:-journeys}" == "screenshots" ]]; then
+  echo "Seeding showcase data..."
+  (cd scripts/seed && pnpm exec tsx src/index.ts showcase)
+  cd client/e2e
+  pnpm exec playwright test -c screenshots/playwright.config.ts "$@"
+  exit
+fi
 
 cd client/e2e
 pnpm exec tsx helpers/nuke.ts
