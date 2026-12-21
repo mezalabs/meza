@@ -6,10 +6,11 @@ import { KeyService } from '../../../../client/gen/meza/v1/keys_pb.ts';
 import { MediaService } from '../../../../client/gen/meza/v1/media_pb.ts';
 import type { SeedConfig } from './config.ts';
 
-export function createAuthClient(config: SeedConfig) {
+export function createAuthClient(config: SeedConfig, token?: string) {
   const transport = createConnectTransport({
     baseUrl: `http://localhost:${config.authPort}`,
     httpVersion: '1.1',
+    interceptors: token ? [authInterceptor(token)] : [],
   });
 
   return createClient(AuthService, transport);

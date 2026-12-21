@@ -95,12 +95,14 @@ export async function seedChannelKeys(
   serverIds: string[],
   dmChannelIds: string[],
   users: Record<string, SeededUser>,
+  // Who provisions the keys, as the creator would: a member of every
+  // server and DM. alice in the default presets.
+  callerName = 'alice',
 ): Promise<Map<string, ChannelKeyInfo>> {
   log('Distributing channel keys...');
 
   const keyMap = new Map<string, ChannelKeyInfo>();
-  // alice is in every seeded server and DM, as the creator would be.
-  const keyClient = createKeyClient(config, users.alice.accessToken);
+  const keyClient = createKeyClient(config, users[callerName].accessToken);
 
   for (const ch of await seededChannels(serverIds, dmChannelIds)) {
     const channelKey = generateChannelKey();

@@ -1,14 +1,15 @@
 import { loadConfig } from './lib/config.ts';
 import { connectDb, disconnectDb } from './lib/db.ts';
 import { waitForService } from './lib/health.ts';
-import { SEED_EMAIL_DOMAIN } from './lib/ids.ts';
+import { HUB_SERVER_ID, SEED_EMAIL_DOMAIN, SHOWCASE_VIEWER } from './lib/ids.ts';
 import { log, logBlank, logBox, logError } from './lib/log.ts';
 import { query } from './lib/db.ts';
 import { runFull } from './presets/full.ts';
 import { runMinimal } from './presets/minimal.ts';
+import { runShowcase } from './presets/showcase.ts';
 import { resetSeedData } from './reset.ts';
 
-const VALID_PRESETS = ['minimal', 'full'] as const;
+const VALID_PRESETS = ['minimal', 'full', 'showcase'] as const;
 type Preset = (typeof VALID_PRESETS)[number];
 
 async function main() {
@@ -41,8 +42,8 @@ async function main() {
   console.log('ready');
 
   // Chat and Media are only needed for the full preset (messages, DMs,
-  // invites, webhooks, emoji, attachments)
-  if (preset === 'full') {
+  // invites, webhooks, emoji, attachments) and showcase (messages, avatars)
+  if (preset !== 'minimal') {
     process.stdout.write(`\x1b[36m[seed]\x1b[0m Waiting for Chat service on :${config.chatPort}... `);
     await waitForService(config.chatPort, 'Chat service');
     console.log('ready');
@@ -63,7 +64,13 @@ async function main() {
     }
 
     // Check if already seeded (idempotency)
-    if (!isReset) {
+    if (!isReset && preset === 'showcase') {
+      const hub = await query(`SELECT 1 FROM servers WHERE id = $1`, [HUB_SERVER_ID]);
+      if (hub.rows.length > 0) {
+        log('Already seeded (showcase). Skipping; use --reset to reseed.');
+        return;
+      }
+    } else if (!isReset) {
       const existing = await query(
         `SELECT COUNT(*)::int as count FROM users WHERE email LIKE $1`,
         [`%${SEED_EMAIL_DOMAIN}`],
@@ -96,6 +103,15 @@ async function main() {
 
     if (preset === 'minimal') {
       await runMinimal(config);
+    } else if (preset === 'showcase') {
+      await runShowcase(config);
+      logBlank();
+      log('Done! Showcase data ready.');
+      logBox([
+        'Screenshot account:',
+        `${SHOWCASE_VIEWER.email} / ${SHOWCASE_VIEWER.password}`,
+      ]);
+      return;
     } else {
       await runFull(config);
     }
