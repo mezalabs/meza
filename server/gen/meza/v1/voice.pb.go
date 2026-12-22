@@ -315,8 +315,11 @@ type VoiceParticipant struct {
 	IsMuted          bool                   `protobuf:"varint,2,opt,name=is_muted,json=isMuted,proto3" json:"is_muted,omitempty"`
 	IsDeafened       bool                   `protobuf:"varint,3,opt,name=is_deafened,json=isDeafened,proto3" json:"is_deafened,omitempty"`
 	IsStreamingVideo bool                   `protobuf:"varint,4,opt,name=is_streaming_video,json=isStreamingVideo,proto3" json:"is_streaming_video,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// LiveKit's id for this connection to the room. A client back from a
+	// restart tells the connection it left behind from another device's by it.
+	ParticipantSid string `protobuf:"bytes,5,opt,name=participant_sid,json=participantSid,proto3" json:"participant_sid,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *VoiceParticipant) Reset() {
@@ -375,6 +378,13 @@ func (x *VoiceParticipant) GetIsStreamingVideo() bool {
 		return x.IsStreamingVideo
 	}
 	return false
+}
+
+func (x *VoiceParticipant) GetParticipantSid() string {
+	if x != nil {
+		return x.ParticipantSid
+	}
+	return ""
 }
 
 type GetUserVoiceActivityRequest struct {
@@ -668,13 +678,14 @@ const file_meza_v1_voice_proto_rawDesc = "" +
 	"\n" +
 	"channel_id\x18\x01 \x01(\tR\tchannelId\"]\n" +
 	"\x1cGetVoiceChannelStateResponse\x12=\n" +
-	"\fparticipants\x18\x01 \x03(\v2\x19.meza.v1.VoiceParticipantR\fparticipants\"\x95\x01\n" +
+	"\fparticipants\x18\x01 \x03(\v2\x19.meza.v1.VoiceParticipantR\fparticipants\"\xbe\x01\n" +
 	"\x10VoiceParticipant\x12\x17\n" +
 	"\auser_id\x18\x01 \x01(\tR\x06userId\x12\x19\n" +
 	"\bis_muted\x18\x02 \x01(\bR\aisMuted\x12\x1f\n" +
 	"\vis_deafened\x18\x03 \x01(\bR\n" +
 	"isDeafened\x12,\n" +
-	"\x12is_streaming_video\x18\x04 \x01(\bR\x10isStreamingVideo\"6\n" +
+	"\x12is_streaming_video\x18\x04 \x01(\bR\x10isStreamingVideo\x12'\n" +
+	"\x0fparticipant_sid\x18\x05 \x01(\tR\x0eparticipantSid\"6\n" +
 	"\x1bGetUserVoiceActivityRequest\x12\x17\n" +
 	"\auser_id\x18\x01 \x01(\tR\x06userId\"\xc1\x01\n" +
 	"\x11UserVoiceActivity\x12\x1d\n" +

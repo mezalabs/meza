@@ -13,6 +13,12 @@ export interface VoiceRejoinRecord extends VoiceRestore {
   serverId: string | null;
   /** When the call was last known to be up (ms since epoch). */
   at: number;
+  /**
+   * LiveKit's id for this app's connection to the room. The server lists it
+   * for a while after the app went away without hanging up (quit, crash,
+   * update); with it, that leftover is told from another device in the call.
+   */
+  participantSid?: string;
 }
 
 /**
@@ -27,11 +33,17 @@ export const VOICE_REJOIN_TTL_MS = 10 * 60_000;
 export const VOICE_REJOIN_HEARTBEAT_MS = 15_000;
 
 /**
- * Waits between attempts, about a minute in all: long enough for a network
- * that is still coming up, and for LiveKit to drop the participant a crash
- * left behind (it times out in well under a minute). Then give up.
+ * How long a rejoin may take, all attempts together, before it gives up and
+ * says so. Long enough for a network that is still coming up; the voice bar
+ * says "Rejoining…" all the while, so not longer.
  */
-const BACKOFF_MS = [1_000, 2_000, 4_000, 8_000, 15_000, 30_000];
+export const VOICE_REJOIN_DEADLINE_MS = 30_000;
+
+/** How long one step of an attempt (a request, a join) may take. */
+export const VOICE_REJOIN_STEP_TIMEOUT_MS = 10_000;
+
+/** Waits between attempts, within VOICE_REJOIN_DEADLINE_MS. */
+const BACKOFF_MS = [1_000, 2_000, 4_000, 8_000, 15_000];
 
 /** A record from a clock this far ahead is not trusted. */
 const MAX_CLOCK_SKEW_MS = 60_000;
@@ -61,7 +73,8 @@ export function parseVoiceRejoinRecord(
     typeof r.muted !== 'boolean' ||
     typeof r.deafened !== 'boolean' ||
     typeof r.at !== 'number' ||
-    !Number.isFinite(r.at)
+    !Number.isFinite(r.at) ||
+    (r.participantSid !== undefined && typeof r.participantSid !== 'string')
   ) {
     return null;
   }
@@ -72,6 +85,7 @@ export function parseVoiceRejoinRecord(
     muted: r.muted,
     deafened: r.deafened,
     at: r.at,
+    ...(r.participantSid ? { participantSid: r.participantSid } : {}),
   };
 }
 
@@ -109,20 +123,30 @@ export function classifyVoiceRejoinError(err: unknown): 'gone' | 'retry' {
 
 /**
  * Where else the server says this account is in voice, from the sidebar's
- * participant lists: 'here' when already in the channel to rejoin (another
- * device, or what a crash left behind), 'elsewhere' when in another channel
- * (another device, for sure), or null.
+ * participant lists: 'left-behind' when listed in the channel to rejoin as
+ * the connection this app had (`ownSid`), which it never hung up; 'here'
+ * when listed there otherwise (another device, or a leftover this app can't
+ * recognise); 'elsewhere' when in another channel (another device, for
+ * sure); or null.
  */
 export function voicePresenceOf(
-  byChannel: Record<string, ReadonlyArray<{ userId: string }>>,
+  byChannel: Record<
+    string,
+    ReadonlyArray<{ userId: string; participantSid?: string }>
+  >,
   userId: string,
   channelId: string,
-): 'here' | 'elsewhere' | null {
-  let found: 'here' | 'elsewhere' | null = null;
+  ownSid?: string,
+): 'left-behind' | 'here' | 'elsewhere' | null {
+  let found: 'left-behind' | 'here' | 'elsewhere' | null = null;
   for (const [id, participants] of Object.entries(byChannel)) {
-    if (!participants.some((p) => p.userId === userId)) continue;
+    const mine = participants.filter((p) => p.userId === userId);
+    if (mine.length === 0) continue;
     if (id !== channelId) return 'elsewhere';
-    found = 'here';
+    found =
+      ownSid && mine.every((p) => p.participantSid === ownSid)
+        ? 'left-behind'
+        : 'here';
   }
   return found;
 }

@@ -7,6 +7,7 @@ import {
   loadVoiceRejoin,
   parseVoiceRejoinRecord,
   saveVoiceRejoin,
+  VOICE_REJOIN_DEADLINE_MS,
   VOICE_REJOIN_TTL_MS,
   type VoiceRejoinRecord,
   voicePresenceOf,
@@ -31,6 +32,16 @@ describe('parseVoiceRejoinRecord', () => {
   it('accepts a channel with no known server', () => {
     const r = { ...record, serverId: null };
     expect(parseVoiceRejoinRecord(JSON.stringify(r))).toEqual(r);
+  });
+
+  it('keeps the connection id', () => {
+    const r = { ...record, participantSid: 'PA_1' };
+    expect(parseVoiceRejoinRecord(JSON.stringify(r))).toEqual(r);
+  });
+
+  it('rejects a connection id that is not a string', () => {
+    const raw = JSON.stringify({ ...record, participantSid: 1 });
+    expect(parseVoiceRejoinRecord(raw)).toBeNull();
   });
 
   it('drops extra fields', () => {
@@ -91,10 +102,9 @@ describe('voiceRejoinDelay', () => {
     for (let i = 1; i < delays.length; i++) {
       expect(delays[i]).toBeGreaterThan(delays[i - 1] ?? 0);
     }
-    // About a minute in all: outlasts a crashed session's leftover
-    // participant, never the TTL.
+    // All of them fit in the time a rejoin is given.
     const total = delays.reduce((a, b) => a + b, 0);
-    expect(total).toBeGreaterThanOrEqual(45_000);
+    expect(total).toBeLessThanOrEqual(VOICE_REJOIN_DEADLINE_MS);
     expect(total).toBeLessThan(VOICE_REJOIN_TTL_MS);
   });
 });
@@ -138,6 +148,28 @@ describe('voicePresenceOf', () => {
   it('is here when listed in the channel to rejoin', () => {
     expect(
       voicePresenceOf({ ch1: [{ userId: 'alice' }] }, 'alice', 'ch1'),
+    ).toBe('here');
+  });
+
+  it("is left-behind when listed here as this app's own connection", () => {
+    expect(
+      voicePresenceOf(
+        { ch1: [{ userId: 'alice', participantSid: 'PA_old' }] },
+        'alice',
+        'ch1',
+        'PA_old',
+      ),
+    ).toBe('left-behind');
+  });
+
+  it('is here when listed as another connection, or with no id to match', () => {
+    const byChannel = {
+      ch1: [{ userId: 'alice', participantSid: 'PA_other' }],
+    };
+    expect(voicePresenceOf(byChannel, 'alice', 'ch1', 'PA_old')).toBe('here');
+    expect(voicePresenceOf(byChannel, 'alice', 'ch1')).toBe('here');
+    expect(
+      voicePresenceOf({ ch1: [{ userId: 'alice' }] }, 'alice', 'ch1', 'PA_old'),
     ).toBe('here');
   });
 

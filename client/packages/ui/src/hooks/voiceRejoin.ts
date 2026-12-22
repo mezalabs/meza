@@ -10,9 +10,12 @@ import {
   useAuthStore,
   useChannelStore,
   useGatewayStore,
+  useToastStore,
   useVoiceParticipantsStore,
   useVoiceStore,
+  VOICE_REJOIN_DEADLINE_MS,
   VOICE_REJOIN_HEARTBEAT_MS,
+  VOICE_REJOIN_STEP_TIMEOUT_MS,
   type VoiceRejoinRecord,
   voicePresenceOf,
   voiceRejoinDelay,
@@ -21,7 +24,7 @@ import { ConnectionState, type DisconnectReason } from 'livekit-client';
 import { create } from 'zustand';
 import { getVoiceRoom, isLocalMicOn } from '../utils/voiceControls.ts';
 import { afterRoomDisconnect } from '../utils/voiceDisconnect.ts';
-import { joinVoice } from './useVoiceConnection.ts';
+import { abandonJoin, joinVoice } from './useVoiceConnection.ts';
 
 /**
  * Putting someone back into the voice channel they were in when the app went
@@ -34,8 +37,10 @@ import { joinVoice } from './useVoiceConnection.ts';
  * deliberate, starts a rejoin. Each attempt waits for the gateway and the E2EE
  * session, holds a lock so only one window of this browser rejoins and none
  * while another window is in voice, and stands back while the server lists
- * this account in voice elsewhere (another device). It backs off on failure
- * and gives up quietly.
+ * this account in voice on another device. The connection this app left in
+ * the room when it went away without hanging up (quit, crash) is recognised
+ * by its LiveKit id and simply replaced. It backs off on failure, and within
+ * VOICE_REJOIN_DEADLINE_MS either is back in the call or gives up and says so.
  */
 
 /** The rejoin under way, for the voice bar's "Rejoining…" state. */
@@ -141,6 +146,9 @@ export function saveVoiceSession(unloading = false) {
     }
   }
   savedAt = Date.now();
+  const participantSid =
+    getVoiceRoom()?.localParticipant?.sid ||
+    loadVoiceRejoin(userId)?.participantSid;
   saveVoiceRejoin(userId, {
     channelId: v.channelId,
     channelName: v.channelName ?? '',
@@ -148,6 +156,7 @@ export function saveVoiceSession(unloading = false) {
     muted: v.isDeafened ? v.preDeafenMuteState : !isLocalMicOn(),
     deafened: v.isDeafened,
     at: savedAt,
+    ...(participantSid ? { participantSid } : {}),
   });
 }
 
@@ -217,6 +226,29 @@ const isReady = () =>
 
 type Attempt = 'joined' | 'retry' | 'gone' | 'taken';
 
+/** A step of an attempt that took too long. */
+class StepTimeout extends Error {}
+
+/**
+ * `p`, or a StepTimeout once VOICE_REJOIN_STEP_TIMEOUT_MS has passed, or the
+ * rejoin's `deadline`, whichever comes first.
+ */
+function withinStep<T>(p: Promise<T>, deadline: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([
+    p,
+    new Promise<never>((_, reject) => {
+      timer = setTimeout(
+        () => reject(new StepTimeout('voice rejoin step timed out')),
+        Math.max(
+          0,
+          Math.min(VOICE_REJOIN_STEP_TIMEOUT_MS, deadline - Date.now()),
+        ),
+      );
+    }),
+  ]).finally(() => clearTimeout(timer));
+}
+
 /** How long a joined room gets to connect before the rejoin counts it done. */
 const ROOM_CONNECT_TIMEOUT_MS = 20_000;
 
@@ -225,6 +257,7 @@ async function attemptRejoin(
   record: VoiceRejoinRecord,
   live: () => boolean,
   current: () => boolean,
+  deadline: number,
 ): Promise<Attempt> {
   // Another window of this browser is in voice, or is rejoining.
   if (!(await holdVoiceLock(userId, false))) return 'taken';
@@ -238,7 +271,10 @@ async function attemptRejoin(
   if (serverId && byServer[serverId] && !channel) return 'gone';
 
   try {
-    const { participants } = await getVoiceChannelState(record.channelId);
+    const { participants } = await withinStep(
+      getVoiceChannelState(record.channelId),
+      deadline,
+    );
     const presence = voicePresenceOf(
       {
         ...useVoiceParticipantsStore.getState().byChannel,
@@ -246,19 +282,28 @@ async function attemptRejoin(
       },
       userId,
       record.channelId,
+      record.participantSid,
     );
     // Another device is in voice in another channel: leave it be.
     if (presence === 'elsewhere') return 'taken';
-    // Listed here already: another device, or the participant a crash left
-    // behind, which LiveKit drops within a minute. Joining now would take the
-    // call from the device, so wait it out.
-    if (presence === 'here') return 'retry';
+    if (presence === 'here') {
+      // Listed here as a connection other than the one this app left: another
+      // device took the call over since. Joining would take it from them.
+      if (record.participantSid) return 'taken';
+      // A record from before connections were noted: another device, or this
+      // app's own leftover, which LiveKit drops in a minute or so. Wait.
+      return 'retry';
+    }
+    // 'left-behind' is this app's own connection, which never hung up: the
+    // join replaces it.
     if (!live()) return 'retry';
 
-    const joined = await joinVoice(
-      record.channelId,
-      channel?.name || record.channelName,
-      { muted: record.muted, deafened: record.deafened },
+    const joined = await withinStep(
+      joinVoice(record.channelId, channel?.name || record.channelName, {
+        muted: record.muted,
+        deafened: record.deafened,
+      }),
+      deadline,
     );
     // Cancelled, hung up or replaced by a join by hand on the way.
     if (!joined) return 'taken';
@@ -283,14 +328,35 @@ async function attemptRejoin(
       v.status === 'connecting' &&
       v.channelId === record.channelId
     ) {
+      // A join still on its way must not connect after this.
+      if (err instanceof StepTimeout) {
+        abandonJoin();
+        useVoiceParticipantsStore
+          .getState()
+          .removeParticipant(record.channelId, userId);
+      }
       v.disconnect();
     }
     return classifyVoiceRejoinError(err);
   }
 }
 
+/** Say that the call could not be put back, so the bar's going is explained. */
+function reportGaveUp(record: VoiceRejoinRecord, outcome: Attempt) {
+  const name = record.channelName || 'the voice channel';
+  useToastStore
+    .getState()
+    .addToast(
+      outcome === 'gone'
+        ? `Couldn't rejoin ${name}: it's gone or no longer open to you`
+        : `Couldn't rejoin ${name}. Join it again from the sidebar.`,
+      'error',
+    );
+}
+
 function startRejoin(userId: string, record: VoiceRejoinRecord) {
   const run = ++generation;
+  const deadline = Date.now() + VOICE_REJOIN_DEADLINE_MS;
   roomWasUp = false;
   const live = () =>
     run === generation &&
@@ -311,13 +377,24 @@ function startRejoin(userId: string, record: VoiceRejoinRecord) {
           record,
           live,
           () => run === generation,
+          deadline,
         );
         if (outcome !== 'retry' || run !== generation) break;
       }
       const delay = voiceRejoinDelay(attempt);
-      if (delay === null || !isVoiceRejoinFresh(record, Date.now())) break;
+      const left = deadline - Date.now();
+      if (
+        delay === null ||
+        left <= 0 ||
+        !isVoiceRejoinFresh(record, Date.now())
+      ) {
+        break;
+      }
       // Not ready yet: go as soon as it is.
-      await sleepUntil(() => !live() || (!ready && isReady()), delay);
+      await sleepUntil(
+        () => !live() || (!ready && isReady()),
+        Math.min(delay, left),
+      );
       if (!live()) break;
     }
     if (run !== generation || !live()) {
@@ -336,7 +413,12 @@ function startRejoin(userId: string, record: VoiceRejoinRecord) {
     }
     // Gone, or given up: nothing left to put back. Taken by another window or
     // device: that one owns the record now.
-    if (outcome === 'gone' || outcome === 'retry') clearVoiceRejoin(userId);
+    if (outcome === 'gone' || outcome === 'retry') {
+      clearVoiceRejoin(userId);
+      if (useVoiceStore.getState().status === 'idle') {
+        reportGaveUp(record, outcome);
+      }
+    }
   })().catch(() => {});
 }
 

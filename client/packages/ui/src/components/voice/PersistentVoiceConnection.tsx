@@ -216,6 +216,8 @@ function VoiceEventHandler() {
     };
     const onReconnected = () => {
       syncRoomParticipants();
+      // A full reconnect is a new connection, with a new id to record.
+      saveVoiceSession();
       const voiceState = useVoiceStore.getState();
       if (voiceState.livekitUrl && voiceState.livekitToken) {
         voiceState.setConnected(
