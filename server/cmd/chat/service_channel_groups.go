@@ -90,7 +90,7 @@ func (s *chatService) UpdateChannelGroup(ctx context.Context, req *connect.Reque
 		return nil, connect.NewError(connect.CodeNotFound, errors.New("channel group not found"))
 	}
 
-	if err := s.requireMembership(ctx, userID, group.ServerID); err != nil {
+	if err := s.requireCategoryAccess(ctx, userID, group.ServerID, group.ID); err != nil {
 		return nil, err
 	}
 
@@ -148,7 +148,7 @@ func (s *chatService) DeleteChannelGroup(ctx context.Context, req *connect.Reque
 		return nil, connect.NewError(connect.CodeNotFound, errors.New("channel group not found"))
 	}
 
-	if err := s.requireMembership(ctx, userID, group.ServerID); err != nil {
+	if err := s.requireCategoryAccess(ctx, userID, group.ServerID, group.ID); err != nil {
 		return nil, err
 	}
 
@@ -227,6 +227,22 @@ func (s *chatService) ListChannelGroups(ctx context.Context, req *connect.Reques
 	return connect.NewResponse(&v1.ListChannelGroupsResponse{
 		ChannelGroups: protoGroups,
 	}), nil
+}
+
+// requireCategoryAccess fails unless the user is in the server and can see the
+// category, as they must to manage it or put a channel in it.
+func (s *chatService) requireCategoryAccess(ctx context.Context, userID, serverID, groupID string) error {
+	if err := s.requireMembership(ctx, userID, serverID); err != nil {
+		return err
+	}
+	visible, err := s.filterVisibleGroups(ctx, userID, serverID, []*models.ChannelGroup{{ID: groupID, ServerID: serverID}})
+	if err != nil {
+		return err
+	}
+	if len(visible) == 0 {
+		return connect.NewError(connect.CodePermissionDenied, errors.New("no access to this category"))
+	}
+	return nil
 }
 
 // filterVisibleGroups returns the subset of groups for which the caller has

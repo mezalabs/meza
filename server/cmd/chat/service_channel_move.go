@@ -46,6 +46,17 @@ func (s *chatService) MoveChannel(ctx context.Context, req *connect.Request[v1.M
 		return nil, permErr
 	}
 	mayCopyOverrides := permissions.Has(perms, permissions.ManageRoles)
+	// Nor may it go into a category, or next to a channel, they can't see.
+	if req.Msg.ChannelGroupId != "" && req.Msg.ChannelGroupId != ch.ChannelGroupID {
+		if err := s.requireCategoryAccess(ctx, userID, ch.ServerID, req.Msg.ChannelGroupId); err != nil {
+			return nil, err
+		}
+	}
+	if before := req.Msg.GetBeforeChannelId(); before != "" {
+		if _, err := s.openChannel(ctx, userID, before, 0); err != nil {
+			return nil, err
+		}
+	}
 
 	moved, err := s.chatStore.MoveChannel(ctx, ch.ServerID, req.Msg.ChannelId, req.Msg.ChannelGroupId, req.Msg.GetBeforeChannelId(), mayCopyOverrides)
 	if err != nil {

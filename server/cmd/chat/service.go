@@ -1676,6 +1676,11 @@ func (s *chatService) UpdateChannel(ctx context.Context, req *connect.Request[v1
 			if group.ServerID != ch.ServerID {
 				return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("channel group does not belong to this server"))
 			}
+			if group.ID != ch.ChannelGroupID {
+				if err := s.requireCategoryAccess(ctx, userID, ch.ServerID, group.ID); err != nil {
+					return nil, err
+				}
+			}
 		}
 		channelGroupID = req.Msg.ChannelGroupId
 	}
@@ -2760,8 +2765,9 @@ func (s *chatService) UpdateSystemMessageConfig(ctx context.Context, req *connec
 		if chID == nil || *chID == "" {
 			continue
 		}
-		ch, err := s.chatStore.GetChannel(ctx, *chID)
-		if err != nil || ch == nil {
+		// Only one the caller can see: it is told whether it exists.
+		ch, err := s.openChannel(ctx, userID, *chID, 0)
+		if err != nil {
 			return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("channel %s not found", *chID))
 		}
 		if ch.ServerID != req.Msg.ServerId {

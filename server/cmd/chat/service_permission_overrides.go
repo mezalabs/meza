@@ -64,21 +64,11 @@ func (s *chatService) openOverrideTarget(ctx context.Context, userID, targetID, 
 	if serverID == "" {
 		return connect.NewError(connect.CodeNotFound, errors.New("target not found"))
 	}
-	if !isGroup {
-		_, err := s.openChannel(ctx, userID, targetID, 0)
-		return err
+	if isGroup {
+		return s.requireCategoryAccess(ctx, userID, serverID, targetID)
 	}
-	if err := s.requireMembership(ctx, userID, serverID); err != nil {
-		return err
-	}
-	visible, err := s.filterVisibleGroups(ctx, userID, serverID, []*models.ChannelGroup{{ID: targetID, ServerID: serverID}})
-	if err != nil {
-		return err
-	}
-	if len(visible) == 0 {
-		return connect.NewError(connect.CodePermissionDenied, errors.New("no access to this category"))
-	}
-	return nil
+	_, err := s.openChannel(ctx, userID, targetID, 0)
+	return err
 }
 
 func (s *chatService) SetPermissionOverride(ctx context.Context, req *connect.Request[v1.SetPermissionOverrideRequest]) (*connect.Response[v1.SetPermissionOverrideResponse], error) {
@@ -109,6 +99,9 @@ func (s *chatService) SetPermissionOverride(ctx context.Context, req *connect.Re
 	if err != nil {
 		return nil, connect.NewError(connect.CodeNotFound, errors.New("target not found"))
 	}
+	if err := s.openOverrideTarget(ctx, userID, req.Msg.TargetId, serverID, isGroup); err != nil {
+		return nil, err
+	}
 
 	if !isGroup {
 		isCompanion, compErr := s.chatStore.IsVoiceTextCompanion(ctx, req.Msg.TargetId)
@@ -119,10 +112,6 @@ func (s *chatService) SetPermissionOverride(ctx context.Context, req *connect.Re
 		if isCompanion {
 			return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("set overrides on the parent voice channel; they are mirrored automatically"))
 		}
-	}
-
-	if err := s.openOverrideTarget(ctx, userID, req.Msg.TargetId, serverID, isGroup); err != nil {
-		return nil, err
 	}
 
 	callerPos, callerPerms, srv, permErr := s.requirePermission(ctx, userID, serverID, permissions.ManageRoles)
@@ -274,6 +263,9 @@ func (s *chatService) DeletePermissionOverride(ctx context.Context, req *connect
 	if err != nil {
 		return nil, connect.NewError(connect.CodeNotFound, errors.New("target not found"))
 	}
+	if err := s.openOverrideTarget(ctx, userID, req.Msg.TargetId, serverID, isGroup); err != nil {
+		return nil, err
+	}
 
 	if !isGroup {
 		isCompanion, compErr := s.chatStore.IsVoiceTextCompanion(ctx, req.Msg.TargetId)
@@ -284,10 +276,6 @@ func (s *chatService) DeletePermissionOverride(ctx context.Context, req *connect
 		if isCompanion {
 			return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("delete overrides on the parent voice channel; they are mirrored automatically"))
 		}
-	}
-
-	if err := s.openOverrideTarget(ctx, userID, req.Msg.TargetId, serverID, isGroup); err != nil {
-		return nil, err
 	}
 
 	callerPos, _, srv, permErr := s.requirePermission(ctx, userID, serverID, permissions.ManageRoles)
