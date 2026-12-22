@@ -283,7 +283,7 @@ func (m *mockChatStore) UpdateChannel(_ context.Context, channelID string, name,
 	return ch, nil
 }
 
-func (m *mockChatStore) UpdateChannelPrivacy(ctx context.Context, channelID string, name, topic *string, position *int, isPrivate *bool, slowModeSeconds *int, isDefault *bool, channelGroupID, contentWarning *string, _ bool, _ string, _ int64) (*models.Channel, error) {
+func (m *mockChatStore) UpdateChannelPrivacy(ctx context.Context, channelID string, name, topic *string, position *int, isPrivate *bool, slowModeSeconds *int, isDefault *bool, channelGroupID, contentWarning *string, _ bool, _ string, _ int64, _ string) (*models.Channel, error) {
 	return m.UpdateChannel(ctx, channelID, name, topic, position, isPrivate, slowModeSeconds, isDefault, channelGroupID, contentWarning)
 }
 

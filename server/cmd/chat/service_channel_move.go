@@ -32,22 +32,31 @@ func (s *chatService) MoveChannel(ctx context.Context, req *connect.Request[v1.M
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("channel_id is required"))
 	}
 
-	ch, err := s.chatStore.GetChannel(ctx, req.Msg.ChannelId)
+	opened, err := s.openChannel(ctx, userID, req.Msg.ChannelId, 0)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.New("channel not found"))
+		return nil, err
 	}
+	ch := opened.Channel
 	if s.isServerlessChannel(ch) {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("cannot move DM channels"))
 	}
 
-	if err := s.requireMembership(ctx, userID, ch.ServerID); err != nil {
-		return nil, err
-	}
 	_, perms, _, permErr := s.requirePermission(ctx, userID, ch.ServerID, permissions.ManageChannels)
 	if permErr != nil {
 		return nil, permErr
 	}
 	mayCopyOverrides := permissions.Has(perms, permissions.ManageRoles)
+	// Nor may it go into a category, or next to a channel, they can't see.
+	if req.Msg.ChannelGroupId != "" && req.Msg.ChannelGroupId != ch.ChannelGroupID {
+		if err := s.requireCategoryAccess(ctx, userID, ch.ServerID, req.Msg.ChannelGroupId); err != nil {
+			return nil, err
+		}
+	}
+	if before := req.Msg.GetBeforeChannelId(); before != "" {
+		if _, err := s.openChannel(ctx, userID, before, 0); err != nil {
+			return nil, err
+		}
+	}
 
 	moved, err := s.chatStore.MoveChannel(ctx, ch.ServerID, req.Msg.ChannelId, req.Msg.ChannelGroupId, req.Msg.GetBeforeChannelId(), mayCopyOverrides)
 	if err != nil {
@@ -78,10 +87,20 @@ func (s *chatService) MoveChannel(ctx context.Context, req *connect.Request[v1.M
 		s.publishAccessChanged(ch.ServerID)
 	}
 
-	out := make([]*v1.Channel, len(moved))
-	for i, c := range moved {
-		out[i] = protoconv.Channel(c)
+	// Every channel whose place changed goes to those who can see it, and
+	// the caller is answered with those they can.
+	for _, c := range moved {
 		s.publishChannelUpdate(c)
+	}
+	sees, err := s.visibleChannelIDs(ctx, userID, ch.ServerID)
+	if err != nil {
+		return nil, err
+	}
+	var out []*v1.Channel
+	for _, c := range moved {
+		if sees[c.ID] {
+			out = append(out, protoconv.Channel(c))
+		}
 	}
 	return connect.NewResponse(&v1.MoveChannelResponse{Channels: out}), nil
 }

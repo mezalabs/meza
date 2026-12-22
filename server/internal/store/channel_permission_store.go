@@ -234,6 +234,30 @@ func (s *ChannelPermissionStore) permissionInput(ctx context.Context, userID, se
 	return input, nil
 }
 
+// WithOverrides is what the member's permissions resolve from, as
+// PermissionInput gives them for the server, in a channel or category with
+// these overrides: those of @everyone, of the member's roles and of the member
+// count, as in permissionInput and canView.
+func (in *PermissionInput) WithOverrides(serverID, userID string, group, channel []*models.PermissionOverride) permissions.ResolveInput {
+	input := in.ResolveInput
+	input.GroupRoleOverrides, input.ChannelRoleOverrides = nil, nil
+	input.GroupUserOverride, input.ChannelUserOverride = nil, nil
+	add := func(overrides []*models.PermissionOverride, roles *[]permissions.Override, user **permissions.Override) {
+		for _, o := range overrides {
+			ovr := permissions.Override{Allow: o.Allow, Deny: o.Deny}
+			switch {
+			case o.UserID == userID:
+				*user = &ovr
+			case o.RoleID == serverID || slices.Contains(in.RoleIDs, o.RoleID): // @everyone shares the server's ID
+				*roles = append(*roles, ovr)
+			}
+		}
+	}
+	add(group, &input.GroupRoleOverrides, &input.GroupUserOverride)
+	add(channel, &input.ChannelRoleOverrides, &input.ChannelUserOverride)
+	return input
+}
+
 // ChannelView is a channel as one user finds it.
 type ChannelView struct {
 	Channel *models.Channel

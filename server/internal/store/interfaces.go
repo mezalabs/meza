@@ -121,7 +121,7 @@ type ChatStorer interface {
 	// upserts a deny override; when toggling to public it removes it. Both
 	// operations run in a single transaction so the channel state and permission
 	// overrides are always consistent.
-	UpdateChannelPrivacy(ctx context.Context, channelID string, name, topic *string, position *int, isPrivate *bool, slowModeSeconds *int, isDefault *bool, channelGroupID, contentWarning *string, oldIsPrivate bool, everyoneRoleID string, viewChannelPerm int64) (*models.Channel, error)
+	UpdateChannelPrivacy(ctx context.Context, channelID string, name, topic *string, position *int, isPrivate *bool, slowModeSeconds *int, isDefault *bool, channelGroupID, contentWarning *string, oldIsPrivate bool, everyoneRoleID string, viewChannelPerm int64, memberID string) (*models.Channel, error)
 	// MoveChannel moves a channel into a category ("" for none) before
 	// another channel ("" for last) and renumbers the server's positions
 	// atomically. It returns every channel it changed. See ChatStore.MoveChannel.

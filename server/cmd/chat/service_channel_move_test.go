@@ -72,10 +72,16 @@ func TestMoveChannelPassesManageRoles(t *testing.T) {
 		{"ManageChannels and ManageRoles", permissions.ManageChannels | permissions.ManageRoles, true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			client, chatStore, roleStore, serverID, channelID, _ := setupMoveChannelTest(t)
+			client, chatStore, roleStore, serverID, channelID, ownerID := setupMoveChannelTest(t)
 			userID := memberWith(t, chatStore, roleStore, serverID, tt.perms)
+			anchor, err := client.CreateChannel(context.Background(), testutil.AuthedRequest(t, ownerID, &v1.CreateChannelRequest{
+				ServerId: serverID, Name: "anchor", Type: v1.ChannelType_CHANNEL_TYPE_TEXT,
+			}))
+			if err != nil {
+				t.Fatalf("CreateChannel: %v", err)
+			}
 
-			before := "anchor"
+			before := anchor.Msg.Channel.Id
 			resp, err := client.MoveChannel(context.Background(), testutil.AuthedRequest(t, userID, &v1.MoveChannelRequest{
 				ChannelId:       channelID,
 				ChannelGroupId:  "g",
@@ -85,7 +91,7 @@ func TestMoveChannelPassesManageRoles(t *testing.T) {
 				t.Fatalf("MoveChannel: %v", err)
 			}
 			m := chatStore.lastMove
-			if m == nil || m.serverID != serverID || m.channelID != channelID || m.groupID != "g" || m.beforeID != "anchor" {
+			if m == nil || m.serverID != serverID || m.channelID != channelID || m.groupID != "g" || m.beforeID != before {
 				t.Fatalf("store call = %+v", m)
 			}
 			if m.mayCopyOverrides != tt.want {

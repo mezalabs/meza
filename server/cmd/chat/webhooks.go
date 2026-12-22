@@ -249,14 +249,9 @@ func (s *chatService) ListServerWebhooks(ctx context.Context, req *connect.Reque
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
 	// Only those of channels the caller can see.
-	visible, err := s.chatStore.ListChannels(ctx, req.Msg.ServerId, userID)
+	canSee, err := s.visibleChannelIDs(ctx, userID, req.Msg.ServerId)
 	if err != nil {
-		slog.Error("list channels for server webhooks", "err", err)
-		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
-	}
-	canSee := make(map[string]bool, len(visible))
-	for _, ch := range visible {
-		canSee[ch.ID] = true
+		return nil, err
 	}
 	webhooks = slices.DeleteFunc(webhooks, func(w *models.Webhook) bool { return !canSee[w.ChannelID] })
 

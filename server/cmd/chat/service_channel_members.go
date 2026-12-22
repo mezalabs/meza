@@ -45,10 +45,13 @@ func (s *chatService) AddChannelMember(ctx context.Context, req *connect.Request
 		return nil, err
 	}
 
-	// Require ManageChannels permission.
-	_, _, _, permErr := s.requirePermission(ctx, userID, ch.ServerID, permissions.ManageChannels)
-	if permErr != nil {
-		return nil, permErr
+	// Managing who is in a channel needs seeing it: in a private channel,
+	// adding yourself would get you its history and key.
+	if _, err := s.openChannel(ctx, userID, ch.ID, 0); err != nil {
+		return nil, err
+	}
+	if _, _, _, err := s.requirePermission(ctx, userID, ch.ServerID, permissions.ManageChannels); err != nil {
+		return nil, err
 	}
 
 	// Verify target user is a server member.
@@ -62,19 +65,22 @@ func (s *chatService) AddChannelMember(ctx context.Context, req *connect.Request
 	}
 
 	// Idempotent add (ON CONFLICT DO NOTHING).
-	if err := s.chatStore.AddChannelMember(ctx, req.Msg.ChannelId, req.Msg.UserId); err != nil {
-		slog.Error("adding channel member", "err", err, "channel", req.Msg.ChannelId, "user", req.Msg.UserId)
+	if err := s.chatStore.AddChannelMember(ctx, ch.ID, req.Msg.UserId); err != nil {
+		slog.Error("adding channel member", "err", err, "channel", ch.ID, "user", req.Msg.UserId)
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
-
-	// Membership counts towards their permissions, here and in its text chat.
-	s.permCache.InvalidateUser(ctx, req.Msg.UserId, ch.ServerID)
-
-	// Publish channel member add event.
-	s.publishChannelMemberEvent(ch, req.Msg.UserId, userID, v1.EventType_EVENT_TYPE_CHANNEL_MEMBER_ADD)
-	s.publishCompanionMemberEvent(ctx, ch, req.Msg.UserId, userID, v1.EventType_EVENT_TYPE_CHANNEL_MEMBER_ADD)
+	s.announceChannelMember(ctx, ch, req.Msg.UserId, userID)
 
 	return connect.NewResponse(&v1.AddChannelMemberResponse{}), nil
+}
+
+// announceChannelMember tells a server channel's members, whose clients then
+// share its key, that the user was added to it.
+func (s *chatService) announceChannelMember(ctx context.Context, ch *models.Channel, userID, actorID string) {
+	// Membership counts towards their permissions, here and in its text chat.
+	s.permCache.InvalidateUser(ctx, userID, ch.ServerID)
+	s.publishChannelMemberEvent(ch, userID, actorID, v1.EventType_EVENT_TYPE_CHANNEL_MEMBER_ADD)
+	s.publishCompanionMemberEvent(ctx, ch, userID, actorID, v1.EventType_EVENT_TYPE_CHANNEL_MEMBER_ADD)
 }
 
 // addGroupDMMember handles adding a member to a group DM channel.
@@ -161,11 +167,14 @@ func (s *chatService) RemoveChannelMember(ctx context.Context, req *connect.Requ
 		return nil, err
 	}
 
-	// Allow self-removal. Otherwise require ManageChannels permission.
+	// Anyone may leave. Removing someone else needs seeing the channel and
+	// ManageChannels.
 	if req.Msg.UserId != userID {
-		_, _, _, permErr := s.requirePermission(ctx, userID, ch.ServerID, permissions.ManageChannels)
-		if permErr != nil {
-			return nil, permErr
+		if _, err := s.openChannel(ctx, userID, ch.ID, 0); err != nil {
+			return nil, err
+		}
+		if _, _, _, err := s.requirePermission(ctx, userID, ch.ServerID, permissions.ManageChannels); err != nil {
+			return nil, err
 		}
 	} else {
 		// Self-removal: just need to be a server member.

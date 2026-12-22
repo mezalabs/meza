@@ -130,10 +130,9 @@ func TestChannelVisibilityMatchesGateway(t *testing.T) {
 				perms, err := svc.GetEffectivePermissions(as(n), connect.NewRequest(&v1.GetEffectivePermissionsRequest{ServerId: serverID, ChannelId: id, IncludeSources: true}))
 				must("GetEffectivePermissions", err)
 				if !sees[n] {
-					// The override does resolve to something; the access rule
-					// keeps it from counting.
-					if n != "override" && perms.Msg.Permissions != 0 {
-						t.Errorf("%s: %s may do %d in %s, want nothing", when, n, perms.Msg.Permissions, name)
+					// Not even what an override allows them, nor where it comes from.
+					if perms.Msg.Permissions != 0 || len(perms.Msg.Sources) != 0 {
+						t.Errorf("%s: %s may do %d in %s (%d sources), want nothing", when, n, perms.Msg.Permissions, name, len(perms.Msg.Sources))
 					}
 					continue
 				}

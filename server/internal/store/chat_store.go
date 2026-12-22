@@ -365,8 +365,9 @@ func (s *ChatStore) UpdateChannel(ctx context.Context, channelID string, name, t
 }
 
 // UpdateChannelPrivacy atomically updates the channel and manages the ViewChannel
-// permission override on @everyone within a single transaction.
-func (s *ChatStore) UpdateChannelPrivacy(ctx context.Context, channelID string, name, topic *string, position *int, isPrivate *bool, slowModeSeconds *int, isDefault *bool, channelGroupID, contentWarning *string, oldIsPrivate bool, everyoneRoleID string, viewChannelPerm int64) (*models.Channel, error) {
+// permission override on @everyone within a single transaction. A channel made
+// private gets memberID, if set, as a member in the same transaction.
+func (s *ChatStore) UpdateChannelPrivacy(ctx context.Context, channelID string, name, topic *string, position *int, isPrivate *bool, slowModeSeconds *int, isDefault *bool, channelGroupID, contentWarning *string, oldIsPrivate bool, everyoneRoleID string, viewChannelPerm int64, memberID string) (*models.Channel, error) {
 	ctx, cancel := context.WithTimeout(ctx, defaultQueryTimeout)
 	defer cancel()
 
@@ -466,6 +467,16 @@ func (s *ChatStore) UpdateChannelPrivacy(ctx context.Context, channelID string, 
 			)
 			if err != nil {
 				return nil, fmt.Errorf("set ViewChannel deny override: %w", err)
+			}
+			if memberID != "" {
+				_, err = tx.Exec(ctx,
+					`INSERT INTO channel_members (channel_id, user_id) VALUES ($1, $2)
+					 ON CONFLICT (channel_id, user_id) DO NOTHING`,
+					channelID, memberID,
+				)
+				if err != nil {
+					return nil, fmt.Errorf("add channel member: %w", err)
+				}
 			}
 		} else {
 			// Private -> public: remove ViewChannel deny on @everyone.
@@ -2190,22 +2201,24 @@ func (s *ChatStore) UpsertSystemMessageConfig(ctx context.Context, serverID stri
 	ctx, cancel := context.WithTimeout(ctx, defaultQueryTimeout)
 	defer cancel()
 
-	// Build dynamic SET clause for the ON CONFLICT UPDATE.
+	// The fields given go into the new row, or over those of the existing one.
+	cols, values := []string{"server_id"}, []string{"$1"}
 	setClauses := []string{"updated_at = now()"}
 	args := []any{serverID}
-	argIdx := 2
 
 	addOpt := func(col string, val any) {
-		setClauses = append(setClauses, fmt.Sprintf("%s = $%d", col, argIdx))
 		args = append(args, val)
-		argIdx++
+		cols = append(cols, col)
+		values = append(values, fmt.Sprintf("$%d", len(args)))
+		setClauses = append(setClauses, fmt.Sprintf("%s = EXCLUDED.%s", col, col))
 	}
 
+	// An empty channel ID clears it.
 	if opts.WelcomeChannelID != nil {
-		addOpt("welcome_channel_id", *opts.WelcomeChannelID)
+		addOpt("welcome_channel_id", nilIfEmpty(*opts.WelcomeChannelID))
 	}
 	if opts.ModLogChannelID != nil {
-		addOpt("mod_log_channel_id", *opts.ModLogChannelID)
+		addOpt("mod_log_channel_id", nilIfEmpty(*opts.ModLogChannelID))
 	}
 	if opts.JoinEnabled != nil {
 		addOpt("join_enabled", *opts.JoinEnabled)
@@ -2239,10 +2252,10 @@ func (s *ChatStore) UpsertSystemMessageConfig(ctx context.Context, serverID stri
 	}
 
 	query := fmt.Sprintf(
-		`INSERT INTO server_system_message_config (server_id) VALUES ($1)
+		`INSERT INTO server_system_message_config (%s) VALUES (%s)
 		 ON CONFLICT (server_id) DO UPDATE SET %s
 		 RETURNING %s`,
-		strings.Join(setClauses, ", "),
+		strings.Join(cols, ", "), strings.Join(values, ", "), strings.Join(setClauses, ", "),
 		systemMessageConfigColumns,
 	)
 

@@ -109,6 +109,21 @@ func (ch *openedChannel) rulesAcknowledged(ctx context.Context) (bool, error) {
 	return ch.svc.checkRulesAcknowledged(ctx, ch.userID, ch.ServerID, ch.rulesRequired)
 }
 
+// visibleChannelIDs returns the IDs of the server's channels the user can see,
+// by the same rule as openChannel.
+func (s *chatService) visibleChannelIDs(ctx context.Context, userID, serverID string) (map[string]bool, error) {
+	visible, err := s.chatStore.ListChannels(ctx, serverID, userID)
+	if err != nil {
+		slog.Error("listing visible channels", "err", err, "user", userID, "server", serverID)
+		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
+	}
+	ids := make(map[string]bool, len(visible))
+	for _, ch := range visible {
+		ids[ch.ID] = true
+	}
+	return ids, nil
+}
+
 // missingPermission is what someone without perm is told.
 func missingPermission(perm int64) string {
 	switch perm {

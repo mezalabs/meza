@@ -79,6 +79,11 @@ func TestVoiceTextChatFollowsVoiceChannel(t *testing.T) {
 	if !got[text.ID] || !got[voice.ID] {
 		t.Errorf("CHANNEL_UPDATE for %v, want the voice channel and its chat", got)
 	}
+	// Making it private keeps its owner in it, in both.
+	got = channelsIn(2, func(e *v1.Event) string { return e.GetChannelMemberAdd().GetChannelId() })
+	if !got[text.ID] || !got[voice.ID] {
+		t.Errorf("CHANNEL_MEMBER_ADD for %v, want the voice channel and its chat", got)
+	}
 
 	if _, err := svc.AddChannelMember(ctx, connect.NewRequest(&v1.AddChannelMemberRequest{ChannelId: voice.ID, UserId: targetID})); err != nil {
 		t.Fatalf("AddChannelMember: %v", err)

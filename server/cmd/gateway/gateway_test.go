@@ -253,7 +253,7 @@ func (m *mockChatStoreGW) CountChannelMembers(_ context.Context, _ string) (int,
 func (m *mockChatStoreGW) ListChannelParticipantIDs(_ context.Context, _ string) ([]string, error) {
 	return nil, nil
 }
-func (m *mockChatStoreGW) UpdateChannelPrivacy(_ context.Context, _ string, _, _ *string, _ *int, _ *bool, _ *int, _ *bool, _, _ *string, _ bool, _ string, _ int64) (*models.Channel, error) {
+func (m *mockChatStoreGW) UpdateChannelPrivacy(_ context.Context, _ string, _, _ *string, _ *int, _ *bool, _ *int, _ *bool, _, _ *string, _ bool, _ string, _ int64, _ string) (*models.Channel, error) {
 	return nil, fmt.Errorf("not implemented")
 }
 func (m *mockChatStoreGW) MoveChannel(context.Context, string, string, string, string, bool) ([]*models.Channel, error) {

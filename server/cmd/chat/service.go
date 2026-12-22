@@ -757,6 +757,9 @@ func (s *chatService) CreateChannel(ctx context.Context, req *connect.Request[v1
 		if group.ServerID != req.Msg.ServerId {
 			return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("channel group does not belong to this server"))
 		}
+		if err := s.requireCategoryAccess(ctx, userID, group.ServerID, gid); err != nil {
+			return nil, err
+		}
 	}
 
 	// Apply server default privacy if the client didn't explicitly set is_private.
@@ -1613,10 +1616,12 @@ func (s *chatService) UpdateChannel(ctx context.Context, req *connect.Request[v1
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("channel_id is required"))
 	}
 
-	ch, err := s.chatStore.GetChannel(ctx, req.Msg.ChannelId)
+	// Only a channel the caller can see: managing one would show it to them.
+	opened, err := s.openChannel(ctx, userID, req.Msg.ChannelId, 0)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.New("channel not found"))
+		return nil, err
 	}
+	ch := opened.Channel
 	if s.isServerlessChannel(ch) {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("cannot update DM channels"))
 	}
@@ -1632,7 +1637,7 @@ func (s *chatService) UpdateChannel(ctx context.Context, req *connect.Request[v1
 	}
 
 	// Require ManageChannels permission.
-	_, _, _, permErr := s.requirePermission(ctx, userID, ch.ServerID, permissions.ManageChannels)
+	_, callerPerms, _, permErr := s.requirePermission(ctx, userID, ch.ServerID, permissions.ManageChannels)
 	if permErr != nil {
 		return nil, permErr
 	}
@@ -1675,6 +1680,11 @@ func (s *chatService) UpdateChannel(ctx context.Context, req *connect.Request[v1
 			if group.ServerID != ch.ServerID {
 				return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("channel group does not belong to this server"))
 			}
+			if group.ID != ch.ChannelGroupID {
+				if err := s.requireCategoryAccess(ctx, userID, ch.ServerID, group.ID); err != nil {
+					return nil, err
+				}
+			}
 		}
 		channelGroupID = req.Msg.ChannelGroupId
 	}
@@ -1702,9 +1712,19 @@ func (s *chatService) UpdateChannel(ctx context.Context, req *connect.Request[v1
 	// transaction. Otherwise use the regular UpdateChannel.
 	var updated *models.Channel
 	privacyToggled := isPrivate != nil && *isPrivate != ch.IsPrivate
+	// Made public, the channel goes by overrides instead of membership: refuse
+	// if those would hide it from the caller, as they would let nobody but an
+	// administrator undo it.
+	if privacyToggled && !*isPrivate {
+		if err := s.refuseLosingPublicChannel(ctx, userID, callerPerms, ch, channelGroupID); err != nil {
+			return nil, err
+		}
+	}
+	// Making a channel private keeps whoever did it in it, as creating one
+	// does: else a manager who isn't an administrator would lose it.
 	if privacyToggled {
 		everyoneRoleID := ch.ServerID // @everyone role ID = server ID
-		updated, err = s.chatStore.UpdateChannelPrivacy(ctx, req.Msg.ChannelId, name, topic, position, isPrivate, slowModeSeconds, isDefault, channelGroupID, contentWarning, ch.IsPrivate, everyoneRoleID, permissions.ViewChannel)
+		updated, err = s.chatStore.UpdateChannelPrivacy(ctx, req.Msg.ChannelId, name, topic, position, isPrivate, slowModeSeconds, isDefault, channelGroupID, contentWarning, ch.IsPrivate, everyoneRoleID, permissions.ViewChannel, userID)
 	} else {
 		updated, err = s.chatStore.UpdateChannel(ctx, req.Msg.ChannelId, name, topic, position, isPrivate, slowModeSeconds, isDefault, channelGroupID, contentWarning)
 	}
@@ -1779,6 +1799,10 @@ func (s *chatService) UpdateChannel(ctx context.Context, req *connect.Request[v1
 		s.nc.Publish(subjects.ServerChannel(updated.ServerID), subjects.EncodeServerChannelEvent(eventData, privateChID))
 	}
 
+	if privacyToggled && updated.IsPrivate {
+		s.announceChannelMember(ctx, updated, userID, userID)
+	}
+
 	// Emit system messages for name and topic changes.
 	if req.Msg.Name != nil && *req.Msg.Name != ch.Name {
 		if err := s.publishSystemMessage(ctx, updated.ID, uint32(v1.MessageType_MESSAGE_TYPE_CHANNEL_UPDATE), ChannelUpdateContent{
@@ -1815,10 +1839,12 @@ func (s *chatService) DeleteChannel(ctx context.Context, req *connect.Request[v1
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("channel_id is required"))
 	}
 
-	ch, err := s.chatStore.GetChannel(ctx, req.Msg.ChannelId)
+	// Only a channel the caller can see: managing one would show it to them.
+	opened, err := s.openChannel(ctx, userID, req.Msg.ChannelId, 0)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.New("channel not found"))
+		return nil, err
 	}
+	ch := opened.Channel
 	if s.isServerlessChannel(ch) {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("cannot delete DM channels"))
 	}
@@ -2566,11 +2592,15 @@ func (s *chatService) GetEffectivePermissions(ctx context.Context, req *connect.
 		}
 	}
 
-	// Validate channel belongs to the requested server (prevent cross-server data leakage).
+	// The channel must be one of this server's that the caller can see: its
+	// overrides are in the sources. In one they can't, they may do nothing.
 	if req.Msg.ChannelId != "" {
-		ch, chErr := s.chatStore.GetChannel(ctx, req.Msg.ChannelId)
-		if chErr != nil {
-			return nil, connect.NewError(connect.CodeNotFound, errors.New("channel not found"))
+		ch, err := s.openChannel(ctx, userID, req.Msg.ChannelId, 0)
+		if connect.CodeOf(err) == connect.CodePermissionDenied && targetUserID == userID {
+			return connect.NewResponse(&v1.GetEffectivePermissionsResponse{}), nil
+		}
+		if err != nil {
+			return nil, err
 		}
 		if ch.ServerID != req.Msg.ServerId {
 			return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("channel does not belong to this server"))
@@ -2751,13 +2781,27 @@ func (s *chatService) UpdateSystemMessageConfig(ctx context.Context, req *connec
 		return nil, permErr
 	}
 
-	// Validate channel IDs are text channels in this server.
-	for _, chID := range []*string{req.Msg.WelcomeChannelId, req.Msg.ModLogChannelId} {
-		if chID == nil || *chID == "" {
+	// Validate channel IDs are text channels in this server. Those it changes
+	// must be ones the caller can see: they are told whether they exist. The
+	// client sends those already set too, which may be hidden from them.
+	current, err := s.chatStore.GetSystemMessageConfig(ctx, req.Msg.ServerId)
+	if err != nil {
+		slog.Error("getting system message config", "err", err, "server", req.Msg.ServerId)
+		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
+	}
+	if current == nil {
+		current = &models.ServerSystemMessageConfig{}
+	}
+	for _, set := range []struct{ to, was *string }{
+		{req.Msg.WelcomeChannelId, current.WelcomeChannelID},
+		{req.Msg.ModLogChannelId, current.ModLogChannelID},
+	} {
+		chID := set.to
+		if chID == nil || *chID == "" || set.was != nil && *set.was == *chID {
 			continue
 		}
-		ch, err := s.chatStore.GetChannel(ctx, *chID)
-		if err != nil || ch == nil {
+		ch, err := s.openChannel(ctx, userID, *chID, 0)
+		if err != nil {
 			return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("channel %s not found", *chID))
 		}
 		if ch.ServerID != req.Msg.ServerId {
