@@ -463,6 +463,29 @@ describe('sendMessage', () => {
       expect(useMessageStore.getState().error[channel]).toMatch(/already sent/);
     });
 
+    it('keeps an edit as an error after two lost responses', async () => {
+      const { sendMessage } = await import('./chat.ts');
+      mockClient.sendMessage.mockRejectedValueOnce(lost);
+      await expect(sendMessage(send('hi'))).rejects.toThrow();
+      mockClient.sendMessage.mockRejectedValueOnce(lost);
+      await expect(sendMessage(send('hi, edited'))).rejects.toThrow();
+
+      mockClient.sendMessage.mockRejectedValueOnce(posted);
+      await expect(sendMessage(send('hi, edited'))).rejects.toThrow();
+      expect(useMessageStore.getState().error[channel]).toMatch(/already sent/);
+    });
+
+    it('counts an unedited retry as sent after two lost responses', async () => {
+      const { sendMessage } = await import('./chat.ts');
+      mockClient.sendMessage.mockRejectedValueOnce(lost);
+      await expect(sendMessage(send('hi'))).rejects.toThrow();
+      mockClient.sendMessage.mockRejectedValueOnce(lost);
+      await expect(sendMessage(send('hi'))).rejects.toThrow();
+
+      mockClient.sendMessage.mockRejectedValueOnce(posted);
+      await expect(sendMessage(send('hi'))).resolves.toBeUndefined();
+    });
+
     it('still counts a retry as sent after another send succeeds', async () => {
       const { sendMessage } = await import('./chat.ts');
       mockClient.sendMessage.mockRejectedValueOnce(lost);

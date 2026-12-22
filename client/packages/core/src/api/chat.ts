@@ -576,10 +576,11 @@ const ALREADY_SENT =
 
 /**
  * Text of upload sends that failed without a refusal, by channel, uploads and
- * reply: an AlreadyExists retry with the same text was posted. A stopgap
- * until the server deduplicates sends by nonce.
+ * reply: an AlreadyExists retry with the same text was posted. null when
+ * attempts with different text failed, since any of them may be the one the
+ * server posted. A stopgap until the server deduplicates sends by nonce.
  */
-const failedSends = new Map<string, Uint8Array>();
+const failedSends = new Map<string, Uint8Array | null>();
 
 function uploadsKey(p: OutgoingContent): string | undefined {
   if (!p.uploadedFiles?.length) return undefined;
@@ -614,7 +615,9 @@ export async function sendMessage(params: OutgoingContent) {
       return;
     }
     if (key && code !== Code.AlreadyExists && !(code && REFUSED.has(code))) {
-      failedSends.set(key, text);
+      const ambiguous =
+        failedSends.has(key) && !(failed && sameBytes(failed, text));
+      failedSends.set(key, ambiguous ? null : text);
     }
     useMessageStore
       .getState()
