@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -131,8 +132,67 @@ func TestPrivateDownloadURLsAreShortLived(t *testing.T) {
 	}
 }
 
-// expectCollected checks media cleanup's retry pass picks the attachment up.
-func (w *mediaAccessWorld) expectCollected() {
+// A reported message's attachments are evidence: deleting the message (or
+// its channel) still blocks downloads, but cleanup keeps the files until the
+// report's snapshot is purged — whatever the report's status or category.
+func TestReportedAttachmentsKeptUntilSnapshotPurged(t *testing.T) {
+	deleteMessage := func(w *mediaAccessWorld) {
+		if err := w.media.ReleaseMessageAttachments(context.Background(), w.privateID, []string{w.attachment}); err != nil {
+			w.t.Fatal(err)
+		}
+	}
+	deleteChannel := func(w *mediaAccessWorld) {
+		w.exec(`DELETE FROM channels WHERE id = $1`, w.privateID)
+	}
+	for _, tc := range []struct {
+		name, category string
+		remove         func(*mediaAccessWorld)
+	}{
+		{"message deleted", "spam", deleteMessage},
+		{"illegal report", "illegal", deleteMessage},
+		{"channel deleted", "harassment", deleteChannel},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := newMediaAccessWorld(t)
+			report := w.report(tc.category)
+			tc.remove(w)
+			if w.allowed("member") || w.allowed("uploader") {
+				t.Error("a reported message's attachment is still downloadable after deletion")
+			}
+			if w.collected() {
+				t.Error("cleanup collected the attachment of an open report")
+			}
+			w.exec(`UPDATE reports SET status = 'resolved' WHERE id = $1`, report)
+			if w.collected() {
+				t.Error("cleanup collected the attachment of a resolved report before its snapshot was purged")
+			}
+			w.exec(`UPDATE reports SET snapshot_purged_at = now() WHERE id = $1`, report)
+			if !w.collected() {
+				t.Error("attachment not collected after the report's snapshot was purged")
+			}
+		})
+	}
+}
+
+// report files a report on the message carrying the attachment, snapshotting
+// its attachment IDs as ReportMessage does, and returns its ID.
+func (w *mediaAccessWorld) report(category string) string {
+	w.t.Helper()
+	snapshot, _ := json.Marshal([]string{w.attachment})
+	r, err := store.NewReportStore(w.pool).CreateReport(context.Background(), store.CreateReportOpts{
+		ID: models.NewID(), ReporterID: w.ids["member"], TargetUserID: w.ids["uploader"],
+		TargetMessageID: models.NewID(), TargetChannelID: w.privateID, ServerID: w.serverID,
+		SnapshotAttachments: snapshot, Category: category,
+	})
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	return r.ID
+}
+
+// collected reports whether media cleanup's pass over claimed rows picks
+// the attachment up.
+func (w *mediaAccessWorld) collected() bool {
 	w.t.Helper()
 	got, err := w.media.FindStaleDeletingAttachments(context.Background(), time.Now().Add(deletingRetryAfter+time.Minute), 100)
 	if err != nil {
@@ -140,8 +200,16 @@ func (w *mediaAccessWorld) expectCollected() {
 	}
 	for _, a := range got {
 		if a.ID == w.attachment {
-			return
+			return true
 		}
 	}
-	w.t.Error("attachment not left for media cleanup to delete")
+	return false
+}
+
+// expectCollected checks media cleanup picks the attachment up.
+func (w *mediaAccessWorld) expectCollected() {
+	w.t.Helper()
+	if !w.collected() {
+		w.t.Error("attachment not left for media cleanup to delete")
+	}
 }

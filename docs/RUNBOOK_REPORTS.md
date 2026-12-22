@@ -145,6 +145,22 @@ reserved for a future cleanup job (90-day retention post-resolution).
 Until that job is implemented, do not delete report rows directly —
 the audit trail is more valuable than the storage savings.
 
+**Attachments of reported messages.** `snapshot_attachments` lists
+attachment IDs, and the files themselves are kept as evidence. When a
+reported message is deleted (by its author or a moderator, or with its
+channel or server), its attachments are marked `deleting`, so nobody can
+download them any more. Media cleanup keeps the files until every report
+listing them has `snapshot_purged_at` set; status and category don't
+matter.
+
+`category=illegal` reports have no separate retention yet; when the purge
+job is written, purge them only after the retention legal counsel requires.
+
+To fetch kept evidence, read the object keys from the `attachments` row
+(`object_key`, `thumbnail_key`). Each file is encrypted with its own key,
+which is stored wrapped with the channel key (`encrypted_key`), so reading
+it needs that channel key.
+
 ## Rate limit overrides
 
 Default rate limits:

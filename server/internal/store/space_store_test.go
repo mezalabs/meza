@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"sync"
 	"testing"
@@ -256,6 +257,37 @@ func TestSpaceAbandonedSendCreatesNothing(t *testing.T) {
 	// A late finalize must not resurrect it.
 	if m, err := h.spaces.FinalizeCapture(ctx, h.channelID, msg); err != nil || m != nil {
 		t.Fatalf("late finalize = %+v, %v", m, err)
+	}
+}
+
+// A reported message's file in a Space channel is report evidence: deleting
+// the message releases it, but cleanup leaves it until the report's snapshot
+// is purged.
+func TestSpaceReportedFileKeptUntilSnapshotPurged(t *testing.T) {
+	h := newSpaceHarness(t)
+	alice := h.addMember(t, "alice")
+	bob := h.addMember(t, "bob")
+	att := h.completedUpload(t, alice, "evidence.png")
+	msg := h.send(t, alice, att)
+	snapshot, _ := json.Marshal([]string{att})
+	report, err := NewReportStore(h.pool).CreateReport(context.Background(), CreateReportOpts{
+		ID: models.NewID(), ReporterID: bob, TargetUserID: alice, TargetMessageID: msg,
+		TargetChannelID: h.channelID, SnapshotAttachments: snapshot, Category: "illegal",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	h.deleteMessage(t, msg)
+	if h.canDownload(t, att, bob) {
+		t.Error("a deleted reported file is still downloadable")
+	}
+	if h.claimable(t, att) {
+		t.Fatal("cleanup claimed a file a report keeps as evidence")
+	}
+	h.exec(t, `UPDATE reports SET status = 'resolved', snapshot_purged_at = now() WHERE id = $1`, report.ID)
+	if !h.claimable(t, att) {
+		t.Error("file not claimed after the report's snapshot was purged")
 	}
 }
 

@@ -35,4 +35,10 @@ UPDATE attachments a SET status = 'deleting', updated_at = now()
    AND (a.channel_id IS NULL
         OR NOT EXISTS (SELECT 1 FROM channels c WHERE c.id = a.channel_id));
 
+-- Speeds up cleanup's check that keeps attachments still listed as report
+-- evidence (snapshot_purged_at IS NULL).
+CREATE INDEX IF NOT EXISTS idx_reports_snapshot_attachments
+    ON reports USING gin (snapshot_attachments jsonb_path_ops)
+    WHERE snapshot_purged_at IS NULL;
+
 COMMIT;

@@ -970,7 +970,8 @@ func (s *chatService) SendMessage(ctx context.Context, req *connect.Request[v1.S
 			// Each upload belongs to one message, which deleting releases.
 			// Space-tracked attachments are shared through their own
 			// references. A retry after a lost response lands here: clients
-			// treat AlreadyExists as sent, so only say so for this channel.
+			// count AlreadyExists as sent when they retried the same send, so
+			// only say so for this channel.
 			if a.LinkedAt != nil && !a.SpaceTracked {
 				if a.ChannelID != nil && *a.ChannelID == req.Msg.ChannelId {
 					return nil, connect.NewError(connect.CodeAlreadyExists, errors.New("attachment already sent"))

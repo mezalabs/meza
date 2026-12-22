@@ -237,9 +237,10 @@ func (s *MediaStore) ClaimUnlinkedAttachments(ctx context.Context, olderThan tim
 	rows, err := s.pool.Query(ctx,
 		`UPDATE attachments SET status = 'deleting', updated_at = now()
 		  WHERE id IN (
-		        SELECT id FROM attachments
+		        SELECT id FROM attachments a
 		         WHERE status = 'completed' AND linked_at IS NULL AND upload_purpose = 'chat_attachment'
 		           AND NOT space_tracked AND completed_at IS NOT NULL AND completed_at < $1
+		           AND `+notReportEvidence+`
 		         ORDER BY completed_at LIMIT $2
 		         FOR UPDATE SKIP LOCKED)
 		    AND status = 'completed' AND linked_at IS NULL AND NOT space_tracked
@@ -264,9 +265,9 @@ func (s *MediaStore) ClaimReleasedAttachments(ctx context.Context, releasedBefor
 	var claimed []*models.Attachment
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx,
-			`SELECT id FROM attachments
+			`SELECT id FROM attachments a
 			  WHERE space_tracked AND space_released_at IS NOT NULL AND space_released_at < $1
-			    AND status = 'completed'
+			    AND status = 'completed' AND `+notReportEvidence+`
 			  ORDER BY space_released_at LIMIT $2
 			  FOR UPDATE SKIP LOCKED`, releasedBefore, limit)
 		if err != nil {
@@ -306,15 +307,23 @@ func (s *MediaStore) ClaimReleasedAttachments(ctx context.Context, releasedBefor
 	return claimed, nil
 }
 
-// FindStaleDeletingAttachments returns rows claimed for deletion whose
-// object delete has not finished since before, so cleanup can retry them.
+// notReportEvidence holds back files a report keeps as evidence until its
+// snapshot is purged (docs/RUNBOOK_REPORTS.md). Needs the attachments row
+// aliased a. Every query that picks attachments for deletion must use it.
+const notReportEvidence = `NOT EXISTS (SELECT 1 FROM reports r
+	WHERE r.snapshot_purged_at IS NULL AND r.snapshot_attachments @> jsonb_build_array(a.id))`
+
+// FindStaleDeletingAttachments returns rows claimed for deletion since
+// before, so cleanup deletes their objects (or retries a failed delete).
+// Rows a report holds as evidence are left alone.
 func (s *MediaStore) FindStaleDeletingAttachments(ctx context.Context, before time.Time, limit int) ([]*models.Attachment, error) {
 	ctx, cancel := context.WithTimeout(ctx, defaultQueryTimeout)
 	defer cancel()
 
 	rows, err := s.pool.Query(ctx,
 		`UPDATE attachments SET updated_at = now()
-		  WHERE id IN (SELECT id FROM attachments WHERE status = 'deleting' AND updated_at < $1
+		  WHERE id IN (SELECT id FROM attachments a WHERE status = 'deleting' AND updated_at < $1
+		                AND `+notReportEvidence+`
 		                ORDER BY updated_at LIMIT $2 FOR UPDATE SKIP LOCKED)
 		 RETURNING `+attachmentColumns, before, limit)
 	if err != nil {
