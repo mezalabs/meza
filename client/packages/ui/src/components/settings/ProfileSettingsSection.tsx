@@ -15,6 +15,7 @@ import {
   type DraftErrors,
   draftChanges,
   draftFromProfile,
+  editsAfterSave,
   PROFILE_LIMITS,
   type ProfileDraft,
   previewProfile,
@@ -92,9 +93,11 @@ export function ProfileSettingsSection() {
     if (!changes || !valid || saving || uploading) return;
     setSaving(true);
     setSaveError(null);
+    const sent = edits;
     try {
       await updateProfile(changes);
-      setEdits({});
+      // Keep what was typed while the save was in flight.
+      setEdits((current) => editsAfterSave(current, sent));
       status.saved();
     } catch (err) {
       setSaveError(

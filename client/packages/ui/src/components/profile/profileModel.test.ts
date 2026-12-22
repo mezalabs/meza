@@ -5,6 +5,7 @@ import {
   bannerGradient,
   draftChanges,
   draftFromProfile,
+  editsAfterSave,
   formatProfileDate,
   PROFILE_LIMITS,
   profileNames,
@@ -195,5 +196,30 @@ describe('bannerGradient', () => {
     expect(
       bannerGradient({ themeColorPrimary: '', themeColorSecondary: '222222' }),
     ).toBeUndefined();
+  });
+});
+
+describe('editsAfterSave', () => {
+  it('keeps edits made while the save was in flight', () => {
+    const sent = { displayName: 'New name' };
+    const current = { displayName: 'New name', bio: 'typed during the save' };
+    expect(editsAfterSave(current, sent)).toEqual({
+      bio: 'typed during the save',
+    });
+  });
+
+  it('keeps a field changed again after it was sent', () => {
+    const sent = { displayName: 'New name' };
+    expect(editsAfterSave({ displayName: 'Newer name' }, sent)).toEqual({
+      displayName: 'Newer name',
+    });
+  });
+
+  it('drops every edit when nothing changed during the save', () => {
+    const connections = [
+      { platform: 'github' as const, url: 'https://x.y', label: '' },
+    ];
+    const sent = { bio: 'hi', connections };
+    expect(editsAfterSave({ bio: 'hi', connections }, sent)).toEqual({});
   });
 });

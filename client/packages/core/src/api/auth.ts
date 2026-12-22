@@ -282,6 +282,7 @@ export async function updateProfile(params: {
       );
       if (params.clearConnections) updates.connections = [];
       assertAttached(owner);
+      claimProfileWrite(userId, ++profileSeq);
       const updated = await repository().patchProfile(owner, userId, updates);
       assertAttached(owner);
       publishAuth(owner, updated);
@@ -341,9 +342,24 @@ export function getFreshProfile(
   return getProfile(userId);
 }
 
+/**
+ * Orders profile writes per user. A read takes a number when it starts and a
+ * save when its answer lands; a read is applied only if nothing with a higher
+ * number has been, so an older read never replaces a newer read or a save.
+ */
+let profileSeq = 0;
+const appliedProfileSeq = new Map<string, number>();
+
+/** Record `seq` as applied for `userId`, unless something newer already was. */
+function claimProfileWrite(userId: string, seq: number): boolean {
+  if ((appliedProfileSeq.get(userId) ?? 0) > seq) return false;
+  appliedProfileSeq.set(userId, seq);
+  return true;
+}
+
 async function fetchProfile(userId: string): Promise<StoredUser> {
   const owner = boundOwner();
-  const startedAt = Date.now();
+  const seq = ++profileSeq;
   try {
     const res = await authClient.getProfile({ userId });
     if (!res.user) {
@@ -351,11 +367,10 @@ async function fetchProfile(userId: string): Promise<StoredUser> {
     }
     const profile = toStoredUser(res.user);
     assertAttached(owner);
-    // Something newer landed while this was in flight (a save's answer):
+    // A read started later, or a save, landed while this was in flight:
     // keep it rather than put an older read back.
-    const users = useUsersStore.getState();
-    if ((users.profileFetchedAt[userId] ?? 0) > startedAt) return profile;
-    users.setProfile(userId, profile);
+    if (!claimProfileWrite(userId, seq)) return profile;
+    useUsersStore.getState().setProfile(userId, profile);
     const isOwn = useAuthStore.getState().user?.id === userId;
     if (isOwn) await syncOwnProfile(owner, profile);
     return profile;
@@ -573,6 +588,7 @@ useAuthStore.subscribe((state, previous) => {
   useServerStore.getState().reset();
   clearCachedFetches();
   useUsersStore.setState({ profiles: {}, profileFetchedAt: {} });
+  appliedProfileSeq.clear();
   useChannelStore.getState().reset();
   useChannelGroupStore.getState().reset();
   useMessageStore.getState().reset();

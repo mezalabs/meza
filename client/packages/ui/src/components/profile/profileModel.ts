@@ -179,6 +179,22 @@ export function draftChanges(
   return Object.keys(out).length > 0 ? out : null;
 }
 
+/**
+ * The edits left once a save of `sent` lands: those made while it was in
+ * flight. A field whose value is still the one sent is dropped, as the saved
+ * profile now holds it.
+ */
+export function editsAfterSave(
+  current: Partial<ProfileDraft>,
+  sent: Partial<ProfileDraft>,
+): Partial<ProfileDraft> {
+  return Object.fromEntries(
+    Object.entries(current).filter(
+      ([key, value]) => value !== sent[key as keyof ProfileDraft],
+    ),
+  );
+}
+
 /** The banner's CSS background when there is no image: colours, or none. */
 export function bannerGradient(
   p: Pick<StoredUser, 'themeColorPrimary' | 'themeColorSecondary'>,
