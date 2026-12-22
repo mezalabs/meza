@@ -58,6 +58,17 @@ func (m *mockChatStoreGW) GetUserChannels(context.Context, string) ([]string, er
 }
 
 // AccessibleChannels makes the mock the gateway's channelAccess too.
+// ListBlockedEither: nobody has blocked anybody, and it fails along with
+// AccessibleChannels.
+func (m *mockChatStoreGW) ListBlockedEither(context.Context, string) ([]string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.down {
+		return nil, fmt.Errorf("postgres is down")
+	}
+	return nil, nil
+}
+
 func (m *mockChatStoreGW) AccessibleChannels(_ context.Context, userIDs []string, serverID string) (channels, categories map[string]map[string]string, err error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -354,6 +365,7 @@ func setupGatewayTest(t *testing.T, userID string, channelIDs []string) (*httpte
 	chatClient := mezav1connect.NewChatServiceClient(http.DefaultClient, "http://localhost:1")
 
 	gw := NewGatewayWithOrigins(chatStore, chatStore, &mockReadStateStoreGW{}, &mockPrefsGW{}, &mockMessageStoreGW{}, chatClient, nc, []string{"*"}, nil)
+	gw.blocks = chatStore
 	gw.ed25519Keys = testutil.TestEd25519Keys
 	gw.verificationCache = auth.NewVerificationCache()
 	ctx, cancel := context.WithCancel(context.Background())

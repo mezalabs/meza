@@ -86,6 +86,10 @@ func TestPresenceAcrossBlock(t *testing.T) {
 		if len(bulk.Msg.Presences) != 2 {
 			t.Fatalf("GetBulkPresence: %d presences, want 2", len(bulk.Msg.Presences))
 		}
+		// In the order asked for: moving the blocked to the end would tell.
+		if got := bulk.Msg.Presences[0].UserId; got != c.target {
+			t.Errorf("GetBulkPresence: first presence is %s, want the target's, as asked", got)
+		}
 		for _, p := range bulk.Msg.Presences {
 			switch p.UserId {
 			case c.target:

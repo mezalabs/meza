@@ -224,12 +224,14 @@ func (gw *Gateway) refreshClient(client *Client) error {
 	ctx, cancel := context.WithTimeout(context.Background(), refreshTimeout)
 	defer cancel()
 
-	if err := gw.refreshBlocks(ctx, client, seq); err != nil {
-		return err
-	}
-
+	// A failed read of any of these unsubscribes the client below, until a
+	// reload succeeds.
 	var serverIDs []string
-	servers, err := gw.chatStore.ListServers(ctx, client.UserID)
+	var servers []*models.Server
+	err := gw.refreshBlocks(ctx, client, seq)
+	if err == nil {
+		servers, err = gw.chatStore.ListServers(ctx, client.UserID)
+	}
 	if err == nil {
 		serverIDs = make([]string, len(servers))
 		for i, srv := range servers {

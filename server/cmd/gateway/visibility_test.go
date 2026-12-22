@@ -170,6 +170,7 @@ func TestFailedReloadIsNotALoss(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			v := newVisibilityTest(t)
+			// Blocks, read first on a user's reload, fail with the rest.
 			v.mock.set(func() { v.mock.down = true })
 			publishSignal(t, v.nc, subject(v))
 			waitForChannel(t, v.gw, v.hidden, false)

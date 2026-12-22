@@ -258,7 +258,6 @@ func (s *presenceService) GetBulkPresence(ctx context.Context, req *connect.Requ
 
 	// Filter to only users who share a server with the caller.
 	allowed := make([]string, 0, len(req.Msg.UserIds))
-	var hidden []*v1.GetPresenceResponse
 	for _, uid := range req.Msg.UserIds {
 		if uid == callerID {
 			allowed = append(allowed, uid)
@@ -269,18 +268,13 @@ func (s *presenceService) GetBulkPresence(ctx context.Context, req *connect.Requ
 			slog.Error("check shared server for bulk presence", "err", err, "caller", callerID, "target", uid)
 			continue
 		}
-		if !shared {
-			continue
+		if shared {
+			allowed = append(allowed, uid)
 		}
-		if slices.Contains(blocked, uid) {
-			hidden = append(hidden, offline(uid))
-			continue
-		}
-		allowed = append(allowed, uid)
 	}
 
 	if len(allowed) == 0 {
-		return connect.NewResponse(&v1.GetBulkPresenceResponse{Presences: hidden}), nil
+		return connect.NewResponse(&v1.GetBulkPresenceResponse{}), nil
 	}
 
 	pipe := s.rdb.Pipeline()
@@ -295,12 +289,17 @@ func (s *presenceService) GetBulkPresence(ctx context.Context, req *connect.Requ
 
 	presences := make([]*v1.GetPresenceResponse, len(allowed))
 	for i, uid := range allowed {
+		// In the order asked for, so the order doesn't give a block away.
+		if slices.Contains(blocked, uid) {
+			presences[i] = offline(uid)
+			continue
+		}
 		result, _ := cmds[i].Result()
 		presences[i] = presenceView(uid, result, uid == callerID)
 	}
 
 	return connect.NewResponse(&v1.GetBulkPresenceResponse{
-		Presences: append(presences, hidden...),
+		Presences: presences,
 	}), nil
 }
 
