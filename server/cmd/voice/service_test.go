@@ -274,6 +274,9 @@ func (m *mockRoleStore) GetMemberRoles(_ context.Context, userID, serverID strin
 	return nil, nil
 }
 
+func (m *mockRoleStore) RoleHoldersOf(context.Context, string, int64) ([]string, error) {
+	panic("not implemented")
+}
 func (m *mockRoleStore) CreateRole(context.Context, *models.Role) (*models.Role, error) {
 	panic("not implemented")
 }

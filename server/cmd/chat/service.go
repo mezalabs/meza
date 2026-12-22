@@ -2219,7 +2219,7 @@ func (s *chatService) JoinServer(ctx context.Context, req *connect.Request[v1.Jo
 		return nil, connect.NewError(connect.CodeInternal, errors.New("get server failed"))
 	}
 
-	bfnats.PublishMemberJoined(s.nc, consumed.ServerID, userID, inv.CreatorID, time.Now())
+	bfnats.PublishMemberJoined(s.nc, consumed.ServerID, userID, s.currentMember(ctx, inv.CreatorID, consumed.ServerID), time.Now())
 
 	// Emit system message (config-aware: channel routing, enable/disable, templates).
 	s.publishServerSystemMessage(ctx, consumed.ServerID,
@@ -2328,6 +2328,32 @@ func (s *chatService) CreateInvite(ctx context.Context, req *connect.Request[v1.
 	}), nil
 }
 
+// publishEvent sends event to each subject, best-effort: the change it
+// reports is already made.
+func (s *chatService) publishEvent(event *v1.Event, to ...string) {
+	data, err := proto.Marshal(event)
+	if err != nil {
+		slog.Error("marshaling event", "err", err)
+		return
+	}
+	for _, subject := range to {
+		if err := s.nc.Publish(subject, data); err != nil {
+			slog.Warn("nats publish failed", "subject", subject, "err", err)
+		}
+	}
+}
+
+// currentMember returns userID if they're still a member of serverID, else "".
+func (s *chatService) currentMember(ctx context.Context, userID, serverID string) string {
+	if userID == "" {
+		return ""
+	}
+	if ok, err := s.chatStore.IsMember(ctx, userID, serverID); err != nil || !ok {
+		return ""
+	}
+	return userID
+}
+
 func (s *chatService) ResolveInvite(ctx context.Context, req *connect.Request[v1.ResolveInviteRequest]) (*connect.Response[v1.ResolveInviteResponse], error) {
 	if req.Msg.Code == "" {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("code is required"))
@@ -2362,11 +2388,15 @@ func (s *chatService) ResolveInvite(ctx context.Context, req *connect.Request[v1
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
 
-	// Only return non-sensitive invite fields (code + server_id).
-	// Omit creator_id, use_count, max_uses, expires_at, created_at to avoid
-	// leaking metadata to unauthenticated or non-member callers.
+	// Only what the join screen shows: anyone with the link may ask, before
+	// joining, without signing in. The server's owner, rules and welcome
+	// message, and the invite's creator, uses and expiry, are for members.
+	preview := &v1.Server{Id: srv.ID, Name: srv.Name}
+	if srv.IconURL != nil {
+		preview.IconUrl = *srv.IconURL
+	}
 	return connect.NewResponse(&v1.ResolveInviteResponse{
-		Server:      serverToProto(srv),
+		Server:      preview,
 		MemberCount: int32(memberCount),
 		Invite: &v1.Invite{
 			Code:     inv.Code,

@@ -210,7 +210,7 @@ func (s *chatService) ReportMessage(ctx context.Context, req *connect.Request[v1
 	// Best-effort mod-log notification (server context only, never platform).
 	s.notifyServerOfReport(ctx, serverID)
 
-	return connect.NewResponse(&v1.ReportMessageResponse{Report: reportToProto(report)}), nil
+	return connect.NewResponse(&v1.ReportMessageResponse{Report: reportReceipt(report)}), nil
 }
 
 // ReportUser handles a user-initiated report directly against a user (e.g.,
@@ -292,7 +292,7 @@ func (s *chatService) ReportUser(ctx context.Context, req *connect.Request[v1.Re
 
 	s.notifyServerOfReport(ctx, serverID)
 
-	return connect.NewResponse(&v1.ReportUserResponse{Report: reportToProto(report)}), nil
+	return connect.NewResponse(&v1.ReportUserResponse{Report: reportReceipt(report)}), nil
 }
 
 // ListReports returns reports filtered by server scope and status. The caller
@@ -649,6 +649,18 @@ func actionFromProto(a v1.ResolveAction) (string, error) {
 		return models.ReportActionReopen, nil
 	}
 	return "", connect.NewError(connect.CodeInvalidArgument, errors.New("invalid action"))
+}
+
+// reportReceipt is a report as its reporter gets it back: without who it is
+// filed against or their names, which the server resolves for moderators
+// (a webhook message's report goes to the webhook's creator, and a user
+// report would otherwise turn any user ID into a name).
+func reportReceipt(r *models.Report) *v1.Report {
+	out := reportToProto(r)
+	out.TargetUserId = ""
+	out.SnapshotAuthorUsername = ""
+	out.SnapshotAuthorDisplayName = ""
+	return out
 }
 
 func reportToProto(r *models.Report) *v1.Report {

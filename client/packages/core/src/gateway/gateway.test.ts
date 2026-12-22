@@ -69,6 +69,17 @@ const keyMocks = vi.hoisted(() => ({
   redistributeChannelKeys: vi.fn().mockResolvedValue(undefined),
   prefetchChannelKeys: vi.fn().mockResolvedValue(undefined),
   getCachedChannelIds: vi.fn((): string[] => []),
+  distributeKeyToMember: vi.fn().mockResolvedValue(undefined),
+}));
+vi.mock('../api/keys.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../api/keys.ts')>()),
+  getPublicKeys: vi.fn(async (ids: string[]) =>
+    Object.fromEntries(ids.map((id) => [id, new Uint8Array(32)])),
+  ),
+}));
+vi.mock('../crypto/key-monitor.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../crypto/key-monitor.ts')>()),
+  cachePublicKey: vi.fn().mockResolvedValue('new'),
 }));
 vi.mock('../crypto/channel-keys.ts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../crypto/channel-keys.ts')>()),
@@ -663,6 +674,45 @@ describe('gateway', () => {
 
       expect(useMemberStore.getState().byServer.s1).toHaveLength(1);
       expect(useMemberStore.getState().byServer.s1?.[0].userId).toBe('u1');
+    });
+
+    it('hands a new member the keys at once when told it invited them', async () => {
+      session.ready = true;
+      useAuthStore.setState({ user: ME_USER });
+      const serverId = `s-join-${channelSeq}`;
+      useChannelStore
+        .getState()
+        .setChannels(serverId, [
+          { id: `c-${channelSeq}`, serverId, isPrivate: false } as never,
+        ]);
+      const sock = await connectAndOpen();
+      const join = (inviterUserId?: string) =>
+        deliverEnvelope(
+          sock,
+          GatewayOpCode.GATEWAY_OP_EVENT,
+          toBinary(
+            EventSchema,
+            create(EventSchema, {
+              payload: {
+                case: 'memberJoin',
+                value: { userId: 'newbie', serverId, inviterUserId } as never,
+              },
+            }),
+          ),
+        );
+      const handoffs = () =>
+        keyMocks.distributeKeyToMember.mock.calls.filter(
+          ([, userId]) => userId === 'newbie',
+        ).length;
+
+      // The server's broadcast names no inviter: we wait as backup.
+      join();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(handoffs()).toBe(0);
+      // The copy addressed to us does: we hand off at once.
+      join('me');
+      await vi.advanceTimersByTimeAsync(0);
+      expect(handoffs()).toBe(1);
     });
 
     it('dispatches memberUpdate to the member store', async () => {

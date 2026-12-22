@@ -117,9 +117,11 @@ func (s *chatService) publishServerSystemMessage(ctx context.Context, serverID s
 
 	// Resolve target channel.
 	channelID := resolveChannelID(cfg, eventAction)
+	var ch *models.Channel
+	var err error
 	if channelID == "" {
 		// Fall back to default text channel.
-		ch, err := s.getDefaultTextChannel(ctx, serverID)
+		ch, err = s.getDefaultTextChannel(ctx, serverID)
 		if err != nil || ch == nil {
 			if err != nil {
 				slog.Warn("system message: failed to get default channel", "server", serverID, "err", err)
@@ -127,6 +129,19 @@ func (s *chatService) publishServerSystemMessage(ctx context.Context, serverID s
 			return
 		}
 		channelID = ch.ID
+	}
+
+	// A moderator's reason goes only to a private channel (a mod log), never
+	// to one every member reads.
+	if c, ok := content.(MemberKickContent); ok && c.Reason != "" {
+		if ch == nil {
+			ch, err = s.chatStore.GetChannel(ctx, channelID)
+		}
+		if err != nil || ch == nil || !ch.IsPrivate {
+			c.Reason = ""
+			content = c
+			templateVars["reason"] = "" // MemberKickContent callers always pass vars
+		}
 	}
 
 	// Apply custom template if configured.

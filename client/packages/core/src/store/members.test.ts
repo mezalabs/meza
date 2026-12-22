@@ -64,6 +64,27 @@ describe('member store', () => {
     expect(useMemberStore.getState().byServer.s1?.[0].nickname).toBe('Alice');
   });
 
+  it('applyMemberBroadcast keeps what only the member list told us', () => {
+    const ts = { seconds: 1n, nanos: 0 };
+    useMemberStore.getState().setMembers('s1', [
+      {
+        ...member1,
+        timedOutUntil: ts,
+        rulesAcknowledgedAt: ts,
+        onboardingCompletedAt: ts,
+      },
+    ]);
+    useMemberStore
+      .getState()
+      .applyMemberBroadcast({ ...member1, nickname: 'Alice' });
+
+    const m = useMemberStore.getState().byServer.s1?.[0];
+    expect(m?.nickname).toBe('Alice');
+    expect(m?.timedOutUntil).toEqual(ts);
+    expect(m?.rulesAcknowledgedAt).toEqual(ts);
+    expect(m?.onboardingCompletedAt).toEqual(ts);
+  });
+
   it('updateMember does nothing for unknown member', () => {
     useMemberStore.getState().setMembers('s1', [member1]);
     useMemberStore

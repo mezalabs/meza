@@ -370,7 +370,7 @@ function dispatchSpokeEvent(
   } else if (event.payload.case === 'memberJoin' && event.payload.value) {
     useMemberStore.getState().addMember(event.payload.value);
   } else if (event.payload.case === 'memberUpdate' && event.payload.value) {
-    useMemberStore.getState().updateMember(event.payload.value);
+    useMemberStore.getState().applyMemberBroadcast(event.payload.value);
   } else if (event.payload.case === 'memberRemove' && event.payload.value) {
     const { serverId: sid, userId } = event.payload.value;
     useMemberStore.getState().removeMember(sid, userId);

@@ -217,6 +217,9 @@ type RoleStorer interface {
 	DeleteRole(ctx context.Context, roleID string) error
 	ReorderRoles(ctx context.Context, serverID string, roleIDs []string, callerPosition int) ([]*models.Role, error)
 	GetMemberRoles(ctx context.Context, userID, serverID string) ([]*models.Role, error)
+	// RoleHoldersOf returns the members of serverID with an assigned role
+	// granting perm or Administrator. Neither @everyone nor ownership counts.
+	RoleHoldersOf(ctx context.Context, serverID string, perm int64) ([]string, error)
 	// SetMemberRoles replaces userID's roles with roleIDs on behalf of
 	// callerID. A non-nil authorize runs inside the transaction, against the
 	// locked state; its error is returned as is and nothing is written.

@@ -363,7 +363,7 @@ func (s *chatService) ListChannelMembers(ctx context.Context, req *connect.Reque
 
 	protoMembers := make([]*v1.Member, len(members))
 	for i, m := range members {
-		protoMembers[i] = memberToProto(m)
+		protoMembers[i] = memberToProtoFor(m, userID, false)
 	}
 
 	return connect.NewResponse(&v1.ListChannelMembersResponse{

@@ -15,22 +15,31 @@ import (
 
 // PublishMemberJoined tells a server's members that the user joined it, and
 // signals the gateway to subscribe the user's sockets to its channels.
+// Who invited them goes only to the inviter (pass "" if they're no longer a
+// member), whose client hands the new member the channel keys at once; the
+// others wait a moment as backup.
 // Best effort, like all of these: the join is already committed. A nil nc
 // publishes nothing.
 func PublishMemberJoined(nc *nats.Conn, serverID, userID, inviterID string, joinedAt time.Time) {
-	member := &v1.Member{
-		UserId:        userID,
-		ServerId:      serverID,
-		RoleIds:       []string{serverID}, // @everyone's role ID is the server ID
-		JoinedAt:      timestamppb.New(joinedAt),
-		InviterUserId: inviterID,
+	event := func(inviter string) *v1.Event {
+		member := &v1.Member{
+			UserId:        userID,
+			ServerId:      serverID,
+			RoleIds:       []string{serverID}, // @everyone's role ID is the server ID
+			JoinedAt:      timestamppb.New(joinedAt),
+			InviterUserId: inviter,
+		}
+		return &v1.Event{
+			Id:        models.NewID(),
+			Type:      v1.EventType_EVENT_TYPE_MEMBER_JOIN,
+			Timestamp: member.JoinedAt,
+			Payload:   &v1.Event_MemberJoin{MemberJoin: member},
+		}
 	}
-	publish(nc, subjects.ServerMember(serverID), &v1.Event{
-		Id:        models.NewID(),
-		Type:      v1.EventType_EVENT_TYPE_MEMBER_JOIN,
-		Timestamp: member.JoinedAt,
-		Payload:   &v1.Event_MemberJoin{MemberJoin: member},
-	})
+	publish(nc, subjects.ServerMember(serverID), event(""))
+	if inviterID != "" && inviterID != userID {
+		publish(nc, subjects.UserSubscription(inviterID), event(inviterID))
+	}
 	refreshSubscriptions(nc, userID)
 }
 
