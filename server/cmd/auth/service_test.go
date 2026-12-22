@@ -324,7 +324,7 @@ func (m *mockAuthStore) GetRecoveryBundle(_ context.Context, email string) ([]by
 			return nil, nil, nil
 		}
 	}
-	return nil, nil, fmt.Errorf("user not found")
+	return nil, nil, fmt.Errorf("user %w", store.ErrNotFound)
 }
 
 func (m *mockAuthStore) RecoverAccount(_ context.Context, email, newAuthKeyHash string, newSalt []byte, newBundle models.EncryptedBundle, verifyVerifier func(storedHash []byte) bool, excludeDeviceIDs ...string) (string, []string, error) {

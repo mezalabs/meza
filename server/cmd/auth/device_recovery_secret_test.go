@@ -3,8 +3,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"testing"
 
 	"connectrpc.com/connect"
@@ -30,8 +28,7 @@ func TestDeviceRecovery_SessionIDAloneIsNotEnough(t *testing.T) {
 
 	// An email already verified by OTP, as VerifyRecoveryEmail leaves it.
 	otpToken := "otp-session-token"
-	h := sha256.Sum256([]byte(otpToken))
-	tokenHash := hex.EncodeToString(h[:])
+	tokenHash := hashToken(otpToken)
 	svc.redisClient.HSet(ctx, "recovery:otp:victim@example.com",
 		"verified", "true", "session_token_hash", tokenHash, "user_id", user.ID)
 	svc.redisClient.Set(ctx, "recovery:otp:token:"+tokenHash, "victim@example.com", 0)

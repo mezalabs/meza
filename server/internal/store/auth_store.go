@@ -547,6 +547,8 @@ func (s *AuthStore) ChangePassword(ctx context.Context, userID, oldAuthKeyHash, 
 	return ended, nil
 }
 
+// GetRecoveryBundle returns ErrNotFound when the email has no account or the
+// account has no recovery bundle.
 func (s *AuthStore) GetRecoveryBundle(ctx context.Context, email string) ([]byte, []byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, defaultQueryTimeout)
 	defer cancel()
@@ -559,12 +561,12 @@ func (s *AuthStore) GetRecoveryBundle(ctx context.Context, email string) ([]byte
 	).Scan(&recoveryBundle, &recoveryIV)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, nil, fmt.Errorf("user not found")
+			return nil, nil, fmt.Errorf("user %w", ErrNotFound)
 		}
 		return nil, nil, fmt.Errorf("query recovery bundle: %w", err)
 	}
 	if recoveryBundle == nil {
-		return nil, nil, fmt.Errorf("no recovery bundle set")
+		return nil, nil, fmt.Errorf("recovery bundle %w", ErrNotFound)
 	}
 	return recoveryBundle, recoveryIV, nil
 }

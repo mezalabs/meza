@@ -916,14 +916,15 @@ func (s *authService) GetRecoveryBundle(ctx context.Context, req *connect.Reques
 	// No salt in the answer: recovery doesn't use it, and for an unknown email
 	// it couldn't match what GetSalt answers without telling the two apart.
 	recoveryBundle, recoveryIV, err := s.store.GetRecoveryBundle(ctx, req.Msg.Email)
-	if err != nil && !strings.Contains(err.Error(), "not found") && !strings.Contains(err.Error(), "no recovery") {
-		slog.Error("getting recovery bundle", "err", err)
-		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
-	}
-	if err != nil {
+	switch {
+	case err == nil:
+	case errors.Is(err, store.ErrNotFound):
 		// A deterministic fake for emails with no bundle, as a real one would
 		// look: the client fails to decrypt it, as with a wrong phrase.
 		recoveryBundle, recoveryIV = deriveFakeRecoveryBundle(s.hmacSecret, req.Msg.Email)
+	default:
+		slog.Error("getting recovery bundle", "err", err)
+		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
 
 	return connect.NewResponse(&v1.GetRecoveryBundleResponse{
