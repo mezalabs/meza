@@ -17,7 +17,7 @@
     "check:all": "pnpm check && pnpm check:e2e && pnpm check:desktop && pnpm check:landing && pnpm check:seed"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.6.10",
+    "@biomejs/biome": "^2.6.11",
     "@bufbuild/buf": "1.76.0",
     "@bufbuild/protoc-gen-es": "2.17.0",
     "@noble/curves": "^2.5.0",

@@ -1779,8 +1779,7 @@ export async function resolveReport(args: {
 // --- Friend API ---
 
 type FriendRequestParams =
-  | { userId: string; username?: never }
-  | { username: string; userId?: never };
+  { userId: string; username?: never } | { username: string; userId?: never };
 
 export async function sendFriendRequest(params: FriendRequestParams) {
   try {

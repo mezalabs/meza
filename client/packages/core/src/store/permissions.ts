@@ -46,11 +46,7 @@ export function validatePermissions(perms: bigint): boolean {
 }
 
 export type PermCategory =
-  | 'general'
-  | 'text'
-  | 'voice'
-  | 'moderation'
-  | 'server';
+  'general' | 'text' | 'voice' | 'moderation' | 'server';
 
 /** Derived union type for type-safe permission keys. */
 export type PermissionKey = keyof typeof PERMISSION_INFO;

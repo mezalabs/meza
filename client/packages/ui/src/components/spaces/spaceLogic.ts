@@ -129,12 +129,7 @@ export function openBehavior(
 }
 
 export type EntryActionKey =
-  | 'download'
-  | 'chat'
-  | 'share'
-  | 'move'
-  | 'rename'
-  | 'remove';
+  'download' | 'chat' | 'share' | 'move' | 'rename' | 'remove';
 
 export interface EntryActionSpec {
   key: EntryActionKey;

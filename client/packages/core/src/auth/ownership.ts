@@ -69,8 +69,7 @@ export type Active = Boundary & {
   directory?: Directory;
 };
 export type Snapshot =
-  | Active
-  | (Boundary & { status: 'signed-out' | 'recovery' });
+  Active | (Boundary & { status: 'signed-out' | 'recovery' });
 type Ticket = Pick<Boundary, 'owner' | 'pairRevision'> & { attempt: string };
 // A waiter can observe an attempt, but doesn't receive a local finish handle.
 const claimant = Symbol('refresh claimant');

@@ -2,10 +2,7 @@ import { create } from 'zustand';
 import { immer } from 'zustand/middleware/immer';
 
 export type VoiceConnectionStatus =
-  | 'idle'
-  | 'connecting'
-  | 'connected'
-  | 'reconnecting';
+  'idle' | 'connecting' | 'connected' | 'reconnecting';
 
 /** Microphone and deafen to put back when rejoining a call after a restart. */
 export interface VoiceRestore {

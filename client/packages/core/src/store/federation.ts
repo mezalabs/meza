@@ -8,11 +8,7 @@ import { assertAttached, boundOwner, currentAuth, repository } from './auth.ts';
 // ---------------------------------------------------------------------------
 
 export type SpokeConnectionStatus =
-  | 'connecting'
-  | 'connected'
-  | 'reconnecting'
-  | 'disconnected'
-  | 'error';
+  'connecting' | 'connected' | 'reconnecting' | 'disconnected' | 'error';
 
 export interface SpokeConnection extends Entry {
   /** Volatile identity of this join; survives token rotation and status updates. */
