@@ -63,6 +63,12 @@ export interface StoredUser {
   profilePrivacy: string;
   connections: StoredUserConnection[];
   createdAt: string;
+  /**
+   * Another user's profile whose visibility, or a block, hides it from you:
+   * bio, pronouns, banner, theme colours, connections and createdAt are
+   * withheld, not empty.
+   */
+  profileLimited?: boolean;
 }
 
 export interface AuthState {

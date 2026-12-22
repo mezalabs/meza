@@ -3,10 +3,13 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
@@ -112,6 +115,8 @@ func (s *presenceService) checkOverrideExpiry(ctx context.Context, userID string
 
 // publishPresenceUpdate publishes a presence update event to NATS.
 func (s *presenceService) publishPresenceUpdate(userID string, status v1.PresenceStatus, statusText string) {
+	// Broadcasts go to other users, who see an invisible user as offline.
+	statusText = visibleStatusText(status, statusText)
 	event := &v1.Event{
 		Id:        models.NewID(),
 		Type:      v1.EventType_EVENT_TYPE_PRESENCE_UPDATE,
@@ -135,6 +140,12 @@ func (s *presenceService) UpdatePresence(ctx context.Context, req *connect.Reque
 	userID, ok := auth.UserIDFromContext(ctx)
 	if !ok {
 		return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("missing user"))
+	}
+
+	if req.Msg.StatusText != nil {
+		if err := validateStatusText(*req.Msg.StatusText); err != nil {
+			return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		}
 	}
 
 	key := presenceKey(userID)
@@ -163,12 +174,9 @@ func (s *presenceService) UpdatePresence(ctx context.Context, req *connect.Reque
 	}
 
 	// Broadcast the effective status (respecting any active override).
+	// The text is what Redis holds: a heartbeat without status_text keeps it.
 	effectiveStatus := resolveEffectiveStatus(result, false)
-	statusText := ""
-	if req.Msg.StatusText != nil {
-		statusText = *req.Msg.StatusText
-	}
-	s.publishPresenceUpdate(userID, effectiveStatus, statusText)
+	s.publishPresenceUpdate(userID, effectiveStatus, result["status_text"])
 
 	return connect.NewResponse(&v1.UpdatePresenceResponse{}), nil
 }
@@ -210,10 +218,14 @@ func (s *presenceService) GetPresence(ctx context.Context, req *connect.Request[
 
 	isSelf := callerID == req.Msg.UserId
 	status := resolveEffectiveStatus(result, isSelf)
+	statusText := result["status_text"]
+	if !isSelf {
+		statusText = visibleStatusText(status, statusText)
+	}
 	return connect.NewResponse(&v1.GetPresenceResponse{
 		UserId:     req.Msg.UserId,
 		Status:     status,
-		StatusText: result["status_text"],
+		StatusText: statusText,
 	}), nil
 }
 
@@ -271,10 +283,15 @@ func (s *presenceService) GetBulkPresence(ctx context.Context, req *connect.Requ
 			}
 		} else {
 			isSelf := uid == callerID
+			status := resolveEffectiveStatus(result, isSelf)
+			statusText := result["status_text"]
+			if !isSelf {
+				statusText = visibleStatusText(status, statusText)
+			}
 			presences[i] = &v1.GetPresenceResponse{
 				UserId:     uid,
-				Status:     resolveEffectiveStatus(result, isSelf),
-				StatusText: result["status_text"],
+				Status:     status,
+				StatusText: statusText,
 			}
 		}
 	}
@@ -422,4 +439,34 @@ func parsePresenceStatus(s string) v1.PresenceStatus {
 		return v1.PresenceStatus_PRESENCE_STATUS_OFFLINE
 	}
 	return v1.PresenceStatus(val)
+}
+
+// maxStatusTextRunes caps a custom status message, in characters.
+const maxStatusTextRunes = 128
+
+// validateStatusText rejects a status message that is too long or holds
+// control characters (newlines included: it is shown on one line).
+func validateStatusText(text string) error {
+	if !utf8.ValidString(text) {
+		return errors.New("status_text must be valid UTF-8")
+	}
+	if utf8.RuneCountInString(text) > maxStatusTextRunes {
+		return fmt.Errorf("status_text must be at most %d characters", maxStatusTextRunes)
+	}
+	for _, r := range text {
+		if unicode.IsControl(r) {
+			return errors.New("status_text must not contain control characters")
+		}
+	}
+	return nil
+}
+
+// visibleStatusText is the status message another user may see. A user who
+// shows as offline (invisible, or an offline override) has none: Redis only
+// holds the text while they are connected, so showing it would give them away.
+func visibleStatusText(status v1.PresenceStatus, text string) string {
+	if status == v1.PresenceStatus_PRESENCE_STATUS_OFFLINE {
+		return ""
+	}
+	return text
 }

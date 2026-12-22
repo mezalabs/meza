@@ -10,8 +10,12 @@ export interface UsersState {
 
 export interface UsersActions {
   setProfile: (userId: string, profile: StoredUser) => void;
-  /** Bulk-set profiles in a single immer produce (avoids N re-renders). */
-  setProfiles: (profiles: StoredUser[]) => void;
+  /**
+   * Merge broadcast-safe profiles (ListMembers, USER_UPDATE; see
+   * publicUserToStored) in a single immer produce. They are partial, so they
+   * never count as a fetch: see mergePublicProfile.
+   */
+  mergePublicProfiles: (profiles: StoredUser[]) => void;
   getProfile: (userId: string) => StoredUser | undefined;
   /** Returns true if the cached profile is fresh (fetched within `ttlMs`). */
   isProfileFresh: (userId: string, ttlMs: number) => boolean;
@@ -29,17 +33,17 @@ export const useUsersStore = create<UsersState & UsersActions>()(
       });
     },
 
-    setProfiles: (profiles) => {
+    mergePublicProfiles: (profiles) => {
       set((state) => {
-        const now = Date.now();
         for (const profile of profiles) {
-          // Merge onto existing profile to avoid overwriting richer data
-          // (e.g., full getProfile result) with PublicUser defaults.
-          const existing = state.profiles[profile.id];
-          state.profiles[profile.id] = existing
-            ? { ...existing, ...profile }
-            : profile;
-          state.profileFetchedAt[profile.id] = now;
+          state.profiles[profile.id] = mergePublicProfile(
+            state.profiles[profile.id],
+            profile,
+          );
+          // A PublicUser has no connections or createdAt, and a limited one
+          // may be out of date for a viewer who can see more: the next
+          // reader asks GetProfile.
+          delete state.profileFetchedAt[profile.id];
         }
       });
     },
@@ -54,3 +58,32 @@ export const useUsersStore = create<UsersState & UsersActions>()(
     },
   })),
 );
+
+/**
+ * Lay a broadcast-safe profile over the one already held. Identity always
+ * comes from `incoming`. The extended fields do only when it carries them:
+ * a limited one withheld them, so what is held stays. Settings, connections
+ * and createdAt are never in a PublicUser and always stay.
+ */
+export function mergePublicProfile(
+  existing: StoredUser | undefined,
+  incoming: StoredUser,
+): StoredUser {
+  if (!existing) return incoming;
+  const merged: StoredUser = {
+    ...existing,
+    id: incoming.id,
+    username: incoming.username,
+    displayName: incoming.displayName,
+    avatarUrl: incoming.avatarUrl,
+  };
+  if (!incoming.profileLimited) {
+    merged.bio = incoming.bio;
+    merged.pronouns = incoming.pronouns;
+    merged.bannerUrl = incoming.bannerUrl;
+    merged.themeColorPrimary = incoming.themeColorPrimary;
+    merged.themeColorSecondary = incoming.themeColorSecondary;
+    merged.profileLimited = false;
+  }
+  return merged;
+}

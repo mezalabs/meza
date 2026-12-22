@@ -433,6 +433,9 @@ MLS-era stores (`provider-state`, `mls-groups`) are automatically deleted on upg
 | Message metadata | No | Yes (sender, channel, timestamp, key_version) |
 | Attachment bytes | Yes (AES-256-GCM, per-file key wrapped with the channel key) | No |
 | Space file and folder names, folder tree | No | Yes (see below) |
+| Profile: display name, bio, pronouns, theme colours, connections | No | Yes (see below) |
+| Avatar and banner images | No | Yes (resized server-side) |
+| Status message | No | Yes (kept in Redis while connected) |
 
 ### Spaces: what is not encrypted
 
@@ -443,6 +446,16 @@ A channel Space is an index over the channel's encrypted attachments. File **con
 - who filed or uploaded an entry, and when
 
 Turning a Space on shows this trade-off in the confirmation, and the name dialogs repeat it. Shares of Space files carry only entry IDs (and the name at share time) inside the encrypted message, never a key. Download URLs are issued only after a fresh `ViewChannel` + `ReadMessageHistory` check against a live reference.
+
+### Profiles: what is not encrypted
+
+A profile is not end-to-end encrypted. The server stores the display name, bio, pronouns, theme colours, connections, avatar and banner as they are, and decodes and resizes the images. A status message lives in Redis only while its owner is connected. What protects a profile is who the server shows it to, not encryption:
+
+- **Profile visibility** (`profile_privacy`: everyone, server co-members, friends, nobody) decides who gets the bio, pronouns, banner, theme colours, connections and join date. Anyone else gets the username, display name and avatar, with `profile_limited` set. A block in either direction limits it the same way.
+- The **profile-change broadcast** goes alike to everyone who shares a server with the user, so for "friends" and "nobody" it carries only the username, display name and avatar. A friend's client asks `GetProfile` for the rest.
+- **Settings** (emoji scale, simple mode, audio, the three privacy choices) are returned only to their owner.
+- A **status message** is never shown while its owner appears offline, since its presence alone would show they are connected.
+- Avatar and banner **files** are readable by any signed-in user who has their URL, whatever the profile's visibility.
 
 ---
 

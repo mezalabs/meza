@@ -395,7 +395,9 @@ async function fetchMembers(
     store.setMembers(serverId, res.members);
     // Bulk-hydrate user profiles from the sidecar (avoids N+1 getProfile calls).
     if (res.users?.length > 0) {
-      useUsersStore.getState().setProfiles(res.users.map(publicUserToStored));
+      useUsersStore
+        .getState()
+        .mergePublicProfiles(res.users.map(publicUserToStored));
     }
     return res.members;
   } catch (err) {

@@ -77,6 +77,7 @@ func main() {
 	svc := newAuthService(authStore, deviceStore, cfg.HMACSecret, ed25519Keys)
 	svc.chatStore = chatStore
 	svc.friendStore = friendStore
+	svc.blockStore = store.NewBlockStore(pool)
 	svc.instanceURL = cfg.InstanceURL
 	svc.registrationDisabled = cfg.RegistrationDisabled
 	if cfg.RegistrationDisabled {

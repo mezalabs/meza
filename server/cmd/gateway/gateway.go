@@ -408,8 +408,17 @@ func (gw *Gateway) Start(ctx context.Context) error {
 				serverSet[srvID] = struct{}{}
 			}
 		}
-		// Fan out to all clients in those servers, deduplicated.
+		// Fan out to all clients in those servers, deduplicated, and to the
+		// user's own devices, which may share no server with anyone.
 		sent := make(map[*Client]struct{})
+		for _, c := range userCls {
+			sent[c] = struct{}{}
+			select {
+			case c.Send <- envelope:
+			default:
+				go gw.closeSlowConsumer(c)
+			}
+		}
 		for srvID := range serverSet {
 			for client := range gw.serverClients[srvID] {
 				if _, already := sent[client]; already {

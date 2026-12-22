@@ -1381,13 +1381,9 @@ function dispatch(op: GatewayOpCode, payload: Uint8Array) {
       if (event.payload.case === 'userUpdate' && event.payload.value) {
         const { user } = event.payload.value;
         if (user) {
-          const store = useUsersStore.getState();
-          const converted = publicUserToStored(user);
-          const existing = store.profiles[user.id];
-          store.setProfile(
-            user.id,
-            existing ? { ...existing, ...converted } : converted,
-          );
+          useUsersStore
+            .getState()
+            .mergePublicProfiles([publicUserToStored(user)]);
         }
       }
       // Presence update events.

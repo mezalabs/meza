@@ -72,6 +72,7 @@ export function publicUserToStored(user: {
   bannerUrl: string;
   themeColorPrimary: string;
   themeColorSecondary: string;
+  profileLimited?: boolean;
 }): StoredUser {
   return {
     id: user.id,
@@ -90,6 +91,7 @@ export function publicUserToStored(user: {
     profilePrivacy: '',
     connections: [],
     createdAt: '',
+    profileLimited: user.profileLimited ?? false,
   };
 }
 
@@ -117,6 +119,7 @@ export function toStoredUser(user: User): StoredUser {
     createdAt: user.createdAt
       ? new Date(Number(user.createdAt.seconds) * 1000).toISOString()
       : '',
+    profileLimited: user.profileLimited,
   };
 }
 

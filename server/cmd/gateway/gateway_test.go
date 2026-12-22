@@ -813,3 +813,23 @@ func TestRefreshSignalsDoNotStarveRefresh(t *testing.T) {
 	}
 	t.Fatal("refresh never ran while signals kept arriving")
 }
+
+// A profile update reaches the user's own devices even when they share no
+// server with anyone, so Settings on another device stays current.
+func TestUserUpdateReachesOwnDevicesWithoutServers(t *testing.T) {
+	userID := models.NewID()
+	srv, nc, _, _ := setupGatewayTest(t, userID, nil)
+
+	conn := dialWS(t, srv, userID)
+	readEnvelope(t, conn) // READY
+
+	if err := nc.Publish(subjects.UserUpdate(userID), []byte("profile")); err != nil {
+		t.Fatalf("publish: %v", err)
+	}
+	nc.Flush()
+
+	env := readEnvelope(t, conn)
+	if env.Op != v1.GatewayOpCode_GATEWAY_OP_EVENT {
+		t.Errorf("op = %v, want EVENT", env.Op)
+	}
+}

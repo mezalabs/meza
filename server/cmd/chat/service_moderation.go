@@ -71,6 +71,8 @@ func (s *chatService) ListMembers(ctx context.Context, req *connect.Request[v1.L
 					pu.BannerUrl = u.BannerURL
 					pu.ThemeColorPrimary = u.ThemeColorPrimary
 					pu.ThemeColorSecondary = u.ThemeColorSecondary
+				} else {
+					pu.ProfileLimited = true
 				}
 				protoUsers[i] = pu
 			}
@@ -85,11 +87,21 @@ func (s *chatService) ListMembers(ctx context.Context, req *connect.Request[v1.L
 
 // canSeeFullProfile returns true if callerID is allowed to see the target
 // user's extended profile fields (bio, pronouns, banner, theme colors) based
-// on the target's ProfilePrivacy setting. It errs on the side of hiding data:
-// if a friendship lookup fails the profile is redacted.
+// on the target's ProfilePrivacy setting and blocks between the two. It errs
+// on the side of hiding data: if a lookup fails the profile is redacted.
 func (s *chatService) canSeeFullProfile(ctx context.Context, callerID string, target *models.User) bool {
 	if callerID == target.ID {
 		return true
+	}
+	if s.blockStore != nil {
+		blocked, err := s.blockStore.IsBlockedEither(ctx, callerID, target.ID)
+		if err != nil {
+			slog.Error("checking blocks for profile privacy", "err", err)
+			return false
+		}
+		if blocked {
+			return false
+		}
 	}
 	switch target.ProfilePrivacy {
 	case "nobody":
