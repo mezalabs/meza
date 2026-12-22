@@ -248,7 +248,7 @@ func (in *PermissionInput) WithOverrides(serverID, userID string, group, channel
 			switch {
 			case o.UserID == userID:
 				*user = &ovr
-			case o.RoleID == serverID || o.RoleID != "" && slices.Contains(in.RoleIDs, o.RoleID): // @everyone shares the server's ID
+			case o.RoleID == serverID || slices.Contains(in.RoleIDs, o.RoleID): // @everyone shares the server's ID
 				*roles = append(*roles, ovr)
 			}
 		}

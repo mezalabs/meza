@@ -1713,15 +1713,6 @@ func (s *chatService) UpdateChannel(ctx context.Context, req *connect.Request[v1
 	privacyToggled := isPrivate != nil && *isPrivate != ch.IsPrivate
 	// Making a channel private keeps whoever did it in it, as creating one
 	// does: else a manager who isn't an administrator would lose it.
-	joined := false
-	if privacyToggled && *isPrivate {
-		wasMember, err := s.chatStore.IsChannelMember(ctx, ch.ID, userID)
-		if err != nil {
-			slog.Error("checking channel membership", "err", err, "channel", ch.ID, "user", userID)
-			return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
-		}
-		joined = !wasMember
-	}
 	if privacyToggled {
 		everyoneRoleID := ch.ServerID // @everyone role ID = server ID
 		updated, err = s.chatStore.UpdateChannelPrivacy(ctx, req.Msg.ChannelId, name, topic, position, isPrivate, slowModeSeconds, isDefault, channelGroupID, contentWarning, ch.IsPrivate, everyoneRoleID, permissions.ViewChannel, userID)
@@ -1799,7 +1790,7 @@ func (s *chatService) UpdateChannel(ctx context.Context, req *connect.Request[v1
 		s.nc.Publish(subjects.ServerChannel(updated.ServerID), subjects.EncodeServerChannelEvent(eventData, privateChID))
 	}
 
-	if joined {
+	if privacyToggled && updated.IsPrivate {
 		s.announceChannelMember(ctx, updated, userID, userID)
 	}
 
@@ -2789,12 +2780,12 @@ func (s *chatService) UpdateSystemMessageConfig(ctx context.Context, req *connec
 	if current == nil {
 		current = &models.ServerSystemMessageConfig{}
 	}
-	for _, ids := range [][2]*string{
+	for _, set := range []struct{ to, was *string }{
 		{req.Msg.WelcomeChannelId, current.WelcomeChannelID},
 		{req.Msg.ModLogChannelId, current.ModLogChannelID},
 	} {
-		chID, was := ids[0], ids[1]
-		if chID == nil || *chID == "" || was != nil && *was == *chID {
+		chID := set.to
+		if chID == nil || *chID == "" || set.was != nil && *set.was == *chID {
 			continue
 		}
 		ch, err := s.openChannel(ctx, userID, *chID, 0)

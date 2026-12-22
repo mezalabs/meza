@@ -64,22 +64,14 @@ func (s *chatService) AddChannelMember(ctx context.Context, req *connect.Request
 		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("target user is not a server member"))
 	}
 
-	if err := s.addToChannel(ctx, ch, req.Msg.UserId, userID); err != nil {
-		return nil, err
+	// Idempotent add (ON CONFLICT DO NOTHING).
+	if err := s.chatStore.AddChannelMember(ctx, ch.ID, req.Msg.UserId); err != nil {
+		slog.Error("adding channel member", "err", err, "channel", ch.ID, "user", req.Msg.UserId)
+		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
+	s.announceChannelMember(ctx, ch, req.Msg.UserId, userID)
 
 	return connect.NewResponse(&v1.AddChannelMemberResponse{}), nil
-}
-
-// addToChannel adds the user to a server channel (again, if they are in it)
-// and tells its members.
-func (s *chatService) addToChannel(ctx context.Context, ch *models.Channel, userID, actorID string) error {
-	if err := s.chatStore.AddChannelMember(ctx, ch.ID, userID); err != nil {
-		slog.Error("adding channel member", "err", err, "channel", ch.ID, "user", userID)
-		return connect.NewError(connect.CodeInternal, errors.New("internal error"))
-	}
-	s.announceChannelMember(ctx, ch, userID, actorID)
-	return nil
 }
 
 // announceChannelMember tells a server channel's members, whose clients then

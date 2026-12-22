@@ -2194,17 +2194,11 @@ func (s *ChatStore) UpsertSystemMessageConfig(ctx context.Context, serverID stri
 	}
 
 	// An empty channel ID clears it.
-	channelID := func(id string) *string {
-		if id == "" {
-			return nil
-		}
-		return &id
-	}
 	if opts.WelcomeChannelID != nil {
-		addOpt("welcome_channel_id", channelID(*opts.WelcomeChannelID))
+		addOpt("welcome_channel_id", nilIfEmpty(*opts.WelcomeChannelID))
 	}
 	if opts.ModLogChannelID != nil {
-		addOpt("mod_log_channel_id", channelID(*opts.ModLogChannelID))
+		addOpt("mod_log_channel_id", nilIfEmpty(*opts.ModLogChannelID))
 	}
 	if opts.JoinEnabled != nil {
 		addOpt("join_enabled", *opts.JoinEnabled)
