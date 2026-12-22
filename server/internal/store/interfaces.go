@@ -137,6 +137,8 @@ type ChatStorer interface {
 	// UpdateCompanionChannel copies a voice channel's name and topic to its companion text channel.
 	UpdateCompanionChannel(ctx context.Context, companionID string, name, topic *string) error
 	AddMember(ctx context.Context, userID, serverID string) error
+	// RemoveMember also drops the user's channel memberships and key envelopes
+	// in the server, atomically.
 	RemoveMember(ctx context.Context, userID, serverID string) error
 	IsMember(ctx context.Context, userID, serverID string) (bool, error)
 	GetMemberCount(ctx context.Context, serverID string) (int, error)
@@ -161,7 +163,6 @@ type ChatStorer interface {
 	ListChannelParticipantIDs(ctx context.Context, channelID string) ([]string, error)
 	CountChannelMembers(ctx context.Context, channelID string) (int, error)
 	IsChannelMember(ctx context.Context, channelID, userID string) (bool, error)
-	RemoveChannelMembersForServer(ctx context.Context, userID, serverID string) error
 	ClearChannelMembers(ctx context.Context, channelID string) error
 	SetMemberTimeout(ctx context.Context, serverID, userID string, timedOutUntil *time.Time) error
 	SetMemberNickname(ctx context.Context, serverID, userID, nickname string) error
@@ -483,8 +484,9 @@ type FederationStorer interface {
 	LookupShadowUserID(ctx context.Context, homeServer, remoteUserID string) (string, error)
 
 	// FederationJoinTx atomically creates/updates a shadow user, checks bans,
-	// and adds guild membership. Returns store.ErrBannedFromServer if banned.
-	FederationJoinTx(ctx context.Context, homeServer, remoteUserID, displayName, avatarURL, serverID string) (*models.User, error)
+	// and adds guild membership; joined reports whether it is a new member.
+	// Returns store.ErrBannedFromServer if banned.
+	FederationJoinTx(ctx context.Context, homeServer, remoteUserID, displayName, avatarURL, serverID string) (user *models.User, joined bool, err error)
 
 	// UpdateShadowUserProfile updates the display name and avatar URL on a shadow user.
 	UpdateShadowUserProfile(ctx context.Context, userID, displayName, avatarURL string) error

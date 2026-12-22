@@ -178,9 +178,6 @@ func (m *mockChatStoreGW) ListChannelMembers(_ context.Context, _ string) ([]*mo
 func (m *mockChatStoreGW) IsChannelMember(_ context.Context, _, _ string) (bool, error) {
 	return false, nil
 }
-func (m *mockChatStoreGW) RemoveChannelMembersForServer(_ context.Context, _, _ string) error {
-	return fmt.Errorf("not implemented")
-}
 func (m *mockChatStoreGW) ClearChannelMembers(_ context.Context, _ string) error {
 	return fmt.Errorf("not implemented")
 }

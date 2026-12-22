@@ -21,7 +21,8 @@ func NewBanStore(pool *pgxpool.Pool) *BanStore {
 	return &BanStore{pool: pool}
 }
 
-// CreateBanAndRemoveMember atomically bans a user AND removes their membership.
+// CreateBanAndRemoveMember atomically bans a user AND removes their membership,
+// private channel memberships and key envelopes.
 // The hierarchy check is re-verified inside the transaction with FOR UPDATE to prevent TOCTOU races.
 // Member deletion uses ON DELETE CASCADE from member_roles FK.
 func (s *BanStore) CreateBanAndRemoveMember(ctx context.Context, ban *models.Ban, callerPosition int) error {
@@ -71,6 +72,9 @@ func (s *BanStore) CreateBanAndRemoveMember(ctx context.Context, ban *models.Ban
 	)
 	if err != nil {
 		return fmt.Errorf("delete member: %w", err)
+	}
+	if err := removeChannelAccess(ctx, tx, ban.UserID, ban.ServerID); err != nil {
+		return err
 	}
 
 	return tx.Commit(ctx)

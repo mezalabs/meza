@@ -746,18 +746,29 @@ func (s *ChatStore) AddMember(ctx context.Context, userID, serverID string) erro
 	return nil
 }
 
+// RemoveMember removes the user from the server together with its private
+// channel memberships and channel key envelopes there, in one transaction, so
+// a user who leaves (or is kicked) keeps no access to come back to.
 func (s *ChatStore) RemoveMember(ctx context.Context, userID, serverID string) error {
 	ctx, cancel := context.WithTimeout(ctx, defaultQueryTimeout)
 	defer cancel()
 
-	_, err := s.pool.Exec(ctx,
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin tx: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	if _, err := tx.Exec(ctx,
 		`DELETE FROM members WHERE user_id = $1 AND server_id = $2`,
 		userID, serverID,
-	)
-	if err != nil {
+	); err != nil {
 		return fmt.Errorf("delete member: %w", err)
 	}
-	return nil
+	if err := removeChannelAccess(ctx, tx, userID, serverID); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 func (s *ChatStore) IsMember(ctx context.Context, userID, serverID string) (bool, error) {
@@ -1137,40 +1148,27 @@ func (s *ChatStore) IsChannelMember(ctx context.Context, channelID, userID strin
 	return exists, nil
 }
 
-func (s *ChatStore) RemoveChannelMembersForServer(ctx context.Context, userID, serverID string) error {
-	ctx, cancel := context.WithTimeout(ctx, defaultQueryTimeout)
-	defer cancel()
-
-	tx, err := s.pool.Begin(ctx)
-	if err != nil {
-		return fmt.Errorf("begin tx: %w", err)
-	}
-	defer tx.Rollback(ctx)
-
-	// Delete channel_members rows.
-	_, err = tx.Exec(ctx,
+// removeChannelAccess deletes the user's channel_members and
+// channel_key_envelopes rows for the server's channels.
+func removeChannelAccess(ctx context.Context, tx pgx.Tx, userID, serverID string) error {
+	if _, err := tx.Exec(ctx,
 		`DELETE FROM channel_members cm
 		 USING channels c
 		 WHERE cm.channel_id = c.id AND c.server_id = $1 AND cm.user_id = $2
 		   AND `+notTextChat,
 		serverID, userID,
-	)
-	if err != nil {
+	); err != nil {
 		return fmt.Errorf("remove channel members for server: %w", err)
 	}
-
-	// Delete channel_key_envelopes rows for the user's channels in this server.
-	_, err = tx.Exec(ctx,
+	if _, err := tx.Exec(ctx,
 		`DELETE FROM channel_key_envelopes cke
 		 USING channels c
 		 WHERE cke.channel_id = c.id AND c.server_id = $1 AND cke.user_id = $2`,
 		serverID, userID,
-	)
-	if err != nil {
+	); err != nil {
 		return fmt.Errorf("remove key envelopes for server: %w", err)
 	}
-
-	return tx.Commit(ctx)
+	return nil
 }
 
 func (s *ChatStore) SetMemberTimeout(ctx context.Context, serverID, userID string, timedOutUntil *time.Time) error {

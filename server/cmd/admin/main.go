@@ -358,11 +358,6 @@ func cmdBan(ctx context.Context, args []string, pool *pgxpool.Pool, banStore *st
 		slog.Warn("remove member (may not have been a member)", "err", err)
 	}
 
-	// Clean up channel members
-	if err := chatStore.RemoveChannelMembersForServer(ctx, *userID, *serverID); err != nil {
-		slog.Warn("remove channel members", "err", err)
-	}
-
 	fmt.Printf("Banned user %s from server %s.\n", *userID, *serverID)
 }
 
