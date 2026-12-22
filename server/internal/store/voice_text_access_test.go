@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"slices"
 	"sync"
 	"testing"
 
@@ -282,6 +283,106 @@ func TestVoiceTextAccess_MigrationRepairsOpenChats(t *testing.T) {
 	f.requireAccess(t, "migrated twice", f.alice)
 }
 
+// Leaving the server clears what the member's overrides on a voice channel
+// allow, and the trigger does the same on its text chat.
+func TestVoiceTextAccess_LeavingClearsChatOverrides(t *testing.T) {
+	ctx := context.Background()
+	for _, deny := range []int64{0, permissions.SendMessages} {
+		f := newVoiceFixture(t)
+		if _, err := f.overrides.SetOverride(ctx, &models.PermissionOverride{
+			ID: models.NewID(), ChannelID: f.voiceID, UserID: f.alice, Allow: permissions.ViewChannel, Deny: deny,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.chat.RemoveMember(ctx, f.alice, f.serverID); err != nil {
+			t.Fatal(err)
+		}
+		rows, err := f.pool.Query(ctx, `SELECT allow, deny FROM permission_overrides WHERE channel_id = $1 AND user_id = $2`, f.voiceID, f.alice)
+		if err != nil {
+			t.Fatal(err)
+		}
+		type override struct{ Allow, Deny int64 }
+		got, err := pgx.CollectRows(rows, pgx.RowToStructByPos[override])
+		if err != nil {
+			t.Fatal(err)
+		}
+		var want []override
+		if deny != 0 {
+			want = []override{{0, deny}}
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("alice's overrides on the voice channel after leaving = %v, want %v", got, want)
+		}
+		f.requireSameRows(t, "after leaving")
+	}
+}
+
+// Leaving the server while an admin changes the member's overrides on voice
+// channels. Without notTextChat in removeChannelAccess this deadlocks rarely,
+// so each round races ten channels; that fails about 3 runs in 4 (~25s).
+func TestVoiceTextAccess_LeavingWhileOverrideChanges(t *testing.T) {
+	ctx := context.Background()
+	f := newVoiceFixture(t)
+	voices := []string{f.voiceID}
+	for range 9 {
+		voice, _, err := f.chat.CreateVoiceChannelWithCompanion(ctx, f.serverID, models.NewID(), false, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		voices = append(voices, voice.ID)
+	}
+	setOverride := func(channelID string, i int) error {
+		_, err := f.overrides.SetOverride(ctx, &models.PermissionOverride{
+			ID: models.NewID(), ChannelID: channelID, UserID: f.alice,
+			Allow: permissions.ViewChannel, Deny: []int64{0, permissions.SendMessages}[i%2],
+		})
+		return err
+	}
+	requireNoDeadlocks(t, 200, func(i int) []func() error {
+		f.exec(t, `INSERT INTO members (user_id, server_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, f.alice, f.serverID)
+		ops := []func() error{func() error { return f.chat.RemoveMember(ctx, f.alice, f.serverID) }}
+		for _, id := range voices {
+			if err := setOverride(id, i+1); err != nil {
+				t.Fatal(err)
+			}
+			ops = append(ops, func() error { return setOverride(id, i) })
+		}
+		return ops
+	})
+}
+
+// requireNoDeadlocks runs rounds of changes: round prepares one and returns
+// the changes, which then start at once. Any other error is one change
+// finding the other's done, such as an override of a role that is gone.
+func requireNoDeadlocks(t *testing.T, rounds int, round func(i int) []func() error) {
+	t.Helper()
+	deadlocks := 0
+	for i := range rounds {
+		ops := round(i)
+		errs := make(chan error, len(ops))
+		start := make(chan struct{})
+		for _, op := range ops {
+			go func() {
+				<-start
+				errs <- op()
+			}()
+		}
+		close(start)
+		for range ops {
+			var pgErr *pgconn.PgError
+			if err := <-errs; errors.As(err, &pgErr) && pgErr.Code == "40P01" {
+				deadlocks++
+			}
+		}
+		if deadlocks > 2 { // each takes a second to detect
+			break
+		}
+	}
+	if deadlocks > 0 {
+		t.Errorf("%d deadlocks", deadlocks)
+	}
+}
+
 // Changes to one voice channel at the same time leave both with the same rows.
 func TestVoiceTextAccess_ConcurrentChanges(t *testing.T) {
 	f := newVoiceFixture(t)
@@ -382,8 +483,7 @@ func TestVoiceTextAccess_NoDeadlocks(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			f := newVoiceFixture(t)
 			f.exec(t, `UPDATE channels SET position = CASE id WHEN $1 THEN 0 WHEN $2 THEN 1 ELSE 2 END`, f.textID, f.channelID)
-			deadlocks := 0
-			for i := range 40 {
+			requireNoDeadlocks(t, 40, func(i int) []func() error {
 				if err := withRole(f); err != nil {
 					t.Fatal(err)
 				}
@@ -395,30 +495,11 @@ func TestVoiceTextAccess_NoDeadlocks(t *testing.T) {
 						t.Fatalf("setup: %v", err)
 					}
 				}
-				errs := make(chan error, 2)
-				start := make(chan struct{})
-				for _, op := range []func(*voiceFixture, string, int) error{tt.a, tt.b} {
-					go func() {
-						<-start
-						errs <- op(f, group, i)
-					}()
+				return []func() error{
+					func() error { return tt.a(f, group, i) },
+					func() error { return tt.b(f, group, i) },
 				}
-				close(start)
-				for range 2 {
-					// Any other error is one change finding the other's done,
-					// such as an override of a role that is gone.
-					var pgErr *pgconn.PgError
-					if err := <-errs; errors.As(err, &pgErr) && pgErr.Code == "40P01" {
-						deadlocks++
-					}
-				}
-				if deadlocks > 2 { // each takes a second to detect
-					break
-				}
-			}
-			if deadlocks > 0 {
-				t.Errorf("%d deadlocks", deadlocks)
-			}
+			})
 		})
 	}
 }

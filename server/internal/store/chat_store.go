@@ -1172,9 +1172,10 @@ func removeChannelAccess(ctx context.Context, tx pgx.Tx, userID, serverID string
 		return fmt.Errorf("remove key envelopes for server: %w", err)
 	}
 	// The user's overrides lose what they allow, so rejoining gives nothing
-	// back; what they deny stays, so leaving doesn't lift a restriction.
+	// back; what they deny stays, so leaving doesn't lift a restriction. Text
+	// chats follow their voice channel through the trigger (see notTextChat).
 	const inServer = `user_id = $2
-		 AND (channel_id IN (SELECT id FROM channels WHERE server_id = $1)
+		 AND (channel_id IN (SELECT c.id FROM channels c WHERE c.server_id = $1 AND ` + notTextChat + `)
 		   OR channel_group_id IN (SELECT id FROM channel_groups WHERE server_id = $1))`
 	if _, err := tx.Exec(ctx,
 		`DELETE FROM permission_overrides WHERE deny = 0 AND `+inServer,
