@@ -1187,6 +1187,8 @@ func (s *notificationService) handleRecoveryEvent(ctx context.Context, msg *nats
 }
 
 // sendRecoveryPush sends a push notification for a device recovery request.
+// sessionID only names the request: polling and completing a recovery need
+// the secret the requesting device alone holds, so it is safe to hand to FCM.
 func (s *notificationService) sendRecoveryPush(ctx context.Context, device *models.Device, sessionID string) error {
 	payload := recoveryPushPayload{
 		basePushPayload: basePushPayload{

@@ -212,7 +212,9 @@ message GetRecoveryBundleRequest {
 message GetRecoveryBundleResponse {
   bytes recovery_encrypted_key_bundle = 1;
   bytes recovery_key_bundle_iv = 2;
-  bytes salt = 3;
+  // No longer sent: recovery doesn't use it, and answering an email with the
+  // account's salt let anyone tell real accounts from unknown emails.
+  bytes salt = 3 [deprecated = true];
 }
 
 message RecoverAccountRequest {
@@ -253,11 +255,18 @@ message InitiateDeviceRecoveryRequest {
 }
 
 message InitiateDeviceRecoveryResponse {
+  // Names the request to the account's devices: it goes out in events and
+  // pushes, and approving devices send it back. It is not a secret.
   string session_id = 1;
+  // Known only to the requesting device: Poll and Complete need it, so
+  // whoever sees session_id can't collect the approved bundle or take over
+  // the account.
+  string recovery_secret = 2;
 }
 
 message PollDeviceRecoveryRequest {
   string session_id = 1;
+  string recovery_secret = 2;  // from InitiateDeviceRecoveryResponse
 }
 
 message PollDeviceRecoveryResponse {
@@ -282,6 +291,7 @@ message CompleteDeviceRecoveryRequest {
   bytes new_recovery_key_bundle_iv = 7;
   bytes new_recovery_verifier = 8;
   string platform = 9; // "web", "android", "ios", "electron" — defaults to "web"
+  string recovery_secret = 10;  // from InitiateDeviceRecoveryResponse
 }
 
 message CompleteDeviceRecoveryResponse {

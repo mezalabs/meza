@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"sync"
 	"time"
 
 	"connectrpc.com/connect"
@@ -210,6 +211,9 @@ func (s *authService) Login(ctx context.Context, req *connect.Request[v1.LoginRe
 		user, authData, err = s.store.GetUserByUsername(ctx, strings.ToLower(r.Identifier))
 	}
 	if err != nil {
+		// Check the key against a dummy hash, so an unknown identifier takes
+		// as long to refuse as a wrong password.
+		auth.VerifyPassword(dummyAuthKeyHash(), string(r.AuthKey))
 		return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("invalid credentials"))
 	}
 
@@ -306,6 +310,16 @@ func (s *authService) GetSalt(ctx context.Context, req *connect.Request[v1.GetSa
 	return connect.NewResponse(&v1.GetSaltResponse{Salt: salt}), nil
 }
 
+// dummyAuthKeyHash is an Argon2id hash with the parameters real ones have,
+// for Login to check against when the identifier is unknown.
+var dummyAuthKeyHash = sync.OnceValue(func() string {
+	h, err := auth.HashPassword("meza-login-timing-dummy")
+	if err != nil {
+		panic(fmt.Sprintf("hashing login dummy: %v", err))
+	}
+	return h
+})
+
 // deriveFakeSalt produces a deterministic 16-byte salt from a secret and identifier.
 // Repeated calls with the same identifier return the same salt.
 func deriveFakeSalt(secret, identifier string) []byte {
@@ -315,19 +329,24 @@ func deriveFakeSalt(secret, identifier string) []byte {
 	return h[:16]
 }
 
-// deriveFakeRecoveryBundle produces deterministic fake recovery bundle data
-// (ciphertext, IV, salt) for unknown emails to prevent email enumeration.
-// Uses HMAC-SHA256 with domain-separated keys so outputs are independent.
-func deriveFakeRecoveryBundle(secret, email string) (ciphertext, iv, salt []byte) {
+// recoveryBundleLen is the size of every real recovery bundle: AES-256-GCM
+// over the 64-byte identity keypair, with its 16-byte tag.
+const recoveryBundleLen = 64 + 16
+
+// deriveFakeRecoveryBundle produces a deterministic fake recovery bundle
+// (ciphertext, IV) for an email with no bundle, the same size as a real one,
+// so the answer doesn't tell whether the email has an account. HMAC-SHA256
+// with domain-separated inputs keeps the outputs independent.
+func deriveFakeRecoveryBundle(secret, email string) (ciphertext, iv []byte) {
 	derive := func(domain string) []byte {
 		mac := hmac.New(sha256.New, []byte(secret))
 		mac.Write([]byte(domain + ":" + email))
 		return mac.Sum(nil)
 	}
-	ciphertext = derive("recovery-bundle")       // 32 bytes — plausible encrypted bundle
-	iv = derive("recovery-iv")[:12]              // 12 bytes — AES-GCM nonce
-	salt = derive("recovery-salt")[:16]          // 16 bytes — matches real salt size
-	return
+	for i := 0; len(ciphertext) < recoveryBundleLen; i++ {
+		ciphertext = append(ciphertext, derive(fmt.Sprintf("recovery-bundle-%d", i))...)
+	}
+	return ciphertext[:recoveryBundleLen], derive("recovery-iv")[:12]
 }
 
 // rotateRefreshToken replaces the old refresh token with the new one. Its
@@ -906,27 +925,23 @@ func (s *authService) GetRecoveryBundle(ctx context.Context, req *connect.Reques
 		return nil, err
 	}
 
-	recoveryBundle, recoveryIV, salt, err := s.store.GetRecoveryBundle(ctx, req.Msg.Email)
+	// The salt is left out: recovery doesn't use it, and for an unknown email
+	// it couldn't match what GetSalt answers without telling the two apart.
+	recoveryBundle, recoveryIV, _, err := s.store.GetRecoveryBundle(ctx, req.Msg.Email)
 	if err != nil {
 		if strings.Contains(err.Error(), "not found") || strings.Contains(err.Error(), "no recovery") {
-			// Return a deterministic fake recovery bundle for unknown emails
-			// to prevent email enumeration. The client will fail to decrypt
-			// with their recovery key — indistinguishable from a wrong phrase.
-			fakeCiphertext, fakeIV, fakeSalt := deriveFakeRecoveryBundle(s.hmacSecret, req.Msg.Email)
-			return connect.NewResponse(&v1.GetRecoveryBundleResponse{
-				RecoveryEncryptedKeyBundle: fakeCiphertext,
-				RecoveryKeyBundleIv:        fakeIV,
-				Salt:                        fakeSalt,
-			}), nil
+			// A deterministic fake for emails with no bundle, as a real one
+			// would look: the client fails to decrypt it, as with a wrong phrase.
+			recoveryBundle, recoveryIV = deriveFakeRecoveryBundle(s.hmacSecret, req.Msg.Email)
+		} else {
+			slog.Error("getting recovery bundle", "err", err)
+			return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 		}
-		slog.Error("getting recovery bundle", "err", err)
-		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
 
 	return connect.NewResponse(&v1.GetRecoveryBundleResponse{
 		RecoveryEncryptedKeyBundle: recoveryBundle,
 		RecoveryKeyBundleIv:        recoveryIV,
-		Salt:                        salt,
 	}), nil
 }
 

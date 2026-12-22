@@ -1733,9 +1733,13 @@ type GetRecoveryBundleResponse struct {
 	state                      protoimpl.MessageState `protogen:"open.v1"`
 	RecoveryEncryptedKeyBundle []byte                 `protobuf:"bytes,1,opt,name=recovery_encrypted_key_bundle,json=recoveryEncryptedKeyBundle,proto3" json:"recovery_encrypted_key_bundle,omitempty"`
 	RecoveryKeyBundleIv        []byte                 `protobuf:"bytes,2,opt,name=recovery_key_bundle_iv,json=recoveryKeyBundleIv,proto3" json:"recovery_key_bundle_iv,omitempty"`
-	Salt                       []byte                 `protobuf:"bytes,3,opt,name=salt,proto3" json:"salt,omitempty"`
-	unknownFields              protoimpl.UnknownFields
-	sizeCache                  protoimpl.SizeCache
+	// No longer sent: recovery doesn't use it, and answering an email with the
+	// account's salt let anyone tell real accounts from unknown emails.
+	//
+	// Deprecated: Marked as deprecated in meza/v1/auth.proto.
+	Salt          []byte `protobuf:"bytes,3,opt,name=salt,proto3" json:"salt,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *GetRecoveryBundleResponse) Reset() {
@@ -1782,6 +1786,7 @@ func (x *GetRecoveryBundleResponse) GetRecoveryKeyBundleIv() []byte {
 	return nil
 }
 
+// Deprecated: Marked as deprecated in meza/v1/auth.proto.
 func (x *GetRecoveryBundleResponse) GetSalt() []byte {
 	if x != nil {
 		return x.Salt
@@ -2116,10 +2121,16 @@ func (x *InitiateDeviceRecoveryRequest) GetEphemeralPublicKey() []byte {
 }
 
 type InitiateDeviceRecoveryResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	SessionId     string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Names the request to the account's devices: it goes out in events and
+	// pushes, and approving devices send it back. It is not a secret.
+	SessionId string `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	// Known only to the requesting device: Poll and Complete need it, so
+	// whoever sees session_id can't collect the approved bundle or take over
+	// the account.
+	RecoverySecret string `protobuf:"bytes,2,opt,name=recovery_secret,json=recoverySecret,proto3" json:"recovery_secret,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *InitiateDeviceRecoveryResponse) Reset() {
@@ -2159,11 +2170,19 @@ func (x *InitiateDeviceRecoveryResponse) GetSessionId() string {
 	return ""
 }
 
+func (x *InitiateDeviceRecoveryResponse) GetRecoverySecret() string {
+	if x != nil {
+		return x.RecoverySecret
+	}
+	return ""
+}
+
 type PollDeviceRecoveryRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	SessionId     string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	SessionId      string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	RecoverySecret string                 `protobuf:"bytes,2,opt,name=recovery_secret,json=recoverySecret,proto3" json:"recovery_secret,omitempty"` // from InitiateDeviceRecoveryResponse
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *PollDeviceRecoveryRequest) Reset() {
@@ -2199,6 +2218,13 @@ func (*PollDeviceRecoveryRequest) Descriptor() ([]byte, []int) {
 func (x *PollDeviceRecoveryRequest) GetSessionId() string {
 	if x != nil {
 		return x.SessionId
+	}
+	return ""
+}
+
+func (x *PollDeviceRecoveryRequest) GetRecoverySecret() string {
+	if x != nil {
+		return x.RecoverySecret
 	}
 	return ""
 }
@@ -2353,7 +2379,8 @@ type CompleteDeviceRecoveryRequest struct {
 	NewRecoveryEncryptedKeyBundle []byte                 `protobuf:"bytes,6,opt,name=new_recovery_encrypted_key_bundle,json=newRecoveryEncryptedKeyBundle,proto3" json:"new_recovery_encrypted_key_bundle,omitempty"`
 	NewRecoveryKeyBundleIv        []byte                 `protobuf:"bytes,7,opt,name=new_recovery_key_bundle_iv,json=newRecoveryKeyBundleIv,proto3" json:"new_recovery_key_bundle_iv,omitempty"`
 	NewRecoveryVerifier           []byte                 `protobuf:"bytes,8,opt,name=new_recovery_verifier,json=newRecoveryVerifier,proto3" json:"new_recovery_verifier,omitempty"`
-	Platform                      string                 `protobuf:"bytes,9,opt,name=platform,proto3" json:"platform,omitempty"` // "web", "android", "ios", "electron" — defaults to "web"
+	Platform                      string                 `protobuf:"bytes,9,opt,name=platform,proto3" json:"platform,omitempty"`                                    // "web", "android", "ios", "electron" — defaults to "web"
+	RecoverySecret                string                 `protobuf:"bytes,10,opt,name=recovery_secret,json=recoverySecret,proto3" json:"recovery_secret,omitempty"` // from InitiateDeviceRecoveryResponse
 	unknownFields                 protoimpl.UnknownFields
 	sizeCache                     protoimpl.SizeCache
 }
@@ -2447,6 +2474,13 @@ func (x *CompleteDeviceRecoveryRequest) GetNewRecoveryVerifier() []byte {
 func (x *CompleteDeviceRecoveryRequest) GetPlatform() string {
 	if x != nil {
 		return x.Platform
+	}
+	return ""
+}
+
+func (x *CompleteDeviceRecoveryRequest) GetRecoverySecret() string {
+	if x != nil {
+		return x.RecoverySecret
 	}
 	return ""
 }
@@ -2749,11 +2783,11 @@ const file_meza_v1_auth_proto_rawDesc = "" +
 	"\n" +
 	"expires_at\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\"0\n" +
 	"\x18GetRecoveryBundleRequest\x12\x14\n" +
-	"\x05email\x18\x01 \x01(\tR\x05email\"\xa7\x01\n" +
+	"\x05email\x18\x01 \x01(\tR\x05email\"\xab\x01\n" +
 	"\x19GetRecoveryBundleResponse\x12A\n" +
 	"\x1drecovery_encrypted_key_bundle\x18\x01 \x01(\fR\x1arecoveryEncryptedKeyBundle\x123\n" +
-	"\x16recovery_key_bundle_iv\x18\x02 \x01(\fR\x13recoveryKeyBundleIv\x12\x12\n" +
-	"\x04salt\x18\x03 \x01(\fR\x04salt\"\xb5\x03\n" +
+	"\x16recovery_key_bundle_iv\x18\x02 \x01(\fR\x13recoveryKeyBundleIv\x12\x16\n" +
+	"\x04salt\x18\x03 \x01(\fB\x02\x18\x01R\x04salt\"\xb5\x03\n" +
 	"\x15RecoverAccountRequest\x12\x14\n" +
 	"\x05email\x18\x01 \x01(\tR\x05email\x12 \n" +
 	"\fnew_auth_key\x18\x02 \x01(\fR\n" +
@@ -2777,13 +2811,15 @@ const file_meza_v1_auth_proto_rawDesc = "" +
 	"\x11otp_session_token\x18\x02 \x01(\tR\x0fotpSessionToken\"}\n" +
 	"\x1dInitiateDeviceRecoveryRequest\x12*\n" +
 	"\x11otp_session_token\x18\x01 \x01(\tR\x0fotpSessionToken\x120\n" +
-	"\x14ephemeral_public_key\x18\x02 \x01(\fR\x12ephemeralPublicKey\"?\n" +
+	"\x14ephemeral_public_key\x18\x02 \x01(\fR\x12ephemeralPublicKey\"h\n" +
 	"\x1eInitiateDeviceRecoveryResponse\x12\x1d\n" +
 	"\n" +
-	"session_id\x18\x01 \x01(\tR\tsessionId\":\n" +
+	"session_id\x18\x01 \x01(\tR\tsessionId\x12'\n" +
+	"\x0frecovery_secret\x18\x02 \x01(\tR\x0erecoverySecret\"c\n" +
 	"\x19PollDeviceRecoveryRequest\x12\x1d\n" +
 	"\n" +
-	"session_id\x18\x01 \x01(\tR\tsessionId\"[\n" +
+	"session_id\x18\x01 \x01(\tR\tsessionId\x12'\n" +
+	"\x0frecovery_secret\x18\x02 \x01(\tR\x0erecoverySecret\"[\n" +
 	"\x1aPollDeviceRecoveryResponse\x12\x16\n" +
 	"\x06status\x18\x01 \x01(\tR\x06status\x12%\n" +
 	"\x0ewrapped_bundle\x18\x02 \x01(\fR\rwrappedBundle\"d\n" +
@@ -2791,7 +2827,7 @@ const file_meza_v1_auth_proto_rawDesc = "" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12%\n" +
 	"\x0ewrapped_bundle\x18\x02 \x01(\fR\rwrappedBundle\"\x1f\n" +
-	"\x1dApproveDeviceRecoveryResponse\"\xb5\x03\n" +
+	"\x1dApproveDeviceRecoveryResponse\"\xde\x03\n" +
 	"\x1dCompleteDeviceRecoveryRequest\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12 \n" +
@@ -2803,7 +2839,9 @@ const file_meza_v1_auth_proto_rawDesc = "" +
 	"!new_recovery_encrypted_key_bundle\x18\x06 \x01(\fR\x1dnewRecoveryEncryptedKeyBundle\x12:\n" +
 	"\x1anew_recovery_key_bundle_iv\x18\a \x01(\fR\x16newRecoveryKeyBundleIv\x122\n" +
 	"\x15new_recovery_verifier\x18\b \x01(\fR\x13newRecoveryVerifier\x12\x1a\n" +
-	"\bplatform\x18\t \x01(\tR\bplatform\"\x8b\x01\n" +
+	"\bplatform\x18\t \x01(\tR\bplatform\x12'\n" +
+	"\x0frecovery_secret\x18\n" +
+	" \x01(\tR\x0erecoverySecret\"\x8b\x01\n" +
 	"\x1eCompleteDeviceRecoveryResponse\x12!\n" +
 	"\faccess_token\x18\x01 \x01(\tR\vaccessToken\x12#\n" +
 	"\rrefresh_token\x18\x02 \x01(\tR\frefreshToken\x12!\n" +
