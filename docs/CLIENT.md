@@ -175,7 +175,7 @@ Mobile and native builds need more than sync:
   through `@capacitor/filesystem`: to Downloads on Android 11 and later, to a
   temporary file offered in the share sheet on iOS and older Android.
 - Platform floors are deliberate. Capacitor stays on 7.x to keep iOS 14 and
-  Android API 23, so don't assume iOS 15+ Web APIs (for example Web Locks).
+  Android API 24, so don't assume iOS 15+ Web APIs (for example Web Locks).
   `packages/web/vite.config.ts` pins `build.target` to Safari 14 / iOS 14
   for the same reason (Vite 7's default is Safari 16). Dependabot ignores
   major bumps of `@capacitor/*`, `@capawesome/*` and `electron`.
