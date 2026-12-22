@@ -62,7 +62,11 @@ func (s *chatService) AddReaction(ctx context.Context, req *connect.Request[v1.A
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)
 	}
 
-	if _, err := s.openChannel(ctx, userID, req.Msg.ChannelId, permissions.AddReactions); err != nil {
+	ch, err := s.openChannel(ctx, userID, req.Msg.ChannelId, permissions.AddReactions)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.checkDMBlock(ctx, ch.Channel, userID); err != nil {
 		return nil, err
 	}
 

@@ -523,9 +523,9 @@ DM where the other person blocked the caller: member
     not_found "webhook not found"
         DeleteWebhook, GetWebhook
     ok
-        AckMessage, AddReaction, DeleteMessage, GetMessages, GetMessagesByIDs, GetPinnedMessages, GetReactions, GetReplies, ListChannelMembers, PinMessage, PinMessage(other's), RemoveReaction, UnpinMessage, UnpinMessage(other's)
+        AckMessage, DeleteMessage, GetMessages, GetMessagesByIDs, GetPinnedMessages, GetReactions, GetReplies, ListChannelMembers, PinMessage, PinMessage(other's), RemoveReaction, UnpinMessage, UnpinMessage(other's)
     permission_denied "Unable to message this user"
-        EditMessage, EditMessage(missing), SendMessage
+        AddReaction, EditMessage, EditMessage(missing), SendMessage
     permission_denied "not the message author"
         DeleteMessage(other's)
 group DM: owner

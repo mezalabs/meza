@@ -52,7 +52,7 @@ func main() {
 	defer nc.Drain()
 
 	chatStore := store.NewChatStore(pool)
-	svc := newPresenceService(rdb, nc, chatStore)
+	svc := newPresenceService(rdb, nc, chatStore, store.NewBlockStore(pool))
 
 	// Start NATS heartbeat consumer
 	sub, err := svc.StartHeartbeatConsumer()

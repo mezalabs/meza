@@ -229,6 +229,32 @@ func (s *chatService) isDMChannel(ch *models.Channel) bool {
 	return ch.Type == 3
 }
 
+// checkDMBlock refuses, with errUnableToMessage, what userID would do in a 1:1
+// DM with someone they have a block with, either way. Anything else passes:
+// a server channel, a group DM, a self-DM, a DM with the system user.
+func (s *chatService) checkDMBlock(ctx context.Context, ch *models.Channel, userID string) error {
+	if !s.isDMChannel(ch) {
+		return nil
+	}
+	otherID, err := s.chatStore.GetDMOtherParticipantID(ctx, ch.ID, userID)
+	if err != nil {
+		slog.Error("getting DM other participant", "err", err, "channel", ch.ID)
+		return connect.NewError(connect.CodeInternal, errors.New("internal error"))
+	}
+	if otherID == userID || otherID == models.SystemUserID {
+		return nil
+	}
+	blocked, err := s.blockStore.IsBlockedEither(ctx, userID, otherID)
+	if err != nil {
+		slog.Error("checking DM block", "err", err, "user", userID, "other", otherID)
+		return connect.NewError(connect.CodeInternal, errors.New("internal error"))
+	}
+	if blocked {
+		return errUnableToMessage
+	}
+	return nil
+}
+
 // isServerlessChannel returns true for any channel without a server (1-on-1 DMs and group DMs).
 func (s *chatService) isServerlessChannel(ch *models.Channel) bool {
 	return ch.ServerID == ""
@@ -896,22 +922,8 @@ func (s *chatService) SendMessage(ctx context.Context, req *connect.Request[v1.S
 
 	// DM-specific guards: block check and pending/declined status.
 	if s.isDMChannel(ch.Channel) {
-		otherID, err := s.chatStore.GetDMOtherParticipantID(ctx, ch.ID, userID)
-		if err != nil {
-			slog.Error("getting DM other participant", "err", err, "channel", ch.ID)
-			return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
-		}
-
-		// Skip block check for self-DMs and system-DMs.
-		if otherID != userID && otherID != models.SystemUserID {
-			blocked, err := s.blockStore.IsBlockedEither(ctx, userID, otherID)
-			if err != nil {
-				slog.Error("checking block in SendMessage", "err", err, "user", userID, "other", otherID)
-				return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
-			}
-			if blocked {
-				return nil, errUnableToMessage
-			}
+		if err := s.checkDMBlock(ctx, ch.Channel, userID); err != nil {
+			return nil, err
 		}
 
 		// Pending channel: only the initiator (sender) can send messages.
@@ -1092,9 +1104,11 @@ func (s *chatService) SendMessage(ctx context.Context, req *connect.Request[v1.S
 		}
 	}
 
-	// Publish delivery event to NATS for gateway fan-out.
-	// Skip broadcast for declined DM channels (silent sender UX: messages stored but not delivered).
-	skipBroadcast := s.isDMChannel(ch.Channel) && ch.DMStatus == "declined"
+	// Publish delivery event to NATS for gateway fan-out. In a declined DM
+	// the message is stored, but reaches only the sender's own devices: to
+	// them the request is still pending, and every device of theirs must
+	// show what they sent.
+	declined := s.isDMChannel(ch.Channel) && ch.DMStatus == "declined"
 	event := &v1.Event{
 		Id:        models.NewID(),
 		Type:      v1.EventType_EVENT_TYPE_MESSAGE_CREATE,
@@ -1107,9 +1121,13 @@ func (s *chatService) SendMessage(ctx context.Context, req *connect.Request[v1.S
 	if err != nil {
 		slog.Error("marshaling event", "err", err)
 		// Don't return error - the DB mutation succeeded, event broadcast is best-effort
-	} else if !skipBroadcast {
-		if err := s.nc.Publish(subjects.DeliverChannel(req.Msg.ChannelId), eventData); err != nil {
-			slog.Warn("nats publish failed", "subject", subjects.DeliverChannel(req.Msg.ChannelId), "err", err)
+	} else {
+		subject := subjects.DeliverChannel(req.Msg.ChannelId)
+		if declined {
+			subject = subjects.UserSubscription(userID)
+		}
+		if err := s.nc.Publish(subject, eventData); err != nil {
+			slog.Warn("nats publish failed", "subject", subject, "err", err)
 		}
 	}
 
@@ -1336,23 +1354,8 @@ func (s *chatService) EditMessage(ctx context.Context, req *connect.Request[v1.E
 	}
 
 	// DM block guard: prevent blocked users from editing messages.
-	if s.isDMChannel(ch.Channel) {
-		otherID, err := s.chatStore.GetDMOtherParticipantID(ctx, ch.ID, userID)
-		if err != nil {
-			slog.Error("getting DM other participant for edit", "err", err, "channel", ch.ID)
-			return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
-		}
-		// Skip block check for self-DMs and system-DMs.
-		if otherID != userID && otherID != models.SystemUserID {
-			blocked, err := s.blockStore.IsBlockedEither(ctx, userID, otherID)
-			if err != nil {
-				slog.Error("checking block in EditMessage", "err", err, "user", userID, "other", otherID)
-				return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
-			}
-			if blocked {
-				return nil, errUnableToMessage
-			}
-		}
+	if err := s.checkDMBlock(ctx, ch.Channel, userID); err != nil {
+		return nil, err
 	}
 
 	msg, err := s.messageStore.GetMessage(ctx, req.Msg.ChannelId, req.Msg.MessageId)

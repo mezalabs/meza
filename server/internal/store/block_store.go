@@ -173,3 +173,22 @@ func (s *BlockStore) ListBlocksWithUsers(ctx context.Context, blockerID string) 
 	}
 	return users, rows.Err()
 }
+
+// ListBlockedEither returns the users with a block between them and userID,
+// whichever of the two made it: the users userID must neither hear from nor
+// be heard by. Each appears once.
+func (s *BlockStore) ListBlockedEither(ctx context.Context, userID string) ([]string, error) {
+	ctx, cancel := context.WithTimeout(ctx, defaultQueryTimeout)
+	defer cancel()
+
+	rows, err := s.pool.Query(ctx,
+		`SELECT blocked_id FROM user_blocks WHERE blocker_id = $1
+		 UNION
+		 SELECT blocker_id FROM user_blocks WHERE blocked_id = $1`,
+		userID,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("query blocks either: %w", err)
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
+}

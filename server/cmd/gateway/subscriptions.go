@@ -223,6 +223,10 @@ func (gw *Gateway) refreshClient(client *Client) error {
 	ctx, cancel := context.WithTimeout(context.Background(), refreshTimeout)
 	defer cancel()
 
+	if err := gw.refreshBlocks(ctx, client); err != nil {
+		return err
+	}
+
 	var serverIDs []string
 	servers, err := gw.chatStore.ListServers(ctx, client.UserID)
 	if err == nil {
@@ -255,6 +259,28 @@ func (gw *Gateway) refreshClient(client *Client) error {
 		gw.setChannelsLocked(client, nil, nil, func(string) bool { return true })
 	}
 	return err
+}
+
+// refreshBlocks reloads who the client's user has a block with, either way.
+// On failure it keeps the set it had: a reload follows the block that
+// changed it, and is retried until it succeeds.
+func (gw *Gateway) refreshBlocks(ctx context.Context, client *Client) error {
+	if gw.blocks == nil {
+		return nil
+	}
+	ids, err := gw.blocks.ListBlockedEither(ctx, client.UserID)
+	if err != nil {
+		slog.Error("refresh user blocks: retrying", "err", err, "user", client.UserID)
+		return err
+	}
+	blocked := make(map[string]struct{}, len(ids))
+	for _, id := range ids {
+		blocked[id] = struct{}{}
+	}
+	gw.mu.Lock()
+	client.blocked = blocked
+	gw.mu.Unlock()
+	return nil
 }
 
 func (gw *Gateway) setServers(client *Client, seq uint64, serverIDs []string) {

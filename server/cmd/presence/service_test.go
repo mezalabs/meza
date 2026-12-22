@@ -28,6 +28,11 @@ func (m *mockMembershipChecker) ShareAnyServer(_ context.Context, _, _ string) (
 	return true, nil
 }
 
+// IsBlockedEither: nobody has blocked anybody.
+func (m *mockMembershipChecker) IsBlockedEither(_ context.Context, _, _ string) (bool, error) {
+	return false, nil
+}
+
 func setupPresenceTest(t *testing.T) (mezav1connect.PresenceServiceClient, *miniredis.Miniredis, *nats.Conn) {
 	t.Helper()
 
@@ -36,7 +41,7 @@ func setupPresenceTest(t *testing.T) (mezav1connect.PresenceServiceClient, *mini
 	t.Cleanup(func() { rdb.Close() })
 
 	nc := testutil.StartTestNATS(t)
-	svc := newPresenceService(rdb, nc, &mockMembershipChecker{})
+	svc := newPresenceService(rdb, nc, &mockMembershipChecker{}, &mockMembershipChecker{})
 
 	sub, err := svc.StartHeartbeatConsumer()
 	if err != nil {

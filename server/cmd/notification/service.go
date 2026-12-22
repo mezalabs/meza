@@ -87,6 +87,14 @@ type recipientStore interface {
 
 var _ recipientStore = (*store.ChatStore)(nil)
 
+// blockLister lists the users with a block between them and a user, either
+// way. *store.BlockStore has it.
+type blockLister interface {
+	ListBlockedEither(ctx context.Context, userID string) ([]string, error)
+}
+
+var _ blockLister = (*store.BlockStore)(nil)
+
 type notificationService struct {
 	deviceStore store.DeviceStorer
 	prefStore   store.NotificationPreferenceStorer
@@ -94,6 +102,7 @@ type notificationService struct {
 	groupStore  channelGroupGetter
 	recipients  recipientStore
 	userStore   userResolver
+	blocks      blockLister // nil: no push is held back over a block
 	rdb         *redis.Client
 	nc          *nats.Conn
 	cfg         *config.Config
@@ -326,9 +335,13 @@ func (s *notificationService) handleChannelEvent(ctx context.Context, msg *nats.
 		if senderName != "" {
 			title = senderName + " (DM)"
 		}
+		blocked, ok := s.blockedWith(ctx, senderID)
+		if !ok {
+			return
+		}
 		recipients := make([]string, 0, len(participantIDs))
 		for _, uid := range participantIDs {
-			if uid != senderID {
+			if _, b := blocked[uid]; uid != senderID && !b {
 				recipients = append(recipients, uid)
 			}
 		}
@@ -392,10 +405,14 @@ func (s *notificationService) handleChannelEvent(ctx context.Context, msg *nats.
 		}
 	}
 
-	// Filter out the sender.
+	// Filter out the sender, and anyone with a block between them.
+	blocked, ok := s.blockedWith(ctx, senderID)
+	if !ok {
+		return
+	}
 	targetIDs := make([]string, 0, len(memberIDs))
 	for _, uid := range memberIDs {
-		if uid != senderID {
+		if _, b := blocked[uid]; uid != senderID && !b {
 			targetIDs = append(targetIDs, uid)
 		}
 	}
@@ -440,6 +457,25 @@ func (s *notificationService) handleChannelEvent(ctx context.Context, msg *nats.
 
 	// Non-@everyone: batch the preference query and notify.
 	s.processServerNotifications(ctx, targetIDs, sm, base)
+}
+
+// blockedWith returns the users with a block between them and the sender,
+// either way: none of them gets a push for the sender's message. ok is false
+// when that can't be told, and then nobody should get one.
+func (s *notificationService) blockedWith(ctx context.Context, senderID string) (blocked map[string]struct{}, ok bool) {
+	if s.blocks == nil {
+		return nil, true
+	}
+	ids, err := s.blocks.ListBlockedEither(ctx, senderID)
+	if err != nil {
+		slog.Error("list sender blocks for push", "err", err, "sender", senderID)
+		return nil, false
+	}
+	blocked = make(map[string]struct{}, len(ids))
+	for _, id := range ids {
+		blocked[id] = struct{}{}
+	}
+	return blocked, true
 }
 
 // serverMessage is what the notification rules need to know about a server
