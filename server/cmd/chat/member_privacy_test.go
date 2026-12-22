@@ -19,12 +19,11 @@ import (
 	"github.com/mezalabs/meza/internal/subjects"
 )
 
-// subscribe returns the events published on subject from now on, one a
-// call; nil if none comes within a second.
-func (w *accessWorld) subscribe(subject string) func() *v1.Event {
+// events returns the events published on subject from now on, one a call;
+// nil if none comes within a second.
+func (w *accessWorld) events(subject string) func() *v1.Event {
 	w.t.Helper()
-	sub, err := w.svc.nc.SubscribeSync(subject)
-	w.must("subscribe", err)
+	sub := w.subscribe(subject)
 	w.must("flush", w.svc.nc.Flush())
 	return func() *v1.Event {
 		w.t.Helper()
@@ -63,10 +62,10 @@ func TestMemberPrivateFields(t *testing.T) {
 	w.exec(`UPDATE members SET rules_acknowledged_at = now(), onboarding_completed_at = now() WHERE user_id = $1`, member)
 	w.grant("moderator", w.role("timeouts", permissions.TimeoutMembers))
 
-	updates := w.subscribe(subjects.ServerMember(w.serverID))
-	toModerator := w.subscribe(subjects.UserSubscription(w.users["moderator"]))
-	toMember := w.subscribe(subjects.UserSubscription(member))
-	toOther := w.subscribe(subjects.UserSubscription(w.users["other"]))
+	updates := w.events(subjects.ServerMember(w.serverID))
+	toModerator := w.events(subjects.UserSubscription(w.users["moderator"]))
+	toMember := w.events(subjects.UserSubscription(member))
+	toOther := w.events(subjects.UserSubscription(w.users["other"]))
 	resp, err := w.svc.TimeoutMember(w.as("moderator"), connect.NewRequest(&v1.TimeoutMemberRequest{
 		ServerId: w.serverID, UserId: member, TimedOutUntil: timestamppb.New(time.Now().Add(time.Hour)),
 	}))
@@ -140,8 +139,8 @@ func TestInvitePrivacy(t *testing.T) {
 		t.Errorf("ResolveInvite server = %v, want only the id, name and icon", got)
 	}
 
-	server := w.subscribe(subjects.ServerMember(w.serverID))
-	inviter := w.subscribe(subjects.UserSubscription(w.users["other"]))
+	server := w.events(subjects.ServerMember(w.serverID))
+	inviter := w.events(subjects.UserSubscription(w.users["other"]))
 	_, err = w.svc.JoinServer(w.as("stranger"), connect.NewRequest(&v1.JoinServerRequest{InviteCode: code}))
 	w.must("JoinServer", err)
 	if got := server().GetMemberJoin(); got.UserId != w.users["stranger"] || got.InviterUserId != "" {
