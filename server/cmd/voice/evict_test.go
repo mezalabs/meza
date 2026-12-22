@@ -139,13 +139,48 @@ func TestSweeperEvictsOnServerSignal(t *testing.T) {
 				t.Fatal(err)
 			}
 			want := []string{roomName(f.chanA) + "/" + kicked}
-			deadline := time.Now().Add(5 * time.Second)
-			for !slices.Equal(f.removed(), want) {
-				if time.Now().After(deadline) {
-					t.Fatalf("removed %v, want %v", f.removed(), want)
-				}
-				time.Sleep(20 * time.Millisecond)
-			}
+			waitFor(t, func() bool { return slices.Equal(f.removed(), want) })
 		})
+	}
+}
+
+// Someone removed comes straight back with the token they still hold: the
+// watch on them removes them again without waiting for the next full sweep,
+// until their access returns.
+func TestEvictedParticipantRemovedAgainOnRejoin(t *testing.T) {
+	f := newSweepFixture(t)
+	kicked := models.NewID()
+	f.join(f.chanA, kicked)
+	f.access.denied[kicked] = true
+	a := newAccessSweeper(f.svc)
+	a.schedule("")
+	waitFor(t, func() bool { return len(f.removed()) == 1 })
+
+	// The mock keeps them listed, as if they rejoined at once.
+	a.recheckEvicted(context.Background())
+	if got := len(f.removed()); got != 2 {
+		t.Fatalf("removed %d times after rejoining, want 2", got)
+	}
+
+	f.access.mu.Lock()
+	delete(f.access.denied, kicked)
+	f.access.mu.Unlock()
+	a.recheckEvicted(context.Background())
+	a.mu.Lock()
+	watched := len(a.evicted)
+	a.mu.Unlock()
+	if got := len(f.removed()); got != 2 || watched != 0 {
+		t.Fatalf("after access returned: removed %d times, still watching %d", got, watched)
+	}
+}
+
+func waitFor(t *testing.T, done func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for !done() {
+		if time.Now().After(deadline) {
+			t.Fatal("timed out")
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
 }
