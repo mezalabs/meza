@@ -132,9 +132,13 @@ func TestFederationJoinCreatesShadowUserWithoutEmail(t *testing.T) {
 
 	shadowID := e.join(t, "remote-1")
 
-	// Members hear of the join, and the gateway subscribes the user's sockets.
-	if event := nextEvent(t, memberEvents); event.GetMemberJoin().GetUserId() != shadowID {
-		t.Errorf("member event = %v, want MEMBER_JOIN of %s", event, shadowID)
+	// Members hear of the join, without who invited them; the inviter hears
+	// it named them; and the gateway subscribes the user's sockets.
+	if join := nextEvent(t, memberEvents).GetMemberJoin(); join.GetUserId() != shadowID || join.GetInviterUserId() != "" {
+		t.Errorf("member event = %v, want MEMBER_JOIN of %s without the inviter", join, shadowID)
+	}
+	if join := nextEvent(t, refreshes).GetMemberJoin(); join.GetUserId() != shadowID || join.GetInviterUserId() != e.ownerID {
+		t.Errorf("event to the inviter = %v, want MEMBER_JOIN of %s naming them", join, shadowID)
 	}
 	expectRefresh(t, refreshes, shadowID)
 
