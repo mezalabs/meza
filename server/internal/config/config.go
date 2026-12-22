@@ -63,6 +63,10 @@ type Config struct {
 	// and media need the same value; without it those images aren't shown.
 	ImageProxySecret string `envconfig:"IMAGE_PROXY_SECRET"`
 
+	// Comma-separated user IDs that may read and resolve the platform report
+	// queue (DM reports and ILLEGAL reports). Empty means nobody can.
+	PlatformAdminIDs []string `envconfig:"PLATFORM_ADMIN_IDS"`
+
 	// Voice (LiveKit)
 	LiveKitHost      string `envconfig:"LIVEKIT_HOST"`
 	LiveKitPublicURL string `envconfig:"LIVEKIT_PUBLIC_URL"` // URL returned to clients; defaults to LiveKitHost

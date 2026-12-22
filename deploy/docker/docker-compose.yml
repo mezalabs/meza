@@ -183,6 +183,7 @@ services:
     environment:
       MEZA_LISTEN_ADDR: ":8082"
       MEZA_IMAGE_PROXY_SECRET: "${MEZA_IMAGE_PROXY_SECRET:-}"
+      MEZA_PLATFORM_ADMIN_IDS: "${MEZA_PLATFORM_ADMIN_IDS:-}"
       MEZA_POSTGRES_URL: "postgres://meza:meza@postgres:5432/meza?sslmode=disable"
       MEZA_SCYLLA_HOSTS: "scylla:9042"
       MEZA_REDIS_URL: "redis://redis:6379"

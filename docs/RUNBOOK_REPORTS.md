@@ -10,6 +10,13 @@ This runbook covers the in-app content reporting system added in
 - Server moderators with the `MANAGE_REPORTS` permission, looking for
   guidance on day-to-day report handling.
 
+## Who sees the platform queue
+
+Only the user IDs listed in `MEZA_PLATFORM_ADMIN_IDS` (comma-separated, set
+on the chat service) can list or resolve platform-queue reports in the app.
+Unset or empty, nobody can, and the queue is read with
+`meza-admin digest-reports` or the SQL below.
+
 ## Triage SLA
 
 - **Target:** Median time-from-report-to-acknowledgement under 24 hours.

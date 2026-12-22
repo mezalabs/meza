@@ -469,7 +469,7 @@ func TestReportUser_IdempotencyKey(t *testing.T) {
 func TestListReports_PlatformRequiresAdministrator(t *testing.T) {
 	client, _, _, _, _ := setupReportTestServer(t)
 	userID := models.NewID()
-	// User has no servers — not an Administrator (as defined by isPlatformAdministrator).
+	// No platform admins are configured, so nobody may list the platform queue.
 	_, err := client.ListReports(context.Background(), testutil.AuthedRequest(t, userID, &v1.ListReportsRequest{
 		ServerId: "",
 		Status:   v1.ReportStatus_REPORT_STATUS_OPEN,
@@ -557,12 +557,8 @@ func TestResolveReport_AlreadyResolvedRejected(t *testing.T) {
 	// platform-admin user.
 	_, _ = reportStore.ResolveReport(context.Background(), r.ID, models.NewID(), models.ReportActionResolved, "")
 
-	// Now try to resolve again via the RPC. The mock auto-passes the
-	// platform admin check (no servers), so we'll see the actual transition
-	// rejection. (This test relies on isPlatformAdministrator returning
-	// false for a user with no servers, which routes to PermissionDenied
-	// before reaching the transition check. So instead use the mock store
-	// directly to assert the sentinel behavior.)
+	// The RPC would stop at the platform-admin check (none are configured),
+	// so assert the transition rule on the store directly.
 	_, err := reportStore.ResolveReport(context.Background(), r.ID, models.NewID(), models.ReportActionResolved, "")
 	if err == nil {
 		t.Fatal("expected error resolving already-resolved report")
