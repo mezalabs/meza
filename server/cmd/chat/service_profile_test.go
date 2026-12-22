@@ -107,6 +107,12 @@ func (b *profileMockBlockStore) IsBlockedEither(_ context.Context, userA, userB 
 	defer b.mu.Unlock()
 	return b.blocked[userA+":"+userB] || b.blocked[userB+":"+userA], nil
 }
+func (b *profileMockBlockStore) ListBlockedEither(_ context.Context, userID string) ([]string, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return blockedEither(b.blocked, userID), nil
+}
+
 func (b *profileMockBlockStore) ListBlocks(context.Context, string) ([]string, error) {
 	return nil, nil
 }
@@ -121,6 +127,7 @@ type profileTestEnv struct {
 	chatStore   *mockChatStore
 	friendStore *profileMockFriendStore
 	blockStore  *profileMockBlockStore
+	authStore   *idorMockAuthStore
 }
 
 func setupProfileTestServer(t *testing.T) *profileTestEnv {
@@ -135,6 +142,7 @@ func setupProfileTestServer(t *testing.T) *profileTestEnv {
 	emojiStore := &mockEmojiStore{}
 	friendStore := newProfileMockFriendStore()
 	blockStore := newProfileMockBlockStore()
+	authStore := newIDORMockAuthStore()
 	nc := testutil.StartTestNATS(t)
 
 	svc := newTestChatService(chatServiceConfig{
@@ -147,6 +155,7 @@ func setupProfileTestServer(t *testing.T) *profileTestEnv {
 		EmojiStore:              emojiStore,
 		FriendStore:             friendStore,
 		BlockStore:              blockStore,
+		AuthStore:               authStore,
 		MediaStore:              newMockMediaStore(),
 		PermissionOverrideStore: &mockPermissionOverrideStore{},
 		NC:                      nc,
@@ -167,6 +176,7 @@ func setupProfileTestServer(t *testing.T) *profileTestEnv {
 		chatStore:   chatStore,
 		friendStore: friendStore,
 		blockStore:  blockStore,
+		authStore:   authStore,
 	}
 }
 
@@ -424,5 +434,82 @@ func TestGetMutualFriends_NoMutualReturnsEmpty(t *testing.T) {
 	}
 	if len(resp.Msg.Users) != 0 {
 		t.Errorf("expected 0 mutual friends, got %d", len(resp.Msg.Users))
+	}
+}
+
+// ================================================================
+// ListMembers profile sidecar
+// ================================================================
+
+// The member list carries a co-member's bio and banner unless a block stands
+// between the two, and says when it left them out.
+func TestListMembersSidecarHidesProfileAcrossBlock(t *testing.T) {
+	env := setupProfileTestServer(t)
+	ctx := context.Background()
+	ownerID := models.NewID()
+	otherID := models.NewID()
+
+	srvResp, err := env.client.CreateServer(ctx, testutil.AuthedRequest(t, ownerID, &v1.CreateServerRequest{Name: "S"}))
+	if err != nil {
+		t.Fatalf("CreateServer: %v", err)
+	}
+	serverID := srvResp.Msg.Server.Id
+	if err := env.chatStore.AddMember(ctx, otherID, serverID); err != nil {
+		t.Fatalf("AddMember: %v", err)
+	}
+	for _, id := range []string{ownerID, otherID} {
+		env.authStore.addUser(&models.User{ID: id, Username: "u" + id[:6], DisplayName: "U", Bio: "bio", BannerURL: "/media/b", ProfilePrivacy: "everyone"})
+	}
+
+	other := func() *v1.PublicUser {
+		t.Helper()
+		resp, err := env.client.ListMembers(ctx, testutil.AuthedRequest(t, ownerID, &v1.ListMembersRequest{ServerId: serverID}))
+		if err != nil {
+			t.Fatalf("ListMembers: %v", err)
+		}
+		for _, u := range resp.Msg.Users {
+			if u.Id == otherID {
+				return u
+			}
+		}
+		t.Fatal("other member missing from the sidecar")
+		return nil
+	}
+
+	if u := other(); u.Bio != "bio" || u.ProfileLimited {
+		t.Errorf("before block: bio=%q limited=%v, want full", u.Bio, u.ProfileLimited)
+	}
+	if err := env.blockStore.BlockUser(ctx, otherID, ownerID); err != nil {
+		t.Fatal(err)
+	}
+	if u := other(); u.Bio != "" || u.BannerUrl != "" || !u.ProfileLimited {
+		t.Errorf("after block: bio=%q banner=%q limited=%v, want withheld", u.Bio, u.BannerUrl, u.ProfileLimited)
+	}
+}
+
+// Users the chat service lists are identity only: another user's join date
+// and settings come from GetProfile, which applies their profile visibility.
+func TestChatUsersCarryIdentityOnly(t *testing.T) {
+	env := setupProfileTestServer(t)
+	ctx := context.Background()
+	callerID, otherID, friendID := models.NewID(), models.NewID(), models.NewID()
+	env.friendStore.setMutualFriends(callerID, otherID, []*models.User{{
+		ID: friendID, Username: "friend", DisplayName: "Friend", AvatarURL: "/media/a",
+		EmojiScale: 2.5, CreatedAt: time.Now().Add(-time.Hour), Bio: "secret",
+	}})
+
+	resp, err := env.client.GetMutualFriends(ctx, testutil.AuthedRequest(t, callerID, &v1.GetMutualFriendsRequest{UserId: otherID}))
+	if err != nil {
+		t.Fatalf("GetMutualFriends: %v", err)
+	}
+	if len(resp.Msg.Users) != 1 {
+		t.Fatalf("friends = %d, want 1", len(resp.Msg.Users))
+	}
+	u := resp.Msg.Users[0]
+	if u.Id != friendID || u.Username != "friend" || u.DisplayName != "Friend" || u.AvatarUrl != "/media/a" {
+		t.Errorf("identity wrong: %+v", u)
+	}
+	if u.CreatedAt != nil || u.EmojiScale != 0 || u.Bio != "" {
+		t.Errorf("more than identity: created_at=%v emoji_scale=%v bio=%q", u.CreatedAt, u.EmojiScale, u.Bio)
 	}
 }

@@ -23,6 +23,7 @@ import (
 	"github.com/mezalabs/meza/internal/auth"
 	"github.com/mezalabs/meza/internal/email"
 	"github.com/mezalabs/meza/internal/models"
+	"github.com/mezalabs/meza/internal/profilevis"
 	"github.com/mezalabs/meza/internal/store"
 	"github.com/mezalabs/meza/internal/subjects"
 )
@@ -32,15 +33,16 @@ type authService struct {
 	deviceStore          store.DeviceStorer
 	chatStore            store.ChatStorer
 	friendStore          store.FriendStorer
-	hmacSecret           string              // HMAC secret for anti-enumeration (fake salts/recovery bundles)
-	ed25519Keys          *auth.Ed25519Keys   // Ed25519 keys for JWT signing
-	instanceURL          string              // This instance's public URL
-	registrationDisabled bool                // Spoke: block local user registration
-	redisClient          *redis.Client       // Optional Redis client for rate limiting
+	blockStore           store.BlockStorer
+	hmacSecret           string               // HMAC secret for anti-enumeration (fake salts/recovery bundles)
+	ed25519Keys          *auth.Ed25519Keys    // Ed25519 keys for JWT signing
+	instanceURL          string               // This instance's public URL
+	registrationDisabled bool                 // Spoke: block local user registration
+	redisClient          *redis.Client        // Optional Redis client for rate limiting
 	tokenBlocklist       *auth.TokenBlocklist // Optional blocklist for revoked devices
 	blockRetrier         *deviceBlockRetrier  // Blocks ended sessions' devices, retrying failures
-	nc                   *nats.Conn          // NATS connection for publishing recovery events
-	emailSender          email.Sender        // Email sender for OTP
+	nc                   *nats.Conn           // NATS connection for publishing recovery events
+	emailSender          email.Sender         // Email sender for OTP
 }
 
 func newAuthService(s store.AuthStorer, ds store.DeviceStorer, hmacSecret string, ed25519Keys *auth.Ed25519Keys) *authService {
@@ -568,8 +570,18 @@ func (s *authService) UpdateProfile(ctx context.Context, req *connect.Request[v1
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
 
-	// Broadcast profile update to shared-server members via gateway fanout.
-	pubUser := userToPublicProto(user)
+	// Broadcast the change to the user's servers via the gateway fan-out.
+	// The gateway sends one event to everyone there and knows nothing of
+	// profile visibility or blocks, so it carries identity only, marked
+	// limited. Clients keep what they hold and fetch the rest through
+	// GetProfile, which applies both.
+	pubUser := &v1.PublicUser{
+		Id:             user.ID,
+		Username:       user.Username,
+		DisplayName:    user.DisplayName,
+		AvatarUrl:      user.AvatarURL,
+		ProfileLimited: true,
+	}
 	event := &v1.Event{
 		Id:        models.NewID(),
 		Type:      v1.EventType_EVENT_TYPE_USER_UPDATE,
@@ -637,22 +649,19 @@ func (s *authService) GetProfile(ctx context.Context, req *connect.Request[v1.Ge
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
 
-	// Apply profile privacy redaction.
-	user, err = s.redactProfile(ctx, callerID, user)
+	if callerID == user.ID {
+		return connect.NewResponse(&v1.GetProfileResponse{User: userToProto(user)}), nil
+	}
+
+	full, err := profilevis.CanSeeFull(ctx, profilevis.Stores{
+		BlockChecker: s.blockStore, FriendChecker: s.friendStore, ServerSharer: s.chatStore,
+	}, callerID, user)
 	if err != nil {
-		return nil, err
+		slog.Error("checking profile visibility", "err", err, "target_user", user.ID)
+		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
-
-	proto := userToProto(user)
-	// Strip privacy settings from other users' profiles to prevent information leakage.
-	if callerID != req.Msg.UserId {
-		proto.DmPrivacy = ""
-		proto.FriendRequestPrivacy = ""
-		proto.ProfilePrivacy = ""
-	}
-
 	return connect.NewResponse(&v1.GetProfileResponse{
-		User: proto,
+		User: otherUserToProto(user, full),
 	}), nil
 }
 
@@ -695,10 +704,10 @@ func (s *authService) RegisterDevice(ctx context.Context, req *connect.Request[v
 	}
 
 	device := &models.Device{
-		ID:         deviceID,
-		UserID:     userID,
-		DeviceName: deviceName,
-		Platform:   platform,
+		ID:          deviceID,
+		UserID:      userID,
+		DeviceName:  deviceName,
+		Platform:    platform,
 		PushEnabled: pushEnabled,
 	}
 	if r.PushEndpoint != nil {
@@ -1016,67 +1025,44 @@ func (s *authService) RecoverAccount(ctx context.Context, req *connect.Request[v
 	}), nil
 }
 
-// redactProfile returns a minimal profile if the caller is not allowed to see
-// the target's full profile based on profile_privacy settings.
-func (s *authService) redactProfile(ctx context.Context, callerID string, target *models.User) (*models.User, error) {
-	if callerID == target.ID {
-		return target, nil
-	}
-	switch target.ProfilePrivacy {
-	case "nobody":
-		return minimalProfile(target), nil
-	case "friends":
-		areFriends, err := s.friendStore.AreFriends(ctx, callerID, target.ID)
-		if err != nil {
-			slog.Error("checking friendship for profile privacy", "err", err)
-			return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
-		}
-		if !areFriends {
-			return minimalProfile(target), nil
-		}
-	case "server_co_members":
-		areFriends, err := s.friendStore.AreFriends(ctx, callerID, target.ID)
-		if err != nil {
-			slog.Error("checking friendship for profile privacy", "err", err)
-			return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
-		}
-		if !areFriends {
-			mutual, err := s.chatStore.ShareAnyServer(ctx, callerID, target.ID)
-			if err != nil {
-				slog.Error("checking mutual servers for profile privacy", "err", err)
-				return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
-			}
-			if !mutual {
-				return minimalProfile(target), nil
-			}
-		}
-	}
-	return target, nil
-}
-
-func minimalProfile(u *models.User) *models.User {
-	return &models.User{
-		ID:          u.ID,
+// otherUserToProto is target's profile as another user sees it. It never
+// carries target's settings (emoji scale, simple mode, audio, privacy); full
+// says whether the extended profile is included or withheld.
+func otherUserToProto(u *models.User, full bool) *v1.User {
+	p := &v1.User{
+		Id:          u.ID,
 		Username:    u.Username,
 		DisplayName: u.DisplayName,
-		AvatarURL:   u.AvatarURL,
+		AvatarUrl:   u.AvatarURL,
 	}
+	if !full {
+		p.ProfileLimited = true
+		return p
+	}
+	p.CreatedAt = timestamppb.New(u.CreatedAt)
+	p.Bio = u.Bio
+	p.Pronouns = u.Pronouns
+	p.BannerUrl = u.BannerURL
+	p.ThemeColorPrimary = u.ThemeColorPrimary
+	p.ThemeColorSecondary = u.ThemeColorSecondary
+	p.Connections = connectionsToProto(u.Connections)
+	return p
 }
 
 func userToProto(u *models.User) *v1.User {
 	proto := &v1.User{
-		Id:                   u.ID,
-		Username:             u.Username,
-		DisplayName:          u.DisplayName,
-		AvatarUrl:            u.AvatarURL,
-		EmojiScale:           u.EmojiScale,
-		CreatedAt:            timestamppb.New(u.CreatedAt),
-		Bio:                  u.Bio,
-		Pronouns:             u.Pronouns,
-		BannerUrl:            u.BannerURL,
-		ThemeColorPrimary:    u.ThemeColorPrimary,
-		ThemeColorSecondary:  u.ThemeColorSecondary,
-		SimpleMode:           u.SimpleMode,
+		Id:                  u.ID,
+		Username:            u.Username,
+		DisplayName:         u.DisplayName,
+		AvatarUrl:           u.AvatarURL,
+		EmojiScale:          u.EmojiScale,
+		CreatedAt:           timestamppb.New(u.CreatedAt),
+		Bio:                 u.Bio,
+		Pronouns:            u.Pronouns,
+		BannerUrl:           u.BannerURL,
+		ThemeColorPrimary:   u.ThemeColorPrimary,
+		ThemeColorSecondary: u.ThemeColorSecondary,
+		SimpleMode:          u.SimpleMode,
 		AudioPreferences: &v1.AudioPreferences{
 			NoiseSuppression:      u.AudioPreferences.NoiseSuppression,
 			EchoCancellation:      u.AudioPreferences.EchoCancellation,
@@ -1086,29 +1072,17 @@ func userToProto(u *models.User) *v1.User {
 		DmPrivacy:            u.DMPrivacy,
 		FriendRequestPrivacy: u.FriendRequestPrivacy,
 		ProfilePrivacy:       u.ProfilePrivacy,
-	}
-	for _, c := range u.Connections {
-		proto.Connections = append(proto.Connections, &v1.UserConnection{
-			Platform: c.Platform,
-			Url:      c.URL,
-			Label:    c.Label,
-		})
+		Connections:          connectionsToProto(u.Connections),
 	}
 	return proto
 }
 
-func userToPublicProto(u *models.User) *v1.PublicUser {
-	return &v1.PublicUser{
-		Id:                  u.ID,
-		Username:            u.Username,
-		DisplayName:         u.DisplayName,
-		AvatarUrl:           u.AvatarURL,
-		Bio:                 u.Bio,
-		Pronouns:            u.Pronouns,
-		BannerUrl:           u.BannerURL,
-		ThemeColorPrimary:   u.ThemeColorPrimary,
-		ThemeColorSecondary: u.ThemeColorSecondary,
+func connectionsToProto(cs []models.UserConnection) []*v1.UserConnection {
+	var out []*v1.UserConnection
+	for _, c := range cs {
+		out = append(out, &v1.UserConnection{Platform: c.Platform, Url: c.URL, Label: c.Label})
 	}
+	return out
 }
 
 func hashToken(token string) string {

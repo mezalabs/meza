@@ -451,6 +451,7 @@ func setupTestServer(t *testing.T) (mezav1connect.AuthServiceClient, *mockAuthSt
 	t.Helper()
 	mockStore := newMockAuthStore()
 	svc := newAuthService(mockStore, mockStore.devices, testutil.TestHMACSecret, testutil.TestEd25519Keys)
+	svc.blockStore = fakeBlocks{pairs: pairSet{}}
 
 	mux := http.NewServeMux()
 	path, handler := mezav1connect.NewAuthServiceHandler(svc,

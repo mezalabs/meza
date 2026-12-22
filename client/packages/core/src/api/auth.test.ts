@@ -9,6 +9,7 @@ import { usePresenceStore } from '../store/presence.ts';
 import { useServerStore } from '../store/servers.ts';
 import { useTypingStore } from '../store/typing.ts';
 import { useVoiceStore } from '../store/voice.ts';
+import { storedUser } from '../testing/profiles.ts';
 
 // ---------------------------------------------------------------------------
 // Mock the ConnectRPC auth client
@@ -402,6 +403,52 @@ describe('getProfile', () => {
     await expect(getProfile('u1')).rejects.toThrow();
     await expect(getProfile('u1')).rejects.toThrow();
     expect(mockAuthClient.getProfile).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('getFreshProfile', () => {
+  const held = storedUser({ id: 'u2', bio: 'old bio' });
+
+  it('reuses a profile GetProfile fetched recently', async () => {
+    const { getFreshProfile } = await import('./auth.ts');
+    const { useUsersStore } = await import('../store/users.ts');
+    useUsersStore.setState({ profiles: {}, profileFetchedAt: {} });
+    useUsersStore.getState().setProfile('u2', held);
+
+    expect((await getFreshProfile('u2')).bio).toBe('old bio');
+    expect(mockAuthClient.getProfile).not.toHaveBeenCalled();
+  });
+
+  it('asks GetProfile after a broadcast made the profile stale', async () => {
+    const { getFreshProfile } = await import('./auth.ts');
+    const { useUsersStore } = await import('../store/users.ts');
+    await useAuthStore
+      .getState()
+      .setAuth('a', 'r', { ...held, id: 'me', username: 'me' }, boundOwner());
+    useUsersStore.setState({ profiles: {}, profileFetchedAt: {} });
+    useUsersStore.getState().setProfile('u2', held);
+    useUsersStore
+      .getState()
+      .mergeIdentities([
+        { id: 'u2', username: 'them', displayName: 'Them', avatarUrl: '' },
+      ]);
+    // What GetProfile answers: here, limited across a block.
+    mockAuthClient.getProfile.mockResolvedValue({
+      user: {
+        ...held,
+        bio: '',
+        profileLimited: true,
+        connections: [],
+        createdAt: undefined,
+      },
+    });
+
+    const p = await getFreshProfile('u2');
+
+    expect(mockAuthClient.getProfile).toHaveBeenCalledWith({ userId: 'u2' });
+    expect(p.profileLimited).toBe(true);
+    expect(p.bio).toBe('');
+    expect(useUsersStore.getState().profiles.u2?.bio).toBe('');
   });
 });
 

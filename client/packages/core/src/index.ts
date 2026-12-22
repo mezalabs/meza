@@ -43,6 +43,7 @@ export { PresenceStatus } from '@meza/gen/meza/v1/presence_pb.ts';
 export {
   changePassword,
   finalizeRegistration,
+  getFreshProfile,
   getProfile,
   getRecoveryBundle,
   getSalt,
@@ -660,7 +661,7 @@ export { useToastStore } from './store/toasts.ts';
 export type { TypingActions, TypingState } from './store/typing.ts';
 export { useTypingStore } from './store/typing.ts';
 export type { UsersActions, UsersState } from './store/users.ts';
-export { useUsersStore } from './store/users.ts';
+export { PROFILE_MAX_AGE_MS, useUsersStore } from './store/users.ts';
 // Stores — voice
 export type {
   VoiceActions,

@@ -383,13 +383,15 @@ func (s *chatService) ListDMChannels(ctx context.Context, _ *connect.Request[v1.
 	}), nil
 }
 
+// userToProto is a user as the chat service lists them (friends, requests,
+// DM participants, mutual friends, blocks): identity only. Join date and
+// settings belong to GetProfile, which applies profile visibility; the
+// caller's own copy comes from there too.
 func userToProto(u *models.User) *v1.User {
 	return &v1.User{
 		Id:          u.ID,
 		Username:    u.Username,
 		DisplayName: u.DisplayName,
 		AvatarUrl:   u.AvatarURL,
-		EmojiScale:  u.EmojiScale,
-		CreatedAt:   timestamppb.New(u.CreatedAt),
 	}
 }

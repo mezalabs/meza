@@ -49,7 +49,7 @@ import { useSoundStore } from '../store/sounds.ts';
 import { useSpaceStore } from '../store/spaces.ts';
 import { useStreamSettingsStore } from '../store/streamSettings.ts';
 import { useTypingStore } from '../store/typing.ts';
-import { useUsersStore } from '../store/users.ts';
+import { PROFILE_MAX_AGE_MS, useUsersStore } from '../store/users.ts';
 import { useVoiceStore } from '../store/voice.ts';
 import { useVoiceParticipantsStore } from '../store/voiceParticipants.ts';
 import { getBaseUrl } from '../utils/platform.ts';
@@ -72,6 +72,7 @@ export function publicUserToStored(user: {
   bannerUrl: string;
   themeColorPrimary: string;
   themeColorSecondary: string;
+  profileLimited?: boolean;
 }): StoredUser {
   return {
     id: user.id,
@@ -90,6 +91,7 @@ export function publicUserToStored(user: {
     profilePrivacy: '',
     connections: [],
     createdAt: '',
+    profileLimited: user.profileLimited ?? false,
   };
 }
 
@@ -117,6 +119,7 @@ export function toStoredUser(user: User): StoredUser {
     createdAt: user.createdAt
       ? new Date(Number(user.createdAt.seconds) * 1000).toISOString()
       : '',
+    profileLimited: user.profileLimited,
   };
 }
 
@@ -314,6 +317,25 @@ export function getProfile(userId: string): Promise<StoredUser> {
       negativeMaxAgeMs: PROFILE_NOT_FOUND_MAX_AGE_MS,
     },
   );
+}
+
+/**
+ * A profile to show: the one held if a full GetProfile fetched it within
+ * `maxAgeMs`, else fetched now. Broadcast and member-list profiles never
+ * count as fetched (USER_UPDATE carries identity only and is limited), so
+ * after one of those the reader asks GetProfile, which applies visibility
+ * and blocks.
+ */
+export function getFreshProfile(
+  userId: string,
+  maxAgeMs = PROFILE_MAX_AGE_MS,
+): Promise<StoredUser> {
+  const users = useUsersStore.getState();
+  const held = users.profiles[userId];
+  if (held && users.isProfileFresh(userId, maxAgeMs)) {
+    return Promise.resolve(held);
+  }
+  return getProfile(userId);
 }
 
 async function fetchProfile(userId: string): Promise<StoredUser> {

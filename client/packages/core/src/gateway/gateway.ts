@@ -10,7 +10,6 @@ import {
 } from '@meza/gen/meza/v1/gateway_pb.ts';
 import type { Message } from '@meza/gen/meza/v1/models_pb.ts';
 import { PresenceStatus } from '@meza/gen/meza/v1/presence_pb.ts';
-import { publicUserToStored } from '../api/auth.ts';
 import {
   listChannels as fetchChannels,
   listDMChannels as fetchDMChannels,
@@ -1282,6 +1281,8 @@ function dispatch(op: GatewayOpCode, payload: Uint8Array) {
         }
         if (userId) {
           useBlockStore.getState().addBlockedUserId(userId);
+          // What may be seen of them changed: ask GetProfile again.
+          useUsersStore.getState().markProfileStale(userId);
         }
       } else if (
         event.payload.case === 'userUnblocked' &&
@@ -1290,6 +1291,7 @@ function dispatch(op: GatewayOpCode, payload: Uint8Array) {
         const { userId } = event.payload.value;
         if (userId) {
           useBlockStore.getState().removeBlockedUser(userId);
+          useUsersStore.getState().markProfileStale(userId);
         }
         fetchDMChannels().catch(() => {});
       } else if (
@@ -1381,13 +1383,8 @@ function dispatch(op: GatewayOpCode, payload: Uint8Array) {
       if (event.payload.case === 'userUpdate' && event.payload.value) {
         const { user } = event.payload.value;
         if (user) {
-          const store = useUsersStore.getState();
-          const converted = publicUserToStored(user);
-          const existing = store.profiles[user.id];
-          store.setProfile(
-            user.id,
-            existing ? { ...existing, ...converted } : converted,
-          );
+          // Identity only, for everyone: GetProfile has the rest.
+          useUsersStore.getState().mergeIdentities([user]);
         }
       }
       // Presence update events.

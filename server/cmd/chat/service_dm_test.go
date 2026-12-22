@@ -1,6 +1,7 @@
 package main
 
 import (
+	"strings"
 	"context"
 	"net/http"
 	"net/http/httptest"
@@ -207,6 +208,12 @@ func (b *dmMockBlockStore) IsBlockedEither(_ context.Context, userA, userB strin
 	defer b.mu.Unlock()
 	return b.blocked[userA+":"+userB] || b.blocked[userB+":"+userA], nil
 }
+func (b *dmMockBlockStore) ListBlockedEither(_ context.Context, userID string) ([]string, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return blockedEither(b.blocked, userID), nil
+}
+
 func (b *dmMockBlockStore) ListBlocks(context.Context, string) ([]string, error) { return nil, nil }
 func (b *dmMockBlockStore) ListBlocksWithUsers(context.Context, string) ([]*models.User, error) {
 	return nil, nil
@@ -414,4 +421,19 @@ func TestBlockSystemUserBlocked(t *testing.T) {
 	if connect.CodeOf(err) != connect.CodeInvalidArgument {
 		t.Errorf("code = %v, want InvalidArgument", connect.CodeOf(err))
 	}
+}
+
+// blockedEither lists everyone userID blocked or was blocked by, from a
+// "blocker:blocked" set.
+func blockedEither(blocked map[string]bool, userID string) []string {
+	var ids []string
+	for k := range blocked {
+		blocker, target, _ := strings.Cut(k, ":")
+		if blocker == userID {
+			ids = append(ids, target)
+		} else if target == userID {
+			ids = append(ids, blocker)
+		}
+	}
+	return ids
 }

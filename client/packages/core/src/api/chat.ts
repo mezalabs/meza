@@ -58,7 +58,7 @@ import { base64UrlToBytes, bytesToBase64Url } from '../utils/base64url.ts';
 import { type MoveTarget, planChannelMove } from '../utils/channel-move.ts';
 import type { MessageMentions } from '../utils/mentions.ts';
 import { getAppOrigin } from '../utils/platform.ts';
-import { publicUserToStored, toStoredUser } from './auth.ts';
+import { publicUserToStored } from './auth.ts';
 import { transport } from './client.ts';
 import { getPublicKeys, storeKeyEnvelopes } from './keys.ts';
 
@@ -395,7 +395,9 @@ async function fetchMembers(
     store.setMembers(serverId, res.members);
     // Bulk-hydrate user profiles from the sidecar (avoids N+1 getProfile calls).
     if (res.users?.length > 0) {
-      useUsersStore.getState().setProfiles(res.users.map(publicUserToStored));
+      useUsersStore
+        .getState()
+        .mergeMemberProfiles(res.users.map(publicUserToStored));
     }
     return res.members;
   } catch (err) {
@@ -1540,14 +1542,11 @@ export async function createGroupDMChannel(
   }
 }
 
-/** Cache DM participant profiles so useDisplayName / useAuthorAvatar can resolve them. */
+/** Cache DM participants (identity only) so names and avatars resolve. */
 function cacheDMParticipants(dmChannels: DMChannel[]) {
-  const usersStore = useUsersStore.getState();
-  for (const dm of dmChannels) {
-    for (const p of dm.participants) {
-      usersStore.setProfile(p.id, toStoredUser(p));
-    }
-  }
+  useUsersStore
+    .getState()
+    .mergeIdentities(dmChannels.flatMap((dm) => dm.participants));
 }
 
 export async function listDMChannels() {
@@ -1628,6 +1627,8 @@ export async function blockUser(userId: string) {
   try {
     await chatClient.blockUser({ userId });
     useBlockStore.getState().removeBlockedUser(userId);
+    // A block hides their profile: drop the full copy held.
+    useUsersStore.getState().markProfileStale(userId);
     // Re-fetch to get the full User object in the store
     listBlocks().catch(() => {});
   } catch (err) {
@@ -1639,6 +1640,8 @@ export async function unblockUser(userId: string) {
   try {
     await chatClient.unblockUser({ userId });
     useBlockStore.getState().removeBlockedUser(userId);
+    // Their profile may be visible again: drop the limited copy held.
+    useUsersStore.getState().markProfileStale(userId);
   } catch (err) {
     throw new Error(mapChatError(err), { cause: err });
   }

@@ -324,6 +324,10 @@ func (m *mockBlockStore) UnblockUser(context.Context, string, string) error { re
 func (m *mockBlockStore) IsBlockedEither(_ context.Context, userA, userB string) (bool, error) {
 	return m.blocked[userA+":"+userB] || m.blocked[userB+":"+userA], nil
 }
+func (m *mockBlockStore) ListBlockedEither(context.Context, string) ([]string, error) {
+	return nil, nil
+}
+
 func (m *mockBlockStore) ListBlocks(context.Context, string) ([]string, error) { return nil, nil }
 func (m *mockBlockStore) ListBlocksWithUsers(context.Context, string) ([]*models.User, error) {
 	return nil, nil

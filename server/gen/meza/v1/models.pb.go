@@ -224,8 +224,12 @@ type User struct {
 	Connections          []*UserConnection `protobuf:"bytes,17,rep,name=connections,proto3" json:"connections,omitempty"`
 	FriendRequestPrivacy string            `protobuf:"bytes,18,opt,name=friend_request_privacy,json=friendRequestPrivacy,proto3" json:"friend_request_privacy,omitempty"` // "everyone", "server_co_members", "nobody"
 	ProfilePrivacy       string            `protobuf:"bytes,19,opt,name=profile_privacy,json=profilePrivacy,proto3" json:"profile_privacy,omitempty"`                     // "everyone", "server_co_members", "friends", "nobody"
-	unknownFields        protoimpl.UnknownFields
-	sizeCache            protoimpl.SizeCache
+	// Set on another user's profile when their profile_privacy, or a block
+	// between you, hides it: bio, pronouns, banner, theme colours, connections
+	// and created_at are left out, not cleared.
+	ProfileLimited bool `protobuf:"varint,20,opt,name=profile_limited,json=profileLimited,proto3" json:"profile_limited,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *User) Reset() {
@@ -382,6 +386,13 @@ func (x *User) GetProfilePrivacy() string {
 		return x.ProfilePrivacy
 	}
 	return ""
+}
+
+func (x *User) GetProfileLimited() bool {
+	if x != nil {
+		return x.ProfileLimited
+	}
+	return false
 }
 
 type UserConnection struct {
@@ -3010,8 +3021,11 @@ type PublicUser struct {
 	BannerUrl           string                 `protobuf:"bytes,7,opt,name=banner_url,json=bannerUrl,proto3" json:"banner_url,omitempty"`
 	ThemeColorPrimary   string                 `protobuf:"bytes,8,opt,name=theme_color_primary,json=themeColorPrimary,proto3" json:"theme_color_primary,omitempty"`
 	ThemeColorSecondary string                 `protobuf:"bytes,9,opt,name=theme_color_secondary,json=themeColorSecondary,proto3" json:"theme_color_secondary,omitempty"`
-	unknownFields       protoimpl.UnknownFields
-	sizeCache           protoimpl.SizeCache
+	// The extended fields (bio, pronouns, banner, theme colours) were withheld
+	// from this recipient, not cleared. Keep what you have, or ask GetProfile.
+	ProfileLimited bool `protobuf:"varint,10,opt,name=profile_limited,json=profileLimited,proto3" json:"profile_limited,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *PublicUser) Reset() {
@@ -3107,11 +3121,18 @@ func (x *PublicUser) GetThemeColorSecondary() string {
 	return ""
 }
 
+func (x *PublicUser) GetProfileLimited() bool {
+	if x != nil {
+		return x.ProfileLimited
+	}
+	return false
+}
+
 var File_meza_v1_models_proto protoreflect.FileDescriptor
 
 const file_meza_v1_models_proto_rawDesc = "" +
 	"\n" +
-	"\x14meza/v1/models.proto\x12\ameza.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xf2\x05\n" +
+	"\x14meza/v1/models.proto\x12\ameza.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\x9b\x06\n" +
 	"\x04User\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1a\n" +
 	"\busername\x18\x02 \x01(\tR\busername\x12!\n" +
@@ -3137,7 +3158,8 @@ const file_meza_v1_models_proto_rawDesc = "" +
 	"\x12signing_public_key\x18\x10 \x01(\fR\x10signingPublicKey\x129\n" +
 	"\vconnections\x18\x11 \x03(\v2\x17.meza.v1.UserConnectionR\vconnections\x124\n" +
 	"\x16friend_request_privacy\x18\x12 \x01(\tR\x14friendRequestPrivacy\x12'\n" +
-	"\x0fprofile_privacy\x18\x13 \x01(\tR\x0eprofilePrivacyB\x14\n" +
+	"\x0fprofile_privacy\x18\x13 \x01(\tR\x0eprofilePrivacy\x12'\n" +
+	"\x0fprofile_limited\x18\x14 \x01(\bR\x0eprofileLimitedB\x14\n" +
 	"\x12_audio_preferencesJ\x04\b\x06\x10\a\"T\n" +
 	"\x0eUserConnection\x12\x1a\n" +
 	"\bplatform\x18\x01 \x01(\tR\bplatform\x12\x10\n" +
@@ -3434,7 +3456,7 @@ const file_meza_v1_models_proto_rawDesc = "" +
 	"\n" +
 	"created_at\x18\t \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x129\n" +
 	"\aoutcome\x18\n" +
-	" \x01(\x0e2\x1f.meza.v1.WebhookDeliveryOutcomeR\aoutcome\"\xab\x02\n" +
+	" \x01(\x0e2\x1f.meza.v1.WebhookDeliveryOutcomeR\aoutcome\"\xd4\x02\n" +
 	"\n" +
 	"PublicUser\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1a\n" +
@@ -3447,7 +3469,9 @@ const file_meza_v1_models_proto_rawDesc = "" +
 	"\n" +
 	"banner_url\x18\a \x01(\tR\tbannerUrl\x12.\n" +
 	"\x13theme_color_primary\x18\b \x01(\tR\x11themeColorPrimary\x122\n" +
-	"\x15theme_color_secondary\x18\t \x01(\tR\x13themeColorSecondary*\x8a\x01\n" +
+	"\x15theme_color_secondary\x18\t \x01(\tR\x13themeColorSecondary\x12'\n" +
+	"\x0fprofile_limited\x18\n" +
+	" \x01(\bR\x0eprofileLimited*\x8a\x01\n" +
 	"\vChannelType\x12\x1c\n" +
 	"\x18CHANNEL_TYPE_UNSPECIFIED\x10\x00\x12\x15\n" +
 	"\x11CHANNEL_TYPE_TEXT\x10\x01\x12\x16\n" +

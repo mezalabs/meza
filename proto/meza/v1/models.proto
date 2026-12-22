@@ -26,6 +26,10 @@ message User {
   repeated UserConnection connections = 17;
   string friend_request_privacy = 18;  // "everyone", "server_co_members", "nobody"
   string profile_privacy = 19;         // "everyone", "server_co_members", "friends", "nobody"
+  // Set on another user's profile when their profile_privacy, or a block
+  // between you, hides it: bio, pronouns, banner, theme colours, connections
+  // and created_at are left out, not cleared.
+  bool profile_limited = 20;
 }
 
 message UserConnection {
@@ -400,6 +404,9 @@ message PublicUser {
   string banner_url = 7;
   string theme_color_primary = 8;
   string theme_color_secondary = 9;
+  // The extended fields (bio, pronouns, banner, theme colours) were withheld
+  // from this recipient, not cleared. Keep what you have, or ask GetProfile.
+  bool profile_limited = 10;
 }
 
 // E2EE — Signing keys and channel key envelopes are managed via KeyService RPCs.

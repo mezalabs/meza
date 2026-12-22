@@ -83,6 +83,33 @@ func (s *BlockStore) IsBlockedEither(ctx context.Context, userA, userB string) (
 	return exists, nil
 }
 
+// ListBlockedEither returns everyone userID blocked or was blocked by.
+func (s *BlockStore) ListBlockedEither(ctx context.Context, userID string) ([]string, error) {
+	ctx, cancel := context.WithTimeout(ctx, defaultQueryTimeout)
+	defer cancel()
+
+	rows, err := s.pool.Query(ctx,
+		`SELECT blocked_id FROM user_blocks WHERE blocker_id = $1
+		 UNION
+		 SELECT blocker_id FROM user_blocks WHERE blocked_id = $1`,
+		userID,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("query blocks either way: %w", err)
+	}
+	defer rows.Close()
+
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("scan block: %w", err)
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
 func (s *BlockStore) ListBlocks(ctx context.Context, blockerID string) ([]string, error) {
 	ctx, cancel := context.WithTimeout(ctx, defaultQueryTimeout)
 	defer cancel()

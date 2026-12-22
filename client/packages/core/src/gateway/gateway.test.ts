@@ -30,7 +30,9 @@ import { useRoleStore } from '../store/roles.ts';
 import { useServerStore } from '../store/servers.ts';
 import { useSoundStore } from '../store/sounds.ts';
 import { useTypingStore } from '../store/typing.ts';
+import { useUsersStore } from '../store/users.ts';
 import { useVoiceStore } from '../store/voice.ts';
+import { storedUser } from '../testing/profiles.ts';
 
 // ---------------------------------------------------------------------------
 // Isolate the frame dispatch/backoff suite from IndexedDB and its clock.
@@ -693,6 +695,73 @@ describe('gateway', () => {
         'Updated',
       );
     });
+
+    it('keeps what a limited userUpdate withholds, and marks it stale', async () => {
+      useUsersStore.setState({ profiles: {}, profileFetchedAt: {} });
+      useUsersStore.getState().setProfile(
+        'u9',
+        storedUser({
+          id: 'u9',
+          username: 'crob',
+          avatarUrl: '/media/old',
+          bio: 'held bio',
+          bannerUrl: '/media/banner',
+          themeColorSecondary: '',
+          connections: [],
+        }),
+      );
+
+      const sock = await connectAndOpen();
+      const event = create(EventSchema, {
+        payload: {
+          case: 'userUpdate',
+          value: {
+            user: {
+              id: 'u9',
+              username: 'crob',
+              displayName: 'Crob Renamed',
+              avatarUrl: '/media/new',
+              profileLimited: true,
+            },
+          } as never,
+        },
+      });
+      deliverEnvelope(
+        sock,
+        GatewayOpCode.GATEWAY_OP_EVENT,
+        toBinary(EventSchema, event),
+      );
+
+      const users = useUsersStore.getState();
+      const p = users.profiles.u9;
+      expect(p?.displayName).toBe('Crob Renamed');
+      expect(p?.avatarUrl).toBe('/media/new');
+      expect(p?.bio).toBe('held bio');
+      expect(p?.bannerUrl).toBe('/media/banner');
+      expect(p?.createdAt).toBe('2026-12-01T00:00:00.000Z');
+      // The next reader goes to GetProfile (getFreshProfile).
+      expect(users.isProfileFresh('u9')).toBe(false);
+    });
+
+    it.each(['userBlocked', 'userUnblocked'] as const)(
+      'marks the profile stale on %s from another device',
+      async (kind) => {
+        useUsersStore.setState({ profiles: {}, profileFetchedAt: {} });
+        useUsersStore.getState().setProfile('u9', storedUser({ id: 'u9' }));
+
+        const sock = await connectAndOpen();
+        const event = create(EventSchema, {
+          payload: { case: kind, value: { userId: 'u9' } } as never,
+        });
+        deliverEnvelope(
+          sock,
+          GatewayOpCode.GATEWAY_OP_EVENT,
+          toBinary(EventSchema, event),
+        );
+
+        expect(useUsersStore.getState().isProfileFresh('u9')).toBe(false);
+      },
+    );
 
     it('dispatches memberRemove to the member store', async () => {
       useMemberStore

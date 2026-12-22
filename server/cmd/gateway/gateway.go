@@ -380,8 +380,9 @@ func (gw *Gateway) Start(ctx context.Context) error {
 		return fmt.Errorf("subscribe presence update wildcard: %w", err)
 	}
 
-	// User profile update events — fan out to all members of shared servers.
-	// Uses the same pattern as presence updates: derive servers from user's clients.
+	// User profile update events — fan out to the user's own devices and to
+	// everyone in a server they share, deduplicated. Servers come from the
+	// user's clients, as for presence updates.
 	_, err = gw.nc.Subscribe(subjects.UserUpdateWildcard(), func(msg *nats.Msg) {
 		parts := strings.Split(msg.Subject, ".")
 		if len(parts) < 4 {
@@ -396,31 +397,29 @@ func (gw *Gateway) Start(ctx context.Context) error {
 		}
 
 		gw.mu.RLock()
-		userCls := gw.userClients[userID]
-		if len(userCls) == 0 {
-			gw.mu.RUnlock()
-			return
-		}
-		// Collect server IDs from the user's clients.
-		serverSet := make(map[string]struct{})
-		for _, c := range userCls {
-			for _, srvID := range c.Servers {
-				serverSet[srvID] = struct{}{}
+		sent := make(map[*Client]struct{})
+		send := func(c *Client) {
+			if _, already := sent[c]; already {
+				return
+			}
+			sent[c] = struct{}{}
+			select {
+			case c.Send <- envelope:
+			default:
+				go gw.closeSlowConsumer(c)
 			}
 		}
-		// Fan out to all clients in those servers, deduplicated.
-		sent := make(map[*Client]struct{})
-		for srvID := range serverSet {
+		userCls := gw.userClients[userID]
+		servers := make(map[string]struct{})
+		for _, c := range userCls {
+			send(c)
+			for _, srvID := range c.Servers {
+				servers[srvID] = struct{}{}
+			}
+		}
+		for srvID := range servers {
 			for client := range gw.serverClients[srvID] {
-				if _, already := sent[client]; already {
-					continue
-				}
-				sent[client] = struct{}{}
-				select {
-				case client.Send <- envelope:
-				default:
-					go gw.closeSlowConsumer(client)
-				}
+				send(client)
 			}
 		}
 		gw.mu.RUnlock()

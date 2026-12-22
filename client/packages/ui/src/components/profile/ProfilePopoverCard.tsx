@@ -1,5 +1,6 @@
 import {
   createOrGetDMChannel,
+  getFreshProfile,
   getMediaURL,
   getMutualServers,
   getPresence,
@@ -141,18 +142,28 @@ function ProfileCardContent({
     if (cachedProfile) setProfile(cachedProfile);
   }, [cachedProfile]);
 
+  // A userUpdate carries identity only and marks the held profile stale, so
+  // an open card refetches to show a changed bio, banner or colours too.
+  // (A member-list load leaves it fresh.)
+  const fetched = useUsersStore(
+    (s) => s.profileFetchedAt[userId] !== undefined,
+  );
+  const wasFetchedRef = useRef(fetched);
+  useEffect(() => {
+    if (wasFetchedRef.current && !fetched) getProfile(userId).catch(() => {});
+    wasFetchedRef.current = fetched;
+  }, [userId, fetched]);
+
   // Runs per user opened, not per profile change: the profile it fetches
   // lands in the store, and re-running on that would fetch everything again.
   useEffect(() => {
     const id = ++fetchIdRef.current;
-    const stored = useUsersStore.getState().profiles[userId];
 
-    // If cached profile is fresh (<5min old), skip the network fetch.
-    // With userUpdate events keeping profiles current during active sessions,
-    // the TTL is a safety net for missed events (e.g., reconnection).
-    const fresh = useUsersStore.getState().isProfileFresh(userId, 300_000);
-    const profilePromise =
-      fresh && stored ? Promise.resolve(stored) : getProfile(userId);
+    // A full profile fetched in the last 5 minutes is reused. A userUpdate
+    // event (identity only) or the member list makes it stale, so the card
+    // then asks GetProfile, which applies visibility and blocks.
+    const fresh = useUsersStore.getState().isProfileFresh(userId);
+    const profilePromise = getFreshProfile(userId);
 
     if (!fresh) setLoading(true);
 

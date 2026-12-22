@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -551,5 +552,145 @@ func TestUpdatePresencePublishesNATS(t *testing.T) {
 		// success
 	case <-time.After(2 * time.Second):
 		t.Error("did not receive NATS presence update")
+	}
+}
+
+func TestUpdatePresenceRejectsBadStatusText(t *testing.T) {
+	client, _, _ := setupPresenceTest(t)
+	userID := models.NewID()
+
+	long := strings.Repeat("é", maxStatusTextRunes+1)
+	for name, text := range map[string]string{
+		"too long": long,
+		"newline":  "line one\nline two",
+	} {
+		_, err := client.UpdatePresence(context.Background(), testutil.AuthedRequest(t, userID, &v1.UpdatePresenceRequest{
+			Status:     v1.PresenceStatus_PRESENCE_STATUS_ONLINE,
+			StatusText: &text,
+		}))
+		if connect.CodeOf(err) != connect.CodeInvalidArgument {
+			t.Errorf("%s: code = %v, want InvalidArgument", name, connect.CodeOf(err))
+		}
+	}
+
+	// The limit counts characters, not bytes.
+	ok := strings.Repeat("é", maxStatusTextRunes)
+	if _, err := client.UpdatePresence(context.Background(), testutil.AuthedRequest(t, userID, &v1.UpdatePresenceRequest{
+		Status:     v1.PresenceStatus_PRESENCE_STATUS_ONLINE,
+		StatusText: &ok,
+	})); err != nil {
+		t.Fatalf("UpdatePresence at the limit: %v", err)
+	}
+}
+
+// receivePresence subscribes to userID's presence broadcasts.
+func receivePresence(t *testing.T, nc *nats.Conn, userID string) <-chan *v1.GetPresenceResponse {
+	t.Helper()
+	ch := make(chan *v1.GetPresenceResponse, 8)
+	sub, err := nc.Subscribe(subjects.PresenceUpdate(userID), func(msg *nats.Msg) {
+		var event v1.Event
+		if err := proto.Unmarshal(msg.Data, &event); err != nil {
+			t.Errorf("unmarshal event: %v", err)
+			return
+		}
+		ch <- event.GetPresenceUpdate()
+	})
+	if err != nil {
+		t.Fatalf("subscribe: %v", err)
+	}
+	t.Cleanup(func() { sub.Unsubscribe() })
+	return ch
+}
+
+func nextPresence(t *testing.T, ch <-chan *v1.GetPresenceResponse) *v1.GetPresenceResponse {
+	t.Helper()
+	select {
+	case p := <-ch:
+		return p
+	case <-time.After(2 * time.Second):
+		t.Fatal("no presence broadcast")
+		return nil
+	}
+}
+
+// A heartbeat that leaves status_text out keeps the stored text, and says so
+// in its broadcast instead of clearing it for everyone else.
+func TestUpdatePresenceWithoutTextKeepsBroadcastText(t *testing.T) {
+	client, _, nc := setupPresenceTest(t)
+	userID := models.NewID()
+	updates := receivePresence(t, nc, userID)
+
+	text := "streaming"
+	if _, err := client.UpdatePresence(context.Background(), testutil.AuthedRequest(t, userID, &v1.UpdatePresenceRequest{
+		Status:     v1.PresenceStatus_PRESENCE_STATUS_ONLINE,
+		StatusText: &text,
+	})); err != nil {
+		t.Fatalf("UpdatePresence: %v", err)
+	}
+	if got := nextPresence(t, updates).StatusText; got != text {
+		t.Fatalf("first broadcast text = %q, want %q", got, text)
+	}
+
+	if _, err := client.UpdatePresence(context.Background(), testutil.AuthedRequest(t, userID, &v1.UpdatePresenceRequest{
+		Status: v1.PresenceStatus_PRESENCE_STATUS_IDLE,
+	})); err != nil {
+		t.Fatalf("UpdatePresence: %v", err)
+	}
+	if got := nextPresence(t, updates).StatusText; got != text {
+		t.Errorf("broadcast text after a heartbeat = %q, want %q", got, text)
+	}
+}
+
+// An invisible user's status text would show they are connected: others get
+// none, in reads and in broadcasts. They still see their own.
+func TestInvisibleUserHidesStatusText(t *testing.T) {
+	client, _, nc := setupPresenceTest(t)
+	userID := models.NewID()
+	otherID := models.NewID()
+
+	text := "around"
+	if _, err := client.UpdatePresence(context.Background(), testutil.AuthedRequest(t, userID, &v1.UpdatePresenceRequest{
+		Status:     v1.PresenceStatus_PRESENCE_STATUS_ONLINE,
+		StatusText: &text,
+	})); err != nil {
+		t.Fatalf("UpdatePresence: %v", err)
+	}
+	if _, err := client.SetStatusOverride(context.Background(), testutil.AuthedRequest(t, userID, &v1.SetStatusOverrideRequest{
+		Status: v1.PresenceStatus_PRESENCE_STATUS_INVISIBLE,
+	})); err != nil {
+		t.Fatalf("SetStatusOverride: %v", err)
+	}
+
+	updates := receivePresence(t, nc, userID)
+	if _, err := client.UpdatePresence(context.Background(), testutil.AuthedRequest(t, userID, &v1.UpdatePresenceRequest{
+		Status: v1.PresenceStatus_PRESENCE_STATUS_ONLINE,
+	})); err != nil {
+		t.Fatalf("UpdatePresence: %v", err)
+	}
+	if got := nextPresence(t, updates); got.Status != v1.PresenceStatus_PRESENCE_STATUS_OFFLINE || got.StatusText != "" {
+		t.Errorf("broadcast = %v %q, want OFFLINE with no text", got.Status, got.StatusText)
+	}
+
+	other, err := client.GetPresence(context.Background(), testutil.AuthedRequest(t, otherID, &v1.GetPresenceRequest{UserId: userID}))
+	if err != nil {
+		t.Fatalf("GetPresence: %v", err)
+	}
+	if other.Msg.StatusText != "" {
+		t.Errorf("other sees text %q, want none", other.Msg.StatusText)
+	}
+	bulk, err := client.GetBulkPresence(context.Background(), testutil.AuthedRequest(t, otherID, &v1.GetBulkPresenceRequest{UserIds: []string{userID}}))
+	if err != nil {
+		t.Fatalf("GetBulkPresence: %v", err)
+	}
+	if got := bulk.Msg.Presences[0].StatusText; got != "" {
+		t.Errorf("bulk: other sees text %q, want none", got)
+	}
+
+	self, err := client.GetPresence(context.Background(), testutil.AuthedRequest(t, userID, &v1.GetPresenceRequest{UserId: userID}))
+	if err != nil {
+		t.Fatalf("GetPresence self: %v", err)
+	}
+	if self.Msg.StatusText != text {
+		t.Errorf("self sees text %q, want %q", self.Msg.StatusText, text)
 	}
 }
