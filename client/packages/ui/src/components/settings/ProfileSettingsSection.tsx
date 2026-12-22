@@ -59,18 +59,23 @@ export function ProfileSettingsSection() {
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
-  // Follow an edit saved on another device, unless this one has its own.
+  // Follow an edit saved on another device in every field this one hasn't
+  // touched, so Save doesn't put the other device's fields back.
   const baseline = useRef(user ? draftFromProfile(user) : null);
   useEffect(() => {
     if (!user) return;
     const next = draftFromProfile(user);
-    setDraft((d) =>
-      !d ||
-      !baseline.current ||
-      JSON.stringify(d) === JSON.stringify(baseline.current)
-        ? next
-        : d,
-    );
+    const prev = baseline.current;
+    setDraft((d) => {
+      if (!d || !prev) return next;
+      const merged = { ...d };
+      for (const key of Object.keys(next) as (keyof ProfileDraft)[]) {
+        if (JSON.stringify(d[key]) === JSON.stringify(prev[key])) {
+          Object.assign(merged, { [key]: next[key] });
+        }
+      }
+      return merged;
+    });
     baseline.current = next;
   }, [user]);
 

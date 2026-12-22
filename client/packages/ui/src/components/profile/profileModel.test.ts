@@ -95,6 +95,20 @@ describe('validateDraft', () => {
     ).toBeDefined();
     expect(validateDraft(link('https://example.com'))).toEqual({});
   });
+
+  it('checks links as the server does: lowercase scheme, labels in bytes', () => {
+    const link = (url: string, label = '') => ({
+      ...valid,
+      connections: [{ platform: 'website' as const, url, label }],
+    });
+    expect(
+      validateDraft(link('HTTPS://example.com')).connections,
+    ).toBeDefined();
+    expect(validateDraft(link('https://x.com', 'é'.repeat(25)))).toEqual({});
+    expect(
+      validateDraft(link('https://x.com', 'é'.repeat(26))).connections,
+    ).toBeDefined();
+  });
 });
 
 describe('draftChanges', () => {

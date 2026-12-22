@@ -70,10 +70,12 @@ const CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
 // biome-ignore lint/suspicious/noControlCharactersInRegex: as above, minus \n
 const CONTROL_EXCEPT_NEWLINE = /[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/;
 
+/** As the server checks it: a lowercase http(s):// prefix, then a parsable URL. */
 function isHttpUrl(text: string): boolean {
+  if (!text.startsWith('https://') && !text.startsWith('http://')) return false;
   try {
-    const u = new URL(text);
-    return u.protocol === 'http:' || u.protocol === 'https:';
+    new URL(text);
+    return true;
   } catch {
     return false;
   }
@@ -105,17 +107,19 @@ export function validateDraft(d: ProfileDraft): DraftErrors {
   if (d.connections.length > PROFILE_LIMITS.connections) {
     errors.connections = `You can add up to ${PROFILE_LIMITS.connections} links.`;
   } else {
+    // Checked as sent: trimmed, and counted in UTF-8 bytes like the server.
     for (const c of d.connections) {
-      if (!isHttpUrl(c.url.trim())) {
+      const url = c.url.trim();
+      if (!isHttpUrl(url)) {
         errors.connections =
           'Each link needs a web address starting with https://.';
         break;
       }
-      if (c.url.length > PROFILE_LIMITS.connectionUrl) {
+      if (utf8Length(url) > PROFILE_LIMITS.connectionUrl) {
         errors.connections = 'One of the links is too long.';
         break;
       }
-      if (c.label.length > PROFILE_LIMITS.connectionLabel) {
+      if (utf8Length(c.label.trim()) > PROFILE_LIMITS.connectionLabel) {
         errors.connections = 'One of the link labels is too long.';
         break;
       }

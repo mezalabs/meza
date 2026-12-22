@@ -245,6 +245,9 @@ export async function getSalt(identifier: string) {
   return res.salt;
 }
 
+/** Counts own-profile saves, so a read that started before one is ignored. */
+let ownProfileWrites = 0;
+
 export async function updateProfile(params: {
   displayName?: string;
   avatarUrl?: string;
@@ -269,8 +272,11 @@ export async function updateProfile(params: {
 }) {
   const owner = boundOwner();
   const userId = useAuthStore.getState().user?.id;
+  ownProfileWrites++;
   try {
     const res = await authClient.updateProfile(params);
+    // Again on reply: a read sent during the save may predate it too.
+    ownProfileWrites++;
     if (res.user) {
       if (!userId || res.user.id !== userId)
         throw new Error('Profile superseded');
@@ -343,6 +349,7 @@ export function getFreshProfile(
 
 async function fetchProfile(userId: string): Promise<StoredUser> {
   const owner = boundOwner();
+  const writesBefore = ownProfileWrites;
   try {
     const res = await authClient.getProfile({ userId });
     if (!res.user) {
@@ -350,10 +357,12 @@ async function fetchProfile(userId: string): Promise<StoredUser> {
     }
     const profile = toStoredUser(res.user);
     assertAttached(owner);
+    const isOwn = useAuthStore.getState().user?.id === userId;
+    // An own profile read before a save here may predate it: keep the saved
+    // one rather than put the old one back.
+    if (isOwn && ownProfileWrites !== writesBefore) return profile;
     useUsersStore.getState().setProfile(userId, profile);
-    if (useAuthStore.getState().user?.id === userId) {
-      await syncOwnProfile(owner, profile);
-    }
+    if (isOwn) await syncOwnProfile(owner, profile);
     return profile;
   } catch (err) {
     if (err instanceof ProfileNotFoundError) throw err;
