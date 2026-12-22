@@ -40,8 +40,9 @@ type accessSweeper struct {
 	svc *voiceService
 
 	mu      sync.Mutex
-	pending map[string]bool // server IDs waiting for a sweep; "" means all
-	timer   *time.Timer
+	pending map[string]bool // servers waiting for a sweep
+	all     bool            // every room is waiting for one
+	armed   bool            // a sweep is scheduled or running
 }
 
 func newAccessSweeper(svc *voiceService) *accessSweeper {
@@ -90,28 +91,41 @@ func (a *accessSweeper) run(ctx context.Context, nc *nats.Conn) error {
 }
 
 // schedule queues a sweep of serverID's rooms, or of every room for "".
+// One sweep runs at a time; what arrives meanwhile waits for the next.
 func (a *accessSweeper) schedule(serverID string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	a.pending[serverID] = true
-	if a.timer == nil {
-		a.timer = time.AfterFunc(sweepDelay, a.flush)
+	if serverID == "" {
+		a.all = true
+	} else {
+		a.pending[serverID] = true
+	}
+	if !a.armed {
+		a.armed = true
+		time.AfterFunc(sweepDelay, a.flush)
 	}
 }
 
 func (a *accessSweeper) flush() {
 	a.mu.Lock()
 	servers := a.pending
-	a.pending = map[string]bool{}
-	a.timer = nil
-	a.mu.Unlock()
-
-	if servers[""] {
+	if a.all {
 		servers = nil
 	}
+	a.pending, a.all = map[string]bool{}, false
+	a.mu.Unlock()
+
 	ctx, cancel := context.WithTimeout(context.Background(), sweepTimeout)
-	defer cancel()
 	a.svc.sweepRooms(ctx, servers)
+	cancel()
+
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.all || len(a.pending) > 0 {
+		time.AfterFunc(sweepDelay, a.flush)
+	} else {
+		a.armed = false
+	}
 }
 
 // sweepRooms removes, from every active room of the given servers (every
@@ -155,7 +169,9 @@ func (s *voiceService) sweepRoom(ctx context.Context, room, channelID string) {
 		return
 	}
 	for _, p := range resp.Participants {
-		allowed, err := s.mayJoin(ctx, strings.TrimPrefix(p.Identity, previewIdentityPrefix), channelID)
+		// What joining needs: a preview token, too, can hear the room.
+		userID := strings.TrimPrefix(p.Identity, previewIdentityPrefix)
+		allowed, _, err := s.checkChannelAccess(ctx, userID, channelID, permissions.Connect)
 		if err != nil {
 			slog.Error("voice sweep: check access", "err", err, "user", p.Identity, "channel", channelID)
 			continue
@@ -170,30 +186,6 @@ func (s *voiceService) sweepRoom(ctx context.Context, room, channelID string) {
 		}
 		slog.Info("voice sweep: removed participant without access", "user", p.Identity, "room", room)
 	}
-}
-
-// mayJoin is JoinVoiceChannel's check: a member of the channel's server who
-// can see the channel and holds Connect in it.
-func (s *voiceService) mayJoin(ctx context.Context, userID, channelID string) (bool, error) {
-	_, isMember, err := s.chatStore.GetChannelAndCheckMembership(ctx, channelID, userID)
-	if err != nil {
-		if isNotFound(err) {
-			return false, nil
-		}
-		return false, err
-	}
-	if !isMember {
-		return false, nil
-	}
-	ok, err := s.access.HasChannelAccess(ctx, userID, channelID)
-	if err != nil || !ok {
-		return false, err
-	}
-	perms, err := s.access.EffectivePermissions(ctx, userID, channelID)
-	if err != nil {
-		return false, err
-	}
-	return permissions.Has(perms, permissions.Connect), nil
 }
 
 func (s *voiceService) deleteRoom(ctx context.Context, room string) {

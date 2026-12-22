@@ -63,14 +63,9 @@ func TestSweepOnPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	svc.sweepRooms(ctx, nil)
-	var got []string
-	for _, r := range lk.removed {
-		got = append(got, r.Identity)
-	}
-	slices.Sort(got)
-	want := []string{kicked, shutOut}
+	want := []string{room + "/" + kicked, room + "/" + shutOut}
 	slices.Sort(want)
-	if !slices.Equal(got, want) {
+	if got := removedFrom(lk); !slices.Equal(got, want) {
 		t.Fatalf("removed %v, want %v (the owner keeps access)", got, want)
 	}
 

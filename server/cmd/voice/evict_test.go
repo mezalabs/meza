@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -41,18 +40,20 @@ func newSweepFixture(t *testing.T) *sweepFixture {
 	return f
 }
 
-// join puts userID in channelID's room as a member of its server.
-func (f *sweepFixture) join(serverID, channelID, identity string) {
-	f.cs.addMember(serverID, strings.TrimPrefix(identity, previewIdentityPrefix))
+// join puts identity in channelID's room.
+func (f *sweepFixture) join(channelID, identity string) {
 	room := roomName(channelID)
 	f.lk.participants[room] = append(f.lk.participants[room], &livekit.ParticipantInfo{Identity: identity})
 }
 
-func (f *sweepFixture) removed() []string {
-	f.lk.mu.Lock()
-	defer f.lk.mu.Unlock()
+func (f *sweepFixture) removed() []string { return removedFrom(f.lk) }
+
+// removedFrom lists, sorted, the room/identity of everyone lk removed.
+func removedFrom(lk *mockLKClient) []string {
+	lk.mu.Lock()
+	defer lk.mu.Unlock()
 	var out []string
-	for _, r := range f.lk.removed {
+	for _, r := range lk.removed {
 		out = append(out, r.Room+"/"+r.Identity)
 	}
 	slices.Sort(out)
@@ -65,12 +66,12 @@ func TestSweepRemovesParticipantsWithoutAccess(t *testing.T) {
 	f := newSweepFixture(t)
 	stays, kicked, hidden, noConnect := models.NewID(), models.NewID(), models.NewID(), models.NewID()
 	for _, u := range []string{stays, kicked, hidden, noConnect} {
-		f.join(f.serverA, f.chanA, u)
+		f.join(f.chanA, u)
 	}
-	f.join(f.serverA, f.chanA, previewIdentityPrefix+kicked)
-	f.join(f.serverA, f.chanA, previewIdentityPrefix+stays)
+	f.join(f.chanA, previewIdentityPrefix+kicked)
+	f.join(f.chanA, previewIdentityPrefix+stays)
 
-	delete(f.cs.members[f.serverA], kicked)                                 // kicked, banned or left
+	f.access.denied[kicked] = true                                          // kicked, banned or left: channel access needs membership
 	f.access.denied[hidden] = true                                          // channel made private, override
 	f.access.perms[noConnect] = permissions.ViewChannel | permissions.Speak // role lost Connect
 
@@ -88,8 +89,8 @@ func TestSweepRemovesParticipantsWithoutAccess(t *testing.T) {
 func TestSweepScopedToServer(t *testing.T) {
 	f := newSweepFixture(t)
 	a, b := models.NewID(), models.NewID()
-	f.join(f.serverA, f.chanA, a)
-	f.join(f.serverB, f.chanB, b)
+	f.join(f.chanA, a)
+	f.join(f.chanB, b)
 	f.access.denied[a] = true
 	f.access.denied[b] = true
 
@@ -103,7 +104,7 @@ func TestSweepScopedToServer(t *testing.T) {
 // The room of a deleted channel is closed, ending the call for everyone in it.
 func TestSweepDeletesRoomOfDeletedChannel(t *testing.T) {
 	f := newSweepFixture(t)
-	f.join(f.serverA, f.chanA, models.NewID())
+	f.join(f.chanA, models.NewID())
 	f.lk.rooms["other-app-room"] = true
 	delete(f.cs.channels, f.chanA)
 
@@ -126,8 +127,8 @@ func TestSweeperEvictsOnServerSignal(t *testing.T) {
 			nc := testutil.StartTestNATS(t)
 			f := newSweepFixture(t)
 			kicked := models.NewID()
-			f.join(f.serverA, f.chanA, kicked)
-			delete(f.cs.members[f.serverA], kicked)
+			f.join(f.chanA, kicked)
+			f.access.denied[kicked] = true
 
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()

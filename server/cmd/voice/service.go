@@ -81,12 +81,7 @@ func (s *voiceService) previewLimiter(userID string) *rate.Limiter {
 // enough: a member denied a channel must not get a token for its room, or
 // learn who is in it.
 func (s *voiceService) requireChannelAccess(ctx context.Context, userID, channelID string, perm int64) (int64, error) {
-	ok, err := s.access.HasChannelAccess(ctx, userID, channelID)
-	var effective int64
-	if err == nil && ok && perm != 0 {
-		effective, err = s.access.EffectivePermissions(ctx, userID, channelID)
-		ok = permissions.Has(effective, perm)
-	}
+	ok, effective, err := s.checkChannelAccess(ctx, userID, channelID, perm)
 	if err != nil {
 		slog.Error("check channel access", "err", err, "user", userID, "channel", channelID)
 		return 0, connect.NewError(connect.CodeInternal, errors.New("internal error"))
@@ -95,6 +90,21 @@ func (s *voiceService) requireChannelAccess(ctx context.Context, userID, channel
 		return 0, connect.NewError(connect.CodePermissionDenied, errors.New("you don't have access to this voice channel"))
 	}
 	return effective, nil
+}
+
+// checkChannelAccess is the rule behind requireChannelAccess, which the
+// access sweep applies to who is already in a room. Channel access implies
+// membership of the channel's server.
+func (s *voiceService) checkChannelAccess(ctx context.Context, userID, channelID string, perm int64) (bool, int64, error) {
+	ok, err := s.access.HasChannelAccess(ctx, userID, channelID)
+	if err != nil || !ok || perm == 0 {
+		return ok, 0, err
+	}
+	effective, err := s.access.EffectivePermissions(ctx, userID, channelID)
+	if err != nil {
+		return false, 0, err
+	}
+	return permissions.Has(effective, perm), effective, nil
 }
 
 func roomName(channelID string) string {
