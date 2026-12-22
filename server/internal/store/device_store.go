@@ -17,6 +17,10 @@ import (
 // device.
 var ErrDeviceNotFound = errors.New("device not found")
 
+// ErrSessionEnded is returned by UpsertDevice when the device has no live
+// session (refresh token) any more.
+var ErrSessionEnded = errors.New("device session ended")
+
 // DeviceStore implements DeviceStorer using PostgreSQL.
 type DeviceStore struct {
 	pool *pgxpool.Pool
@@ -27,11 +31,28 @@ func NewDeviceStore(pool *pgxpool.Pool) *DeviceStore {
 	return &DeviceStore{pool: pool}
 }
 
+// UpsertDevice saves a device of a signed-in session. It returns
+// ErrSessionEnded if the device has no live refresh token, so a request that
+// was already in flight when the device signed out can't bring its push row
+// back. Checked under the session lock, which Logout holds while it deletes.
 func (s *DeviceStore) UpsertDevice(ctx context.Context, device *models.Device) error {
 	ctx, cancel := context.WithTimeout(ctx, defaultQueryTimeout)
 	defer cancel()
 
-	return upsertDevice(ctx, s.pool, device)
+	return withSessionLock(ctx, s.pool, userByID, device.UserID, func(tx pgx.Tx, _ string) error {
+		var live bool
+		if err := tx.QueryRow(ctx,
+			`SELECT EXISTS (SELECT 1 FROM refresh_tokens
+			                WHERE user_id = $1 AND device_id = $2 AND expires_at > now())`,
+			device.UserID, device.ID,
+		).Scan(&live); err != nil {
+			return fmt.Errorf("upsert device: %w", err)
+		}
+		if !live {
+			return ErrSessionEnded
+		}
+		return upsertDevice(ctx, tx, device)
+	})
 }
 
 // execer is a pool or a transaction.

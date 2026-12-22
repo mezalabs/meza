@@ -679,7 +679,7 @@ func (s *authService) RegisterDevice(ctx context.Context, req *connect.Request[v
 	}
 	deviceID, _ := auth.DeviceIDFromContext(ctx)
 	if deviceID == "" {
-		deviceID = models.NewID()
+		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("no current device"))
 	}
 
 	r := req.Msg
@@ -729,6 +729,9 @@ func (s *authService) RegisterDevice(ctx context.Context, req *connect.Request[v
 	}
 
 	if err := s.deviceStore.UpsertDevice(ctx, device); err != nil {
+		if errors.Is(err, store.ErrSessionEnded) {
+			return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("session ended"))
+		}
 		slog.Error("register device", "err", err, "user", userID)
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}

@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -38,14 +39,25 @@ func newPushTestEnv(t *testing.T) *pushTestEnv {
 	return &pushTestEnv{pool: pool, devices: devices, client: mezav1connect.NewAuthServiceClient(http.DefaultClient, srv.URL)}
 }
 
-func (e *pushTestEnv) newUser(t *testing.T) string {
+// signIn creates a user with one signed-in device (a live refresh token).
+func (e *pushTestEnv) signIn(t *testing.T) (userID, deviceID string) {
 	t.Helper()
-	userID := models.NewID()
-	if _, err := e.pool.Exec(context.Background(), `INSERT INTO users (id, email, username) VALUES ($1, $2, $3)`,
+	ctx := context.Background()
+	userID, deviceID = models.NewID(), models.NewID()
+	if _, err := e.pool.Exec(ctx, `INSERT INTO users (id, email, username) VALUES ($1, $2, $3)`,
 		userID, userID+"@example.test", "u"+strings.ToLower(userID)); err != nil {
 		t.Fatal(err)
 	}
-	return userID
+	if err := store.NewAuthStore(e.pool).StoreRefreshToken(ctx, models.NewID(), userID, deviceID, time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	return userID, deviceID
+}
+
+func (e *pushTestEnv) register(t *testing.T, userID, deviceID string, req *v1.RegisterDeviceRequest) error {
+	t.Helper()
+	_, err := e.client.RegisterDevice(context.Background(), testutil.AuthedDeviceRequest(t, userID, deviceID, req))
+	return err
 }
 
 func (e *pushTestEnv) pushDevices(t *testing.T, userID string) []*models.Device {
@@ -57,17 +69,18 @@ func (e *pushTestEnv) pushDevices(t *testing.T, userID string) []*models.Device 
 	return push[userID]
 }
 
+func str(s string) *string { return &s }
+
+var fcmRegistration = &v1.RegisterDeviceRequest{Platform: "android", PushToken: str("fcm-token")}
+
 // After Logout the signed-out device must stop getting the account's pushes
 // (DM sender names, "#channel · Server"): nobody is signed in to it.
 func TestLogout_StopsDevicePush(t *testing.T) {
 	e := newPushTestEnv(t)
 	ctx := context.Background()
-	userID, deviceID := e.newUser(t), models.NewID()
-	if err := e.devices.UpsertDevice(ctx, &models.Device{
-		ID: deviceID, UserID: userID, DeviceName: "phone", Platform: "android",
-		PushToken: "fcm-token", PushEnabled: true,
-	}); err != nil {
-		t.Fatal(err)
+	userID, deviceID := e.signIn(t)
+	if err := e.register(t, userID, deviceID, fcmRegistration); err != nil {
+		t.Fatalf("RegisterDevice: %v", err)
 	}
 
 	if _, err := e.client.Logout(ctx, testutil.AuthedDeviceRequest(t, userID, deviceID, &v1.LogoutRequest{})); err != nil {
@@ -86,6 +99,15 @@ func TestLogout_StopsDevicePush(t *testing.T) {
 	if len(devices) != 0 {
 		t.Fatalf("after logout the account still has %d device(s)", len(devices))
 	}
+
+	// A registration that was in flight during Logout (its access token was
+	// checked before the device was blocked) must not bring the row back.
+	if err := e.register(t, userID, deviceID, fcmRegistration); connect.CodeOf(err) != connect.CodeUnauthenticated {
+		t.Fatalf("RegisterDevice after logout: got %v, want Unauthenticated", err)
+	}
+	if n := len(e.pushDevices(t, userID)); n != 0 {
+		t.Fatalf("RegisterDevice after logout re-enabled push on %d device(s)", n)
+	}
 }
 
 // A push token or web-push endpoint belongs to one install. When another
@@ -93,28 +115,27 @@ func TestLogout_StopsDevicePush(t *testing.T) {
 // give it up, or A's pushes land on B's phone.
 func TestRegisterDevice_TakesPushTokenFromOtherAccounts(t *testing.T) {
 	ctx := context.Background()
-	str := func(s string) *string { return &s }
 	cases := []struct {
 		name string
 		req  *v1.RegisterDeviceRequest
 	}{
-		{"fcm token", &v1.RegisterDeviceRequest{Platform: "android", PushToken: str("shared-fcm-token")}},
+		{"fcm token", fcmRegistration},
 		{"web push endpoint", &v1.RegisterDeviceRequest{Platform: "web",
 			PushEndpoint: str("https://push.example.test/shared"), PushP256Dh: str("p256dh"), PushAuth: str("auth")}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			e := newPushTestEnv(t)
-			userA, deviceA := e.newUser(t), models.NewID()
-			userB, deviceB := e.newUser(t), models.NewID()
+			userA, deviceA := e.signIn(t)
+			userB, deviceB := e.signIn(t)
 
-			if _, err := e.client.RegisterDevice(ctx, testutil.AuthedDeviceRequest(t, userA, deviceA, tc.req)); err != nil {
+			if err := e.register(t, userA, deviceA, tc.req); err != nil {
 				t.Fatalf("RegisterDevice A: %v", err)
 			}
 			if n := len(e.pushDevices(t, userA)); n != 1 {
 				t.Fatalf("A has %d push devices after registering, want 1", n)
 			}
-			if _, err := e.client.RegisterDevice(ctx, testutil.AuthedDeviceRequest(t, userB, deviceB, tc.req)); err != nil {
+			if err := e.register(t, userB, deviceB, tc.req); err != nil {
 				t.Fatalf("RegisterDevice B: %v", err)
 			}
 
@@ -133,7 +154,7 @@ func TestRegisterDevice_TakesPushTokenFromOtherAccounts(t *testing.T) {
 			}
 
 			// Re-registering the same device keeps its own token.
-			if _, err := e.client.RegisterDevice(ctx, testutil.AuthedDeviceRequest(t, userB, deviceB, tc.req)); err != nil {
+			if err := e.register(t, userB, deviceB, tc.req); err != nil {
 				t.Fatalf("RegisterDevice B again: %v", err)
 			}
 			if n := len(e.pushDevices(t, userB)); n != 1 {

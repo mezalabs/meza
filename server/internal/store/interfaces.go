@@ -392,6 +392,8 @@ type AuditLogStorer interface {
 
 // DeviceStorer provides access to device/push-token data in Postgres.
 type DeviceStorer interface {
+	// UpsertDevice saves a device of a live session; it returns
+	// ErrSessionEnded if the device has no live refresh token.
 	UpsertDevice(ctx context.Context, device *models.Device) error
 	GetDevice(ctx context.Context, userID, deviceID string) (*models.Device, error)
 	GetUserDevices(ctx context.Context, userID string) ([]*models.Device, error)
