@@ -4,8 +4,7 @@ import {
   cancelFriendRequest,
   createOrGetDMChannel,
   declineFriendRequest,
-  listFriendRequests,
-  listFriends,
+  refreshFriends,
   removeFriend,
   removeTimeout,
   sendFriendRequest,
@@ -63,11 +62,6 @@ export function openDM(userId: string) {
       });
     })
     .catch(() => {});
-}
-
-function refreshFriends() {
-  listFriends().catch(() => {});
-  listFriendRequests().catch(() => {});
 }
 
 /** A person's menu body, the same in every place they appear. */

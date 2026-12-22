@@ -1,5 +1,6 @@
 import type { StoredUser } from '@meza/core';
 import { describe, expect, it } from 'vitest';
+import { utf8Length } from '../../utils/utf8Length.ts';
 import {
   bannerGradient,
   draftChanges,
@@ -7,7 +8,6 @@ import {
   formatProfileDate,
   PROFILE_LIMITS,
   profileNames,
-  utf8Length,
   validateDraft,
 } from './profileModel.ts';
 

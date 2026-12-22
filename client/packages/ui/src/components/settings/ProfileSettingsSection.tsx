@@ -6,9 +6,10 @@ import {
   useAuthStore,
 } from '@meza/core';
 import { PlusIcon, TrashIcon, XIcon } from '@phosphor-icons/react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { useImageCropUpload } from '../../hooks/useImageCropUpload.ts';
 import { ACCEPTED_IMAGE_TYPES } from '../../utils/image-utils.ts';
+import { utf8Length } from '../../utils/utf8Length.ts';
 import { ProfileBanner, ProfileCardBody } from '../profile/ProfileCard.tsx';
 import {
   type DraftErrors,
@@ -17,13 +18,14 @@ import {
   PROFILE_LIMITS,
   type ProfileDraft,
   previewProfile,
-  utf8Length,
   validateDraft,
 } from '../profile/profileModel.ts';
 import { Avatar } from '../shared/Avatar.tsx';
 import { ImageCropper } from '../shared/ImageCropper.tsx';
+import { PROFILE_PRIVACY_OPTIONS } from './PrivacySection.tsx';
 import {
   buttonStyles,
+  CharCounter,
   inputClass,
   SettingsGroup,
   SettingsPage,
@@ -35,12 +37,13 @@ import { settingsErrorMessage } from './settingsErrors.ts';
 
 const IMAGE_TYPES = [...ACCEPTED_IMAGE_TYPES].join(',');
 
-const VISIBILITY_LABELS: Record<string, string> = {
-  everyone: 'everyone',
-  server_co_members: 'friends and people in your servers',
-  friends: 'friends only',
-  nobody: 'nobody',
-};
+/** Who can see the profile, said the way Privacy & Safety says it. */
+function visibilityText(privacy: string): string {
+  return (
+    PROFILE_PRIVACY_OPTIONS.find((o) => o.value === privacy) ??
+    PROFILE_PRIVACY_OPTIONS[0]
+  ).description;
+}
 
 /**
  * Settings → Profile: what others see of you, edited beside a live preview
@@ -141,75 +144,49 @@ export function ProfileSettingsSection() {
       wide
       description={
         <>
-          How you appear to others. Your profile is visible to{' '}
-          {VISIBILITY_LABELS[user.profilePrivacy] ?? 'everyone'};{' '}
+          How you appear to others. {visibilityText(user.profilePrivacy)}{' '}
           <button
             type="button"
             className="text-accent hover:underline"
             onClick={() => navigate('privacy')}
           >
-            change who can see it
-          </button>
-          . Profiles aren’t end-to-end encrypted.
+            Change who can see it.
+          </button>{' '}
+          Profiles aren’t end-to-end encrypted.
         </>
       }
     >
       <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_300px]">
         <div className="min-w-0 space-y-8 max-lg:order-2">
           <SettingsGroup title="Pictures">
-            <div className="flex flex-wrap items-center gap-4">
+            <ImageField
+              upload={avatarUpload}
+              noun="avatar"
+              value={draft.avatarUrl}
+              disabled={uploading}
+              onRemove={() => set('avatarUrl', '')}
+              testId="profile-avatar-input"
+            >
               <Avatar
                 avatarUrl={draft.avatarUrl}
                 displayName={draft.displayName || user.username}
                 size="xl"
               />
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  className={`${buttonStyles.secondary} ${buttonStyles.small}`}
-                  disabled={uploading}
-                  onClick={() => avatarUpload.openFileDialog()}
-                >
-                  {draft.avatarUrl ? 'Change avatar' : 'Upload avatar'}
-                </button>
-                {draft.avatarUrl && (
-                  <button
-                    type="button"
-                    className={`${buttonStyles.dangerGhost} ${buttonStyles.small}`}
-                    disabled={uploading}
-                    onClick={() => set('avatarUrl', '')}
-                  >
-                    Remove
-                  </button>
-                )}
-              </div>
-            </div>
-            <div className="mt-4 flex flex-wrap items-center gap-4">
+            </ImageField>
+            <ImageField
+              upload={bannerUpload}
+              noun="banner"
+              value={draft.bannerUrl}
+              disabled={uploading}
+              onRemove={() => set('bannerUrl', '')}
+              testId="profile-banner-input"
+              className="mt-4"
+            >
               <ProfileBanner
                 profile={draft}
                 className="w-48 rounded-md border border-border"
               />
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  className={`${buttonStyles.secondary} ${buttonStyles.small}`}
-                  disabled={uploading}
-                  onClick={() => bannerUpload.openFileDialog()}
-                >
-                  {draft.bannerUrl ? 'Change banner' : 'Upload banner'}
-                </button>
-                {draft.bannerUrl && (
-                  <button
-                    type="button"
-                    className={`${buttonStyles.dangerGhost} ${buttonStyles.small}`}
-                    disabled={uploading}
-                    onClick={() => set('bannerUrl', '')}
-                  >
-                    Remove
-                  </button>
-                )}
-              </div>
-            </div>
+            </ImageField>
             <p className="mt-2 text-xs text-text-subtle">
               Wide images (3:1) suit the banner. Without one, your colours fill
               it.
@@ -229,40 +206,6 @@ export function ProfileSettingsSection() {
             )}
             {uploadError && (
               <p className="mt-2 text-xs text-error">{uploadError}</p>
-            )}
-            <input
-              ref={avatarUpload.fileInputRef}
-              type="file"
-              accept={IMAGE_TYPES}
-              className="hidden"
-              aria-label="Avatar image"
-              data-testid="profile-avatar-input"
-              onChange={avatarUpload.onFileChange}
-            />
-            <input
-              ref={bannerUpload.fileInputRef}
-              type="file"
-              accept={IMAGE_TYPES}
-              className="hidden"
-              aria-label="Banner image"
-              data-testid="profile-banner-input"
-              onChange={bannerUpload.onFileChange}
-            />
-            {avatarUpload.cropperProps && (
-              <ImageCropper
-                {...avatarUpload.cropperProps}
-                onOpenChange={(open) => {
-                  if (!open) avatarUpload.cropperProps?.onCancel();
-                }}
-              />
-            )}
-            {bannerUpload.cropperProps && (
-              <ImageCropper
-                {...bannerUpload.cropperProps}
-                onOpenChange={(open) => {
-                  if (!open) bannerUpload.cropperProps?.onCancel();
-                }}
-              />
             )}
           </SettingsGroup>
 
@@ -405,14 +348,72 @@ function TextField({
         <span className={error ? 'text-error' : undefined}>
           {error ?? hint ?? ''}
         </span>
-        {used > max * 0.8 && (
-          <span
-            className={`shrink-0 tabular-nums ${used > max ? 'text-error' : ''}`}
+        <CharCounter length={used} max={max} />
+      </div>
+    </div>
+  );
+}
+
+/** A picture's preview with Upload/Change and Remove, and its file picker. */
+function ImageField({
+  upload,
+  noun,
+  value,
+  disabled,
+  onRemove,
+  testId,
+  className = '',
+  children,
+}: {
+  upload: ReturnType<typeof useImageCropUpload>;
+  noun: string;
+  value: string;
+  disabled: boolean;
+  onRemove: () => void;
+  testId: string;
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className={`flex flex-wrap items-center gap-4 ${className}`}>
+      {children}
+      <div className="flex flex-wrap gap-2">
+        <button
+          type="button"
+          className={`${buttonStyles.secondary} ${buttonStyles.small}`}
+          disabled={disabled}
+          onClick={() => upload.openFileDialog()}
+        >
+          {value ? `Change ${noun}` : `Upload ${noun}`}
+        </button>
+        {value && (
+          <button
+            type="button"
+            className={`${buttonStyles.dangerGhost} ${buttonStyles.small}`}
+            disabled={disabled}
+            onClick={onRemove}
           >
-            {used}/{max}
-          </span>
+            Remove
+          </button>
         )}
       </div>
+      <input
+        ref={upload.fileInputRef}
+        type="file"
+        accept={IMAGE_TYPES}
+        className="hidden"
+        aria-label={`${noun[0].toUpperCase()}${noun.slice(1)} image`}
+        data-testid={testId}
+        onChange={upload.onFileChange}
+      />
+      {upload.cropperProps && (
+        <ImageCropper
+          {...upload.cropperProps}
+          onOpenChange={(open) => {
+            if (!open) upload.cropperProps?.onCancel();
+          }}
+        />
+      )}
     </div>
   );
 }

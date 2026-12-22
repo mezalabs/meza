@@ -51,6 +51,7 @@ export {
   login,
   logout,
   type OtherDevices,
+  ProfileNotFoundError,
   recoverAccount,
   refreshAccessToken,
   refreshOwnProfile,
@@ -133,6 +134,7 @@ export {
   moveChannel,
   pinMessage,
   type ReportCategoryKey,
+  refreshFriends,
   regenerateWebhookSecret,
   regenerateWebhookToken,
   removeChannelMember,
@@ -206,6 +208,7 @@ export {
   getWebhookImageURL,
   raiseMediaPriority,
   resolveIconUrl,
+  resolveLocalMediaUrl,
   uploadEncryptedFile,
   uploadFile,
 } from './api/media.ts';

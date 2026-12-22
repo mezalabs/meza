@@ -1,4 +1,4 @@
-import { getMediaURL } from '@meza/core';
+import { resolveIconUrl } from '@meza/core';
 import { useState } from 'react';
 
 type AvatarSize = 'xs' | 'sm' | 'md' | 'lg' | 'xl' | '2xl';
@@ -50,20 +50,10 @@ export function avatarInitial(name: string): string {
 }
 
 /**
- * Build a renderable URL for an avatar.
- * If the stored URL is a `/media/{id}` path, convert it via getMediaURL
- * so the browser gets a presigned S3 URL with auth token. Every size uses the
- * thumbnail: it is a 500px WebP, sharp at any of these sizes on any display,
- * and the same URL everywhere, so the browser downloads it once.
+ * A person's picture, else their initial on a colour. Every size loads the
+ * thumbnail (resolveIconUrl): a 500px WebP, sharp at any of these sizes on
+ * any display, and the same URL everywhere, so the browser downloads it once.
  */
-function resolveAvatarSrc(avatarUrl: string): string {
-  const match = avatarUrl.match(/^\/media\/([^/?]+)/);
-  if (match) {
-    return getMediaURL(match[1], true);
-  }
-  return avatarUrl;
-}
-
 export function Avatar({
   avatarUrl,
   displayName,
@@ -79,7 +69,7 @@ export function Avatar({
   if (avatarUrl && !failed) {
     return (
       <img
-        src={resolveAvatarSrc(avatarUrl)}
+        src={resolveIconUrl(avatarUrl)}
         alt=""
         loading="lazy"
         onError={() => setFailedUrl(avatarUrl)}

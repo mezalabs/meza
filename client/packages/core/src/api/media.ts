@@ -473,8 +473,13 @@ export function getWebhookImageURL(path: unknown): string | undefined {
  * {@link getMediaURL}; all other URLs are returned as-is.
  */
 export function resolveIconUrl(iconUrl: string): string {
-  const match = iconUrl.match(/^\/media\/([^/?]+)/);
-  return match ? getMediaURL(match[1], true) : iconUrl;
+  return resolveLocalMediaUrl(iconUrl, true);
+}
+
+/** A stored `/media/<id>` URL as one to load, the thumbnail or the full image. */
+export function resolveLocalMediaUrl(url: string, thumbnail: boolean): string {
+  const match = url.match(/^\/media\/([^/?]+)/);
+  return match ? getMediaURL(match[1], thumbnail) : url;
 }
 
 export { UploadPurpose };

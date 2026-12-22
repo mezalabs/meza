@@ -2,15 +2,22 @@ import { useSyncExternalStore } from 'react';
 
 const MOBILE_QUERY = '(max-width: 767px)';
 
+// One query for every caller: each name in a message list asks.
+let mql: MediaQueryList | undefined;
+function query(): MediaQueryList {
+  mql ??= window.matchMedia(MOBILE_QUERY);
+  return mql;
+}
+
 function subscribe(callback: () => void): () => void {
-  const mql = window.matchMedia(MOBILE_QUERY);
-  mql.addEventListener('change', callback);
-  return () => mql.removeEventListener('change', callback);
+  const q = query();
+  q.addEventListener('change', callback);
+  return () => q.removeEventListener('change', callback);
 }
 
 /** Whether the viewport is mobile now; useMobile follows changes. */
 export function isMobileViewport(): boolean {
-  return window.matchMedia(MOBILE_QUERY).matches;
+  return query().matches;
 }
 
 function getServerSnapshot(): boolean {

@@ -1,19 +1,9 @@
 import {
   blockUser,
-  getMutualFriends,
-  getMutualServers,
-  getPresence,
-  getProfile,
-  getUserVoiceActivity,
   PLATFORM_LABELS,
-  type StoredServer,
   type StoredUser,
   type StoredUserConnection,
   unblockUser,
-  useAuthStore,
-  useBlockStore,
-  useUsersStore,
-  type VoiceActivity,
 } from '@meza/core';
 import {
   ArrowSquareOutIcon,
@@ -22,21 +12,16 @@ import {
   PencilSimpleIcon,
   ProhibitIcon,
 } from '@phosphor-icons/react';
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { voiceConnect } from '../../hooks/useVoiceConnection.ts';
-import { useNavigationStore } from '../../stores/navigation.ts';
-import {
-  openProfileEditor,
-  openProfilePane,
-  useTilingStore,
-} from '../../stores/tiling.ts';
+import { useState } from 'react';
+import { openProfileEditor, useTilingStore } from '../../stores/tiling.ts';
 import { openDM } from '../chat/UserMenu.tsx';
 import { VerificationBadge } from '../security/VerificationBadge.tsx';
 import { ConfirmDialog } from '../settings/SettingsPrimitives.tsx';
-import { Avatar } from '../shared/Avatar.tsx';
 import { ReportModal } from '../shared/ReportModal.tsx';
-import { FriendActionButtons } from './ProfileActions.tsx';
+import { FriendActionButtons, profileButton } from './ProfileActions.tsx';
 import {
+  MutualFriendList,
+  MutualServerList,
   PrivateProfileNote,
   ProfileAbout,
   ProfileAvatar,
@@ -46,9 +31,10 @@ import {
   ProfileRoles,
   ProfileSection,
   useServerMembership,
+  VoiceActivityList,
 } from './ProfileCard.tsx';
-import { MutualServerList, VoiceActivityList } from './ProfilePopoverCard.tsx';
 import { useFriendActions } from './useFriendActions.ts';
+import { useProfile, useProfileExtras } from './useProfileData.ts';
 
 interface ProfileViewProps {
   userId: string;
@@ -56,90 +42,31 @@ interface ProfileViewProps {
   serverId?: string;
 }
 
-type ViewState = 'loading' | 'error' | 'not-found' | 'ready';
-
-const primaryButton =
-  'inline-flex items-center justify-center gap-1.5 rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-black transition-colors hover:bg-accent-hover disabled:opacity-50';
-const quietButton =
-  'inline-flex items-center justify-center gap-1.5 rounded-md bg-bg-surface px-3 py-1.5 text-sm font-medium text-text-muted transition-colors hover:bg-bg-elevated hover:text-text disabled:opacity-50';
-
 export function ProfileView({ userId, serverId }: ProfileViewProps) {
-  const currentUserId = useAuthStore((s) => s.user?.id);
-  const profile = useUsersStore((s) => s.profiles[userId]) ?? null;
-  const [viewState, setViewState] = useState<ViewState>(
-    profile ? 'ready' : 'loading',
-  );
-  const isOwnProfile = currentUserId === userId;
-  const isBlocked = useBlockStore((s) => s.isBlocked(userId));
-  const [voiceActivity, setVoiceActivity] = useState<VoiceActivity[]>([]);
-  const [mutualServers, setMutualServers] = useState<StoredServer[]>([]);
-  const [mutualFriends, setMutualFriends] = useState<StoredUser[]>([]);
+  const { profile, problem, retry } = useProfile(userId);
+  const { isOwn, isBlocked, voiceActivity, mutualServers, mutualFriends } =
+    useProfileExtras(userId, { withMutualFriends: true });
   const membership = useServerMembership(userId, serverId);
+  const closeOverlay = () => useTilingStore.getState().closeOverlay();
 
-  const profileFetchIdRef = useRef(0);
-  const fetchProfile = useCallback(async () => {
-    const id = ++profileFetchIdRef.current;
-    if (!useUsersStore.getState().profiles[userId]) setViewState('loading');
-    try {
-      await getProfile(userId);
-      if (id === profileFetchIdRef.current) setViewState('ready');
-    } catch (err) {
-      if (id !== profileFetchIdRef.current) return;
-      if (err instanceof Error && err.message === 'User not found') {
-        setViewState('not-found');
-      } else if (!useUsersStore.getState().profiles[userId]) {
-        setViewState('error');
-      }
+  if (!profile) {
+    if (problem === 'not-found') {
+      return (
+        <CenteredMessage>This account doesn’t exist anymore.</CenteredMessage>
+      );
     }
-  }, [userId]);
-
-  useEffect(() => {
-    fetchProfile();
-    getPresence(userId).catch(() => {});
-    return () => {
-      profileFetchIdRef.current++;
-    };
-  }, [fetchProfile, userId]);
-
-  // Mutual servers, friends and voice; skipped for yourself and across a block.
-  const mutualFetchIdRef = useRef(0);
-  useEffect(() => {
-    const id = ++mutualFetchIdRef.current;
-    setVoiceActivity([]);
-    setMutualServers([]);
-    setMutualFriends([]);
-    if (isOwnProfile || isBlocked) return;
-    const keep = () => id === mutualFetchIdRef.current;
-    getUserVoiceActivity(userId)
-      .then((va) => keep() && setVoiceActivity(va))
-      .catch(() => {});
-    getMutualServers(userId)
-      .then((ms) => keep() && setMutualServers(ms))
-      .catch(() => {});
-    getMutualFriends(userId)
-      .then((mf) => keep() && setMutualFriends(mf))
-      .catch(() => {});
-    return () => {
-      mutualFetchIdRef.current++;
-    };
-  }, [userId, isOwnProfile, isBlocked]);
-
-  if (viewState === 'not-found') {
-    return (
-      <CenteredMessage>This account doesn’t exist anymore.</CenteredMessage>
-    );
+    if (problem === 'error') {
+      return (
+        <CenteredMessage>
+          <span>Couldn’t load this profile.</span>
+          <button type="button" className={profileButton.quiet} onClick={retry}>
+            Try again
+          </button>
+        </CenteredMessage>
+      );
+    }
+    return <ProfileSkeleton />;
   }
-  if (viewState === 'error' && !profile) {
-    return (
-      <CenteredMessage>
-        <span>Couldn’t load this profile.</span>
-        <button type="button" className={quietButton} onClick={fetchProfile}>
-          Try again
-        </button>
-      </CenteredMessage>
-    );
-  }
-  if (!profile) return <ProfileSkeleton />;
 
   const limited = !!profile.profileLimited;
 
@@ -161,7 +88,7 @@ export function ProfileView({ userId, serverId }: ProfileViewProps) {
               <HeaderActions
                 userId={userId}
                 profile={profile}
-                isOwnProfile={isOwnProfile}
+                isOwnProfile={isOwn}
                 isBlocked={isBlocked}
               />
             </div>
@@ -186,7 +113,7 @@ export function ProfileView({ userId, serverId }: ProfileViewProps) {
                     <ConnectionList connections={profile.connections} />
                   </>
                 )}
-                {isOwnProfile && !profile.bio && !limited && (
+                {isOwn && !profile.bio && !limited && (
                   <p className="text-sm text-text-muted">
                     Your profile has no bio yet.{' '}
                     <button
@@ -200,42 +127,23 @@ export function ProfileView({ userId, serverId }: ProfileViewProps) {
                 )}
                 <VoiceActivityList
                   activity={voiceActivity}
-                  onJoin={(va) => {
-                    useNavigationStore.getState().selectServer(va.serverId);
-                    const { focusedPaneId, setPaneContent, closeOverlay } =
-                      useTilingStore.getState();
-                    closeOverlay();
-                    setPaneContent(focusedPaneId, {
-                      type: 'voice',
-                      channelId: va.channelId,
-                    });
-                    voiceConnect(va.channelId, va.channelName);
-                  }}
+                  onLeave={closeOverlay}
                 />
               </div>
               <aside className="min-w-0 space-y-6">
-                {serverId && membership.isMember && (
-                  <ProfileRoles
-                    roles={membership.roles}
-                    userId={userId}
-                    serverId={serverId}
-                  />
-                )}
+                <ProfileRoles membership={membership} userId={userId} />
                 <ProfileDates
                   createdAt={profile.createdAt}
                   joinedAt={membership.joinedAt}
                   serverName={membership.serverName}
                 />
-                {!isOwnProfile && (
+                {!isOwn && (
                   <MutualServerList
                     servers={mutualServers}
-                    onNavigate={(sId) => {
-                      useTilingStore.getState().closeOverlay();
-                      useNavigationStore.getState().selectServer(sId);
-                    }}
+                    onLeave={closeOverlay}
                   />
                 )}
-                {!isOwnProfile && (
+                {!isOwn && (
                   <MutualFriendList
                     friends={mutualFriends}
                     serverId={serverId}
@@ -261,7 +169,7 @@ function HeaderActions({
   isOwnProfile: boolean;
   isBlocked: boolean;
 }) {
-  const friend = useFriendActions(userId, profile);
+  const friend = useFriendActions(userId);
   const [confirmBlock, setConfirmBlock] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
   const [unblocking, setUnblocking] = useState(false);
@@ -271,7 +179,7 @@ function HeaderActions({
     return (
       <button
         type="button"
-        className={primaryButton}
+        className={profileButton.primary}
         onClick={openProfileEditor}
       >
         <PencilSimpleIcon size={16} aria-hidden="true" />
@@ -287,7 +195,7 @@ function HeaderActions({
         {!isBlocked && (
           <button
             type="button"
-            className={primaryButton}
+            className={profileButton.primary}
             onClick={() => {
               useTilingStore.getState().closeOverlay();
               openDM(userId);
@@ -301,7 +209,7 @@ function HeaderActions({
         {isBlocked ? (
           <button
             type="button"
-            className={quietButton}
+            className={profileButton.quiet}
             disabled={unblocking}
             onClick={async () => {
               setUnblocking(true);
@@ -319,7 +227,7 @@ function HeaderActions({
         ) : (
           <button
             type="button"
-            className={`${quietButton} hover:text-error`}
+            className={`${profileButton.quiet} hover:text-error`}
             onClick={() => setConfirmBlock(true)}
             aria-label="Block"
             title="Block"
@@ -329,7 +237,7 @@ function HeaderActions({
         )}
         <button
           type="button"
-          className={`${quietButton} hover:text-error`}
+          className={`${profileButton.quiet} hover:text-error`}
           onClick={() => setReportOpen(true)}
           aria-label="Report user"
           title="Report"
@@ -386,41 +294,6 @@ function ConnectionList({
           </li>
         ))}
       </ul>
-    </ProfileSection>
-  );
-}
-
-function MutualFriendList({
-  friends,
-  serverId,
-}: {
-  friends: StoredUser[];
-  serverId?: string;
-}) {
-  if (friends.length === 0) return null;
-  return (
-    <ProfileSection
-      title={`${friends.length} mutual friend${friends.length === 1 ? '' : 's'}`}
-    >
-      <div className="-mx-1 flex flex-col">
-        {friends.map((f) => (
-          <button
-            key={f.id}
-            type="button"
-            className="flex items-center gap-2 rounded px-1 py-1 text-left transition-colors hover:bg-bg-surface"
-            onClick={() => openProfilePane(f.id, { serverId })}
-          >
-            <Avatar
-              avatarUrl={f.avatarUrl}
-              displayName={f.displayName || f.username}
-              size="sm"
-            />
-            <span className="truncate text-sm text-text">
-              {f.displayName || f.username}
-            </span>
-          </button>
-        ))}
-      </div>
     </ProfileSection>
   );
 }

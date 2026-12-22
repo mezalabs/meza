@@ -4,6 +4,7 @@ import type {
   StoredUserConnection,
   updateProfile,
 } from '@meza/core';
+import { utf8Length } from '../../utils/utf8Length.ts';
 
 /**
  * The server's limits (server/cmd/auth/service.go UpdateProfile). It counts
@@ -17,13 +18,6 @@ export const PROFILE_LIMITS = {
   connectionLabel: 50,
   connectionUrl: 2048,
 } as const;
-
-const encoder = new TextEncoder();
-
-/** Length as the server counts it: UTF-8 bytes. */
-export function utf8Length(text: string): number {
-  return encoder.encode(text).length;
-}
 
 /** What the profile editor holds until Save. */
 export interface ProfileDraft {

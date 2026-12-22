@@ -1,15 +1,21 @@
 import {
-  getMediaURL,
+  resolveIconUrl,
+  resolveLocalMediaUrl,
+  type StoredServer,
   type StoredUser,
   useMemberStore,
   usePresenceStore,
   useRoleStore,
   useServerStore,
+  type VoiceActivity,
 } from '@meza/core';
-import { LockSimpleIcon } from '@phosphor-icons/react';
-import type { ReactNode } from 'react';
+import { LockSimpleIcon, SpeakerHighIcon } from '@phosphor-icons/react';
+import { type ReactNode, useMemo } from 'react';
 import { useDisplayColor } from '../../hooks/useDisplayColor.ts';
+import { voiceConnect } from '../../hooks/useVoiceConnection.ts';
 import { ObjectMenu } from '../../menus/ObjectMenu.tsx';
+import { useNavigationStore } from '../../stores/navigation.ts';
+import { openProfilePane, useTilingStore } from '../../stores/tiling.ts';
 import { roleColorHex } from '../../utils/color.ts';
 import { RoleMenu } from '../chat/ContentMenus.tsx';
 import { Avatar } from '../shared/Avatar.tsx';
@@ -33,19 +39,23 @@ export function useServerMembership(userId: string, serverId?: string) {
   const serverName = useServerStore((s) =>
     serverId ? s.servers[serverId]?.name : undefined,
   );
-  const roleIds = member?.roleIds ?? NO_ROLE_IDS;
   const allRoles = useRoleStore((s) =>
     serverId ? s.byServer[serverId] : undefined,
   );
   // Highest first; @everyone (id === serverId) is everyone's, so left out.
-  const roles = (allRoles ?? [])
-    .filter((r) => r.id !== serverId && roleIds.includes(r.id))
-    .sort((a, b) => b.position - a.position);
-  const joinedAt = member?.joinedAt
-    ? new Date(Number(member.joinedAt.seconds) * 1000)
-    : undefined;
+  const roles = useMemo(() => {
+    const roleIds = member?.roleIds ?? NO_ROLE_IDS;
+    return (allRoles ?? [])
+      .filter((r) => r.id !== serverId && roleIds.includes(r.id))
+      .sort((a, b) => b.position - a.position);
+  }, [allRoles, member?.roleIds, serverId]);
+  const joinedSeconds = member?.joinedAt?.seconds;
+  const joinedAt = useMemo(
+    () => (joinedSeconds ? new Date(Number(joinedSeconds) * 1000) : undefined),
+    [joinedSeconds],
+  );
   return {
-    isMember: !!member,
+    serverId: member ? serverId : undefined,
     nickname: member?.nickname || undefined,
     serverName,
     roles,
@@ -53,10 +63,7 @@ export function useServerMembership(userId: string, serverId?: string) {
   };
 }
 
-function bannerSrc(bannerUrl: string): string {
-  const match = bannerUrl.match(/^\/media\/([^/?]+)/);
-  return match ? getMediaURL(match[1], false) : bannerUrl;
-}
+export type ServerMembership = ReturnType<typeof useServerMembership>;
 
 /**
  * The strip across the top: the banner image, else the theme colours, else
@@ -83,7 +90,7 @@ export function ProfileBanner({
     >
       {profile.bannerUrl && (
         <img
-          src={bannerSrc(profile.bannerUrl)}
+          src={resolveLocalMediaUrl(profile.bannerUrl, false)}
           alt=""
           className="h-full w-full object-cover"
         />
@@ -209,17 +216,15 @@ export function ProfileAbout({
   );
 }
 
-/** The person's roles in this server, highest first. */
+/** The person's roles in the server it was opened from, highest first. */
 export function ProfileRoles({
-  roles,
+  membership: { roles, serverId },
   userId,
-  serverId,
 }: {
-  roles: ReturnType<typeof useServerMembership>['roles'];
+  membership: ServerMembership;
   userId: string;
-  serverId: string;
 }) {
-  if (roles.length === 0) return null;
+  if (!serverId || roles.length === 0) return null;
   return (
     <ProfileSection title={roles.length === 1 ? 'Role' : 'Roles'}>
       <ul className="flex flex-wrap gap-1.5">
@@ -344,13 +349,7 @@ export function ProfileCardBody({
         ) : (
           <ProfileAbout bio={profile.bio} clamp />
         )}
-        {serverId && membership.isMember && (
-          <ProfileRoles
-            roles={membership.roles}
-            userId={userId}
-            serverId={serverId}
-          />
-        )}
+        <ProfileRoles membership={membership} userId={userId} />
         <ProfileDates
           createdAt={profile.createdAt}
           joinedAt={membership.joinedAt}
@@ -359,5 +358,147 @@ export function ProfileCardBody({
         {children}
       </div>
     </div>
+  );
+}
+
+const rowClass =
+  'flex items-center gap-2 rounded px-1 py-1 text-left transition-colors hover:bg-bg-surface';
+
+/** A list of people or places under a counted heading. */
+function LinkList({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <ProfileSection title={title}>
+      <div className="-mx-1 flex flex-col">{children}</div>
+    </ProfileSection>
+  );
+}
+
+const counted = (n: number, noun: string) =>
+  `${n} ${noun}${n === 1 ? '' : 's'}`;
+
+/** Voice channels they're in; joining one goes there and connects. */
+export function VoiceActivityList({
+  activity,
+  onLeave,
+}: {
+  activity: VoiceActivity[];
+  /** Closes what the list is in before it navigates. */
+  onLeave: () => void;
+}) {
+  if (activity.length === 0) return null;
+  const join = (va: VoiceActivity) => {
+    onLeave();
+    useNavigationStore.getState().selectServer(va.serverId);
+    const { focusedPaneId, setPaneContent } = useTilingStore.getState();
+    setPaneContent(focusedPaneId, { type: 'voice', channelId: va.channelId });
+    voiceConnect(va.channelId, va.channelName);
+  };
+  return (
+    <LinkList title="In voice">
+      {activity.map((va) => (
+        <button
+          key={va.channelId}
+          type="button"
+          className={rowClass}
+          onClick={() => join(va)}
+          title={`Join ${va.channelName}`}
+        >
+          <SpeakerHighIcon
+            size={14}
+            weight="fill"
+            className="shrink-0 text-success"
+            aria-hidden="true"
+          />
+          <span className="truncate text-sm text-text">{va.channelName}</span>
+          <span className="truncate text-sm text-text-subtle">
+            in {va.serverName}
+          </span>
+          {va.isStreamingVideo && (
+            <span className="ml-auto shrink-0 rounded bg-accent-subtle px-1 text-[10px] font-semibold text-accent">
+              LIVE
+            </span>
+          )}
+        </button>
+      ))}
+    </LinkList>
+  );
+}
+
+/** Servers you share; one opens that server. */
+export function MutualServerList({
+  servers,
+  limit,
+  onLeave,
+}: {
+  servers: StoredServer[];
+  limit?: number;
+  onLeave: () => void;
+}) {
+  if (servers.length === 0) return null;
+  const shown = limit ? servers.slice(0, limit) : servers;
+  return (
+    <LinkList title={counted(servers.length, 'mutual server')}>
+      {shown.map((s) => (
+        <button
+          key={s.id}
+          type="button"
+          className={rowClass}
+          onClick={() => {
+            onLeave();
+            useNavigationStore.getState().selectServer(s.id);
+          }}
+        >
+          {s.iconUrl ? (
+            <img
+              src={resolveIconUrl(s.iconUrl)}
+              alt=""
+              className="h-5 w-5 shrink-0 rounded-full object-cover"
+            />
+          ) : (
+            <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-bg-elevated text-[9px] font-medium text-text-muted">
+              {s.name.charAt(0).toUpperCase()}
+            </span>
+          )}
+          <span className="truncate text-sm text-text">{s.name}</span>
+        </button>
+      ))}
+      {limit && servers.length > limit && (
+        <span className="px-1 pt-0.5 text-xs text-text-subtle">
+          and {servers.length - limit} more
+        </span>
+      )}
+    </LinkList>
+  );
+}
+
+/** Friends you share; one opens their profile. */
+export function MutualFriendList({
+  friends,
+  serverId,
+}: {
+  friends: StoredUser[];
+  serverId?: string;
+}) {
+  if (friends.length === 0) return null;
+  return (
+    <LinkList title={counted(friends.length, 'mutual friend')}>
+      {friends.map((f) => (
+        <button
+          key={f.id}
+          type="button"
+          className={rowClass}
+          onClick={() => openProfilePane(f.id, { serverId })}
+        >
+          <Avatar
+            avatarUrl={f.avatarUrl}
+            displayName={f.displayName || f.username}
+            size="sm"
+          />
+          <span className="truncate text-sm text-text">
+            {f.displayName || f.username}
+          </span>
+        </button>
+      ))}
+    </LinkList>
   );
 }

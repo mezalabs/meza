@@ -2,11 +2,9 @@ import {
   acceptFriendRequest,
   cancelFriendRequest,
   declineFriendRequest,
-  type FriendRequestEntry,
+  refreshFriends,
   removeFriend,
-  type StoredUser,
   sendFriendRequest,
-  type User,
   useFriendStore,
 } from '@meza/core';
 import { useState } from 'react';
@@ -21,17 +19,20 @@ const FAILURE: Record<FriendAction, string> = {
   remove: 'Couldn’t remove this friend.',
 };
 
-/** The friend list keeps proto Users; a profile has the fields it shows. */
-function asUser(profile: StoredUser): User {
-  return profile as unknown as User;
-}
+const ACTIONS: Record<FriendAction, (userId: string) => Promise<unknown>> = {
+  add: (userId) => sendFriendRequest({ userId }),
+  cancel: cancelFriendRequest,
+  accept: acceptFriendRequest,
+  decline: declineFriendRequest,
+  remove: removeFriend,
+};
 
 /**
- * Friend actions on one person, with the friend store kept in step: the
- * server sends the sender no event for their own request, so without this
- * "Add Friend" would stay on screen after it worked.
+ * Friend actions on one person. Each reads the friend lists again after, as
+ * the person menu does: the server sends no event for your own request, so
+ * without it "Add friend" would stay on screen after it worked.
  */
-export function useFriendActions(userId: string, profile: StoredUser | null) {
+export function useFriendActions(userId: string) {
   const relationship = useFriendStore((s) => s.getRelationship(userId));
   const [busy, setBusy] = useState<FriendAction | null>(null);
   const [error, setError] = useState('');
@@ -40,38 +41,9 @@ export function useFriendActions(userId: string, profile: StoredUser | null) {
     if (busy) return;
     setBusy(action);
     setError('');
-    const friends = useFriendStore.getState();
     try {
-      switch (action) {
-        case 'add': {
-          const res = await sendFriendRequest({ userId });
-          if (!profile) break;
-          if (res.autoAccepted) friends.acceptFriend(asUser(profile));
-          else
-            friends.addOutgoingRequest({
-              user: asUser(profile),
-              direction: 'outgoing',
-              createdAt: new Date().toISOString(),
-            } as unknown as FriendRequestEntry);
-          break;
-        }
-        case 'cancel':
-          await cancelFriendRequest(userId);
-          friends.removeOutgoingRequest(userId);
-          break;
-        case 'accept':
-          await acceptFriendRequest(userId);
-          if (profile) friends.acceptFriend(asUser(profile));
-          break;
-        case 'decline':
-          await declineFriendRequest(userId);
-          friends.removeIncomingRequest(userId);
-          break;
-        case 'remove':
-          await removeFriend(userId);
-          friends.removeFriend(userId);
-          break;
-      }
+      await ACTIONS[action](userId);
+      await refreshFriends().catch(() => {});
     } catch {
       setError(FAILURE[action]);
     } finally {

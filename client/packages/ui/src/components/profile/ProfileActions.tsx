@@ -5,8 +5,15 @@ type FriendState = ReturnType<typeof useFriendActions>;
 
 const base =
   'inline-flex items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium transition-colors disabled:opacity-50';
-const neutral = `${base} bg-bg-surface text-text hover:bg-bg-elevated`;
-const positive = `${base} bg-success text-black hover:bg-success/80`;
+
+/** The buttons on a profile, card and full view alike. */
+export const profileButton = {
+  primary: `${base} bg-accent text-black hover:bg-accent-hover`,
+  neutral: `${base} bg-bg-surface text-text hover:bg-bg-elevated`,
+  quiet: `${base} bg-bg-surface text-text-muted hover:bg-bg-elevated hover:text-text`,
+  positive: `${base} bg-success text-black hover:bg-success/80`,
+};
+const { neutral, positive } = profileButton;
 
 const PENDING: Record<FriendAction, string> = {
   add: 'Sending…',
