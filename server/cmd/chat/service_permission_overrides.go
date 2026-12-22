@@ -116,6 +116,36 @@ func (s *chatService) refuseOwnLockout(ctx context.Context, userID, serverID str
 	return connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("this change would remove your own access to the %s", what))
 }
 
+// refuseLosingPublicChannel fails if making the private channel ch public,
+// and moving it to the category channelGroupID if that is set, would leave
+// the caller unable to see it. UpdateChannelPrivacy removes @everyone's
+// override; a synced channel leaving its category gets a copy of the
+// category's overrides it has none of itself.
+func (s *chatService) refuseLosingPublicChannel(ctx context.Context, userID string, callerPerms int64, ch *models.Channel, channelGroupID *string) error {
+	public := *ch
+	public.IsPrivate = false
+	var snapshot []*models.PermissionOverride
+	if channelGroupID != nil {
+		public.ChannelGroupID = *channelGroupID
+		if public.ChannelGroupID == "" && ch.ChannelGroupID != "" && ch.PermissionsSynced {
+			var err error
+			if snapshot, err = s.permissionOverrideStore.ListOverridesByTarget(ctx, ch.ChannelGroupID); err != nil {
+				slog.Error("listing category overrides", "err", err, "group", ch.ChannelGroupID)
+				return connect.NewError(connect.CodeInternal, errors.New("internal error"))
+			}
+		}
+	}
+	return s.refuseOwnLockout(ctx, userID, ch.ServerID, callerPerms, &public, ch.ID, func(overrides []*models.PermissionOverride) []*models.PermissionOverride {
+		overrides = withoutOverride(overrides, ch.ServerID, "")
+		for _, o := range snapshot {
+			if !slices.ContainsFunc(overrides, func(c *models.PermissionOverride) bool { return c.RoleID == o.RoleID && c.UserID == o.UserID }) {
+				overrides = append(overrides, o)
+			}
+		}
+		return overrides
+	})
+}
+
 // withoutOverride returns overrides without the one for the role or user.
 func withoutOverride(overrides []*models.PermissionOverride, roleID, userID string) []*models.PermissionOverride {
 	return slices.DeleteFunc(slices.Clone(overrides), func(o *models.PermissionOverride) bool {

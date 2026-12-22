@@ -361,3 +361,44 @@ func TestFirstSystemMessageConfigSave(t *testing.T) {
 		t.Errorf("after clearing the welcome channel: %v", resp.Msg.Config)
 	}
 }
+
+// Made public, a channel goes by overrides instead of membership: a manager
+// can't make public a channel the overrides would then hide from them.
+func TestMakeChannelPublicCantLockCallerOut(t *testing.T) {
+	w := newAccessWorld(t)
+	w.grant("other", w.role("manager", permissions.ManageChannels))
+	hiding := w.category("hiding")
+	w.overrideRole(hiding, w.serverID, 0, permissions.ViewChannel)
+	open := w.category("open")
+	public := false
+	privateIn := func(name string) string {
+		id, _ := w.channel(name, v1.ChannelType_CHANNEL_TYPE_TEXT, true, hiding)
+		w.join(id, "other")
+		return id
+	}
+
+	stays := privateIn("stays")
+	_, err := w.svc.UpdateChannel(w.as("other"), connect.NewRequest(&v1.UpdateChannelRequest{ChannelId: stays, IsPrivate: &public}))
+	if got, want := outcome(err), `failed_precondition "this change would remove your own access to the channel"`; got != want {
+		t.Errorf("making it public in a category that hides it = %s, want %s", got, want)
+	}
+	if _, err := w.svc.openChannel(context.Background(), w.users["other"], stays, 0); err != nil {
+		t.Errorf("after the refusal the manager can't see it: %v", err)
+	}
+
+	// Moved to a category that doesn't hide it in the same request, it stays visible.
+	moved := privateIn("moved")
+	_, err = w.svc.UpdateChannel(w.as("other"), connect.NewRequest(&v1.UpdateChannelRequest{ChannelId: moved, IsPrivate: &public, ChannelGroupId: &open}))
+	w.must("making it public and moving it out", err)
+	if _, err := w.svc.openChannel(context.Background(), w.users["other"], moved, 0); err != nil {
+		t.Errorf("after making it public in a category that shows it, the manager can't see it: %v", err)
+	}
+
+	for _, caller := range []string{"admin", "owner"} {
+		id, _ := w.channel("by-"+caller, v1.ChannelType_CHANNEL_TYPE_TEXT, true, hiding)
+		_, err := w.svc.UpdateChannel(w.as(caller), connect.NewRequest(&v1.UpdateChannelRequest{ChannelId: id, IsPrivate: &public}))
+		if got := outcome(err); got != "ok" {
+			t.Errorf("making it public as %s = %s, want ok", caller, got)
+		}
+	}
+}

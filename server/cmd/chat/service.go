@@ -1636,7 +1636,7 @@ func (s *chatService) UpdateChannel(ctx context.Context, req *connect.Request[v1
 	}
 
 	// Require ManageChannels permission.
-	_, _, _, permErr := s.requirePermission(ctx, userID, ch.ServerID, permissions.ManageChannels)
+	_, callerPerms, _, permErr := s.requirePermission(ctx, userID, ch.ServerID, permissions.ManageChannels)
 	if permErr != nil {
 		return nil, permErr
 	}
@@ -1711,6 +1711,14 @@ func (s *chatService) UpdateChannel(ctx context.Context, req *connect.Request[v1
 	// transaction. Otherwise use the regular UpdateChannel.
 	var updated *models.Channel
 	privacyToggled := isPrivate != nil && *isPrivate != ch.IsPrivate
+	// Made public, the channel goes by overrides instead of membership: refuse
+	// if those would hide it from the caller, as they would let nobody but an
+	// administrator undo it.
+	if privacyToggled && !*isPrivate {
+		if err := s.refuseLosingPublicChannel(ctx, userID, callerPerms, ch, channelGroupID); err != nil {
+			return nil, err
+		}
+	}
 	// Making a channel private keeps whoever did it in it, as creating one
 	// does: else a manager who isn't an administrator would lose it.
 	if privacyToggled {
