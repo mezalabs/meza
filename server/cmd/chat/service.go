@@ -1727,13 +1727,6 @@ func (s *chatService) UpdateChannel(ctx context.Context, req *connect.Request[v1
 		// Its @everyone override or the category it inherits from changed.
 		defer s.invalidateChannelPermissions(ctx, ch)
 	}
-	// Making a channel private keeps whoever did it in it, as creating one
-	// does: else a manager who isn't an administrator would lose it.
-	if privacyToggled && updated.IsPrivate {
-		if err := s.keepInChannel(ctx, updated, userID); err != nil {
-			return nil, err
-		}
-	}
 
 	// Handle permissions when channel_group_id changes.
 	if channelGroupID != nil && *channelGroupID != ch.ChannelGroupID {
@@ -1793,6 +1786,14 @@ func (s *chatService) UpdateChannel(ctx context.Context, req *connect.Request[v1
 			privateChID = updated.ID
 		}
 		s.nc.Publish(subjects.ServerChannel(updated.ServerID), subjects.EncodeServerChannelEvent(eventData, privateChID))
+	}
+
+	// Making a channel private keeps whoever did it in it, as creating one
+	// does: else a manager who isn't an administrator would lose it.
+	if privacyToggled && updated.IsPrivate {
+		if err := s.keepInChannel(ctx, updated, userID); err != nil {
+			return nil, err
+		}
 	}
 
 	// Emit system messages for name and topic changes.
@@ -2781,12 +2782,12 @@ func (s *chatService) UpdateSystemMessageConfig(ctx context.Context, req *connec
 	if current == nil {
 		current = &models.ServerSystemMessageConfig{}
 	}
-	for _, change := range []struct{ to, from *string }{
+	for _, ids := range [][2]*string{
 		{req.Msg.WelcomeChannelId, current.WelcomeChannelID},
 		{req.Msg.ModLogChannelId, current.ModLogChannelID},
 	} {
-		chID := change.to
-		if chID == nil || *chID == "" || change.from != nil && *change.from == *chID {
+		chID, was := ids[0], ids[1]
+		if chID == nil || *chID == "" || was != nil && *was == *chID {
 			continue
 		}
 		ch, err := s.openChannel(ctx, userID, *chID, 0)

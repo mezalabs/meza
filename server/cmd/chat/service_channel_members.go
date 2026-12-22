@@ -64,24 +64,14 @@ func (s *chatService) AddChannelMember(ctx context.Context, req *connect.Request
 		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("target user is not a server member"))
 	}
 
-	// Idempotent add (ON CONFLICT DO NOTHING).
-	if err := s.chatStore.AddChannelMember(ctx, req.Msg.ChannelId, req.Msg.UserId); err != nil {
-		slog.Error("adding channel member", "err", err, "channel", req.Msg.ChannelId, "user", req.Msg.UserId)
-		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
+	if err := s.addToChannel(ctx, ch, req.Msg.UserId, userID); err != nil {
+		return nil, err
 	}
-
-	// Membership counts towards their permissions, here and in its text chat.
-	s.permCache.InvalidateUser(ctx, req.Msg.UserId, ch.ServerID)
-
-	// Publish channel member add event.
-	s.publishChannelMemberEvent(ch, req.Msg.UserId, userID, v1.EventType_EVENT_TYPE_CHANNEL_MEMBER_ADD)
-	s.publishCompanionMemberEvent(ctx, ch, req.Msg.UserId, userID, v1.EventType_EVENT_TYPE_CHANNEL_MEMBER_ADD)
 
 	return connect.NewResponse(&v1.AddChannelMemberResponse{}), nil
 }
 
-// keepInChannel adds the user to a server channel unless they are in it, and
-// tells its members, whose clients then share its key with them.
+// keepInChannel adds the user to a server channel unless they are in it.
 func (s *chatService) keepInChannel(ctx context.Context, ch *models.Channel, userID string) error {
 	isMember, err := s.chatStore.IsChannelMember(ctx, ch.ID, userID)
 	if err != nil {
@@ -91,13 +81,20 @@ func (s *chatService) keepInChannel(ctx context.Context, ch *models.Channel, use
 	if isMember {
 		return nil
 	}
+	return s.addToChannel(ctx, ch, userID, userID)
+}
+
+// addToChannel adds the user to a server channel (again, if they are in it)
+// and tells its members, whose clients then share its key with them.
+func (s *chatService) addToChannel(ctx context.Context, ch *models.Channel, userID, actorID string) error {
 	if err := s.chatStore.AddChannelMember(ctx, ch.ID, userID); err != nil {
 		slog.Error("adding channel member", "err", err, "channel", ch.ID, "user", userID)
 		return connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
+	// Membership counts towards their permissions, here and in its text chat.
 	s.permCache.InvalidateUser(ctx, userID, ch.ServerID)
-	s.publishChannelMemberEvent(ch, userID, userID, v1.EventType_EVENT_TYPE_CHANNEL_MEMBER_ADD)
-	s.publishCompanionMemberEvent(ctx, ch, userID, userID, v1.EventType_EVENT_TYPE_CHANNEL_MEMBER_ADD)
+	s.publishChannelMemberEvent(ch, userID, actorID, v1.EventType_EVENT_TYPE_CHANNEL_MEMBER_ADD)
+	s.publishCompanionMemberEvent(ctx, ch, userID, actorID, v1.EventType_EVENT_TYPE_CHANNEL_MEMBER_ADD)
 	return nil
 }
 
