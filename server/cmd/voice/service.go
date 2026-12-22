@@ -275,6 +275,7 @@ func (s *voiceService) GetVoiceChannelState(ctx context.Context, req *connect.Re
 			UserId:           p.Identity,
 			IsMuted:          isParticipantMuted(p),
 			IsStreamingVideo: hasScreenShareTrack(p),
+			ParticipantSid:   p.Sid,
 		})
 	}
 

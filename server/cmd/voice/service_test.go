@@ -702,6 +702,7 @@ func TestGetVoiceChannelStateSuccess(t *testing.T) {
 	lk.rooms[rn] = true
 	lk.participants[rn] = []*livekit.ParticipantInfo{
 		{
+			Sid:      "PA_other",
 			Identity: otherUserID,
 			Tracks: []*livekit.TrackInfo{
 				{Source: livekit.TrackSource_MICROPHONE, Muted: false},
@@ -726,6 +727,9 @@ func TestGetVoiceChannelStateSuccess(t *testing.T) {
 	}
 	if p.IsMuted {
 		t.Error("participant should not be muted")
+	}
+	if p.ParticipantSid != "PA_other" {
+		t.Errorf("participant_sid = %q, want PA_other", p.ParticipantSid)
 	}
 }
 

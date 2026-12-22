@@ -149,6 +149,14 @@ export async function joinVoice(
 /** Bumped by every join and hang-up, so a join can tell it was superseded. */
 let joinSeq = 0;
 
+/**
+ * Make the join on its way, if any, end without connecting, as a hang-up
+ * would. For a rejoin that gave up waiting on it.
+ */
+export function abandonJoin() {
+  joinSeq++;
+}
+
 export function voiceDisconnect() {
   joinSeq++;
   // Hanging up is on purpose: nothing to put back after a restart.

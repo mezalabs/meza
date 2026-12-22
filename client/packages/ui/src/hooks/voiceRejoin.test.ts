@@ -4,13 +4,15 @@ import {
   saveVoiceRejoin,
   useAuthStore,
   useGatewayStore,
+  useToastStore,
   useVoiceParticipantsStore,
   useVoiceStore,
+  VOICE_REJOIN_DEADLINE_MS,
   type VoiceRejoinRecord,
 } from '@meza/core';
 import { DisconnectReason } from 'livekit-client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { joinVoice } from './useVoiceConnection.ts';
+import { abandonJoin, joinVoice } from './useVoiceConnection.ts';
 import {
   forgetVoiceRejoin,
   initVoiceRejoin,
@@ -27,13 +29,21 @@ vi.mock('@meza/core', async (importOriginal) => ({
   classifyVoiceRejoinError: (err: Error) =>
     err.message === 'gone' ? 'gone' : 'retry',
 }));
-vi.mock('./useVoiceConnection.ts', () => ({ joinVoice: vi.fn() }));
+vi.mock('./useVoiceConnection.ts', () => ({
+  joinVoice: vi.fn(),
+  abandonJoin: vi.fn(),
+}));
 vi.mock('../utils/voiceControls.ts', () => ({
-  getVoiceRoom: () => ({ state: 'connected' }),
+  getVoiceRoom: () => ({
+    state: 'connected',
+    localParticipant: { sid: 'PA_mine' },
+  }),
   isLocalMicOn: () => true,
 }));
 
 const join = vi.mocked(joinVoice);
+const abandon = vi.mocked(abandonJoin);
+const toasts = () => useToastStore.getState().toasts.map((t) => t.message);
 const channelState = vi.mocked(getVoiceChannelState);
 
 const record = (over: Partial<VoiceRejoinRecord> = {}): VoiceRejoinRecord => ({
@@ -72,6 +82,8 @@ beforeEach(() => {
   channelState.mockReset().mockResolvedValue({ participants: [] } as never);
   useGatewayStore.setState({ status: 'connected' });
   useVoiceParticipantsStore.getState().clearAll();
+  useToastStore.setState({ toasts: [] });
+  abandon.mockReset();
   signIn();
 });
 
@@ -131,14 +143,14 @@ describe('after a restart', () => {
     expect(useVoiceStore.getState().status).toBe('idle');
   });
 
-  it('retries with backoff while the server is down, then gives up quietly', async () => {
+  it('retries with backoff while the server is down, then gives up and says so', async () => {
     join.mockImplementation(async (channelId, channelName) => {
       useVoiceStore.getState().setConnecting(channelId, channelName);
       throw new Error('down');
     });
     saveVoiceRejoin('alice', record());
     stop = initVoiceRejoin();
-    await settle();
+    await vi.advanceTimersByTimeAsync(VOICE_REJOIN_DEADLINE_MS);
     expect(join.mock.calls.length).toBeGreaterThan(3);
     expect(useVoiceRejoinStore.getState().pending).toBeNull();
     expect(useVoiceStore.getState()).toMatchObject({
@@ -146,6 +158,106 @@ describe('after a restart', () => {
       error: null,
     });
     expect(loadVoiceRejoin('alice')).toBeNull();
+    expect(toasts()).toEqual([
+      expect.stringMatching(/Couldn't rejoin General/),
+    ]);
+  });
+
+  it('is done within the deadline however the attempts go', async () => {
+    join.mockImplementation(async (channelId, channelName) => {
+      useVoiceStore.getState().setConnecting(channelId, channelName);
+      throw new Error('down');
+    });
+    saveVoiceRejoin('alice', record());
+    stop = initVoiceRejoin();
+    await vi.advanceTimersByTimeAsync(VOICE_REJOIN_DEADLINE_MS - 1_000);
+    expect(useVoiceRejoinStore.getState().pending).not.toBeNull();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(useVoiceRejoinStore.getState().pending).toBeNull();
+  });
+
+  it('replaces the connection it left behind at once', async () => {
+    // Quit without hanging up: the server still lists this app's connection.
+    channelState.mockResolvedValue({
+      participants: [{ userId: 'alice', participantSid: 'PA_old' }],
+    } as never);
+    saveVoiceRejoin('alice', record({ participantSid: 'PA_old' }));
+    stop = initVoiceRejoin();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(join).toHaveBeenCalledOnce();
+    expect(useVoiceRejoinStore.getState().pending).toBeNull();
+    expect(useVoiceStore.getState().status).toBe('connected');
+  });
+
+  it('stands back at once when another device took the call over', async () => {
+    channelState.mockResolvedValue({
+      participants: [{ userId: 'alice', participantSid: 'PA_phone' }],
+    } as never);
+    saveVoiceRejoin('alice', record({ participantSid: 'PA_old' }));
+    stop = initVoiceRejoin();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(join).not.toHaveBeenCalled();
+    expect(useVoiceRejoinStore.getState().pending).toBeNull();
+    // That device's call, not this one's to forget or report.
+    expect(loadVoiceRejoin('alice')).not.toBeNull();
+    expect(toasts()).toEqual([]);
+  });
+
+  it('waits out a leftover the server lists without an id', async () => {
+    // A server from before participant ids: every sid is ''.
+    channelState
+      .mockResolvedValueOnce({
+        participants: [{ userId: 'alice', participantSid: '' }],
+      } as never)
+      .mockResolvedValueOnce({
+        participants: [{ userId: 'alice', participantSid: '' }],
+      } as never);
+    saveVoiceRejoin('alice', record({ participantSid: 'PA_old' }));
+    stop = initVoiceRejoin();
+    await vi.advanceTimersByTimeAsync(500);
+    // Not taken for another device's call: still rejoining.
+    expect(join).not.toHaveBeenCalled();
+    expect(useVoiceRejoinStore.getState().pending).not.toBeNull();
+    await vi.advanceTimersByTimeAsync(VOICE_REJOIN_DEADLINE_MS);
+    expect(join).toHaveBeenCalledOnce();
+    expect(useVoiceStore.getState().status).toBe('connected');
+  });
+
+  it('gives up and says so when a leftover it cannot place never goes', async () => {
+    // A record from before connections were noted.
+    channelState.mockResolvedValue({
+      participants: [{ userId: 'alice' }],
+    } as never);
+    saveVoiceRejoin('alice', record());
+    stop = initVoiceRejoin();
+    await vi.advanceTimersByTimeAsync(VOICE_REJOIN_DEADLINE_MS);
+    expect(join).not.toHaveBeenCalled();
+    expect(useVoiceRejoinStore.getState().pending).toBeNull();
+    expect(loadVoiceRejoin('alice')).toBeNull();
+    expect(toasts()).toHaveLength(1);
+  });
+
+  it('does not hang on a request that never answers', async () => {
+    channelState.mockReturnValue(new Promise(() => {}));
+    saveVoiceRejoin('alice', record());
+    stop = initVoiceRejoin();
+    await vi.advanceTimersByTimeAsync(VOICE_REJOIN_DEADLINE_MS);
+    expect(useVoiceRejoinStore.getState().pending).toBeNull();
+    expect(toasts()).toHaveLength(1);
+  });
+
+  it('abandons a join that never finishes, so it cannot connect late', async () => {
+    join.mockImplementation(async (channelId, channelName) => {
+      useVoiceStore.getState().setConnecting(channelId, channelName);
+      return new Promise<boolean>(() => {});
+    });
+    saveVoiceRejoin('alice', record());
+    stop = initVoiceRejoin();
+    await vi.advanceTimersByTimeAsync(VOICE_REJOIN_DEADLINE_MS);
+    expect(abandon).toHaveBeenCalled();
+    expect(useVoiceStore.getState().status).toBe('idle');
+    expect(useVoiceRejoinStore.getState().pending).toBeNull();
+    expect(toasts()).toHaveLength(1);
   });
 
   it('counts a room that fails to connect as a failed attempt', async () => {
@@ -231,6 +343,7 @@ describe('in a call', () => {
     expect(loadVoiceRejoin('alice')).toMatchObject({
       channelId: 'ch1',
       channelName: 'General',
+      participantSid: 'PA_mine',
       muted: false,
       deafened: false,
     });
