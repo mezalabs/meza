@@ -8,11 +8,11 @@ import (
 
 	"connectrpc.com/connect"
 	"github.com/alicebob/miniredis/v2"
-	"github.com/redis/go-redis/v9"
 	v1 "github.com/mezalabs/meza/gen/meza/v1"
 	"github.com/mezalabs/meza/internal/models"
 	"github.com/mezalabs/meza/internal/store"
 	"github.com/mezalabs/meza/internal/testutil"
+	"github.com/redis/go-redis/v9"
 )
 
 // leakAuthCreateUser inserts a local user with a real-sized recovery bundle

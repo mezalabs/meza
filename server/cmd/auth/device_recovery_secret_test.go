@@ -9,11 +9,11 @@ import (
 
 	"connectrpc.com/connect"
 	"github.com/alicebob/miniredis/v2"
-	"github.com/redis/go-redis/v9"
 	v1 "github.com/mezalabs/meza/gen/meza/v1"
 	"github.com/mezalabs/meza/internal/auth"
 	"github.com/mezalabs/meza/internal/store"
 	"github.com/mezalabs/meza/internal/testutil"
+	"github.com/redis/go-redis/v9"
 )
 
 // The session ID of a device recovery goes to the account's devices, through
