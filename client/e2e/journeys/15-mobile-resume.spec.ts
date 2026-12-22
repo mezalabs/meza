@@ -11,7 +11,7 @@ import type { Page } from '@playwright/test';
 import { expect, test } from '../fixtures';
 import { ChannelPage } from '../pages/ChannelPage';
 import { RED_PNG } from '../pages/FileDrop';
-import { channelItem } from '../pages/Shell';
+import { channelItem, settingsButton } from '../pages/Shell';
 import { createContext } from './helpers';
 
 const SERVER = 'Test Server';
@@ -37,21 +37,21 @@ test('Journey 15: Back from another app, on a phone', async ({ browser }) => {
     try {
       const alice = new ChannelPage(page);
       await alice.goto(SERVER, 'general');
-      await page.getByLabel('View profile').click();
-      await page.getByRole('button', { name: 'Edit Profile' }).first().click();
-      const chooser = page.waitForEvent('filechooser');
-      // The picture's button ("E Change"), not the banner's ("Change Banner").
-      await page.getByRole('button', { name: /Change$/ }).click();
-      await (await chooser).setFiles({
+      // Settings → Profile; a new picture waits for Save like any edit.
+      await settingsButton(page).click();
+      await page.getByRole('button', { name: 'Profile', exact: true }).click();
+      await page.getByTestId('profile-avatar-input').setInputFiles({
         name: 'avatar.png',
         mimeType: 'image/png',
         buffer: Buffer.from(RED_PNG, 'base64'),
       });
       await page.getByRole('button', { name: 'Crop', exact: true }).click();
       await expect(
-        page.locator('img[src*="/thumb"]').first(),
-        'the new picture shows',
-      ).toBeVisible();
+        page.getByRole('progressbar', { name: 'Uploading' }),
+      ).toHaveCount(0, { timeout: 30_000 });
+      const unsaved = page.getByRole('region', { name: 'Unsaved changes' });
+      await unsaved.getByRole('button', { name: 'Save Changes' }).click();
+      await expect(unsaved).toHaveCount(0);
       await alice.selectChannel('general');
       await alice.sendMessage(`with a picture ${Date.now()}`);
     } finally {
