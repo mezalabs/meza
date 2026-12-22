@@ -46,8 +46,6 @@ func (f *sweepFixture) join(channelID, identity string) {
 	f.lk.participants[room] = append(f.lk.participants[room], &livekit.ParticipantInfo{Identity: identity})
 }
 
-func (f *sweepFixture) removed() []string { return removedFrom(f.lk) }
-
 // removedFrom lists, sorted, the room/identity of everyone lk removed.
 func removedFrom(lk *mockLKClient) []string {
 	lk.mu.Lock()
@@ -80,7 +78,7 @@ func TestSweepRemovesParticipantsWithoutAccess(t *testing.T) {
 	room := roomName(f.chanA)
 	want := []string{room + "/" + hidden, room + "/" + kicked, room + "/" + noConnect, room + "/" + previewIdentityPrefix + kicked}
 	slices.Sort(want)
-	if got := f.removed(); !slices.Equal(got, want) {
+	if got := removedFrom(f.lk); !slices.Equal(got, want) {
 		t.Fatalf("removed %v, want %v", got, want)
 	}
 }
@@ -96,7 +94,7 @@ func TestSweepScopedToServer(t *testing.T) {
 
 	f.svc.sweepRooms(context.Background(), map[string]bool{f.serverB: true})
 
-	if got, want := f.removed(), []string{roomName(f.chanB) + "/" + b}; !slices.Equal(got, want) {
+	if got, want := removedFrom(f.lk), []string{roomName(f.chanB) + "/" + b}; !slices.Equal(got, want) {
 		t.Fatalf("removed %v, want %v", got, want)
 	}
 }
@@ -139,38 +137,37 @@ func TestSweeperEvictsOnServerSignal(t *testing.T) {
 				t.Fatal(err)
 			}
 			want := []string{roomName(f.chanA) + "/" + kicked}
-			waitFor(t, func() bool { return slices.Equal(f.removed(), want) })
+			waitFor(t, func() bool { return slices.Equal(removedFrom(f.lk), want) })
 		})
 	}
 }
 
 // Someone removed comes straight back with the token they still hold: the
 // watch on them removes them again without waiting for the next full sweep,
-// until their access returns.
+// and stops once their access returns.
 func TestEvictedParticipantRemovedAgainOnRejoin(t *testing.T) {
 	f := newSweepFixture(t)
 	kicked := models.NewID()
 	f.join(f.chanA, kicked)
 	f.access.denied[kicked] = true
 	a := newAccessSweeper(f.svc)
+	ctx := context.Background()
 	a.schedule("")
-	waitFor(t, func() bool { return len(f.removed()) == 1 })
+	a.flush(ctx)
+	if got := len(removedFrom(f.lk)); got != 1 {
+		t.Fatalf("removed %d times by the sweep, want 1", got)
+	}
 
 	// The mock keeps them listed, as if they rejoined at once.
-	a.recheckEvicted(context.Background())
-	if got := len(f.removed()); got != 2 {
+	a.recheckEvicted(ctx)
+	if got := len(removedFrom(f.lk)); got != 2 {
 		t.Fatalf("removed %d times after rejoining, want 2", got)
 	}
 
-	f.access.mu.Lock()
 	delete(f.access.denied, kicked)
-	f.access.mu.Unlock()
-	a.recheckEvicted(context.Background())
-	a.mu.Lock()
-	watched := len(a.evicted)
-	a.mu.Unlock()
-	if got := len(f.removed()); got != 2 || watched != 0 {
-		t.Fatalf("after access returned: removed %d times, still watching %d", got, watched)
+	a.recheckEvicted(ctx)
+	if got := len(removedFrom(f.lk)); got != 2 {
+		t.Fatalf("removed %d times after access returned, want 2", got)
 	}
 }
 

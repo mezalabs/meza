@@ -107,8 +107,19 @@ func (s *voiceService) checkChannelAccess(ctx context.Context, userID, channelID
 	return permissions.Has(effective, perm), effective, nil
 }
 
+const (
+	roomPrefix            = "meza-"
+	previewIdentityPrefix = "preview:"
+)
+
 func roomName(channelID string) string {
 	return roomPrefix + channelID
+}
+
+// channelIDFromRoom is roomName's inverse; ok is false for a room Meza
+// didn't name.
+func channelIDFromRoom(room string) (channelID string, ok bool) {
+	return strings.CutPrefix(room, roomPrefix)
 }
 
 func (s *voiceService) JoinVoiceChannel(ctx context.Context, req *connect.Request[v1.JoinVoiceChannelRequest]) (*connect.Response[v1.JoinVoiceChannelResponse], error) {

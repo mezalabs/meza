@@ -32,37 +32,41 @@ const (
 	sweepDelay = 250 * time.Millisecond
 	// fullSweepInterval bounds how long anyone without access stays in a
 	// room when no signal reaches this service.
-	fullSweepInterval = 30 * time.Second
+	fullSweepInterval = 2 * time.Minute
 	sweepTimeout      = 20 * time.Second
 	// evictedWatch outlasts any token an evicted participant can hold: their
 	// join token or LiveKit's last refresh of it, each valid 10 minutes.
 	evictedWatch    = joinTokenTTL + time.Minute
 	evictedInterval = 2 * time.Second
-
-	previewIdentityPrefix = "preview:"
-	roomPrefix            = "meza-"
 )
 
-// accessSweeper evicts LiveKit participants who no longer have access.
+// accessSweeper evicts LiveKit participants who no longer have access. Its
+// loop does every sweep and recheck, one at a time.
 type accessSweeper struct {
-	svc *voiceService
+	svc  *voiceService
+	wake chan struct{}
 
 	mu      sync.Mutex
-	pending map[string]bool            // servers waiting for a sweep
-	all     bool                       // every room is waiting for one
-	armed   bool                       // a sweep is scheduled or running
-	evicted map[roomIdentity]time.Time // removed participants, watched until then
+	pending map[string]bool // servers waiting for a sweep
+	all     bool            // every room is waiting for one
+
+	evicted map[participant]time.Time // removed, watched until then; the loop's own
 }
 
-// roomIdentity is a participant in a room.
-type roomIdentity struct{ room, identity string }
+// participant is someone in a channel's room.
+type participant struct{ channelID, identity string }
 
 func newAccessSweeper(svc *voiceService) *accessSweeper {
-	return &accessSweeper{svc: svc, pending: map[string]bool{}, evicted: map[roomIdentity]time.Time{}}
+	return &accessSweeper{
+		svc:     svc,
+		wake:    make(chan struct{}, 1),
+		pending: map[string]bool{},
+		evicted: map[participant]time.Time{},
+	}
 }
 
-// run subscribes to the chat service's server signals and sweeps every room
-// periodically until ctx ends.
+// run subscribes to the chat service's server signals and starts the loop,
+// which runs until ctx ends.
 func (a *accessSweeper) run(ctx context.Context, nc *nats.Conn) error {
 	for _, subject := range []string{
 		subjects.ServerAccessWildcard(),  // roles, overrides, categories
@@ -86,43 +90,50 @@ func (a *accessSweeper) run(ctx context.Context, nc *nats.Conn) error {
 		}
 		a.schedule("")
 	})
-
-	go func() {
-		sweep := time.NewTicker(fullSweepInterval)
-		defer sweep.Stop()
-		watch := time.NewTicker(evictedInterval)
-		defer watch.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-sweep.C:
-				a.schedule("")
-			case <-watch.C:
-				a.recheckEvicted(ctx)
-			}
-		}
-	}()
+	go a.loop(ctx)
 	return nil
 }
 
+func (a *accessSweeper) loop(ctx context.Context) {
+	sweep := time.NewTicker(fullSweepInterval)
+	defer sweep.Stop()
+	watch := time.NewTicker(evictedInterval)
+	defer watch.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-sweep.C:
+			a.schedule("")
+		case <-a.wake:
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(sweepDelay):
+			}
+			a.flush(ctx)
+		case <-watch.C:
+			a.recheckEvicted(ctx)
+		}
+	}
+}
+
 // schedule queues a sweep of serverID's rooms, or of every room for "".
-// One sweep runs at a time; what arrives meanwhile waits for the next.
 func (a *accessSweeper) schedule(serverID string) {
 	a.mu.Lock()
-	defer a.mu.Unlock()
 	if serverID == "" {
 		a.all = true
 	} else {
 		a.pending[serverID] = true
 	}
-	if !a.armed {
-		a.armed = true
-		time.AfterFunc(sweepDelay, a.flush)
+	a.mu.Unlock()
+	select {
+	case a.wake <- struct{}{}:
+	default: // a sweep is already on its way
 	}
 }
 
-func (a *accessSweeper) flush() {
+func (a *accessSweeper) flush(ctx context.Context) {
 	a.mu.Lock()
 	servers := a.pending
 	if a.all {
@@ -131,109 +142,86 @@ func (a *accessSweeper) flush() {
 	a.pending, a.all = map[string]bool{}, false
 	a.mu.Unlock()
 
-	ctx, cancel := context.WithTimeout(context.Background(), sweepTimeout)
-	removed := a.svc.sweepRooms(ctx, servers)
-	cancel()
-
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.watchEvicted(removed)
-	if a.all || len(a.pending) > 0 {
-		time.AfterFunc(sweepDelay, a.flush)
-	} else {
-		a.armed = false
-	}
+	ctx, cancel := context.WithTimeout(ctx, sweepTimeout)
+	defer cancel()
+	a.watchEvicted(a.svc.sweepRooms(ctx, servers))
 }
 
 // watchEvicted starts, or restarts, the watch on each removed participant.
-// Called with a.mu held.
-func (a *accessSweeper) watchEvicted(removed []roomIdentity) {
+func (a *accessSweeper) watchEvicted(removed []participant) {
 	until := time.Now().Add(evictedWatch)
-	for _, r := range removed {
-		a.evicted[r] = until
+	for _, p := range removed {
+		a.evicted[p] = until
 	}
 }
 
-// recheckEvicted removes again anyone watched who is back in the room without
-// access, and stops watching whoever has access again or whose watch is over.
+// recheckEvicted removes again anyone watched who is back in the room
+// without access.
 func (a *accessSweeper) recheckEvicted(ctx context.Context) {
-	now := time.Now()
-	a.mu.Lock()
-	var watched []roomIdentity
-	for r, until := range a.evicted {
-		if now.After(until) {
-			delete(a.evicted, r)
-		} else {
-			watched = append(watched, r)
-		}
-	}
-	a.mu.Unlock()
-	if len(watched) == 0 {
+	if len(a.evicted) == 0 {
 		return
 	}
-
 	ctx, cancel := context.WithTimeout(ctx, sweepTimeout)
 	defer cancel()
-	var removed, readmitted []roomIdentity
-	for _, r := range watched {
-		if _, err := a.svc.lkClient.GetParticipant(ctx, &livekit.RoomParticipantIdentity{Room: r.room, Identity: r.identity}); err != nil {
+	now := time.Now()
+	var removed []participant
+	for p, until := range a.evicted {
+		if now.After(until) {
+			delete(a.evicted, p)
+			continue
+		}
+		room := roomName(p.channelID)
+		if _, err := a.svc.lkClient.GetParticipant(ctx, &livekit.RoomParticipantIdentity{Room: room, Identity: p.identity}); err != nil {
 			if !isNotFound(err) {
-				slog.Error("voice sweep: get evicted participant", "err", err, "user", r.identity, "room", r.room)
+				slog.Error("voice sweep: get evicted participant", "err", err, "user", p.identity, "room", room)
 			}
 			continue
 		}
-		switch a.svc.evictIfDenied(ctx, r.room, strings.TrimPrefix(r.room, roomPrefix), r.identity) {
-		case evictRemoved:
-			removed = append(removed, r)
-		case evictAllowed:
-			readmitted = append(readmitted, r)
+		if a.svc.evictIfDenied(ctx, p.channelID, p.identity) {
+			removed = append(removed, p)
 		}
 	}
-
-	a.mu.Lock()
-	defer a.mu.Unlock()
 	a.watchEvicted(removed)
-	for _, r := range readmitted {
-		delete(a.evicted, r)
-	}
 }
 
 // sweepRooms removes, from every active room of the given servers (every
 // room when servers is nil), each participant who may no longer join it,
 // and deletes the room of a channel that no longer exists. An error checking
 // someone leaves them in: a database blip must not empty every call, and
-// the next sweep checks again.
-// It returns who it removed.
-func (s *voiceService) sweepRooms(ctx context.Context, servers map[string]bool) []roomIdentity {
+// the next sweep checks again. It returns who it removed.
+func (s *voiceService) sweepRooms(ctx context.Context, servers map[string]bool) []participant {
 	rooms, err := s.lkClient.ListRooms(ctx, &livekit.ListRoomsRequest{})
 	if err != nil {
 		slog.Error("voice sweep: list livekit rooms", "err", err)
 		return nil
 	}
-	var removed []roomIdentity
+	var removed []participant
 	for _, room := range rooms.Rooms {
-		channelID, ok := strings.CutPrefix(room.Name, roomPrefix)
+		channelID, ok := channelIDFromRoom(room.Name)
 		if !ok {
 			continue
 		}
 		ch, err := s.chatStore.GetChannel(ctx, channelID)
 		if err != nil {
-			if isNotFound(err) {
-				s.deleteRoom(ctx, room.Name)
-			} else {
+			if !isNotFound(err) {
 				slog.Error("voice sweep: get channel", "err", err, "channel", channelID)
+			} else if _, err := s.lkClient.DeleteRoom(ctx, &livekit.DeleteRoomRequest{Room: room.Name}); err != nil && !isNotFound(err) {
+				slog.Error("voice sweep: delete room of deleted channel", "err", err, "room", room.Name)
+			} else {
+				slog.Info("voice sweep: deleted room of deleted channel", "room", room.Name)
 			}
 			continue
 		}
 		if servers != nil && !servers[ch.ServerID] {
 			continue
 		}
-		removed = append(removed, s.sweepRoom(ctx, room.Name, channelID)...)
+		removed = append(removed, s.sweepRoom(ctx, channelID)...)
 	}
 	return removed
 }
 
-func (s *voiceService) sweepRoom(ctx context.Context, room, channelID string) []roomIdentity {
+func (s *voiceService) sweepRoom(ctx context.Context, channelID string) []participant {
+	room := roomName(channelID)
 	resp, err := s.lkClient.ListParticipants(ctx, &livekit.ListParticipantsRequest{Room: room})
 	if err != nil {
 		if !isNotFound(err) {
@@ -241,48 +229,34 @@ func (s *voiceService) sweepRoom(ctx context.Context, room, channelID string) []
 		}
 		return nil
 	}
-	var removed []roomIdentity
+	var removed []participant
 	for _, p := range resp.Participants {
-		if s.evictIfDenied(ctx, room, channelID, p.Identity) == evictRemoved {
-			removed = append(removed, roomIdentity{room, p.Identity})
+		if s.evictIfDenied(ctx, channelID, p.Identity) {
+			removed = append(removed, participant{channelID, p.Identity})
 		}
 	}
 	return removed
 }
 
-type evictResult int
-
-const (
-	evictAllowed evictResult = iota
-	evictRemoved
-	evictFailed // checking or removing failed; try again next time
-)
-
-// evictIfDenied removes the participant unless they may join the channel.
-func (s *voiceService) evictIfDenied(ctx context.Context, room, channelID, identity string) evictResult {
+// evictIfDenied removes the participant from the channel's room unless they
+// may join it, and reports whether it removed them.
+func (s *voiceService) evictIfDenied(ctx context.Context, channelID, identity string) bool {
 	// What joining needs: a preview token, too, can hear the room.
 	userID := strings.TrimPrefix(identity, previewIdentityPrefix)
 	allowed, _, err := s.checkChannelAccess(ctx, userID, channelID, permissions.Connect)
 	if err != nil {
 		slog.Error("voice sweep: check access", "err", err, "user", identity, "channel", channelID)
-		return evictFailed
+		return false
 	}
 	if allowed {
-		return evictAllowed
+		return false
 	}
+	room := roomName(channelID)
 	_, err = s.lkClient.RemoveParticipant(ctx, &livekit.RoomParticipantIdentity{Room: room, Identity: identity})
 	if err != nil && !isNotFound(err) {
 		slog.Error("voice sweep: remove participant", "err", err, "user", identity, "room", room)
-		return evictFailed
+		return false
 	}
 	slog.Info("voice sweep: removed participant without access", "user", identity, "room", room)
-	return evictRemoved
-}
-
-func (s *voiceService) deleteRoom(ctx context.Context, room string) {
-	if _, err := s.lkClient.DeleteRoom(ctx, &livekit.DeleteRoomRequest{Room: room}); err != nil && !isNotFound(err) {
-		slog.Error("voice sweep: delete room of deleted channel", "err", err, "room", room)
-		return
-	}
-	slog.Info("voice sweep: deleted room of deleted channel", "room", room)
+	return true
 }
