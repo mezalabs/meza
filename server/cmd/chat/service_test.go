@@ -1232,12 +1232,13 @@ func (m *mockMediaStore) FindStaleDeletingAttachments(context.Context, time.Time
 	return nil, nil
 }
 func (m *mockMediaStore) DeleteClaimedAttachment(context.Context, string) error { return nil }
-func (m *mockMediaStore) NullifyChannelAttachments(_ context.Context, channelID string) error {
+func (m *mockMediaStore) ReleaseMessageAttachments(_ context.Context, channelID string, ids []string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	for _, a := range m.attachments {
-		if a.ChannelID != nil && *a.ChannelID == channelID {
-			a.ChannelID = nil
+	for _, id := range ids {
+		if a, ok := m.attachments[id]; ok && a.ChannelID != nil && *a.ChannelID == channelID &&
+			a.Status == models.AttachmentStatusCompleted && !a.SpaceTracked {
+			a.Status = models.AttachmentStatusDeleting
 		}
 	}
 	return nil
@@ -4517,5 +4518,66 @@ func TestDeleteParentDoesNotAffectReplies(t *testing.T) {
 	}
 	if resp.Msg.TotalCount != 1 {
 		t.Errorf("total_count = %d, want 1 (reply should survive parent deletion)", resp.Msg.TotalCount)
+	}
+}
+
+// Deleting a message claims its attachments for deletion, so they can no
+// longer be downloaded by ID and media cleanup removes them.
+func TestDeleteMessageReleasesAttachments(t *testing.T) {
+	client, _, _, mediaStore, userID, channelID, attachmentIDs := setupAttachmentTest(t, 2)
+	sendResp, err := client.SendMessage(context.Background(), testutil.AuthedRequest(t, userID, &v1.SendMessageRequest{
+		ChannelId: channelID, EncryptedContent: []byte("with files"), AttachmentIds: attachmentIDs,
+	}))
+	if err != nil {
+		t.Fatalf("SendMessage: %v", err)
+	}
+	if _, err := client.DeleteMessage(context.Background(), testutil.AuthedRequest(t, userID, &v1.DeleteMessageRequest{
+		ChannelId: channelID, MessageId: sendResp.Msg.MessageId,
+	})); err != nil {
+		t.Fatalf("DeleteMessage: %v", err)
+	}
+	for _, id := range attachmentIDs {
+		a, _ := mediaStore.GetAttachment(context.Background(), id)
+		if a.Status != models.AttachmentStatusDeleting {
+			t.Errorf("attachment %s of a deleted message is %q, want deleting", id, a.Status)
+		}
+	}
+}
+
+// An upload belongs to one message: sending it again would let deleting
+// either message remove the other's file.
+func TestSendMessageRejectsAttachmentAlreadySent(t *testing.T) {
+	client, _, _, _, userID, channelID, attachmentIDs := setupAttachmentTest(t, 1)
+	send := func() error {
+		_, err := client.SendMessage(context.Background(), testutil.AuthedRequest(t, userID, &v1.SendMessageRequest{
+			ChannelId: channelID, EncryptedContent: []byte("file"), AttachmentIds: attachmentIDs,
+		}))
+		return err
+	}
+	if err := send(); err != nil {
+		t.Fatalf("first send: %v", err)
+	}
+	if err := send(); connect.CodeOf(err) != connect.CodeAlreadyExists {
+		t.Errorf("resending a sent attachment: err = %v, want AlreadyExists", err)
+	}
+}
+
+// Sending an upload already posted in another channel is not a retry, so it
+// must not read as sent.
+func TestSendMessageRejectsAttachmentSentElsewhere(t *testing.T) {
+	client, _, _, mediaStore, userID, channelID, attachmentIDs := setupAttachmentTest(t, 1)
+	if _, err := client.SendMessage(context.Background(), testutil.AuthedRequest(t, userID, &v1.SendMessageRequest{
+		ChannelId: channelID, EncryptedContent: []byte("file"), AttachmentIds: attachmentIDs,
+	})); err != nil {
+		t.Fatalf("first send: %v", err)
+	}
+	other := models.NewID()
+	a, _ := mediaStore.GetAttachment(context.Background(), attachmentIDs[0])
+	a.ChannelID = &other
+	_, err := client.SendMessage(context.Background(), testutil.AuthedRequest(t, userID, &v1.SendMessageRequest{
+		ChannelId: channelID, EncryptedContent: []byte("file"), AttachmentIds: attachmentIDs,
+	}))
+	if connect.CodeOf(err) != connect.CodeInvalidArgument {
+		t.Errorf("sending an attachment posted elsewhere: err = %v, want InvalidArgument", err)
 	}
 }

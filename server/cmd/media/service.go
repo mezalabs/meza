@@ -25,10 +25,13 @@ const (
 	presignExpiry     = 15 * time.Minute
 	uploadExpiry      = 2 * time.Hour // time before cleanup considers a pending upload orphaned
 	downloadExpiry    = 1 * time.Hour
-	processingTimeout = 2 * time.Minute
-	maxFileSize       = 50 * 1024 * 1024 // 50 MB
-	cleanupInterval   = 5 * time.Minute
-	cleanupBatchSize  = 100
+	// privateDownloadExpiry bounds how long someone who loses access to a
+	// channel or server can keep using a URL issued before.
+	privateDownloadExpiry = 10 * time.Minute
+	processingTimeout     = 2 * time.Minute
+	maxFileSize           = 50 * 1024 * 1024 // 50 MB
+	cleanupInterval       = 5 * time.Minute
+	cleanupBatchSize      = 100
 )
 
 const maxSoundboardFileSize = 2 * 1024 * 1024 // 2 MB
@@ -36,6 +39,17 @@ const maxSoundboardFileSize = 2 * 1024 * 1024 // 2 MB
 // imageProcessingSem limits concurrent image processing to prevent OOM from
 // govips C memory allocations that bypass Go's GC.
 var imageProcessingSem = make(chan struct{}, 4)
+
+// downloadExpiryFor is how long a download URL for an upload of the given
+// purpose stays valid. Public images keep long-lived URLs, which browsers
+// cache; everything else, including any purpose added later, gets
+// short-lived ones.
+func downloadExpiryFor(purpose string) time.Duration {
+	if store.IsPublicPurpose(purpose) {
+		return downloadExpiry
+	}
+	return privateDownloadExpiry
+}
 
 // allowedContentTypes is the set of content types accepted for upload.
 var allowedContentTypes = map[string]bool{
@@ -439,7 +453,7 @@ func (s *mediaService) CompleteUpload(ctx context.Context, req *connect.Request[
 	}
 
 	// Generate download URL.
-	downloadURL, err := s.s3Public.GeneratePresignedGET(ctx, attachment.ObjectKey, attachment.Filename, downloadExpiry, isInlineContentType(detectedType))
+	downloadURL, err := s.s3Public.GeneratePresignedGET(ctx, attachment.ObjectKey, attachment.Filename, downloadExpiryFor(attachment.UploadPurpose), isInlineContentType(detectedType))
 	if err != nil {
 		slog.Error("generating download URL", "err", err, "key", attachment.ObjectKey)
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
@@ -489,7 +503,7 @@ func (s *mediaService) GetDownloadURL(ctx context.Context, req *connect.Request[
 		filename = "thumb.webp"
 	}
 
-	downloadURL, err := s.s3Public.GeneratePresignedGET(ctx, objectKey, filename, downloadExpiry, isInlineContentType(attachment.ContentType))
+	downloadURL, err := s.s3Public.GeneratePresignedGET(ctx, objectKey, filename, downloadExpiryFor(attachment.UploadPurpose), isInlineContentType(attachment.ContentType))
 	if err != nil {
 		slog.Error("generating download URL", "err", err, "key", objectKey)
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
@@ -549,7 +563,7 @@ func mediaRedirectHandler(st store.MediaStorer, ac store.MediaAccessChecker, s3P
 			filename = "thumb.webp"
 		}
 
-		downloadURL, validUntil, err := s3Public.PresignedGET(r.Context(), objectKey, filename, downloadExpiry, isInlineContentType(attachment.ContentType))
+		downloadURL, validUntil, err := s3Public.PresignedGET(r.Context(), objectKey, filename, downloadExpiryFor(attachment.UploadPurpose), isInlineContentType(attachment.ContentType))
 		if err != nil {
 			slog.Error("generating redirect URL", "err", err, "key", objectKey)
 			http.Error(w, "internal error", http.StatusInternalServerError)

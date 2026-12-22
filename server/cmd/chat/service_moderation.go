@@ -1075,7 +1075,9 @@ func memberToProto(m *models.Member) *v1.Member {
 // --- Stub handlers for new RPCs (to be implemented in later phases) ---
 
 // BulkDeleteMessages is not yet implemented. When implemented, it must also
-// clean up message_replies entries for each deleted message that has a reply_to_id.
+// clean up message_replies entries for each deleted message that has a reply_to_id,
+// and claim each message's attachments with ReleaseMessageAttachments before
+// deleting it, as DeleteMessage does (cleanup keeps reported ones as evidence).
 func (s *chatService) BulkDeleteMessages(context.Context, *connect.Request[v1.BulkDeleteMessagesRequest]) (*connect.Response[v1.BulkDeleteMessagesResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("not implemented"))
 }

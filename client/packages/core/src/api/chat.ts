@@ -61,6 +61,7 @@ import { getAppOrigin } from '../utils/platform.ts';
 import { publicUserToStored } from './auth.ts';
 import { transport } from './client.ts';
 import { getPublicKeys, storeKeyEnvelopes } from './keys.ts';
+import { REFUSED } from './refused.ts';
 
 const chatClient = createClient(ChatService, transport);
 
@@ -570,15 +571,57 @@ type OutgoingContent = {
   replyToId?: string;
 } & Partial<MessageMentions>;
 
+const ALREADY_SENT =
+  'These files were already sent. Check the channel before sending them again.';
+
+/**
+ * Text of upload sends that failed without a refusal, by channel, uploads and
+ * reply: an AlreadyExists retry with the same text was posted. null when
+ * attempts with different text failed, since any of them may be the one the
+ * server posted. A stopgap until the server deduplicates sends by nonce.
+ */
+const failedSends = new Map<string, Uint8Array | null>();
+
+function uploadsKey(p: OutgoingContent): string | undefined {
+  if (!p.uploadedFiles?.length) return undefined;
+  const ids = p.uploadedFiles.map((f) => f.attachmentId).join(',');
+  return `${p.channelId}|${ids}|${p.replyToId ?? ''}`;
+}
+
+const sameBytes = (a: Uint8Array, b: Uint8Array) =>
+  a.length === b.length && a.every((x, i) => x === b[i]);
+
 /**
  * Send a message, showing a failure on the channel. Text goes through the
  * outbox instead (queueText), which keeps what failed.
  */
 export async function sendMessage(params: OutgoingContent) {
+  const key = uploadsKey(params);
   try {
-    return await postMessage(params);
+    const res = await postMessage(params);
+    if (key) failedSends.delete(key);
+    return res;
   } catch (err) {
-    useMessageStore.getState().setError(params.channelId, mapChatError(err));
+    const code = err instanceof ConnectError ? err.code : undefined;
+    const text = params.plaintext ?? new Uint8Array();
+    const failed = key ? failedSends.get(key) : undefined;
+    if (
+      key &&
+      code === Code.AlreadyExists &&
+      failed &&
+      sameBytes(failed, text)
+    ) {
+      failedSends.delete(key); // the earlier attempt was posted
+      return;
+    }
+    if (key && code !== Code.AlreadyExists && !(code && REFUSED.has(code))) {
+      const ambiguous =
+        failedSends.has(key) && !(failed && sameBytes(failed, text));
+      failedSends.set(key, ambiguous ? null : text);
+    }
+    useMessageStore
+      .getState()
+      .setError(params.channelId, mapChatError(err, ALREADY_SENT));
     throw err;
   }
 }

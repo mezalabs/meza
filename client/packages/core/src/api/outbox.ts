@@ -32,6 +32,7 @@ import { newestMessageId } from '../utils/message-paging.ts';
 import { isElectron } from '../utils/platform.ts';
 import { postMessage } from './chat.ts';
 import { transport } from './client.ts';
+import { REFUSED } from './refused.ts';
 
 const chatClient = createClient(ChatService, transport);
 
@@ -39,16 +40,6 @@ const chatClient = createClient(ChatService, transport);
 export const SEND_TIMEOUT_MS = 20_000;
 /** A message not sent after this long shows as "Sending…". */
 export const SEND_SLOW_MS = 3_000;
-
-/** Answers that mean the server refused the message, so it isn't stored. */
-const REFUSED = new Set([
-  Code.InvalidArgument,
-  Code.NotFound,
-  Code.PermissionDenied,
-  Code.FailedPrecondition,
-  Code.ResourceExhausted,
-  Code.Unauthenticated,
-]);
 
 class SendError extends Error {}
 
