@@ -61,7 +61,7 @@ type Client struct {
 
 	// Guarded by Gateway.mu: the users with a block between them and this
 	// client's user, either way. Their presence doesn't reach this client.
-	// blocksSeq is the reload that set it, 0 before the first.
+	// blocksSeq is the reload that set it.
 	blocked   map[string]struct{}
 	blocksSeq uint64
 

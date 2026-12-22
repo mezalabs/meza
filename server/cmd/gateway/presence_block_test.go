@@ -37,7 +37,8 @@ func (f *fakeBlocks) set(a, b string, blocked bool) {
 }
 
 // Presence updates don't cross a block, either way, and come back once it is
-// lifted and the gateway reloads. A new block sends the other as offline. Everyone else in the server still gets them.
+// lifted and the gateway reloads. Everyone else in the server still gets
+// them. A new block sends the other as offline.
 func TestPresenceFanoutSkipsBlocks(t *testing.T) {
 	blocker, blocked, bystander := models.NewID(), models.NewID(), models.NewID()
 	serverID := models.NewID()

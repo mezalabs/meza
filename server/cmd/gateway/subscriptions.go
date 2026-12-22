@@ -285,23 +285,19 @@ func (gw *Gateway) refreshBlocks(ctx context.Context, client *Client, seq uint64
 	if client.removed || client.blocksSeq > seq {
 		return nil
 	}
-	first := client.blocksSeq == 0
 	old := client.blocked
 	client.blocked, client.blocksSeq = blocked, seq
-	if first {
+	if old == nil {
 		return nil // the client reads presence after READY, blocks applied
 	}
 	for id := range blocked {
 		if _, had := old[id]; had {
 			continue
 		}
-		envelope := signalEnvelope(&v1.Event{
+		gw.sendLocked(client, signalEnvelope(&v1.Event{
 			Type:    v1.EventType_EVENT_TYPE_PRESENCE_UPDATE,
 			Payload: &v1.Event_PresenceUpdate{PresenceUpdate: offlinePresence(id)},
-		})
-		if envelope != nil {
-			gw.sendLocked(client, envelope)
-		}
+		}))
 	}
 	return nil
 }
