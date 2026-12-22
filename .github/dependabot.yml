@@ -71,7 +71,7 @@ updates:
         exclude-patterns:
           - "livekit-client"
           - "@livekit/*"
-    # Platform floors: Capacitor 7 keeps iOS 14 and Android API 23 (the
+    # Platform floors: iOS 14 and Android API 24 under Capacitor 7 (the
     # platform-floors policy check holds those), and Electron's major sets the
     # oldest macOS. Raise them on purpose, not through a Dependabot bump.
     # Capacitor plugins move majors with Capacitor.
