@@ -13,10 +13,6 @@ import (
 	"github.com/mezalabs/meza/internal/models"
 )
 
-// ErrDeviceNotFound is returned by DeleteDevice when the user has no such
-// device.
-var ErrDeviceNotFound = errors.New("device not found")
-
 // ErrSessionEnded is returned by UpsertDevice when the device has no live
 // session (refresh token) any more.
 var ErrSessionEnded = errors.New("device session ended")
@@ -62,15 +58,13 @@ type execer interface {
 
 func upsertDevice(ctx context.Context, db execer, device *models.Device) error {
 	// A push token or web-push endpoint addresses one app install, not one
-	// account: when push is enabled with it here, take it off every other
+	// account: when it is registered here, take it off every other
 	// device row (any user) still holding it, so an account signed in on
 	// this install before stops getting its pushes here.
 	_, err := db.Exec(ctx,
 		`WITH released AS (
 		   UPDATE devices SET `+clearPush+`
-		   WHERE $9 AND id != $1
-		     AND ((push_token IS NOT NULL AND push_token = $8)
-		       OR (push_endpoint IS NOT NULL AND push_endpoint = $5))
+		   WHERE id != $1 AND (push_token = $8 OR push_endpoint = $5)
 		 )
 		 INSERT INTO devices (id, user_id, device_name, platform, push_endpoint, push_p256dh, push_auth, push_token, push_enabled, device_public_key, device_signature, created_at, updated_at, last_seen_at)
 		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, now(), now(), now())
@@ -220,7 +214,7 @@ func (s *DeviceStore) DeleteDevice(ctx context.Context, userID, deviceID string)
 	}
 	// Checked after the commit: without a device row, its tokens still go.
 	if deleted == 0 {
-		return ErrDeviceNotFound
+		return fmt.Errorf("device %w", ErrNotFound)
 	}
 	return nil
 }

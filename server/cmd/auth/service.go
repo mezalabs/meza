@@ -272,7 +272,7 @@ func (s *authService) Logout(ctx context.Context, req *connect.Request[v1.Logout
 	// which would otherwise keep sending the account's notifications to a
 	// device nobody is signed in to. A session without a device row still
 	// loses its tokens.
-	if err := s.deviceStore.DeleteDevice(ctx, userID, deviceID); err != nil && !errors.Is(err, store.ErrDeviceNotFound) {
+	if err := s.deviceStore.DeleteDevice(ctx, userID, deviceID); err != nil && !errors.Is(err, store.ErrNotFound) {
 		slog.Error("logout: delete device", "err", err, "user", userID, "device", deviceID)
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
@@ -751,7 +751,7 @@ func (s *authService) RevokeDevice(ctx context.Context, req *connect.Request[v1.
 	}
 
 	if err := s.deviceStore.DeleteDevice(ctx, userID, req.Msg.DeviceId); err != nil {
-		if errors.Is(err, store.ErrDeviceNotFound) {
+		if errors.Is(err, store.ErrNotFound) {
 			return nil, connect.NewError(connect.CodeNotFound, errors.New("device not found"))
 		}
 		slog.Error("revoke device", "err", err, "user", userID)

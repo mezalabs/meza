@@ -410,7 +410,7 @@ func (m *mockDeviceStore) DeleteDevice(_ context.Context, userID, deviceID strin
 	defer m.mu.Unlock()
 	d, ok := m.devices[deviceID]
 	if !ok || d.UserID != userID {
-		return store.ErrDeviceNotFound
+		return fmt.Errorf("device %w", store.ErrNotFound)
 	}
 	delete(m.devices, deviceID)
 	return nil

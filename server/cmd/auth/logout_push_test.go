@@ -16,6 +16,7 @@ import (
 	"github.com/mezalabs/meza/internal/models"
 	"github.com/mezalabs/meza/internal/store"
 	"github.com/mezalabs/meza/internal/testutil"
+	"google.golang.org/protobuf/proto"
 )
 
 type pushTestEnv struct {
@@ -69,9 +70,7 @@ func (e *pushTestEnv) pushDevices(t *testing.T, userID string) []*models.Device 
 	return push[userID]
 }
 
-func str(s string) *string { return &s }
-
-var fcmRegistration = &v1.RegisterDeviceRequest{Platform: "android", PushToken: str("fcm-token")}
+var fcmRegistration = &v1.RegisterDeviceRequest{Platform: "android", PushToken: proto.String("fcm-token")}
 
 // After Logout the signed-out device must stop getting the account's pushes
 // (DM sender names, "#channel · Server"): nobody is signed in to it.
@@ -121,7 +120,7 @@ func TestRegisterDevice_TakesPushTokenFromOtherAccounts(t *testing.T) {
 	}{
 		{"fcm token", fcmRegistration},
 		{"web push endpoint", &v1.RegisterDeviceRequest{Platform: "web",
-			PushEndpoint: str("https://push.example.test/shared"), PushP256Dh: str("p256dh"), PushAuth: str("auth")}},
+			PushEndpoint: proto.String("https://push.example.test/shared"), PushP256Dh: proto.String("p256dh"), PushAuth: proto.String("auth")}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
