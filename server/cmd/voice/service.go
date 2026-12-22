@@ -30,6 +30,8 @@ type livekitRoomClient interface {
 	ListParticipants(ctx context.Context, req *livekit.ListParticipantsRequest) (*livekit.ListParticipantsResponse, error)
 	GetParticipant(ctx context.Context, req *livekit.RoomParticipantIdentity) (*livekit.ParticipantInfo, error)
 	RemoveParticipant(ctx context.Context, req *livekit.RoomParticipantIdentity) (*livekit.RemoveParticipantResponse, error)
+	ListRooms(ctx context.Context, req *livekit.ListRoomsRequest) (*livekit.ListRoomsResponse, error)
+	DeleteRoom(ctx context.Context, req *livekit.DeleteRoomRequest) (*livekit.DeleteRoomResponse, error)
 }
 
 // Compile-time check that *lksdk.RoomServiceClient satisfies the interface.
@@ -79,12 +81,7 @@ func (s *voiceService) previewLimiter(userID string) *rate.Limiter {
 // enough: a member denied a channel must not get a token for its room, or
 // learn who is in it.
 func (s *voiceService) requireChannelAccess(ctx context.Context, userID, channelID string, perm int64) (int64, error) {
-	ok, err := s.access.HasChannelAccess(ctx, userID, channelID)
-	var effective int64
-	if err == nil && ok && perm != 0 {
-		effective, err = s.access.EffectivePermissions(ctx, userID, channelID)
-		ok = permissions.Has(effective, perm)
-	}
+	ok, effective, err := s.checkChannelAccess(ctx, userID, channelID, perm)
 	if err != nil {
 		slog.Error("check channel access", "err", err, "user", userID, "channel", channelID)
 		return 0, connect.NewError(connect.CodeInternal, errors.New("internal error"))
@@ -95,8 +92,34 @@ func (s *voiceService) requireChannelAccess(ctx context.Context, userID, channel
 	return effective, nil
 }
 
+// checkChannelAccess is the rule behind requireChannelAccess, which the
+// access sweep applies to who is already in a room. Channel access implies
+// membership of the channel's server.
+func (s *voiceService) checkChannelAccess(ctx context.Context, userID, channelID string, perm int64) (bool, int64, error) {
+	ok, err := s.access.HasChannelAccess(ctx, userID, channelID)
+	if err != nil || !ok || perm == 0 {
+		return ok, 0, err
+	}
+	effective, err := s.access.EffectivePermissions(ctx, userID, channelID)
+	if err != nil {
+		return false, 0, err
+	}
+	return permissions.Has(effective, perm), effective, nil
+}
+
+const (
+	roomPrefix            = "meza-"
+	previewIdentityPrefix = "preview:"
+)
+
 func roomName(channelID string) string {
-	return "meza-" + channelID
+	return roomPrefix + channelID
+}
+
+// channelIDFromRoom is roomName's inverse; ok is false for a room Meza
+// didn't name.
+func channelIDFromRoom(room string) (channelID string, ok bool) {
+	return strings.CutPrefix(room, roomPrefix)
 }
 
 func (s *voiceService) JoinVoiceChannel(ctx context.Context, req *connect.Request[v1.JoinVoiceChannelRequest]) (*connect.Response[v1.JoinVoiceChannelResponse], error) {
@@ -368,11 +391,18 @@ func (s *voiceService) newPreviewToken(userID, room string) (string, error) {
 		Hidden:     true,
 		CanPublish: &canPublish,
 	}).
-		SetIdentity("preview:" + userID).
+		SetIdentity(previewIdentityPrefix + userID).
 		SetValidFor(60 * time.Second)
 
 	return at.ToJWT()
 }
+
+// joinTokenTTL is how long a join token admits its holder to the room.
+// LiveKit checks the token, not Meza, so this is how long someone who loses
+// access keeps the means to (re)join. A call outlives it: LiveKit pushes a
+// refreshed token to connected clients for its own reconnects, and the app's
+// rejoin asks JoinVoiceChannel for a new one.
+const joinTokenTTL = 10 * time.Minute
 
 // newLiveKitToken generates a signed LiveKit JWT for the given user and room.
 // Every token grants the microphone publish source. canUseSoundboard adds
@@ -394,7 +424,7 @@ func (s *voiceService) newLiveKitToken(userID, room string, canScreenShare, canU
 		CanPublishSources: sources,
 	}).
 		SetIdentity(userID).
-		SetValidFor(2 * time.Hour)
+		SetValidFor(joinTokenTTL)
 
 	return at.ToJWT()
 }
