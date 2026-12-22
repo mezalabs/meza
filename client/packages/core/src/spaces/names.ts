@@ -7,11 +7,7 @@
 export const SPACE_MAX_NAME_LENGTH = 255;
 
 export type SpaceNameProblem =
-  | 'empty'
-  | 'dot'
-  | 'separator'
-  | 'control'
-  | 'too-long';
+  'empty' | 'dot' | 'separator' | 'control' | 'too-long';
 
 export function normalizeSpaceName(name: string): string {
   return name.normalize('NFC').trim();

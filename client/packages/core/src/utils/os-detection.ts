@@ -1,10 +1,5 @@
 export type DetectedOS =
-  | 'macos'
-  | 'windows'
-  | 'linux'
-  | 'ios'
-  | 'android'
-  | 'unknown';
+  'macos' | 'windows' | 'linux' | 'ios' | 'android' | 'unknown';
 
 /**
  * Detect the visitor's operating system from the user agent.

@@ -395,8 +395,7 @@ export function webhookUrls(origin: string, path: string) {
 }
 
 export type TestResult =
-  | { ok: true; messageId: string }
-  | { ok: false; error: string };
+  { ok: true; messageId: string } | { ok: false; error: string };
 
 /**
  * Reads the answer to a browser test POST. Anything that isn't Meza's JSON

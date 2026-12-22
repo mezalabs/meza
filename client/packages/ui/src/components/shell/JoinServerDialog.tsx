@@ -39,9 +39,7 @@ function extractInviteCode(input: string): string {
 }
 
 type InviteClassification =
-  | { type: 'local'; code: string }
-  | { type: 'remote'; url: string }
-  | null;
+  { type: 'local'; code: string } | { type: 'remote'; url: string } | null;
 
 /** Classify input as a local invite code or a remote federation URL. */
 function classifyInviteInput(input: string): InviteClassification {

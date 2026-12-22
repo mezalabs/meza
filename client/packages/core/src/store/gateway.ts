@@ -2,10 +2,7 @@ import { create } from 'zustand';
 import { immer } from 'zustand/middleware/immer';
 
 export type GatewayStatus =
-  | 'connecting'
-  | 'connected'
-  | 'disconnected'
-  | 'reconnecting';
+  'connecting' | 'connected' | 'disconnected' | 'reconnecting';
 
 export interface GatewayState {
   status: GatewayStatus;

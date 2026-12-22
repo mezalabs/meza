@@ -13,9 +13,7 @@ export const PURPOSE_KEY_WRAP = 0x02 as const;
 export const PURPOSE_FILE_KEY = 0x03 as const;
 
 export type AadPurpose =
-  | typeof PURPOSE_MESSAGE
-  | typeof PURPOSE_KEY_WRAP
-  | typeof PURPOSE_FILE_KEY;
+  typeof PURPOSE_MESSAGE | typeof PURPOSE_KEY_WRAP | typeof PURPOSE_FILE_KEY;
 
 /** ULIDs are always 26 characters (ASCII bytes). */
 const ULID_LENGTH = 26;

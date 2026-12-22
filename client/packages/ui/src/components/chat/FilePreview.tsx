@@ -71,9 +71,7 @@ function useSessionReady(): boolean {
 }
 
 type Loaded<T> =
-  | { state: 'loading' }
-  | { state: 'ready'; value: T }
-  | { state: 'error' };
+  { state: 'loading' } | { state: 'ready'; value: T } | { state: 'error' };
 
 /**
  * Decrypt the attachment once per viewer session and keep what `prepare` and

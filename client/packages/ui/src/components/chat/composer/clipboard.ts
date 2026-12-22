@@ -42,8 +42,7 @@ export function insertWireText(
 }
 
 export type PastePlan =
-  | { ok: true; tr: Transaction }
-  | { ok: false; overBy: number };
+  { ok: true; tr: Transaction } | { ok: false; overBy: number };
 
 /**
  * What pasting `text` over the selection does: the transaction, or how far

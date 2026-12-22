@@ -71,5 +71,4 @@ export interface CustomEntry extends EntryBase {
 export type MenuEntry = ActionEntry | SubmenuEntry | CheckEntry | CustomEntry;
 
 export type MenuRow =
-  | { type: 'separator'; key: string }
-  | { type: 'entry'; entry: MenuEntry };
+  { type: 'separator'; key: string } | { type: 'entry'; entry: MenuEntry };
