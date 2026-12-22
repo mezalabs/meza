@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -33,9 +34,11 @@ type membershipChecker interface {
 	ShareAnyServer(ctx context.Context, userID1, userID2 string) (bool, error)
 }
 
-// blockChecker tells whether either of two users has blocked the other.
+// blockChecker tells who has a block with whom, either way.
+// *store.BlockStore has it.
 type blockChecker interface {
 	IsBlockedEither(ctx context.Context, userA, userB string) (bool, error)
+	ListBlockedEither(ctx context.Context, userID string) ([]string, error)
 }
 
 type presenceService struct {
@@ -245,8 +248,15 @@ func (s *presenceService) GetBulkPresence(ctx context.Context, req *connect.Requ
 		return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("missing user"))
 	}
 
-	// Filter to only users who share a server with the caller. Those with a
-	// block between them and the caller are offline, whatever Redis says.
+	// Those with a block between them and the caller are offline, whatever
+	// Redis says.
+	blocked, err := s.blocks.ListBlockedEither(ctx, callerID)
+	if err != nil {
+		slog.Error("list blocks for bulk presence", "err", err, "caller", callerID)
+		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
+	}
+
+	// Filter to only users who share a server with the caller.
 	allowed := make([]string, 0, len(req.Msg.UserIds))
 	var hidden []*v1.GetPresenceResponse
 	for _, uid := range req.Msg.UserIds {
@@ -262,12 +272,7 @@ func (s *presenceService) GetBulkPresence(ctx context.Context, req *connect.Requ
 		if !shared {
 			continue
 		}
-		blocked, err := s.blocks.IsBlockedEither(ctx, callerID, uid)
-		if err != nil {
-			slog.Error("check blocks for bulk presence", "err", err, "caller", callerID, "target", uid)
-			continue
-		}
-		if blocked {
+		if slices.Contains(blocked, uid) {
 			hidden = append(hidden, offline(uid))
 			continue
 		}

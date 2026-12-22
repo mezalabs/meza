@@ -244,8 +244,8 @@ func TestAccessibleChannelsQueryCount(t *testing.T) {
 	}
 }
 
-// A 1:1 DM across a block, either way, is left out of AccessibleChannels for
-// both participants, so the gateway sends neither the other's typing or
+// A 1:1 DM across a block, either way, is left out of AccessibleChannels (not
+// GetUserChannels) for both participants, so the gateway sends neither the other's typing or
 // reactions; a group DM with them both stays.
 func TestAccessibleChannels_BlockedDM(t *testing.T) {
 	f := newPrivateFixture(t)
@@ -279,8 +279,12 @@ func TestAccessibleChannels_BlockedDM(t *testing.T) {
 	if !sees(bob, group) || !sees(charlie, group) || !sees(dave, group) {
 		t.Error("a group DM lost a participant over a block")
 	}
-	// HasChannelAccess, which the key service goes by, is unchanged.
+	// HasChannelAccess, which the key service goes by, is unchanged, and so is
+	// GetUserChannels, which reports use to find a message.
 	if ok, err := s.HasChannelAccess(ctx, bob, dm); err != nil || !ok {
 		t.Errorf("HasChannelAccess(bob, dm) = %v, %v; want true", ok, err)
+	}
+	if ids, err := NewChatStore(f.pool).GetUserChannels(ctx, bob); err != nil || !slices.Contains(ids, dm) {
+		t.Errorf("GetUserChannels(bob) = %v, %v; want it to include the DM", ids, err)
 	}
 }

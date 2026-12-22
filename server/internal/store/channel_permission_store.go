@@ -746,9 +746,16 @@ func (s *ChannelPermissionStore) isDMParticipant(ctx context.Context, channelID,
 // privateAccessSQL and canView: a handful of queries however many servers,
 // channels and users there are. Any error returns no result at all.
 //
-// One exception: a 1:1 DM between two users with a block between them is left
-// out, so that neither gets the other's live events (typing, reactions).
+// One exception, as this is what the gateway sends live events for: a 1:1 DM
+// between two users with a block between them is left out, so that neither
+// gets the other's typing or reactions. GetUserChannels keeps it.
 func (s *ChannelPermissionStore) AccessibleChannels(ctx context.Context, userIDs []string, serverID string) (access, categories map[string]map[string]string, err error) {
+	return s.accessibleChannels(ctx, userIDs, serverID, true)
+}
+
+// accessibleChannels is AccessibleChannels, leaving out DMs across a block
+// only when skipBlockedDMs is set.
+func (s *ChannelPermissionStore) accessibleChannels(ctx context.Context, userIDs []string, serverID string, skipBlockedDMs bool) (access, categories map[string]map[string]string, err error) {
 	ctx, cancel := context.WithTimeout(ctx, defaultQueryTimeout)
 	defer cancel()
 
@@ -890,18 +897,16 @@ func (s *ChannelPermissionStore) AccessibleChannels(ctx context.Context, userIDs
 	}
 
 	if serverID == "" {
-		// A 1:1 DM across a block, either way, gets no live events: typing,
-		// reactions and the rest stay out of it until the block is lifted.
-		// Its key and history are untouched (HasChannelAccess).
+		// A 1:1 DM across a block, either way: see AccessibleChannels.
 		err = s.each(ctx, `SELECT cm.user_id, c.id FROM channel_members cm
 			 JOIN channels c ON c.id = cm.channel_id
 			 WHERE cm.user_id = ANY($1) AND c.server_id IS NULL
-			   AND NOT (c.type = 3 AND EXISTS (
+			   AND NOT ($2 AND c.type = 3 AND EXISTS (
 			       SELECT 1 FROM channel_members other
 			       JOIN user_blocks b ON (b.blocker_id = cm.user_id AND b.blocked_id = other.user_id)
 			                          OR (b.blocker_id = other.user_id AND b.blocked_id = cm.user_id)
 			       WHERE other.channel_id = c.id AND other.user_id <> cm.user_id))`,
-			[]any{userIDs}, []any{&userID, &id}, func() { grant(access, userID, id, "") })
+			[]any{userIDs, skipBlockedDMs}, []any{&userID, &id}, func() { grant(access, userID, id, "") })
 		if err != nil {
 			return nil, nil, fmt.Errorf("lookup DMs: %w", err)
 		}

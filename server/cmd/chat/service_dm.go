@@ -264,22 +264,18 @@ func (s *chatService) checkDMPrivacy(ctx context.Context, callerID string, targe
 }
 
 // checkGroupDMBlocks refuses, with errUnableToMessage, to put any of joining
-// in a group DM with any of members (joining among them) when the two have a
-// block between them, either way. The error doesn't say who: that would tell
-// the caller who blocked whom.
+// in a group DM with any of members (joining may be among them) when the two
+// have a block between them, either way. The error doesn't say who: that would
+// tell the caller who blocked whom.
 func (s *chatService) checkGroupDMBlocks(ctx context.Context, joining, members []string) error {
-	for i, a := range joining {
-		for _, b := range members {
-			// Each pair once when joining is members.
-			if a == b || (slices.Contains(joining[:i], b)) {
-				continue
-			}
-			blocked, err := s.blockStore.IsBlockedEither(ctx, a, b)
-			if err != nil {
-				slog.Error("checking group DM blocks", "err", err, "user", a, "other", b)
-				return connect.NewError(connect.CodeInternal, errors.New("internal error"))
-			}
-			if blocked {
+	for _, id := range joining {
+		blocked, err := s.blockStore.ListBlockedEither(ctx, id)
+		if err != nil {
+			slog.Error("checking group DM blocks", "err", err, "user", id)
+			return connect.NewError(connect.CodeInternal, errors.New("internal error"))
+		}
+		for _, other := range blocked {
+			if slices.Contains(members, other) {
 				return errUnableToMessage
 			}
 		}
@@ -360,9 +356,7 @@ func (s *chatService) CreateGroupDMChannel(ctx context.Context, req *connect.Req
 	}
 
 	// Notify all participants' gateways for subscription refresh.
-	for _, pid := range allIDs {
-		s.nc.Publish(subjects.UserSubscription(pid), nil)
-	}
+	s.publishSubscriptionRefresh(allIDs...)
 
 	protoParticipants := make([]*v1.User, len(participants))
 	for i, u := range participants {

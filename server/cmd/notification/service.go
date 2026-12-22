@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -335,17 +336,8 @@ func (s *notificationService) handleChannelEvent(ctx context.Context, msg *nats.
 		if senderName != "" {
 			title = senderName + " (DM)"
 		}
-		blocked, ok := s.blockedWith(ctx, senderID)
-		if !ok {
-			return
-		}
-		recipients := make([]string, 0, len(participantIDs))
-		for _, uid := range participantIDs {
-			if _, b := blocked[uid]; uid != senderID && !b {
-				recipients = append(recipients, uid)
-			}
-		}
-		if len(recipients) == 0 {
+		recipients, ok := s.recipientsOf(ctx, senderID, participantIDs)
+		if !ok || len(recipients) == 0 {
 			return
 		}
 		scoped, err := s.prefStore.GetScopedPreferencesForUsers(ctx, recipients, "", "", channelID)
@@ -405,19 +397,8 @@ func (s *notificationService) handleChannelEvent(ctx context.Context, msg *nats.
 		}
 	}
 
-	// Filter out the sender, and anyone with a block between them.
-	blocked, ok := s.blockedWith(ctx, senderID)
-	if !ok {
-		return
-	}
-	targetIDs := make([]string, 0, len(memberIDs))
-	for _, uid := range memberIDs {
-		if _, b := blocked[uid]; uid != senderID && !b {
-			targetIDs = append(targetIDs, uid)
-		}
-	}
-
-	if len(targetIDs) == 0 {
+	targetIDs, ok := s.recipientsOf(ctx, senderID, memberIDs)
+	if !ok || len(targetIDs) == 0 {
 		return
 	}
 
@@ -459,23 +440,26 @@ func (s *notificationService) handleChannelEvent(ctx context.Context, msg *nats.
 	s.processServerNotifications(ctx, targetIDs, sm, base)
 }
 
-// blockedWith returns the users with a block between them and the sender,
-// either way: none of them gets a push for the sender's message. ok is false
-// when that can't be told, and then nobody should get one.
-func (s *notificationService) blockedWith(ctx context.Context, senderID string) (blocked map[string]struct{}, ok bool) {
-	if s.blocks == nil {
-		return nil, true
+// recipientsOf returns who of userIDs may get a push for the sender's
+// message: all but the sender and anyone with a block between them, either
+// way. ok is false when blocks can't be read, and then nobody should get one.
+func (s *notificationService) recipientsOf(ctx context.Context, senderID string, userIDs []string) (recipients []string, ok bool) {
+	excluded := []string{senderID}
+	if s.blocks != nil {
+		blocked, err := s.blocks.ListBlockedEither(ctx, senderID)
+		if err != nil {
+			slog.Error("list sender blocks for push", "err", err, "sender", senderID)
+			return nil, false
+		}
+		excluded = append(excluded, blocked...)
 	}
-	ids, err := s.blocks.ListBlockedEither(ctx, senderID)
-	if err != nil {
-		slog.Error("list sender blocks for push", "err", err, "sender", senderID)
-		return nil, false
+	recipients = make([]string, 0, len(userIDs))
+	for _, uid := range userIDs {
+		if !slices.Contains(excluded, uid) {
+			recipients = append(recipients, uid)
+		}
 	}
-	blocked = make(map[string]struct{}, len(ids))
-	for _, id := range ids {
-		blocked[id] = struct{}{}
-	}
-	return blocked, true
+	return recipients, true
 }
 
 // serverMessage is what the notification rules need to know about a server
