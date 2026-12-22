@@ -95,8 +95,8 @@ func (s *dmMockAuthStore) GetKeyBundle(context.Context, string) (*models.Encrypt
 func (s *dmMockAuthStore) ChangePassword(context.Context, string, string, string, []byte, models.EncryptedBundle, string) ([]string, error) {
 	return nil, nil
 }
-func (s *dmMockAuthStore) GetRecoveryBundle(context.Context, string) ([]byte, []byte, []byte, error) {
-	return nil, nil, nil, nil
+func (s *dmMockAuthStore) GetRecoveryBundle(context.Context, string) ([]byte, []byte, error) {
+	return nil, nil, nil
 }
 func (s *dmMockAuthStore) RecoverAccount(context.Context, string, string, []byte, models.EncryptedBundle, func([]byte) bool, ...string) (string, []string, error) {
 	return "", nil, nil

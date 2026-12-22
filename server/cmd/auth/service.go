@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
-	"sync"
 	"time"
 
 	"connectrpc.com/connect"
@@ -211,9 +210,8 @@ func (s *authService) Login(ctx context.Context, req *connect.Request[v1.LoginRe
 		user, authData, err = s.store.GetUserByUsername(ctx, strings.ToLower(r.Identifier))
 	}
 	if err != nil {
-		// Check the key against a dummy hash, so an unknown identifier takes
-		// as long to refuse as a wrong password.
-		auth.VerifyPassword(dummyAuthKeyHash(), string(r.AuthKey))
+		// An unknown identifier takes as long to refuse as a wrong password.
+		auth.DummyVerify(string(r.AuthKey))
 		return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("invalid credentials"))
 	}
 
@@ -309,16 +307,6 @@ func (s *authService) GetSalt(ctx context.Context, req *connect.Request[v1.GetSa
 
 	return connect.NewResponse(&v1.GetSaltResponse{Salt: salt}), nil
 }
-
-// dummyAuthKeyHash is an Argon2id hash with the parameters real ones have,
-// for Login to check against when the identifier is unknown.
-var dummyAuthKeyHash = sync.OnceValue(func() string {
-	h, err := auth.HashPassword("meza-login-timing-dummy")
-	if err != nil {
-		panic(fmt.Sprintf("hashing login dummy: %v", err))
-	}
-	return h
-})
 
 // deriveFakeSalt produces a deterministic 16-byte salt from a secret and identifier.
 // Repeated calls with the same identifier return the same salt.
@@ -925,18 +913,17 @@ func (s *authService) GetRecoveryBundle(ctx context.Context, req *connect.Reques
 		return nil, err
 	}
 
-	// The salt is left out: recovery doesn't use it, and for an unknown email
+	// No salt in the answer: recovery doesn't use it, and for an unknown email
 	// it couldn't match what GetSalt answers without telling the two apart.
-	recoveryBundle, recoveryIV, _, err := s.store.GetRecoveryBundle(ctx, req.Msg.Email)
+	recoveryBundle, recoveryIV, err := s.store.GetRecoveryBundle(ctx, req.Msg.Email)
+	if err != nil && !strings.Contains(err.Error(), "not found") && !strings.Contains(err.Error(), "no recovery") {
+		slog.Error("getting recovery bundle", "err", err)
+		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
+	}
 	if err != nil {
-		if strings.Contains(err.Error(), "not found") || strings.Contains(err.Error(), "no recovery") {
-			// A deterministic fake for emails with no bundle, as a real one
-			// would look: the client fails to decrypt it, as with a wrong phrase.
-			recoveryBundle, recoveryIV = deriveFakeRecoveryBundle(s.hmacSecret, req.Msg.Email)
-		} else {
-			slog.Error("getting recovery bundle", "err", err)
-			return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
-		}
+		// A deterministic fake for emails with no bundle, as a real one would
+		// look: the client fails to decrypt it, as with a wrong phrase.
+		recoveryBundle, recoveryIV = deriveFakeRecoveryBundle(s.hmacSecret, req.Msg.Email)
 	}
 
 	return connect.NewResponse(&v1.GetRecoveryBundleResponse{

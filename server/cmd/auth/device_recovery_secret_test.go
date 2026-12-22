@@ -44,7 +44,7 @@ func TestDeviceRecovery_SessionIDAloneIsNotEnough(t *testing.T) {
 		t.Fatalf("initiate: %v", err)
 	}
 	sessionID, secret := init.Msg.SessionId, init.Msg.RecoverySecret
-	if !validSessionID(secret) || secret == sessionID {
+	if !validHex32(secret) || secret == sessionID {
 		t.Fatalf("recovery secret %q must be its own 32-byte value", secret)
 	}
 

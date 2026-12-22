@@ -315,17 +315,16 @@ func (m *mockAuthStore) ChangePassword(_ context.Context, userID, oldAuthKeyHash
 	return nil, nil
 }
 
-func (m *mockAuthStore) GetRecoveryBundle(_ context.Context, email string) ([]byte, []byte, []byte, error) {
+func (m *mockAuthStore) GetRecoveryBundle(_ context.Context, email string) ([]byte, []byte, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	for _, u := range m.users {
 		if u.Email == email {
-			ad := m.authData[u.ID]
-			return nil, nil, ad.Salt, nil
+			return nil, nil, nil
 		}
 	}
-	return nil, nil, nil, fmt.Errorf("user not found")
+	return nil, nil, fmt.Errorf("user not found")
 }
 
 func (m *mockAuthStore) RecoverAccount(_ context.Context, email, newAuthKeyHash string, newSalt []byte, newBundle models.EncryptedBundle, verifyVerifier func(storedHash []byte) bool, excludeDeviceIDs ...string) (string, []string, error) {
