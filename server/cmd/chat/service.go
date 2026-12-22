@@ -967,6 +967,16 @@ func (s *chatService) SendMessage(ctx context.Context, req *connect.Request[v1.S
 			if a.UploaderID != userID {
 				return nil, connect.NewError(connect.CodePermissionDenied, errors.New("attachment not owned by sender"))
 			}
+			// Each upload belongs to one message, which deleting releases.
+			// Space-tracked attachments are shared through their own
+			// references. A retry after a lost response lands here: clients
+			// treat AlreadyExists as sent, so only say so for this channel.
+			if a.LinkedAt != nil && !a.SpaceTracked {
+				if a.ChannelID != nil && *a.ChannelID == req.Msg.ChannelId {
+					return nil, connect.NewError(connect.CodeAlreadyExists, errors.New("attachment already sent"))
+				}
+				return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("attachment already sent elsewhere"))
+			}
 			// A Space-tracked attachment belongs to its channel; relinking it
 			// elsewhere would move its access out from under the Space.
 			if a.SpaceTracked && a.ChannelID != nil && *a.ChannelID != req.Msg.ChannelId {
@@ -1498,6 +1508,15 @@ func (s *chatService) DeleteMessage(ctx context.Context, req *connect.Request[v1
 		}
 	}
 
+	// Claim its attachments before the message goes, so a failure leaves
+	// nothing downloadable behind: no download is allowed once claimed, and
+	// media cleanup collects them. Space-tracked ones go through their
+	// references above.
+	if err := s.mediaStore.ReleaseMessageAttachments(ctx, req.Msg.ChannelId, msg.AttachmentIDs); err != nil {
+		slog.Error("releasing deleted message attachments", "err", err, "channel", req.Msg.ChannelId)
+		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
+	}
+
 	if err := s.messageStore.DeleteMessage(ctx, req.Msg.ChannelId, req.Msg.MessageId); err != nil {
 		slog.Error("deleting message", "err", err, "user", userID, "channel", req.Msg.ChannelId)
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
@@ -1816,19 +1835,13 @@ func (s *chatService) DeleteChannel(ctx context.Context, req *connect.Request[v1
 
 	// Remove the channel's Space first: its tree and message references go
 	// at once, which ends media access through them; the bytes are then
-	// collected by media cleanup.
+	// collected by media cleanup. Its other attachments are claimed for
+	// deletion by a trigger when the channel row goes.
 	if s.spaceStore != nil {
 		if err := s.spaceStore.ReleaseChannel(ctx, req.Msg.ChannelId); err != nil {
 			slog.Error("releasing channel space", "err", err, "channel", req.Msg.ChannelId)
 			return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 		}
-	}
-
-	// Detach attachments from this channel before deleting it, so media
-	// access checks don't reference a non-existent channel (P2-12).
-	if err := s.mediaStore.NullifyChannelAttachments(ctx, req.Msg.ChannelId); err != nil {
-		slog.Error("nullifying channel attachments", "err", err, "channel", req.Msg.ChannelId)
-		// Non-fatal — proceed with channel deletion.
 	}
 
 	// If this is a voice channel with a companion, delete both atomically.

@@ -588,5 +588,5 @@ type MediaStorer interface {
 	ClaimReleasedAttachments(ctx context.Context, releasedBefore time.Time, limit int) ([]*models.Attachment, error)
 	FindStaleDeletingAttachments(ctx context.Context, before time.Time, limit int) ([]*models.Attachment, error)
 	DeleteClaimedAttachment(ctx context.Context, id string) error
-	NullifyChannelAttachments(ctx context.Context, channelID string) error
+	ReleaseMessageAttachments(ctx context.Context, channelID string, ids []string) error
 }

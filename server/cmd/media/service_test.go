@@ -166,14 +166,7 @@ func (m *mockMediaStore) DeleteClaimedAttachment(ctx context.Context, id string)
 	return m.DeleteAttachment(ctx, id)
 }
 
-func (m *mockMediaStore) NullifyChannelAttachments(_ context.Context, channelID string) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	for _, a := range m.attachments {
-		if a.ChannelID != nil && *a.ChannelID == channelID {
-			a.ChannelID = nil
-		}
-	}
+func (m *mockMediaStore) ReleaseMessageAttachments(context.Context, string, []string) error {
 	return nil
 }
 

@@ -194,7 +194,8 @@ func (s *MediaStore) LinkAttachments(ctx context.Context, ids []string, channelI
 	defer cancel()
 
 	_, err := s.pool.Exec(ctx,
-		`UPDATE attachments SET linked_at = now(), channel_id = $2 WHERE id = ANY($1) AND status = 'completed'`,
+		`UPDATE attachments SET linked_at = now(), channel_id = $2
+		  WHERE id = ANY($1) AND status = 'completed' AND (linked_at IS NULL OR space_tracked)`,
 		ids, channelID,
 	)
 	if err != nil {
@@ -203,21 +204,24 @@ func (s *MediaStore) LinkAttachments(ctx context.Context, ids []string, channelI
 	return nil
 }
 
-// NullifyChannelAttachments sets channel_id to NULL for all attachments
-// linked to the given channel. Space-tracked attachments are skipped: they
-// are released through their references and must never reach the legacy
-// null-channel access path. Called when a channel is deleted so that
-// access checks don't reference a non-existent channel.
-func (s *MediaStore) NullifyChannelAttachments(ctx context.Context, channelID string) error {
+// ReleaseMessageAttachments claims a deleted message's attachments for
+// deletion: no download is allowed from then on and cleanup removes them.
+// Only attachments linked to channelID are touched; Space-tracked ones are
+// released through their references.
+func (s *MediaStore) ReleaseMessageAttachments(ctx context.Context, channelID string, ids []string) error {
+	if len(ids) == 0 {
+		return nil
+	}
 	ctx, cancel := context.WithTimeout(ctx, defaultQueryTimeout)
 	defer cancel()
 
 	_, err := s.pool.Exec(ctx,
-		`UPDATE attachments SET channel_id = NULL WHERE channel_id = $1 AND NOT space_tracked`,
-		channelID,
+		`UPDATE attachments SET status = 'deleting', updated_at = now()
+		  WHERE id = ANY($1) AND channel_id = $2 AND status = 'completed' AND NOT space_tracked`,
+		ids, channelID,
 	)
 	if err != nil {
-		return fmt.Errorf("nullify channel attachments: %w", err)
+		return fmt.Errorf("release message attachments: %w", err)
 	}
 	return nil
 }

@@ -114,12 +114,12 @@ export async function completeUpload(
 }
 
 /**
- * How long a download URL is reused. The server hands out URLs valid for an
- * hour and reuses each for at most half of that, so one is valid for at
- * least 30 minutes after it reaches us. Reusing the same URL is what lets
- * the browser serve the (encrypted) object from its HTTP cache.
+ * How long a download URL is reused. The server hands out attachment URLs
+ * valid for 10 minutes and reuses each for at most half of that, so one is
+ * valid for at least 5 minutes after it reaches us. Reusing the same URL is
+ * what lets the browser serve the (encrypted) object from its HTTP cache.
  */
-const DOWNLOAD_URL_MAX_AGE_MS = 20 * 60_000;
+const DOWNLOAD_URL_MAX_AGE_MS = 4 * 60_000;
 const downloadURLs = new Map<string, { url: string; at: number }>();
 
 const mediaKey = (attachmentId: string, thumbnail: boolean) =>

@@ -578,6 +578,15 @@ export async function sendMessage(params: OutgoingContent) {
   try {
     return await postMessage(params);
   } catch (err) {
+    // A retry after a lost response: the server already posted this
+    // message with these uploads, and the gateway delivers it.
+    if (
+      params.uploadedFiles?.length &&
+      err instanceof ConnectError &&
+      err.code === Code.AlreadyExists
+    ) {
+      return;
+    }
     useMessageStore.getState().setError(params.channelId, mapChatError(err));
     throw err;
   }

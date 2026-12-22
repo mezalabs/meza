@@ -727,9 +727,7 @@ func TestSpaceReleaseOnChannelDeletion(t *testing.T) {
 	if err := h.spaces.ReleaseChannel(ctx, h.channelID); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.media.NullifyChannelAttachments(ctx, h.channelID); err != nil {
-		t.Fatal(err)
-	}
+	h.exec(t, `DELETE FROM channels WHERE id = $1`, h.channelID)
 	for _, id := range []string{kept, chat} {
 		a := h.attachment(t, id)
 		if a.ChannelID == nil {
@@ -742,8 +740,8 @@ func TestSpaceReleaseOnChannelDeletion(t *testing.T) {
 			t.Errorf("%s: still downloadable after channel deletion", id)
 		}
 	}
-	if a := h.attachment(t, legacy); a.ChannelID != nil {
-		t.Error("legacy attachment not nullified as before")
+	if a := h.attachment(t, legacy); a.Status != models.AttachmentStatusDeleting {
+		t.Errorf("untracked attachment of a deleted channel is %q, want claimed for deletion", a.Status)
 	}
 }
 

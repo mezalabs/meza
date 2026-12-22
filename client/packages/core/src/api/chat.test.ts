@@ -15,6 +15,7 @@ import { useServerStore } from '../store/servers.ts';
 import { useSoundStore } from '../store/sounds.ts';
 import { useUsersStore } from '../store/users.ts';
 import { storedUser } from '../testing/profiles.ts';
+import type { UploadedFile } from './chat.ts';
 import * as keys from './keys.ts';
 
 // ---------------------------------------------------------------------------
@@ -416,6 +417,23 @@ describe('sendMessage', () => {
     expect(useMessageStore.getState().error.c1).toBe(
       'Limit reached. Please try again later.',
     );
+  });
+
+  it('treats a resend of uploads the server already posted as sent', async () => {
+    const { sendMessage } = await import('./chat.ts');
+    mockClient.sendMessage.mockRejectedValue(
+      new ConnectError('attachment already sent', Code.AlreadyExists),
+    );
+
+    await expect(
+      sendMessage({
+        channelId: 'c1',
+        encryptedContent: new Uint8Array(),
+        nonce: 'n1',
+        uploadedFiles: [{ attachmentId: 'a1' } as UploadedFile],
+      }),
+    ).resolves.toBeUndefined();
+    expect(useMessageStore.getState().error.c1).toBeUndefined();
   });
 });
 
