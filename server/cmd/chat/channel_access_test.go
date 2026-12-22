@@ -521,6 +521,10 @@ var channelCalls = map[string]func(w *accessWorld, ctx context.Context, channelI
 		_, err := w.svc.ListPermissionOverrides(ctx, connect.NewRequest(&v1.ListPermissionOverridesRequest{TargetId: ch}))
 		return err
 	},
+	"GetEffectivePermissions": func(w *accessWorld, ctx context.Context, ch, _, _ string) error {
+		resp, err := w.svc.GetEffectivePermissions(ctx, connect.NewRequest(&v1.GetEffectivePermissionsRequest{ServerId: w.serverID, ChannelId: ch, IncludeSources: true}))
+		return emptyIf(err, err == nil && resp.Msg.Permissions == 0 && len(resp.Msg.Sources) == 0)
+	},
 	"CreateWebhook": func(w *accessWorld, ctx context.Context, ch, _, _ string) error {
 		resp, err := w.svc.CreateWebhook(ctx, connect.NewRequest(&v1.CreateWebhookRequest{ChannelId: ch, Name: "hook"}))
 		if err == nil {

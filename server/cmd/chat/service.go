@@ -1612,10 +1612,12 @@ func (s *chatService) UpdateChannel(ctx context.Context, req *connect.Request[v1
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("channel_id is required"))
 	}
 
-	ch, err := s.chatStore.GetChannel(ctx, req.Msg.ChannelId)
+	// Only a channel the caller can see: managing one would show it to them.
+	opened, err := s.openChannel(ctx, userID, req.Msg.ChannelId, 0)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.New("channel not found"))
+		return nil, err
 	}
+	ch := opened.Channel
 	if s.isServerlessChannel(ch) {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("cannot update DM channels"))
 	}
@@ -1814,10 +1816,12 @@ func (s *chatService) DeleteChannel(ctx context.Context, req *connect.Request[v1
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("channel_id is required"))
 	}
 
-	ch, err := s.chatStore.GetChannel(ctx, req.Msg.ChannelId)
+	// Only a channel the caller can see: managing one would show it to them.
+	opened, err := s.openChannel(ctx, userID, req.Msg.ChannelId, 0)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.New("channel not found"))
+		return nil, err
 	}
+	ch := opened.Channel
 	if s.isServerlessChannel(ch) {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("cannot delete DM channels"))
 	}
@@ -2562,11 +2566,15 @@ func (s *chatService) GetEffectivePermissions(ctx context.Context, req *connect.
 		}
 	}
 
-	// Validate channel belongs to the requested server (prevent cross-server data leakage).
+	// The channel must be one of this server's that the caller can see: its
+	// overrides are in the sources. In one they can't, they may do nothing.
 	if req.Msg.ChannelId != "" {
-		ch, chErr := s.chatStore.GetChannel(ctx, req.Msg.ChannelId)
-		if chErr != nil {
-			return nil, connect.NewError(connect.CodeNotFound, errors.New("channel not found"))
+		ch, err := s.openChannel(ctx, userID, req.Msg.ChannelId, 0)
+		if connect.CodeOf(err) == connect.CodePermissionDenied && targetUserID == userID {
+			return connect.NewResponse(&v1.GetEffectivePermissionsResponse{}), nil
+		}
+		if err != nil {
+			return nil, err
 		}
 		if ch.ServerID != req.Msg.ServerId {
 			return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("channel does not belong to this server"))

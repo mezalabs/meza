@@ -32,17 +32,15 @@ func (s *chatService) MoveChannel(ctx context.Context, req *connect.Request[v1.M
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("channel_id is required"))
 	}
 
-	ch, err := s.chatStore.GetChannel(ctx, req.Msg.ChannelId)
+	opened, err := s.openChannel(ctx, userID, req.Msg.ChannelId, 0)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeNotFound, errors.New("channel not found"))
+		return nil, err
 	}
+	ch := opened.Channel
 	if s.isServerlessChannel(ch) {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("cannot move DM channels"))
 	}
 
-	if err := s.requireMembership(ctx, userID, ch.ServerID); err != nil {
-		return nil, err
-	}
 	_, perms, _, permErr := s.requirePermission(ctx, userID, ch.ServerID, permissions.ManageChannels)
 	if permErr != nil {
 		return nil, permErr
@@ -78,10 +76,25 @@ func (s *chatService) MoveChannel(ctx context.Context, req *connect.Request[v1.M
 		s.publishAccessChanged(ch.ServerID)
 	}
 
-	out := make([]*v1.Channel, len(moved))
-	for i, c := range moved {
-		out[i] = protoconv.Channel(c)
+	// Every channel whose place changed goes to those who can see it, and
+	// the caller is answered with those they can.
+	for _, c := range moved {
 		s.publishChannelUpdate(c)
+	}
+	visible, err := s.chatStore.ListChannels(ctx, ch.ServerID, userID)
+	if err != nil {
+		slog.Error("listing channels after move", "err", err, "user", userID, "server", ch.ServerID)
+		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
+	}
+	sees := make(map[string]bool, len(visible))
+	for _, c := range visible {
+		sees[c.ID] = true
+	}
+	var out []*v1.Channel
+	for _, c := range moved {
+		if sees[c.ID] {
+			out = append(out, protoconv.Channel(c))
+		}
 	}
 	return connect.NewResponse(&v1.MoveChannelResponse{Channels: out}), nil
 }
