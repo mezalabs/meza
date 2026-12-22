@@ -203,6 +203,26 @@ describe('after a restart', () => {
     expect(toasts()).toEqual([]);
   });
 
+  it('waits out a leftover the server lists without an id', async () => {
+    // A server from before participant ids: every sid is ''.
+    channelState
+      .mockResolvedValueOnce({
+        participants: [{ userId: 'alice', participantSid: '' }],
+      } as never)
+      .mockResolvedValueOnce({
+        participants: [{ userId: 'alice', participantSid: '' }],
+      } as never);
+    saveVoiceRejoin('alice', record({ participantSid: 'PA_old' }));
+    stop = initVoiceRejoin();
+    await vi.advanceTimersByTimeAsync(500);
+    // Not taken for another device's call: still rejoining.
+    expect(join).not.toHaveBeenCalled();
+    expect(useVoiceRejoinStore.getState().pending).not.toBeNull();
+    await vi.advanceTimersByTimeAsync(VOICE_REJOIN_DEADLINE_MS);
+    expect(join).toHaveBeenCalledOnce();
+    expect(useVoiceStore.getState().status).toBe('connected');
+  });
+
   it('gives up and says so when a leftover it cannot place never goes', async () => {
     // A record from before connections were noted.
     channelState.mockResolvedValue({

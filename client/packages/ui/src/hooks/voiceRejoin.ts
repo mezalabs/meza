@@ -289,9 +289,14 @@ async function attemptRejoin(
     if (presence === 'here') {
       // Listed here as a connection other than the one this app left: another
       // device took the call over since. Joining would take it from them.
-      if (record.participantSid) return 'taken';
-      // A record from before connections were noted: another device, or this
-      // app's own leftover, which LiveKit drops in a minute or so. Wait.
+      const listedSids = participants
+        .filter((p) => p.userId === userId)
+        .map((p) => p.participantSid);
+      if (record.participantSid && listedSids.every(Boolean)) return 'taken';
+      // No ids to compare (a record from before connections were noted, or a
+      // server that doesn't list them yet): another device, or this app's own
+      // leftover, which LiveKit drops in a minute or so. Wait, within the
+      // deadline.
       return 'retry';
     }
     // 'left-behind' is this app's own connection, which never hung up: the
