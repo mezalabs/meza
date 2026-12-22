@@ -39,9 +39,8 @@ func leakAuthCreateUser(t *testing.T, as *store.AuthStore, email, username strin
 }
 
 // An unauthenticated caller must not learn whether an email has an account.
-// GetRecoveryBundle answers unknown emails with a 32-byte fake, real ones
-// with the 80-byte bundle, and its salt equals GetSalt's for real accounts
-// only.
+// GetRecoveryBundle's answer for an unknown email must be the size of a real
+// bundle, and its salt must relate to GetSalt's the same way for both.
 func TestLeak_GetRecoveryBundleRevealsEmailExists(t *testing.T) {
 	pool := testutil.NewPostgres(t)
 	as := store.NewAuthStore(pool)
