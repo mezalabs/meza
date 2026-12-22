@@ -82,8 +82,6 @@ func newAccessWorld(t *testing.T) *accessWorld {
 		PermissionOverrideStore: store.NewPermissionOverrideStore(pool),
 		SpaceStore:              store.NewSpaceStore(pool),
 		WebhookStore:            store.NewWebhookStore(pool),
-		InviteStore:             store.NewInviteStore(pool),
-		BanStore:                store.NewBanStore(pool),
 		AuthStore:               store.NewAuthStore(pool),
 		ReportStore:             store.NewReportStore(pool),
 		NC:                      testutil.StartTestNATS(t),
