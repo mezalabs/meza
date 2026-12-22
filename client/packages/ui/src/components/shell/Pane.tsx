@@ -1,6 +1,6 @@
 import { useDraggable } from '@dnd-kit/core';
 import type { DropPosition } from '@meza/core';
-import { getMediaURL, useAuthStore } from '@meza/core';
+import { getMediaURL } from '@meza/core';
 import {
   ChatIcon,
   GearIcon,
@@ -10,6 +10,7 @@ import {
   XIcon,
 } from '@phosphor-icons/react';
 import { type PointerEvent, type ReactNode, useMemo, useState } from 'react';
+import { useMediaImage } from '../../hooks/useMediaImage.ts';
 import { DropZoneOverlay } from './PaneSlot.tsx';
 import {
   CHROME_ATTR,
@@ -102,12 +103,12 @@ export function Pane({
   overlayHeader = false,
 }: PaneProps) {
   const [iconHovered, setIconHovered] = useState(false);
-  // Re-render when the session's tokens change.
-  useAuthStore((s) => s.accessToken);
   // Only ever one of our own media objects: the URL carries the media
   // credential, so a server-supplied value must not pick the host.
   const iconId = serverIconUrl?.match(/^\/media\/([0-9A-Za-z]+)$/)?.[1];
   const iconSrc = iconId ? getMediaURL(iconId, !iconHovered) : undefined;
+  // Renders again when the token in the URL changes; retries a failed icon.
+  const serverIcon = useMediaImage(iconSrc);
 
   const {
     listeners: dragListeners,
@@ -205,9 +206,12 @@ export function Pane({
                   onServerClick?.();
                 }}
               >
-                {iconSrc ? (
+                {serverIcon ? (
                   <img
-                    src={iconSrc}
+                    key={serverIcon.key}
+                    onError={serverIcon.onError}
+                    onLoad={serverIcon.onLoad}
+                    src={serverIcon.src}
                     alt={serverName}
                     className="h-4 w-4 rounded-xs object-cover flex-shrink-0"
                   />

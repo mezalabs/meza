@@ -1,5 +1,5 @@
 import { resolveIconUrl } from '@meza/core';
-import { useState } from 'react';
+import { useMediaImage } from '../../hooks/useMediaImage.ts';
 
 type AvatarSize = 'xs' | 'sm' | 'md' | 'lg' | 'xl' | '2xl';
 
@@ -61,18 +61,21 @@ export function Avatar({
   className = '',
 }: AvatarProps) {
   const sizeClass = sizeClasses[size];
-  // A picture that fails to load (deleted, expired link) shows the initial,
-  // until the URL changes.
-  const [failedUrl, setFailedUrl] = useState<string | null>(null);
-  const failed = !!avatarUrl && failedUrl === avatarUrl;
+  // A picture that fails to load (deleted, expired link, cut off in the
+  // background) shows the initial, until its URL changes or the app is back.
+  const image = useMediaImage(
+    avatarUrl ? resolveIconUrl(avatarUrl) : undefined,
+  );
 
-  if (avatarUrl && !failed) {
+  if (image) {
     return (
       <img
-        src={resolveIconUrl(avatarUrl)}
+        key={image.key}
+        src={image.src}
+        onError={image.onError}
+        onLoad={image.onLoad}
         alt=""
         loading="lazy"
-        onError={() => setFailedUrl(avatarUrl)}
         className={`${sizeClass} flex-shrink-0 rounded-full object-cover ${className}`}
       />
     );

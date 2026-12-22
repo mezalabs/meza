@@ -11,6 +11,7 @@ import {
 import { LockSimpleIcon, SpeakerHighIcon } from '@phosphor-icons/react';
 import { type ReactNode, useMemo } from 'react';
 import { useDisplayColor } from '../../hooks/useDisplayColor.ts';
+import { useMediaImage } from '../../hooks/useMediaImage.ts';
 import { voiceConnect } from '../../hooks/useVoiceConnection.ts';
 import { ObjectMenu } from '../../menus/ObjectMenu.tsx';
 import { useNavigationStore } from '../../stores/navigation.ts';
@@ -80,6 +81,9 @@ export function ProfileBanner({
   className?: string;
 }) {
   const gradient = bannerGradient(profile);
+  const banner = useMediaImage(
+    profile.bannerUrl ? resolveIconUrl(profile.bannerUrl, false) : undefined,
+  );
   return (
     <div
       className={`relative aspect-[3/1] w-full overflow-hidden bg-bg-surface ${className}`}
@@ -88,9 +92,12 @@ export function ProfileBanner({
       }
       data-testid="profile-banner"
     >
-      {profile.bannerUrl && (
+      {banner && (
         <img
-          src={resolveIconUrl(profile.bannerUrl, false)}
+          key={banner.key}
+          src={banner.src}
+          onError={banner.onError}
+          onLoad={banner.onLoad}
           alt=""
           className="h-full w-full object-cover"
         />
@@ -422,6 +429,27 @@ export function VoiceActivityList({
 }
 
 /** Servers you share; one opens that server. */
+/** A server's icon, else its initial; retried after a failure like an avatar. */
+function ServerIcon({ server }: { server: StoredServer }) {
+  const icon = useMediaImage(
+    server.iconUrl ? resolveIconUrl(server.iconUrl) : undefined,
+  );
+  return icon ? (
+    <img
+      key={icon.key}
+      src={icon.src}
+      onError={icon.onError}
+      onLoad={icon.onLoad}
+      alt=""
+      className="h-5 w-5 shrink-0 rounded-full object-cover"
+    />
+  ) : (
+    <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-bg-elevated text-[9px] font-medium text-text-muted">
+      {server.name.charAt(0).toUpperCase()}
+    </span>
+  );
+}
+
 export function MutualServerList({
   servers,
   limit,
@@ -445,17 +473,7 @@ export function MutualServerList({
             useNavigationStore.getState().selectServer(s.id);
           }}
         >
-          {s.iconUrl ? (
-            <img
-              src={resolveIconUrl(s.iconUrl)}
-              alt=""
-              className="h-5 w-5 shrink-0 rounded-full object-cover"
-            />
-          ) : (
-            <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-bg-elevated text-[9px] font-medium text-text-muted">
-              {s.name.charAt(0).toUpperCase()}
-            </span>
-          )}
+          <ServerIcon server={s} />
           <span className="truncate text-sm text-text">{s.name}</span>
         </button>
       ))}
