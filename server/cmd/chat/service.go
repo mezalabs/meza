@@ -1711,9 +1711,20 @@ func (s *chatService) UpdateChannel(ctx context.Context, req *connect.Request[v1
 	// transaction. Otherwise use the regular UpdateChannel.
 	var updated *models.Channel
 	privacyToggled := isPrivate != nil && *isPrivate != ch.IsPrivate
+	// Making a channel private keeps whoever did it in it, as creating one
+	// does: else a manager who isn't an administrator would lose it.
+	joined := false
+	if privacyToggled && *isPrivate {
+		wasMember, err := s.chatStore.IsChannelMember(ctx, ch.ID, userID)
+		if err != nil {
+			slog.Error("checking channel membership", "err", err, "channel", ch.ID, "user", userID)
+			return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
+		}
+		joined = !wasMember
+	}
 	if privacyToggled {
 		everyoneRoleID := ch.ServerID // @everyone role ID = server ID
-		updated, err = s.chatStore.UpdateChannelPrivacy(ctx, req.Msg.ChannelId, name, topic, position, isPrivate, slowModeSeconds, isDefault, channelGroupID, contentWarning, ch.IsPrivate, everyoneRoleID, permissions.ViewChannel)
+		updated, err = s.chatStore.UpdateChannelPrivacy(ctx, req.Msg.ChannelId, name, topic, position, isPrivate, slowModeSeconds, isDefault, channelGroupID, contentWarning, ch.IsPrivate, everyoneRoleID, permissions.ViewChannel, userID)
 	} else {
 		updated, err = s.chatStore.UpdateChannel(ctx, req.Msg.ChannelId, name, topic, position, isPrivate, slowModeSeconds, isDefault, channelGroupID, contentWarning)
 	}
@@ -1788,12 +1799,8 @@ func (s *chatService) UpdateChannel(ctx context.Context, req *connect.Request[v1
 		s.nc.Publish(subjects.ServerChannel(updated.ServerID), subjects.EncodeServerChannelEvent(eventData, privateChID))
 	}
 
-	// Making a channel private keeps whoever did it in it, as creating one
-	// does: else a manager who isn't an administrator would lose it.
-	if privacyToggled && updated.IsPrivate {
-		if err := s.keepInChannel(ctx, updated, userID); err != nil {
-			return nil, err
-		}
+	if joined {
+		s.announceChannelMember(ctx, updated, userID, userID)
 	}
 
 	// Emit system messages for name and topic changes.

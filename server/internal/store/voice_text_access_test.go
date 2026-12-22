@@ -51,7 +51,7 @@ func (f *voiceFixture) setPrivate(t *testing.T, private bool) {
 	t.Helper()
 	// What UpdateChannel runs for a request that only sets is_private.
 	if _, err := f.chat.UpdateChannelPrivacy(context.Background(), f.voiceID, nil, nil, nil, &private, nil, nil, nil, nil,
-		!private, f.serverID, permissions.ViewChannel); err != nil {
+		!private, f.serverID, permissions.ViewChannel, ""); err != nil {
 		t.Fatalf("set private=%v: %v", private, err)
 	}
 }
@@ -317,7 +317,7 @@ func TestVoiceTextAccess_ConcurrentChanges(t *testing.T) {
 	run(func(i int) error {
 		private := i%2 == 0
 		_, err := f.chat.UpdateChannelPrivacy(ctx, f.voiceID, nil, nil, nil, &private, nil, nil, nil, nil,
-			!private, f.serverID, permissions.ViewChannel)
+			!private, f.serverID, permissions.ViewChannel, "")
 		return err
 	})
 	wg.Wait()
@@ -434,7 +434,7 @@ func moveOther(f *voiceFixture, _ string, i int) error {
 func togglePrivate(f *voiceFixture, _ string, i int) error {
 	private := i%2 == 0
 	_, err := f.chat.UpdateChannelPrivacy(context.Background(), f.voiceID, nil, nil, nil, &private, nil, nil, nil, nil,
-		!private, f.serverID, permissions.ViewChannel)
+		!private, f.serverID, permissions.ViewChannel, "")
 	return err
 }
 

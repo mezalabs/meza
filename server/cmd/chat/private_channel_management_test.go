@@ -340,9 +340,10 @@ func TestSystemMessageChannelsAlreadySet(t *testing.T) {
 func TestFirstSystemMessageConfigSave(t *testing.T) {
 	w := newAccessWorld(t)
 	welcome := w.text("welcome", false)
-	off, template := false, "{user} left"
+	off, template, unset := false, "{user} left", ""
+	// The settings page sends "" for a channel that isn't set.
 	resp, err := w.svc.UpdateSystemMessageConfig(w.as("owner"), connect.NewRequest(&v1.UpdateSystemMessageConfigRequest{
-		ServerId: w.serverID, WelcomeChannelId: &welcome, JoinEnabled: &off, LeaveTemplate: &template,
+		ServerId: w.serverID, WelcomeChannelId: &welcome, ModLogChannelId: &unset, JoinEnabled: &off, LeaveTemplate: &template,
 	}))
 	w.must("UpdateSystemMessageConfig", err)
 	got, err := w.svc.GetSystemMessageConfig(w.as("owner"), connect.NewRequest(&v1.GetSystemMessageConfigRequest{ServerId: w.serverID}))
@@ -351,5 +352,12 @@ func TestFirstSystemMessageConfigSave(t *testing.T) {
 		if cfg.GetWelcomeChannelId() != welcome || cfg.JoinEnabled || cfg.GetLeaveTemplate() != template || !cfg.LeaveEnabled {
 			t.Errorf("%s config = %v, want welcome %s, joins off, leave template %q", name, cfg, welcome, template)
 		}
+	}
+
+	// "" clears a channel that is set.
+	resp, err = w.svc.UpdateSystemMessageConfig(w.as("owner"), connect.NewRequest(&v1.UpdateSystemMessageConfigRequest{ServerId: w.serverID, WelcomeChannelId: &unset}))
+	w.must("clearing the welcome channel", err)
+	if resp.Msg.Config.WelcomeChannelId != nil || resp.Msg.Config.JoinEnabled {
+		t.Errorf("after clearing the welcome channel: %v", resp.Msg.Config)
 	}
 }

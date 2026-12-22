@@ -71,31 +71,24 @@ func (s *chatService) AddChannelMember(ctx context.Context, req *connect.Request
 	return connect.NewResponse(&v1.AddChannelMemberResponse{}), nil
 }
 
-// keepInChannel adds the user to a server channel unless they are in it.
-func (s *chatService) keepInChannel(ctx context.Context, ch *models.Channel, userID string) error {
-	isMember, err := s.chatStore.IsChannelMember(ctx, ch.ID, userID)
-	if err != nil {
-		slog.Error("checking channel membership", "err", err, "channel", ch.ID, "user", userID)
-		return connect.NewError(connect.CodeInternal, errors.New("internal error"))
-	}
-	if isMember {
-		return nil
-	}
-	return s.addToChannel(ctx, ch, userID, userID)
-}
-
 // addToChannel adds the user to a server channel (again, if they are in it)
-// and tells its members, whose clients then share its key with them.
+// and tells its members.
 func (s *chatService) addToChannel(ctx context.Context, ch *models.Channel, userID, actorID string) error {
 	if err := s.chatStore.AddChannelMember(ctx, ch.ID, userID); err != nil {
 		slog.Error("adding channel member", "err", err, "channel", ch.ID, "user", userID)
 		return connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
+	s.announceChannelMember(ctx, ch, userID, actorID)
+	return nil
+}
+
+// announceChannelMember tells a server channel's members, whose clients then
+// share its key, that the user was added to it.
+func (s *chatService) announceChannelMember(ctx context.Context, ch *models.Channel, userID, actorID string) {
 	// Membership counts towards their permissions, here and in its text chat.
 	s.permCache.InvalidateUser(ctx, userID, ch.ServerID)
 	s.publishChannelMemberEvent(ch, userID, actorID, v1.EventType_EVENT_TYPE_CHANNEL_MEMBER_ADD)
 	s.publishCompanionMemberEvent(ctx, ch, userID, actorID, v1.EventType_EVENT_TYPE_CHANNEL_MEMBER_ADD)
-	return nil
 }
 
 // addGroupDMMember handles adding a member to a group DM channel.
