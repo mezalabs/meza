@@ -12,6 +12,7 @@ import { EmojisSection } from './EmojisSection.tsx';
 import { KeybindsSection } from './KeybindsSection.tsx';
 import { NotificationsSection } from './NotificationsSection.tsx';
 import { PrivacySection } from './PrivacySection.tsx';
+import { ProfileSettingsSection } from './ProfileSettingsSection.tsx';
 import { SecuritySection } from './SecuritySection.tsx';
 import { SettingsShell, useSettingsNavigate } from './SettingsShell.tsx';
 import { SoundsSection } from './SoundsSection.tsx';
@@ -80,6 +81,8 @@ function SettingsFooter() {
 
 function renderSettingsContent(section: UserSectionId) {
   switch (section) {
+    case 'profile':
+      return <ProfileSettingsSection />;
     case 'account':
       return <AccountSection />;
     case 'security':

@@ -285,6 +285,9 @@ export async function updateProfile(params: {
       const updated = await repository().patchProfile(owner, userId, updates);
       assertAttached(owner);
       publishAuth(owner, updated);
+      // The card, chat and member list read the users store: show the new
+      // profile there now rather than when the gateway echo arrives.
+      useUsersStore.getState().setProfile(userId, allowed);
     }
     return res;
   } catch (err) {
@@ -348,6 +351,9 @@ async function fetchProfile(userId: string): Promise<StoredUser> {
     const profile = toStoredUser(res.user);
     assertAttached(owner);
     useUsersStore.getState().setProfile(userId, profile);
+    if (useAuthStore.getState().user?.id === userId) {
+      await syncOwnProfile(owner, profile);
+    }
     return profile;
   } catch (err) {
     if (err instanceof ProfileNotFoundError) throw err;
@@ -356,6 +362,48 @@ async function fetchProfile(userId: string): Promise<StoredUser> {
     }
     throw new Error(mapAuthError(err), { cause: err });
   }
+}
+
+/** The profile fields of the signed-in user that another device can change. */
+const OWN_PROFILE_FIELDS = [
+  'displayName',
+  'avatarUrl',
+  'bio',
+  'pronouns',
+  'bannerUrl',
+  'themeColorPrimary',
+  'themeColorSecondary',
+  'connections',
+] as const satisfies readonly (keyof StoredUser)[];
+
+/**
+ * Write a freshly fetched own profile into the session, so Settings and the
+ * sidebar follow an edit made on another device. Writes nothing when it
+ * matches what the session holds.
+ */
+async function syncOwnProfile(owner: string, profile: StoredUser) {
+  const current = useAuthStore.getState().user;
+  if (!current || current.id !== profile.id) return;
+  const updates: Record<string, unknown> = {};
+  for (const key of OWN_PROFILE_FIELDS) {
+    if (JSON.stringify(current[key]) !== JSON.stringify(profile[key])) {
+      updates[key] = profile[key];
+    }
+  }
+  if (Object.keys(updates).length === 0) return;
+  const updated = await repository().patchProfile(owner, profile.id, updates);
+  assertAttached(owner);
+  publishAuth(owner, updated);
+}
+
+/**
+ * Fetch the signed-in user's profile again, bypassing the shared request
+ * cache: a USER_UPDATE about yourself means another device changed it.
+ */
+export async function refreshOwnProfile(): Promise<void> {
+  const userId = useAuthStore.getState().user?.id;
+  if (!userId) return;
+  await fetchProfile(userId);
 }
 
 function hydrateAudioPreferences(prefs: AudioPreferences | undefined) {

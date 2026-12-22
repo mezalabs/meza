@@ -53,6 +53,7 @@ export {
   type OtherDevices,
   recoverAccount,
   refreshAccessToken,
+  refreshOwnProfile,
   register,
   revokeAllOtherDevices,
   revokeDevice,

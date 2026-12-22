@@ -3,6 +3,7 @@ import * as Popover from '@radix-ui/react-popover';
 import { memo, useMemo, useRef, useState } from 'react';
 import { useDisplayName } from '../../hooks/useDisplayName.ts';
 import { openProfilePane } from '../../stores/tiling.ts';
+import { ProfilePopoverCard } from '../profile/ProfilePopoverCard.tsx';
 import { TokenText } from '../shared/TokenText.tsx';
 
 interface SystemMessageProps {
@@ -81,13 +82,14 @@ function UserName({
 }) {
   const name = useDisplayName(userId, serverId);
   return (
-    <button
-      type="button"
-      className="font-medium text-text hover:underline cursor-pointer"
-      onClick={() => openProfilePane(userId)}
-    >
-      {name}
-    </button>
+    <ProfilePopoverCard userId={userId} serverId={serverId}>
+      <button
+        type="button"
+        className="font-medium text-text hover:underline cursor-pointer"
+      >
+        {name}
+      </button>
+    </ProfilePopoverCard>
   );
 }
 
@@ -257,7 +259,7 @@ function PopoverUserName({
     <button
       type="button"
       className="truncate text-left hover:underline cursor-pointer px-1 py-0.5 rounded hover:bg-surface-hover"
-      onClick={() => openProfilePane(userId)}
+      onClick={() => openProfilePane(userId, { serverId })}
     >
       {name}
     </button>

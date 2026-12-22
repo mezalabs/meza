@@ -117,8 +117,10 @@ describe('filterSections', () => {
   it('matches labels, groups and keywords, case-insensitively', () => {
     expect(ids(filterSections(USER_SECTIONS, 'ECHO'))).toEqual(['voice']);
     expect(ids(filterSections(USER_SECTIONS, 'password'))).toEqual([
+      'account',
       'security',
     ]);
+    expect(ids(filterSections(USER_SECTIONS, 'pronouns'))).toEqual(['profile']);
     expect(ids(filterSections(USER_SECTIONS, 'push to talk'))).toEqual([
       'keybinds',
     ]);
@@ -140,7 +142,7 @@ describe('groupSections', () => {
 
 describe('resolveSection', () => {
   it('falls back to the first visible section', () => {
-    expect(resolveSection(USER_SECTIONS, 'nope')?.id).toBe('account');
+    expect(resolveSection(USER_SECTIONS, 'nope')?.id).toBe('profile');
     expect(resolveSection(USER_SECTIONS, 'voice')?.id).toBe('voice');
     expect(resolveSection([], 'voice')).toBeUndefined();
   });

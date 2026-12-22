@@ -209,7 +209,7 @@ export function useUserMenu({
       case 'watch-stream':
         return void watchStream(userId).catch(() => {});
       case 'profile':
-        return openProfilePane(userId);
+        return openProfilePane(userId, { serverId });
       case 'message':
         return openDM(userId);
       case 'friend-add':

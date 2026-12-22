@@ -1464,7 +1464,7 @@ const MessageItem = memo(function MessageItem({
     onEdit: onStartEdit,
     onDelete: () => openDeleteDialog(rowRef.current),
     onReport: () => setReportModalOpen(true),
-    onViewProfile: () => openProfilePane(msg.authorId),
+    onViewProfile: () => openProfilePane(msg.authorId, { serverId }),
     onViewReactions: () => setReactionsDialogOpen(true),
     onReact: handleReactionSelect,
   };

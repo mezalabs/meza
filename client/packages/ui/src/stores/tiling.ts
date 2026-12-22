@@ -315,10 +315,26 @@ export function useSimpleMode(): boolean {
 }
 
 /**
- * Open a user's profile as an overlay on top of all panes.
+ * Open a user's profile as an overlay on top of all panes. `serverId` is
+ * the server it was opened from: the profile then shows their roles there
+ * and when they joined.
  */
-export function openProfilePane(userId: string, editing?: boolean) {
-  useTilingStore.getState().setOverlay({ type: 'profile', userId, editing });
+export function openProfilePane(
+  userId: string,
+  opts: { serverId?: string } = {},
+) {
+  useTilingStore.getState().setOverlay({
+    type: 'profile',
+    userId,
+    ...(opts.serverId ? { serverId: opts.serverId } : {}),
+  });
+}
+
+/** Edit your own profile: Settings, on its Profile page. */
+export function openProfileEditor() {
+  useTilingStore
+    .getState()
+    .setOverlay({ type: 'settings', section: 'profile' });
 }
 
 /**

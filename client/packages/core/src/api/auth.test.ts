@@ -452,6 +452,76 @@ describe('getFreshProfile', () => {
   });
 });
 
+describe('own profile sync', () => {
+  const me = {
+    id: 'u1',
+    username: 'me',
+    displayName: 'Me',
+    avatarUrl: '',
+    emojiScale: 1,
+    bio: '',
+    pronouns: '',
+    bannerUrl: '',
+    themeColorPrimary: '',
+    themeColorSecondary: '',
+    simpleMode: false,
+    dmPrivacy: 'message_requests',
+    friendRequestPrivacy: 'everyone',
+    profilePrivacy: 'everyone',
+    connections: [],
+    createdAt: '',
+  };
+
+  it('updateProfile shows the new profile in the users store at once', async () => {
+    const { updateProfile } = await import('./auth.ts');
+    const { useUsersStore } = await import('../store/users.ts');
+    await useAuthStore.getState().setAuth('a', 'r', me, boundOwner());
+    mockAuthClient.updateProfile.mockResolvedValue({
+      user: { ...me, bio: 'hello', connections: [] },
+    });
+
+    await updateProfile({ bio: 'hello' });
+
+    expect(useUsersStore.getState().profiles.u1?.bio).toBe('hello');
+  });
+
+  it('refreshOwnProfile brings an edit from another device into the session', async () => {
+    const { refreshOwnProfile } = await import('./auth.ts');
+    await useAuthStore.getState().setAuth('a', 'r', me, boundOwner());
+    mockAuthClient.getProfile.mockResolvedValue({
+      user: {
+        ...me,
+        displayName: 'Renamed',
+        bio: 'from my phone',
+        connections: [
+          { platform: 'github', url: 'https://github.com/me', label: '' },
+        ],
+      },
+    });
+
+    await refreshOwnProfile();
+
+    const user = useAuthStore.getState().user;
+    expect(user?.displayName).toBe('Renamed');
+    expect(user?.bio).toBe('from my phone');
+    expect(user?.connections).toHaveLength(1);
+    // Settings that only this device sets are left alone.
+    expect(user?.dmPrivacy).toBe('message_requests');
+  });
+
+  it("another user's profile never touches the session", async () => {
+    const { getProfile } = await import('./auth.ts');
+    await useAuthStore.getState().setAuth('a', 'r', me, boundOwner());
+    mockAuthClient.getProfile.mockResolvedValue({
+      user: { ...me, id: 'u2', displayName: 'Someone else', connections: [] },
+    });
+
+    await getProfile('u2');
+
+    expect(useAuthStore.getState().user?.displayName).toBe('Me');
+  });
+});
+
 describe('error mapping', () => {
   it('maps non-ConnectError to network error message', async () => {
     const { login } = await import('./auth.ts');

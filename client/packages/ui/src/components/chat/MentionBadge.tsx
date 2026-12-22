@@ -3,6 +3,7 @@ import { useDisplayColor } from '../../hooks/useDisplayColor.ts';
 import { useFoundDisplayName } from '../../hooks/useDisplayName.ts';
 import { roleColorHex } from '../../utils/color.ts';
 import { UNKNOWN_ROLE, UNKNOWN_USER } from '../../utils/mezaTokens.ts';
+import { UserProfileTrigger } from '../shared/UserProfileTrigger.tsx';
 import { MentionMenu } from './ContentMenus.tsx';
 
 interface MentionBadgeProps {
@@ -45,24 +46,41 @@ export function MentionBadge({ type, userId, serverId }: MentionBadgeProps) {
   const mentionColor =
     type === 'role' ? colorHex : type === 'user' ? userDisplayColor : undefined;
 
+  const badge = (
+    <span
+      className={`rounded px-0.5 cursor-pointer ${
+        isCurrentUser
+          ? 'bg-accent/25 text-accent font-medium'
+          : mentionColor
+            ? 'font-medium'
+            : 'bg-accent/15 text-accent'
+      }`}
+      style={
+        !isCurrentUser && mentionColor
+          ? { backgroundColor: `${mentionColor}20`, color: mentionColor }
+          : undefined
+      }
+    >
+      @{displayName}
+    </span>
+  );
+
+  // A person's mention opens their card, as their name does elsewhere.
   return (
     <MentionMenu type={type} id={userId} serverId={serverId}>
-      <span
-        className={`rounded px-0.5 cursor-pointer ${
-          isCurrentUser
-            ? 'bg-accent/25 text-accent font-medium'
-            : mentionColor
-              ? 'font-medium'
-              : 'bg-accent/15 text-accent'
-        }`}
-        style={
-          !isCurrentUser && mentionColor
-            ? { backgroundColor: `${mentionColor}20`, color: mentionColor }
-            : undefined
-        }
-      >
-        @{displayName}
-      </span>
+      {type === 'user' && userId ? (
+        <UserProfileTrigger
+          as="span"
+          userId={userId}
+          serverId={serverId}
+          className="inline"
+          data-testid="user-mention"
+        >
+          {badge}
+        </UserProfileTrigger>
+      ) : (
+        badge
+      )}
     </MentionMenu>
   );
 }
