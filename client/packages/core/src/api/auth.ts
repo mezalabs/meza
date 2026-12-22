@@ -319,6 +319,9 @@ export function getProfile(userId: string): Promise<StoredUser> {
   );
 }
 
+/** How long a fetched profile is shown without asking the server again. */
+export const PROFILE_MAX_AGE_MS = 300_000;
+
 /**
  * A profile to show: the one held if a full GetProfile fetched it within
  * `maxAgeMs`, else fetched now. Broadcast and member-list profiles never
@@ -328,7 +331,7 @@ export function getProfile(userId: string): Promise<StoredUser> {
  */
 export function getFreshProfile(
   userId: string,
-  maxAgeMs: number,
+  maxAgeMs = PROFILE_MAX_AGE_MS,
 ): Promise<StoredUser> {
   const users = useUsersStore.getState();
   const held = users.profiles[userId];

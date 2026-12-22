@@ -5,6 +5,7 @@ import {
   getMutualServers,
   getPresence,
   getUserVoiceActivity,
+  PROFILE_MAX_AGE_MS,
   type StoredServer,
   type StoredUser,
   sendFriendRequest,
@@ -149,8 +150,10 @@ function ProfileCardContent({
     // A full profile fetched in the last 5 minutes is reused. A userUpdate
     // event (identity only) or the member list makes it stale, so the card
     // then asks GetProfile, which applies visibility and blocks.
-    const fresh = useUsersStore.getState().isProfileFresh(userId, 300_000);
-    const profilePromise = getFreshProfile(userId, 300_000);
+    const fresh = useUsersStore
+      .getState()
+      .isProfileFresh(userId, PROFILE_MAX_AGE_MS);
+    const profilePromise = getFreshProfile(userId);
 
     if (!fresh) setLoading(true);
 

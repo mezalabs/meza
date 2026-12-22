@@ -42,7 +42,10 @@ func (f fakeChat) ShareAnyServer(_ context.Context, a, b string) (bool, error) {
 	return f.pairs.has(a, b), nil
 }
 
-type fakeBlocks struct{ pairs pairSet }
+type fakeBlocks struct {
+	store.BlockStorer
+	pairs pairSet
+}
 
 func (f fakeBlocks) IsBlockedEither(_ context.Context, a, b string) (bool, error) {
 	return f.pairs.has(a, b), nil

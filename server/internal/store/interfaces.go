@@ -229,6 +229,8 @@ type BlockStorer interface {
 	BlockUserTx(ctx context.Context, tx pgx.Tx, blockerID, blockedID string) error
 	UnblockUser(ctx context.Context, blockerID, blockedID string) error
 	IsBlockedEither(ctx context.Context, userA, userB string) (bool, error)
+	// ListBlockedEither returns everyone userID blocked or was blocked by.
+	ListBlockedEither(ctx context.Context, userID string) ([]string, error)
 	ListBlocks(ctx context.Context, blockerID string) ([]string, error)
 	ListBlocksWithUsers(ctx context.Context, blockerID string) ([]*models.User, error)
 }

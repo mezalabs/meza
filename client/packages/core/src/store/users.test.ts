@@ -1,33 +1,10 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { publicUserToStored } from '../api/auth.ts';
-import type { StoredUser } from './auth.ts';
+import { storedUser } from '../testing/profiles.ts';
 import { mergePublicProfile, useUsersStore } from './users.ts';
 
 /** A profile as GetProfile returns it to someone allowed to see all of it. */
-function fullProfile(overrides: Partial<StoredUser> = {}): StoredUser {
-  return {
-    id: 'u1',
-    username: 'crobhu',
-    displayName: 'Crob',
-    avatarUrl: '/media/a',
-    emojiScale: 1,
-    bio: 'streaming most nights',
-    pronouns: 'he/him',
-    bannerUrl: '/media/b',
-    themeColorPrimary: 'e11d48',
-    themeColorSecondary: '7c3aed',
-    simpleMode: false,
-    dmPrivacy: '',
-    friendRequestPrivacy: '',
-    profilePrivacy: '',
-    connections: [
-      { platform: 'github', url: 'https://github.com/x', label: 'x' },
-    ],
-    createdAt: '2026-12-01T00:00:00.000Z',
-    profileLimited: false,
-    ...overrides,
-  };
-}
+const fullProfile = storedUser;
 
 function publicUser(overrides: Record<string, unknown> = {}) {
   return publicUserToStored({

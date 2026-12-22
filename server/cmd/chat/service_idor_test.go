@@ -249,6 +249,9 @@ func (s *idorMockBlockStore) UnblockUser(context.Context, string, string) error 
 func (s *idorMockBlockStore) IsBlockedEither(context.Context, string, string) (bool, error) {
 	return false, nil
 }
+func (s *idorMockBlockStore) ListBlockedEither(context.Context, string) ([]string, error) {
+	return nil, nil
+}
 func (s *idorMockBlockStore) ListBlocks(context.Context, string) ([]string, error) {
 	return nil, nil
 }

@@ -1542,14 +1542,20 @@ export async function createGroupDMChannel(
   }
 }
 
-/** Cache DM participant profiles so useDisplayName / useAuthorAvatar can resolve them. */
+/**
+ * Cache DM participants so useDisplayName / useAuthorAvatar can resolve them.
+ * The chat service sends identity only, so this merges like a limited
+ * broadcast: whatever else is held stays, and the next card refetches.
+ */
 function cacheDMParticipants(dmChannels: DMChannel[]) {
-  const usersStore = useUsersStore.getState();
-  for (const dm of dmChannels) {
-    for (const p of dm.participants) {
-      usersStore.setProfile(p.id, toStoredUser(p));
-    }
-  }
+  useUsersStore.getState().mergePublicProfiles(
+    dmChannels.flatMap((dm) =>
+      dm.participants.map((p) => ({
+        ...toStoredUser(p),
+        profileLimited: true,
+      })),
+    ),
+  );
 }
 
 export async function listDMChannels() {

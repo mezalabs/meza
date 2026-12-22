@@ -209,24 +209,7 @@ func (s *presenceService) GetPresence(ctx context.Context, req *connect.Request[
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
 
-	if len(result) == 0 {
-		return connect.NewResponse(&v1.GetPresenceResponse{
-			UserId: req.Msg.UserId,
-			Status: v1.PresenceStatus_PRESENCE_STATUS_OFFLINE,
-		}), nil
-	}
-
-	isSelf := callerID == req.Msg.UserId
-	status := resolveEffectiveStatus(result, isSelf)
-	statusText := result["status_text"]
-	if !isSelf {
-		statusText = visibleStatusText(status, statusText)
-	}
-	return connect.NewResponse(&v1.GetPresenceResponse{
-		UserId:     req.Msg.UserId,
-		Status:     status,
-		StatusText: statusText,
-	}), nil
+	return connect.NewResponse(presenceView(req.Msg.UserId, result, callerID == req.Msg.UserId)), nil
 }
 
 func (s *presenceService) GetBulkPresence(ctx context.Context, req *connect.Request[v1.GetBulkPresenceRequest]) (*connect.Response[v1.GetBulkPresenceResponse], error) {
@@ -276,24 +259,7 @@ func (s *presenceService) GetBulkPresence(ctx context.Context, req *connect.Requ
 	presences := make([]*v1.GetPresenceResponse, len(allowed))
 	for i, uid := range allowed {
 		result, _ := cmds[i].Result()
-		if len(result) == 0 {
-			presences[i] = &v1.GetPresenceResponse{
-				UserId: uid,
-				Status: v1.PresenceStatus_PRESENCE_STATUS_OFFLINE,
-			}
-		} else {
-			isSelf := uid == callerID
-			status := resolveEffectiveStatus(result, isSelf)
-			statusText := result["status_text"]
-			if !isSelf {
-				statusText = visibleStatusText(status, statusText)
-			}
-			presences[i] = &v1.GetPresenceResponse{
-				UserId:     uid,
-				Status:     status,
-				StatusText: statusText,
-			}
-		}
+		presences[i] = presenceView(uid, result, uid == callerID)
 	}
 
 	return connect.NewResponse(&v1.GetBulkPresenceResponse{
@@ -459,6 +425,21 @@ func validateStatusText(text string) error {
 		}
 	}
 	return nil
+}
+
+// presenceView is userID's presence as the caller sees it, from its Redis
+// hash (empty when they aren't connected). Only the user themselves sees
+// through an invisible override, and the text that would give it away.
+func presenceView(userID string, result map[string]string, isSelf bool) *v1.GetPresenceResponse {
+	if len(result) == 0 {
+		return &v1.GetPresenceResponse{UserId: userID, Status: v1.PresenceStatus_PRESENCE_STATUS_OFFLINE}
+	}
+	status := resolveEffectiveStatus(result, isSelf)
+	text := result["status_text"]
+	if !isSelf {
+		text = visibleStatusText(status, text)
+	}
+	return &v1.GetPresenceResponse{UserId: userID, Status: status, StatusText: text}
 }
 
 // visibleStatusText is the status message another user may see. A user who

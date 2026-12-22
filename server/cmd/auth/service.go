@@ -23,6 +23,7 @@ import (
 	"github.com/mezalabs/meza/internal/auth"
 	"github.com/mezalabs/meza/internal/email"
 	"github.com/mezalabs/meza/internal/models"
+	"github.com/mezalabs/meza/internal/profilevis"
 	"github.com/mezalabs/meza/internal/store"
 	"github.com/mezalabs/meza/internal/subjects"
 )
@@ -32,7 +33,7 @@ type authService struct {
 	deviceStore          store.DeviceStorer
 	chatStore            store.ChatStorer
 	friendStore          store.FriendStorer
-	blockStore           blockChecker         // Hides profiles across a block; nil skips the check
+	blockStore           store.BlockStorer
 	hmacSecret           string               // HMAC secret for anti-enumeration (fake salts/recovery bundles)
 	ed25519Keys          *auth.Ed25519Keys    // Ed25519 keys for JWT signing
 	instanceURL          string               // This instance's public URL
@@ -652,9 +653,12 @@ func (s *authService) GetProfile(ctx context.Context, req *connect.Request[v1.Ge
 		return connect.NewResponse(&v1.GetProfileResponse{User: userToProto(user)}), nil
 	}
 
-	full, err := s.canSeeFullProfile(ctx, callerID, user)
+	full, err := profilevis.CanSeeFull(ctx, profilevis.Stores{
+		Blocks: s.blockStore, Friends: s.friendStore, Servers: s.chatStore,
+	}, callerID, user)
 	if err != nil {
-		return nil, err
+		slog.Error("checking profile visibility", "err", err, "target_user", user.ID)
+		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
 	return connect.NewResponse(&v1.GetProfileResponse{
 		User: otherUserToProto(user, full),
@@ -1021,51 +1025,6 @@ func (s *authService) RecoverAccount(ctx context.Context, req *connect.Request[v
 	}), nil
 }
 
-// blockChecker is the part of store.BlockStorer that GetProfile needs.
-type blockChecker interface {
-	IsBlockedEither(ctx context.Context, userA, userB string) (bool, error)
-}
-
-// canSeeFullProfile reports whether callerID may see target's extended
-// profile: bio, pronouns, banner, theme colours, connections and when they
-// joined. A block either way hides it, as does target's profile_privacy.
-// A failed lookup is an error, never a full profile.
-func (s *authService) canSeeFullProfile(ctx context.Context, callerID string, target *models.User) (bool, error) {
-	if callerID == target.ID {
-		return true, nil
-	}
-	if s.blockStore != nil {
-		blocked, err := s.blockStore.IsBlockedEither(ctx, callerID, target.ID)
-		if err != nil {
-			slog.Error("checking blocks for profile privacy", "err", err)
-			return false, connect.NewError(connect.CodeInternal, errors.New("internal error"))
-		}
-		if blocked {
-			return false, nil
-		}
-	}
-	switch target.ProfilePrivacy {
-	case "nobody":
-		return false, nil
-	case "friends", "server_co_members":
-		areFriends, err := s.friendStore.AreFriends(ctx, callerID, target.ID)
-		if err != nil {
-			slog.Error("checking friendship for profile privacy", "err", err)
-			return false, connect.NewError(connect.CodeInternal, errors.New("internal error"))
-		}
-		if areFriends || target.ProfilePrivacy == "friends" {
-			return areFriends, nil
-		}
-		mutual, err := s.chatStore.ShareAnyServer(ctx, callerID, target.ID)
-		if err != nil {
-			slog.Error("checking mutual servers for profile privacy", "err", err)
-			return false, connect.NewError(connect.CodeInternal, errors.New("internal error"))
-		}
-		return mutual, nil
-	}
-	return true, nil
-}
-
 // otherUserToProto is target's profile as another user sees it. It never
 // carries target's settings (emoji scale, simple mode, audio, privacy); full
 // says whether the extended profile is included or withheld.
@@ -1086,13 +1045,7 @@ func otherUserToProto(u *models.User, full bool) *v1.User {
 	p.BannerUrl = u.BannerURL
 	p.ThemeColorPrimary = u.ThemeColorPrimary
 	p.ThemeColorSecondary = u.ThemeColorSecondary
-	for _, c := range u.Connections {
-		p.Connections = append(p.Connections, &v1.UserConnection{
-			Platform: c.Platform,
-			Url:      c.URL,
-			Label:    c.Label,
-		})
-	}
+	p.Connections = connectionsToProto(u.Connections)
 	return p
 }
 
@@ -1119,15 +1072,17 @@ func userToProto(u *models.User) *v1.User {
 		DmPrivacy:            u.DMPrivacy,
 		FriendRequestPrivacy: u.FriendRequestPrivacy,
 		ProfilePrivacy:       u.ProfilePrivacy,
-	}
-	for _, c := range u.Connections {
-		proto.Connections = append(proto.Connections, &v1.UserConnection{
-			Platform: c.Platform,
-			Url:      c.URL,
-			Label:    c.Label,
-		})
+		Connections:          connectionsToProto(u.Connections),
 	}
 	return proto
+}
+
+func connectionsToProto(cs []models.UserConnection) []*v1.UserConnection {
+	var out []*v1.UserConnection
+	for _, c := range cs {
+		out = append(out, &v1.UserConnection{Platform: c.Platform, Url: c.URL, Label: c.Label})
+	}
+	return out
 }
 
 func hashToken(token string) string {

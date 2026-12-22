@@ -9,6 +9,7 @@ import { usePresenceStore } from '../store/presence.ts';
 import { useServerStore } from '../store/servers.ts';
 import { useTypingStore } from '../store/typing.ts';
 import { useVoiceStore } from '../store/voice.ts';
+import { storedUser } from '../testing/profiles.ts';
 
 // ---------------------------------------------------------------------------
 // Mock the ConnectRPC auth client
@@ -406,24 +407,7 @@ describe('getProfile', () => {
 });
 
 describe('getFreshProfile', () => {
-  const held = {
-    id: 'u2',
-    username: 'them',
-    displayName: 'Them',
-    avatarUrl: '',
-    emojiScale: 1,
-    bio: 'old bio',
-    pronouns: '',
-    bannerUrl: '',
-    themeColorPrimary: '',
-    themeColorSecondary: '',
-    simpleMode: false,
-    dmPrivacy: '',
-    friendRequestPrivacy: '',
-    profilePrivacy: '',
-    connections: [],
-    createdAt: '',
-  };
+  const held = storedUser({ id: 'u2', bio: 'old bio' });
 
   it('reuses a profile GetProfile fetched recently', async () => {
     const { getFreshProfile } = await import('./auth.ts');
@@ -459,7 +443,13 @@ describe('getFreshProfile', () => {
     ]);
     // What GetProfile answers: here, limited across a block.
     mockAuthClient.getProfile.mockResolvedValue({
-      user: { ...held, bio: '', profileLimited: true, connections: [] },
+      user: {
+        ...held,
+        bio: '',
+        profileLimited: true,
+        connections: [],
+        createdAt: undefined,
+      },
     });
 
     const p = await getFreshProfile('u2', 300_000);

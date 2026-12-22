@@ -51,6 +51,7 @@ export {
   login,
   logout,
   type OtherDevices,
+  PROFILE_MAX_AGE_MS,
   recoverAccount,
   refreshAccessToken,
   register,

@@ -16,6 +16,7 @@ import (
 	"github.com/mezalabs/meza/internal/auth"
 	"github.com/mezalabs/meza/internal/models"
 	"github.com/mezalabs/meza/internal/permissions"
+	"github.com/mezalabs/meza/internal/profilevis"
 	"github.com/mezalabs/meza/internal/store"
 	"github.com/mezalabs/meza/internal/subjects"
 )
@@ -55,6 +56,7 @@ func (s *chatService) ListMembers(ctx context.Context, req *connect.Request[v1.L
 		if err != nil {
 			slog.Warn("fetching user profiles for member list", "err", err, "server", req.Msg.ServerId)
 		} else {
+			vis := s.memberVisibility(ctx, userID)
 			protoUsers = make([]*v1.PublicUser, len(users))
 			for i, u := range users {
 				pu := &v1.PublicUser{
@@ -63,9 +65,12 @@ func (s *chatService) ListMembers(ctx context.Context, req *connect.Request[v1.L
 					DisplayName: u.DisplayName,
 					AvatarUrl:   u.AvatarURL,
 				}
-				// Apply profile privacy: only include extended profile
-				// fields when the caller is allowed to see them.
-				if s.canSeeFullProfile(ctx, userID, u) {
+				// Hidden when the rule says so, and when it can't be checked.
+				full, err := profilevis.CanSeeFull(ctx, vis, userID, u)
+				if err != nil {
+					slog.Error("checking profile visibility", "err", err, "target_user", u.ID)
+				}
+				if full {
 					pu.Bio = u.Bio
 					pu.Pronouns = u.Pronouns
 					pu.BannerUrl = u.BannerURL
@@ -85,39 +90,34 @@ func (s *chatService) ListMembers(ctx context.Context, req *connect.Request[v1.L
 	}), nil
 }
 
-// canSeeFullProfile returns true if callerID is allowed to see the target
-// user's extended profile fields (bio, pronouns, banner, theme colors) based
-// on the target's ProfilePrivacy setting and blocks between the two. It errs
-// on the side of hiding data: if a lookup fails the profile is redacted.
-func (s *chatService) canSeeFullProfile(ctx context.Context, callerID string, target *models.User) bool {
-	if callerID == target.ID {
-		return true
+// memberVisibility answers profilevis's questions for one member-list page.
+// Everyone listed shares the server with the caller, and their blocks are
+// read once for the page rather than once per member.
+func (s *chatService) memberVisibility(ctx context.Context, callerID string) profilevis.Lookups {
+	ids, err := s.blockStore.ListBlockedEither(ctx, callerID)
+	v := pageVisibility{friends: s.friendStore, blocked: make(map[string]bool, len(ids)), blockErr: err}
+	for _, id := range ids {
+		v.blocked[id] = true
 	}
-	if s.blockStore != nil {
-		blocked, err := s.blockStore.IsBlockedEither(ctx, callerID, target.ID)
-		if err != nil {
-			slog.Error("checking blocks for profile privacy", "err", err)
-			return false
-		}
-		if blocked {
-			return false
-		}
-	}
-	switch target.ProfilePrivacy {
-	case "nobody":
-		return false
-	case "friends":
-		ok, err := s.friendStore.AreFriends(ctx, callerID, target.ID)
-		if err != nil {
-			slog.Error("checking friendship for profile privacy", "err", err)
-			return false
-		}
-		return ok
-	default:
-		// "server_co_members", "everyone", "" — callers in ListMembers
-		// already share a server, so the check is satisfied.
-		return true
-	}
+	return v
+}
+
+type pageVisibility struct {
+	friends  store.FriendStorer
+	blocked  map[string]bool
+	blockErr error
+}
+
+func (v pageVisibility) IsBlockedEither(_ context.Context, _, target string) (bool, error) {
+	return v.blocked[target], v.blockErr
+}
+
+func (v pageVisibility) AreFriends(ctx context.Context, a, b string) (bool, error) {
+	return v.friends.AreFriends(ctx, a, b)
+}
+
+func (pageVisibility) ShareAnyServer(context.Context, string, string) (bool, error) {
+	return true, nil
 }
 
 func (s *chatService) UpdateMember(ctx context.Context, req *connect.Request[v1.UpdateMemberRequest]) (*connect.Response[v1.UpdateMemberResponse], error) {

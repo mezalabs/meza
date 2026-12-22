@@ -32,6 +32,7 @@ import { useSoundStore } from '../store/sounds.ts';
 import { useTypingStore } from '../store/typing.ts';
 import { useUsersStore } from '../store/users.ts';
 import { useVoiceStore } from '../store/voice.ts';
+import { storedUser } from '../testing/profiles.ts';
 
 // ---------------------------------------------------------------------------
 // Isolate the frame dispatch/backoff suite from IndexedDB and its clock.
@@ -697,24 +698,18 @@ describe('gateway', () => {
 
     it('keeps what a limited userUpdate withholds, and marks it stale', async () => {
       useUsersStore.setState({ profiles: {}, profileFetchedAt: {} });
-      useUsersStore.getState().setProfile('u9', {
-        id: 'u9',
-        username: 'crob',
-        displayName: 'Crob',
-        avatarUrl: '/media/old',
-        emojiScale: 1,
-        bio: 'held bio',
-        pronouns: 'he/him',
-        bannerUrl: '/media/banner',
-        themeColorPrimary: 'e11d48',
-        themeColorSecondary: '',
-        simpleMode: false,
-        dmPrivacy: '',
-        friendRequestPrivacy: '',
-        profilePrivacy: '',
-        connections: [],
-        createdAt: '2026-12-01T00:00:00.000Z',
-      });
+      useUsersStore.getState().setProfile(
+        'u9',
+        storedUser({
+          id: 'u9',
+          username: 'crob',
+          avatarUrl: '/media/old',
+          bio: 'held bio',
+          bannerUrl: '/media/banner',
+          themeColorSecondary: '',
+          connections: [],
+        }),
+      );
 
       const sock = await connectAndOpen();
       const event = create(EventSchema, {

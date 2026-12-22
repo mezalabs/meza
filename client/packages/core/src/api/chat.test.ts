@@ -13,6 +13,8 @@ import { useReactionStore } from '../store/reactions.ts';
 import { useRoleStore } from '../store/roles.ts';
 import { useServerStore } from '../store/servers.ts';
 import { useSoundStore } from '../store/sounds.ts';
+import { useUsersStore } from '../store/users.ts';
+import { storedUser } from '../testing/profiles.ts';
 import * as keys from './keys.ts';
 
 // ---------------------------------------------------------------------------
@@ -67,6 +69,7 @@ const { mockClient } = vi.hoisted(() => {
     getReactions: fn(),
     getEffectivePermissions: fn(),
     moveChannel: fn(),
+    listDMChannels: fn(),
   };
   return { mockClient };
 });
@@ -559,6 +562,46 @@ describe('listMembers', () => {
 
     await listMembers('s1');
     expect(useMemberStore.getState().byServer.s1).toHaveLength(1);
+  });
+});
+
+describe('listDMChannels', () => {
+  it('keeps a fetched profile and marks it stale, not fresh', async () => {
+    const { listDMChannels } = await import('./chat.ts');
+    useUsersStore.getState().setProfile(
+      'u2',
+      storedUser({
+        id: 'u2',
+        username: 'bob',
+        displayName: 'Bob',
+        bio: 'hello',
+        createdAt: '2026-01-01T00:00:00Z',
+      }),
+    );
+    mockClient.listDMChannels.mockResolvedValue({
+      dmChannels: [
+        {
+          channel: { id: 'dm1' },
+          participants: [
+            {
+              id: 'u2',
+              username: 'bob',
+              displayName: 'Bobby',
+              avatarUrl: '',
+              connections: [],
+            },
+          ],
+        },
+      ],
+    });
+
+    await listDMChannels();
+
+    const bob = useUsersStore.getState().profiles.u2;
+    expect(bob?.displayName).toBe('Bobby');
+    expect(bob?.bio).toBe('hello');
+    expect(bob?.createdAt).toBe('2026-01-01T00:00:00Z');
+    expect(useUsersStore.getState().isProfileFresh('u2', 300_000)).toBe(false);
   });
 });
 
