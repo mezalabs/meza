@@ -2,8 +2,10 @@ package store
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/mezalabs/meza/internal/models"
@@ -60,9 +62,25 @@ func (s *PermissionOverrideStore) SetOverride(ctx context.Context, override *mod
 		}
 	}
 
+	// A user override allows something only while its user is a member,
+	// checked in the write itself: the KEY SHARE lock on the members row makes
+	// a concurrent RemoveMember wait for this write and then clear what it
+	// allows (removeChannelAccess), or this write wait for the removal and
+	// find no member. For a non-member it keeps only what it denies, as
+	// leaving does, and writes nothing if that is nothing. The members row is
+	// locked before the override and its text chat's, the order RemoveMember
+	// takes them in.
 	query := fmt.Sprintf(
-		`INSERT INTO permission_overrides (id, channel_group_id, channel_id, role_id, user_id, allow, deny)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7)
+		`WITH target AS (
+		   SELECT NOT $8 OR EXISTS (
+		          SELECT 1 FROM members m
+		           WHERE m.user_id = $5
+		             AND m.server_id = COALESCE((SELECT server_id FROM channels WHERE id = $3),
+		                                        (SELECT server_id FROM channel_groups WHERE id = $2))
+		             FOR KEY SHARE) AS member)
+		 INSERT INTO permission_overrides (id, channel_group_id, channel_id, role_id, user_id, allow, deny)
+		 SELECT $1, $2::text, $3::text, $4, $5, CASE WHEN member THEN $6::bigint ELSE 0 END, $7::bigint
+		   FROM target WHERE member OR $7 <> 0
 		 ON CONFLICT %s
 		   DO UPDATE SET allow = EXCLUDED.allow, deny = EXCLUDED.deny
 		 RETURNING id, COALESCE(channel_group_id, ''), COALESCE(channel_id, ''), COALESCE(role_id, ''), COALESCE(user_id, ''), allow, deny`,
@@ -71,7 +89,11 @@ func (s *PermissionOverrideStore) SetOverride(ctx context.Context, override *mod
 
 	err := s.pool.QueryRow(ctx, query,
 		override.ID, channelGroupID, channelID, roleID, userID, override.Allow, override.Deny,
+		isUserOverride && override.Allow != 0,
 	).Scan(&override.ID, &override.ChannelGroupID, &override.ChannelID, &override.RoleID, &override.UserID, &override.Allow, &override.Deny)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, fmt.Errorf("user %s is not a member: %w", override.UserID, ErrNotFound)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("upsert permission override: %w", err)
 	}

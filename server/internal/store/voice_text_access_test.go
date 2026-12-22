@@ -320,6 +320,9 @@ func TestVoiceTextAccess_LeavingClearsChatOverrides(t *testing.T) {
 // Leaving the server while an admin changes the member's overrides on voice
 // channels. Without notTextChat in removeChannelAccess this deadlocks rarely,
 // so each round races ten channels; that fails about 3 runs in 4 (~25s).
+// Nor may a write that lands after the leave give the leaver back an allow,
+// which rejoining would then grant again; without the membership check in
+// SetOverride 5-10 rounds of every run did.
 func TestVoiceTextAccess_LeavingWhileOverrideChanges(t *testing.T) {
 	ctx := context.Background()
 	f := newVoiceFixture(t)
@@ -334,11 +337,24 @@ func TestVoiceTextAccess_LeavingWhileOverrideChanges(t *testing.T) {
 	setOverride := func(channelID string, i int) error {
 		_, err := f.overrides.SetOverride(ctx, &models.PermissionOverride{
 			ID: models.NewID(), ChannelID: channelID, UserID: f.alice,
-			Allow: permissions.ViewChannel, Deny: []int64{0, permissions.SendMessages}[i%2],
+			Allow: permissions.ViewChannel, Deny: permissions.SendMessages * int64(i%2),
 		})
 		return err
 	}
+	leftAllows := 0
+	checkLeaver := func() {
+		member, err := f.chat.IsMember(ctx, f.alice, f.serverID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !member && f.allowingOverrides(t, f.alice) > 0 {
+			leftAllows++
+		}
+	}
 	requireNoDeadlocks(t, 200, func(i int) []func() error {
+		if i > 0 {
+			checkLeaver()
+		}
 		f.exec(t, `INSERT INTO members (user_id, server_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, f.alice, f.serverID)
 		ops := []func() error{func() error { return f.chat.RemoveMember(ctx, f.alice, f.serverID) }}
 		for _, id := range voices {
@@ -349,6 +365,10 @@ func TestVoiceTextAccess_LeavingWhileOverrideChanges(t *testing.T) {
 		}
 		return ops
 	})
+	checkLeaver()
+	if leftAllows > 0 {
+		t.Errorf("%d rounds left the leaver with an override that allows something", leftAllows)
+	}
 }
 
 // requireNoDeadlocks runs rounds of changes: round prepares one and returns

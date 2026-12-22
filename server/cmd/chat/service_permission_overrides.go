@@ -21,6 +21,10 @@ import (
 	"github.com/mezalabs/meza/internal/subjects"
 )
 
+func errTargetNotMember() error {
+	return connect.NewError(connect.CodeInvalidArgument, errors.New("target user is not a member of this server"))
+}
+
 func permissionOverrideToProto(o *models.PermissionOverride) *v1.PermissionOverride {
 	targetID := o.ChannelGroupID
 	if targetID == "" {
@@ -227,9 +231,10 @@ func (s *chatService) SetPermissionOverride(ctx context.Context, req *connect.Re
 		}
 		override.RoleID = req.Msg.RoleId
 	} else {
-		// User override: verify target is a server member.
+		// User override: verify target is a server member. SetOverride checks
+		// again as it writes, for a target leaving in between.
 		if err := s.requireMembership(ctx, req.Msg.UserId, serverID); err != nil {
-			return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("target user is not a member of this server"))
+			return nil, errTargetNotMember()
 		}
 		// Cannot target server owner (they already have all permissions).
 		if req.Msg.UserId == srv.OwnerID {
@@ -269,6 +274,9 @@ func (s *chatService) SetPermissionOverride(ctx context.Context, req *connect.Re
 	}
 
 	created, err := s.permissionOverrideStore.SetOverride(ctx, override)
+	if errors.Is(err, store.ErrNotFound) { // the target left since the check above, and nothing was denied
+		return nil, errTargetNotMember()
+	}
 	if err != nil {
 		slog.Error("setting permission override", "err", err, "user", userID, "target", req.Msg.TargetId)
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
