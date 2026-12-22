@@ -81,8 +81,12 @@ func (m *mockChatStore) ListAllServers(_ context.Context) ([]*models.Server, err
 func (m *mockChatStore) CreateChannel(context.Context, string, string, int, bool, string) (*models.Channel, error) {
 	panic("not implemented")
 }
-func (m *mockChatStore) GetChannel(context.Context, string) (*models.Channel, error) {
-	panic("not implemented")
+func (m *mockChatStore) GetChannel(_ context.Context, channelID string) (*models.Channel, error) {
+	ch, ok := m.channels[channelID]
+	if !ok {
+		return nil, errors.New("channel not found")
+	}
+	return ch, nil
 }
 func (m *mockChatStore) ListChannels(_ context.Context, serverID, _ string) ([]*models.Channel, error) {
 	var channels []*models.Channel
@@ -328,9 +332,11 @@ func (m *mockBlockStore) ListBlocksWithUsers(context.Context, string) ([]*models
 // ---------- mock LiveKit room client ----------
 
 type mockLKClient struct {
+	mu           sync.Mutex // guards removed, for sweeps off the test goroutine
 	rooms        map[string]bool // room name -> exists
 	participants map[string][]*livekit.ParticipantInfo
 	removed      []*livekit.RoomParticipantIdentity
+	deleted      []string
 }
 
 func newMockLKClient() *mockLKClient {
@@ -367,8 +373,26 @@ func (m *mockLKClient) GetParticipant(_ context.Context, req *livekit.RoomPartic
 }
 
 func (m *mockLKClient) RemoveParticipant(_ context.Context, req *livekit.RoomParticipantIdentity) (*livekit.RemoveParticipantResponse, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	m.removed = append(m.removed, req)
 	return &livekit.RemoveParticipantResponse{}, nil
+}
+
+func (m *mockLKClient) ListRooms(context.Context, *livekit.ListRoomsRequest) (*livekit.ListRoomsResponse, error) {
+	resp := &livekit.ListRoomsResponse{}
+	for name, ok := range m.rooms {
+		if ok {
+			resp.Rooms = append(resp.Rooms, &livekit.Room{Name: name})
+		}
+	}
+	return resp, nil
+}
+
+func (m *mockLKClient) DeleteRoom(_ context.Context, req *livekit.DeleteRoomRequest) (*livekit.DeleteRoomResponse, error) {
+	delete(m.rooms, req.Room)
+	m.deleted = append(m.deleted, req.Room)
+	return &livekit.DeleteRoomResponse{}, nil
 }
 
 // ---------- test helpers ----------

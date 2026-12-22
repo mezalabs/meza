@@ -30,6 +30,8 @@ type livekitRoomClient interface {
 	ListParticipants(ctx context.Context, req *livekit.ListParticipantsRequest) (*livekit.ListParticipantsResponse, error)
 	GetParticipant(ctx context.Context, req *livekit.RoomParticipantIdentity) (*livekit.ParticipantInfo, error)
 	RemoveParticipant(ctx context.Context, req *livekit.RoomParticipantIdentity) (*livekit.RemoveParticipantResponse, error)
+	ListRooms(ctx context.Context, req *livekit.ListRoomsRequest) (*livekit.ListRoomsResponse, error)
+	DeleteRoom(ctx context.Context, req *livekit.DeleteRoomRequest) (*livekit.DeleteRoomResponse, error)
 }
 
 // Compile-time check that *lksdk.RoomServiceClient satisfies the interface.
@@ -96,7 +98,7 @@ func (s *voiceService) requireChannelAccess(ctx context.Context, userID, channel
 }
 
 func roomName(channelID string) string {
-	return "meza-" + channelID
+	return roomPrefix + channelID
 }
 
 func (s *voiceService) JoinVoiceChannel(ctx context.Context, req *connect.Request[v1.JoinVoiceChannelRequest]) (*connect.Response[v1.JoinVoiceChannelResponse], error) {
@@ -368,11 +370,18 @@ func (s *voiceService) newPreviewToken(userID, room string) (string, error) {
 		Hidden:     true,
 		CanPublish: &canPublish,
 	}).
-		SetIdentity("preview:" + userID).
+		SetIdentity(previewIdentityPrefix + userID).
 		SetValidFor(60 * time.Second)
 
 	return at.ToJWT()
 }
+
+// joinTokenTTL is how long a join token admits its holder to the room.
+// LiveKit checks the token, not Meza, so this is how long someone who loses
+// access keeps the means to (re)join. A call outlives it: LiveKit pushes a
+// refreshed token to connected clients for its own reconnects, and the app's
+// rejoin asks JoinVoiceChannel for a new one.
+const joinTokenTTL = 10 * time.Minute
 
 // newLiveKitToken generates a signed LiveKit JWT for the given user and room.
 // Every token grants the microphone publish source. canUseSoundboard adds
@@ -394,7 +403,7 @@ func (s *voiceService) newLiveKitToken(userID, room string, canScreenShare, canU
 		CanPublishSources: sources,
 	}).
 		SetIdentity(userID).
-		SetValidFor(2 * time.Hour)
+		SetValidFor(joinTokenTTL)
 
 	return at.ToJWT()
 }

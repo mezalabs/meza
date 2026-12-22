@@ -17,6 +17,7 @@ import (
 	"github.com/mezalabs/meza/internal/database"
 	"github.com/mezalabs/meza/internal/middleware"
 	"github.com/mezalabs/meza/internal/observability"
+	bfnats "github.com/mezalabs/meza/internal/nats"
 	bfredis "github.com/mezalabs/meza/internal/redis"
 	"github.com/mezalabs/meza/internal/store"
 	lksdk "github.com/livekit/server-sdk-go/v2"
@@ -70,6 +71,18 @@ func main() {
 		lkSecret:    cfg.LiveKitAPISecret,
 		lkHost:      cfg.LiveKitHost,
 		lkPublicURL: lkPublicURL,
+	}
+
+	// Remove participants from LiveKit rooms when they lose access.
+	nc, err := bfnats.NewClient(cfg.NatsURL)
+	if err != nil {
+		slog.Error("connect nats", "err", err)
+		os.Exit(1)
+	}
+	defer nc.Close()
+	if err := newAccessSweeper(svc).run(ctx, nc); err != nil {
+		slog.Error("start voice access sweeper", "err", err)
+		os.Exit(1)
 	}
 
 	authStore := store.NewAuthStore(pool)
