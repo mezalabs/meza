@@ -94,14 +94,14 @@ func (s *chatService) addGroupDMMember(ctx context.Context, ch *models.Channel, 
 		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("group DM is full (maximum 10 participants)"))
 	}
 
-	// Block check.
-	blocked, err := s.blockStore.IsBlockedEither(ctx, callerID, targetID)
+	// Nobody in the group, the caller included, may have a block with them.
+	members, err := s.chatStore.ListChannelParticipantIDs(ctx, ch.ID)
 	if err != nil {
-		slog.Error("checking block status", "err", err, "user", callerID, "target", targetID)
+		slog.Error("listing group DM members", "err", err, "channel", ch.ID)
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
-	if blocked {
-		return nil, connect.NewError(connect.CodePermissionDenied, errors.New("cannot add blocked user to group DM"))
+	if err := s.checkGroupDMBlocks(ctx, []string{targetID}, members); err != nil {
+		return nil, err
 	}
 
 	// DM privacy check.

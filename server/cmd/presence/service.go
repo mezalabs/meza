@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -33,14 +34,28 @@ type membershipChecker interface {
 	ShareAnyServer(ctx context.Context, userID1, userID2 string) (bool, error)
 }
 
+// blockChecker tells who has a block with whom, either way.
+// *store.BlockStore has it.
+type blockChecker interface {
+	IsBlockedEither(ctx context.Context, userA, userB string) (bool, error)
+	ListBlockedEither(ctx context.Context, userID string) ([]string, error)
+}
+
 type presenceService struct {
 	rdb     *redis.Client
 	nc      *nats.Conn
 	members membershipChecker
+	blocks  blockChecker
 }
 
-func newPresenceService(rdb *redis.Client, nc *nats.Conn, members membershipChecker) *presenceService {
-	return &presenceService{rdb: rdb, nc: nc, members: members}
+func newPresenceService(rdb *redis.Client, nc *nats.Conn, members membershipChecker, blocks blockChecker) *presenceService {
+	return &presenceService{rdb: rdb, nc: nc, members: members, blocks: blocks}
+}
+
+// offline is how a user looks to someone they have a block with, either way:
+// offline, with no status text. The gateway holds back their updates likewise.
+func offline(userID string) *v1.GetPresenceResponse {
+	return &v1.GetPresenceResponse{UserId: userID, Status: v1.PresenceStatus_PRESENCE_STATUS_OFFLINE}
 }
 
 func presenceKey(userID string) string {
@@ -201,6 +216,14 @@ func (s *presenceService) GetPresence(ctx context.Context, req *connect.Request[
 		if !shared {
 			return nil, connect.NewError(connect.CodePermissionDenied, errors.New("no shared server with target user"))
 		}
+		blocked, err := s.blocks.IsBlockedEither(ctx, callerID, req.Msg.UserId)
+		if err != nil {
+			slog.Error("check blocks for presence", "err", err, "caller", callerID, "target", req.Msg.UserId)
+			return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
+		}
+		if blocked {
+			return connect.NewResponse(offline(req.Msg.UserId)), nil
+		}
 	}
 
 	result, err := s.rdb.HGetAll(ctx, presenceKey(req.Msg.UserId)).Result()
@@ -223,6 +246,14 @@ func (s *presenceService) GetBulkPresence(ctx context.Context, req *connect.Requ
 	callerID, ok := auth.UserIDFromContext(ctx)
 	if !ok {
 		return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("missing user"))
+	}
+
+	// Those with a block between them and the caller are offline, whatever
+	// Redis says.
+	blocked, err := s.blocks.ListBlockedEither(ctx, callerID)
+	if err != nil {
+		slog.Error("list blocks for bulk presence", "err", err, "caller", callerID)
+		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
 
 	// Filter to only users who share a server with the caller.
@@ -258,6 +289,11 @@ func (s *presenceService) GetBulkPresence(ctx context.Context, req *connect.Requ
 
 	presences := make([]*v1.GetPresenceResponse, len(allowed))
 	for i, uid := range allowed {
+		// In the order asked for, so the order doesn't give a block away.
+		if slices.Contains(blocked, uid) {
+			presences[i] = offline(uid)
+			continue
+		}
 		result, _ := cmds[i].Result()
 		presences[i] = presenceView(uid, result, uid == callerID)
 	}

@@ -83,25 +83,10 @@ func (s *chatService) BlockUser(ctx context.Context, req *connect.Request[v1.Blo
 			slog.Warn("nats publish failed", "subject", subjects.UserSubscription(userID), "err", err)
 		}
 	}
-	// Send a minimal event to the blocked user so their client hides the DM,
-	// but omit the blocker's user ID to prevent block detection.
-	if dmChannelID != "" {
-		blockedEvent := &v1.Event{
-			Id:        models.NewID(),
-			Type:      v1.EventType_EVENT_TYPE_USER_BLOCKED,
-			Timestamp: timestamppb.New(time.Now()),
-			Payload: &v1.Event_UserBlocked{
-				UserBlocked: &v1.UserBlockEvent{
-					ChannelId: dmChannelID,
-				},
-			},
-		}
-		if data, err := proto.Marshal(blockedEvent); err == nil {
-			if err := s.nc.Publish(subjects.UserSubscription(targetID), data); err != nil {
-				slog.Warn("nats publish failed", "subject", subjects.UserSubscription(targetID), "err", err)
-			}
-		}
-	}
+	// The blocked user is told nothing: any event of theirs, even one naming
+	// only the DM, says who blocked them. Both gateways reload instead, which
+	// drops the DM's live events and each other's presence on both sides.
+	s.publishSubscriptionRefresh(userID, targetID)
 
 	return connect.NewResponse(&v1.BlockUserResponse{}), nil
 }
@@ -138,6 +123,9 @@ func (s *chatService) UnblockUser(ctx context.Context, req *connect.Request[v1.U
 		}
 	}
 
+	// Bring back the DM's live events and presence on both sides.
+	s.publishSubscriptionRefresh(userID, targetID)
+
 	return connect.NewResponse(&v1.UnblockUserResponse{}), nil
 }
 
@@ -161,4 +149,14 @@ func (s *chatService) ListBlocks(ctx context.Context, _ *connect.Request[v1.List
 	return connect.NewResponse(&v1.ListBlocksResponse{
 		BlockedUsers: blockedUsers,
 	}), nil
+}
+
+// publishSubscriptionRefresh asks each user's gateways to reload what they
+// get live events for (an empty payload on their subscription subject).
+func (s *chatService) publishSubscriptionRefresh(userIDs ...string) {
+	for _, id := range userIDs {
+		if err := s.nc.Publish(subjects.UserSubscription(id), nil); err != nil {
+			slog.Warn("nats publish failed", "subject", subjects.UserSubscription(id), "err", err)
+		}
+	}
 }

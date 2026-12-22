@@ -990,9 +990,10 @@ func (s *ChatStore) ListMemberUserIDs(ctx context.Context, serverID string) ([]s
 }
 
 // GetUserChannels returns the channels the user has channel access to, by the
-// rule in ChannelPermissionStore.HasChannelAccess.
+// rule in ChannelPermissionStore.HasChannelAccess: DMs across a block
+// included, unlike AccessibleChannels.
 func (s *ChatStore) GetUserChannels(ctx context.Context, userID string) ([]string, error) {
-	access, _, err := (&ChannelPermissionStore{pool: s.pool}).AccessibleChannels(ctx, []string{userID}, "")
+	access, _, err := (&ChannelPermissionStore{pool: s.pool}).accessibleChannels(ctx, []string{userID}, "", false)
 	if err != nil {
 		return nil, err
 	}

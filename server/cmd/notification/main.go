@@ -85,6 +85,7 @@ func main() {
 	}
 
 	svc := newNotificationService(deviceStore, prefStore, chatStore, groupStore, chatStore, authStore, rdb, nc, cfg, fcmClient)
+	svc.blocks = store.NewBlockStore(pool)
 
 	// Start NATS consumers for device connectivity tracking and event processing.
 	if err := svc.StartConsumers(ctx); err != nil {

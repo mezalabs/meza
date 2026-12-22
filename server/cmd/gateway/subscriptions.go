@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	v1 "github.com/mezalabs/meza/gen/meza/v1"
 	"github.com/mezalabs/meza/internal/models"
 	"github.com/mezalabs/meza/internal/store"
 )
@@ -223,8 +224,14 @@ func (gw *Gateway) refreshClient(client *Client) error {
 	ctx, cancel := context.WithTimeout(context.Background(), refreshTimeout)
 	defer cancel()
 
+	// A failed read of any of these unsubscribes the client below, until a
+	// reload succeeds.
 	var serverIDs []string
-	servers, err := gw.chatStore.ListServers(ctx, client.UserID)
+	var servers []*models.Server
+	err := gw.refreshBlocks(ctx, client, seq)
+	if err == nil {
+		servers, err = gw.chatStore.ListServers(ctx, client.UserID)
+	}
 	if err == nil {
 		serverIDs = make([]string, len(servers))
 		for i, srv := range servers {
@@ -255,6 +262,52 @@ func (gw *Gateway) refreshClient(client *Client) error {
 		gw.setChannelsLocked(client, nil, nil, func(string) bool { return true })
 	}
 	return err
+}
+
+// refreshBlocks reloads who the client's user has a block with, either way.
+// Each user newly blocked is sent as offline, replacing whatever presence the
+// client last had for them. On failure it keeps the set it had: a reload
+// follows the block that changed it, and is retried until it succeeds.
+func (gw *Gateway) refreshBlocks(ctx context.Context, client *Client, seq uint64) error {
+	if gw.blocks == nil {
+		return nil
+	}
+	ids, err := gw.blocks.ListBlockedEither(ctx, client.UserID)
+	if err != nil {
+		slog.Error("refresh user blocks: retrying", "err", err, "user", client.UserID)
+		return err
+	}
+	blocked := make(map[string]struct{}, len(ids))
+	for _, id := range ids {
+		blocked[id] = struct{}{}
+	}
+	gw.mu.Lock()
+	defer gw.mu.Unlock()
+	// A slower, older read mustn't replace a newer one; see Client.refreshed.
+	if client.removed || client.blocksSeq > seq {
+		return nil
+	}
+	old := client.blocked
+	client.blocked, client.blocksSeq = blocked, seq
+	if old == nil {
+		return nil // the client reads presence after READY, blocks applied
+	}
+	for id := range blocked {
+		if _, had := old[id]; had {
+			continue
+		}
+		gw.sendLocked(client, signalEnvelope(&v1.Event{
+			Type:    v1.EventType_EVENT_TYPE_PRESENCE_UPDATE,
+			Payload: &v1.Event_PresenceUpdate{PresenceUpdate: offlinePresence(id)},
+		}))
+	}
+	return nil
+}
+
+// offlinePresence is how a user with a block between them and the client
+// looks: offline, with no status text.
+func offlinePresence(userID string) *v1.GetPresenceResponse {
+	return &v1.GetPresenceResponse{UserId: userID, Status: v1.PresenceStatus_PRESENCE_STATUS_OFFLINE}
 }
 
 func (gw *Gateway) setServers(client *Client, seq uint64, serverIDs []string) {

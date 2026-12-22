@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"time"
 
 	"connectrpc.com/connect"
@@ -87,8 +88,12 @@ func (s *chatService) CreateOrGetDMChannel(ctx context.Context, req *connect.Req
 				return s.buildDMResponse(existing, caller, recipient, false), nil
 			}
 			if existing.DMInitiatorID == userID {
-				// Sender re-opens a declined channel: return silently, no status change.
-				return s.buildDMResponse(existing, caller, recipient, false), nil
+				// Sender re-opens a declined channel: no status change, and
+				// to them it is still pending. They are never told of a
+				// decline (DeclineMessageRequest).
+				asSent := *existing
+				asSent.DMStatus = "pending"
+				return s.buildDMResponse(&asSent, caller, recipient, false), nil
 			}
 			// Recipient wants to reach out after declining: flip to active.
 			if err := s.chatStore.UpdateDMStatus(ctx, existing.ID, "active"); err != nil {
@@ -258,6 +263,28 @@ func (s *chatService) checkDMPrivacy(ctx context.Context, callerID string, targe
 	return nil
 }
 
+// checkGroupDMBlocks refuses, with errUnableToMessage, to put any of joining
+// in a group DM with any of members (joining may be among them) when the two
+// have a block between them, either way. The error doesn't say who: that would
+// tell the caller who blocked whom. A caller with no block of their own can
+// still tell that two others have one; that is the price of never putting
+// them in one group.
+func (s *chatService) checkGroupDMBlocks(ctx context.Context, joining, members []string) error {
+	for _, id := range joining {
+		blocked, err := s.blockStore.ListBlockedEither(ctx, id)
+		if err != nil {
+			slog.Error("checking group DM blocks", "err", err, "user", id)
+			return connect.NewError(connect.CodeInternal, errors.New("internal error"))
+		}
+		for _, other := range blocked {
+			if slices.Contains(members, other) {
+				return errUnableToMessage
+			}
+		}
+	}
+	return nil
+}
+
 func (s *chatService) CreateGroupDMChannel(ctx context.Context, req *connect.Request[v1.CreateGroupDMChannelRequest]) (*connect.Response[v1.CreateGroupDMChannelResponse], error) {
 	userID, ok := auth.UserIDFromContext(ctx)
 	if !ok {
@@ -304,14 +331,6 @@ func (s *chatService) CreateGroupDMChannel(ctx context.Context, req *connect.Req
 		if pid == models.SystemUserID {
 			return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("cannot add system user to group DM"))
 		}
-		blocked, err := s.blockStore.IsBlockedEither(ctx, userID, pid)
-		if err != nil {
-			slog.Error("checking block status", "err", err, "user", userID, "participant", pid)
-			return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
-		}
-		if blocked {
-			return nil, connect.NewError(connect.CodePermissionDenied, errors.New("cannot add blocked user to group DM"))
-		}
 		u, err := s.authStore.GetUserByID(ctx, pid)
 		if err != nil {
 			return nil, connect.NewError(connect.CodeNotFound, errors.New("participant not found: "+pid))
@@ -324,6 +343,10 @@ func (s *chatService) CreateGroupDMChannel(ctx context.Context, req *connect.Req
 
 	// All participant IDs including the caller.
 	allIDs := append([]string{userID}, validIDs...)
+	// No two of them, the caller included, may have a block between them.
+	if err := s.checkGroupDMBlocks(ctx, allIDs, allIDs); err != nil {
+		return nil, err
+	}
 	name := ""
 	if req.Msg.Name != nil {
 		name = *req.Msg.Name
@@ -335,9 +358,7 @@ func (s *chatService) CreateGroupDMChannel(ctx context.Context, req *connect.Req
 	}
 
 	// Notify all participants' gateways for subscription refresh.
-	for _, pid := range allIDs {
-		s.nc.Publish(subjects.UserSubscription(pid), nil)
-	}
+	s.publishSubscriptionRefresh(allIDs...)
 
 	protoParticipants := make([]*v1.User, len(participants))
 	for i, u := range participants {

@@ -171,7 +171,7 @@ func main() {
 	registerChatRoutes(mux, path, chatLimiter.Wrap(handler))
 
 	// Start embed worker for link preview fetching.
-	embedWorker := embed.NewWorker(nc, linkPreviewStore)
+	embedWorker := embed.NewWorker(nc, linkPreviewStore, chatStore, messageStore)
 	embedSub, err := embedWorker.Start()
 	if err != nil {
 		slog.Error("start embed worker", "err", err)

@@ -243,3 +243,48 @@ func TestAccessibleChannelsQueryCount(t *testing.T) {
 		t.Errorf("%d queries for 1 server, %d for 40; want the same, at most 7", one, many)
 	}
 }
+
+// A 1:1 DM across a block, either way, is left out of AccessibleChannels (not
+// GetUserChannels) for both participants, so the gateway sends neither the other's typing or
+// reactions; a group DM with them both stays.
+func TestAccessibleChannels_BlockedDM(t *testing.T) {
+	f := newPrivateFixture(t)
+	s := NewChannelPermissionStore(f.pool)
+	ctx := context.Background()
+	bob, charlie, dave := f.ids["bob"], f.ids["charlie"], f.ids["dave"]
+
+	dm, group := models.NewID(), models.NewID()
+	f.exec(t, `INSERT INTO channels (id, name, type) VALUES ($1, '', 3), ($2, '', 4)`, dm, group)
+	f.exec(t, `INSERT INTO channel_members (channel_id, user_id) VALUES ($1, $2), ($1, $3)`, dm, bob, charlie)
+	f.exec(t, `INSERT INTO channel_members (channel_id, user_id) VALUES ($1, $2), ($1, $3), ($1, $4)`, group, bob, charlie, dave)
+
+	sees := func(user, channel string) bool {
+		t.Helper()
+		all, _, err := s.AccessibleChannels(ctx, []string{bob, charlie, dave}, "")
+		if err != nil {
+			t.Fatalf("AccessibleChannels: %v", err)
+		}
+		_, ok := all[user][channel]
+		return ok
+	}
+	if !sees(bob, dm) || !sees(charlie, dm) {
+		t.Fatal("setup: the DM is not accessible before any block")
+	}
+	if err := NewBlockStore(f.pool).BlockUser(ctx, charlie, bob); err != nil {
+		t.Fatal(err)
+	}
+	if sees(bob, dm) || sees(charlie, dm) {
+		t.Error("a DM across a block is still accessible")
+	}
+	if !sees(bob, group) || !sees(charlie, group) || !sees(dave, group) {
+		t.Error("a group DM lost a participant over a block")
+	}
+	// HasChannelAccess, which the key service goes by, is unchanged, and so is
+	// GetUserChannels, which reports use to find a message.
+	if ok, err := s.HasChannelAccess(ctx, bob, dm); err != nil || !ok {
+		t.Errorf("HasChannelAccess(bob, dm) = %v, %v; want true", ok, err)
+	}
+	if ids, err := NewChatStore(f.pool).GetUserChannels(ctx, bob); err != nil || !slices.Contains(ids, dm) {
+		t.Errorf("GetUserChannels(bob) = %v, %v; want it to include the DM", ids, err)
+	}
+}

@@ -59,6 +59,12 @@ type Client struct {
 	Categories map[string]string
 	told       map[string]map[string]bool
 
+	// Guarded by Gateway.mu: the users with a block between them and this
+	// client's user, either way. Their presence doesn't reach this client.
+	// blocksSeq is the reload that set it.
+	blocked   map[string]struct{}
+	blocksSeq uint64
+
 	Send chan []byte
 
 	// Guarded by Gateway.mu. Reloads are numbered as they start reading;
@@ -108,6 +114,7 @@ type Gateway struct {
 	prefStore         preferenceLister
 	messageStore      store.MessageStorer
 	chatClient        mezav1connect.ChatServiceClient
+	blocks            blockLister // nil: nobody's presence is held back
 	nc                *nats.Conn
 
 	// connections counts open WebSockets, authenticated or not. Only
@@ -132,6 +139,12 @@ type Gateway struct {
 
 	heartbeatMu    sync.Mutex
 	heartbeatBatch map[string]struct{} // userIDs to flush
+}
+
+// blockLister lists the users with a block between them and a user, either
+// way. *store.BlockStore has it.
+type blockLister interface {
+	ListBlockedEither(ctx context.Context, userID string) ([]string, error)
 }
 
 // memberRoleLister is an optional capability of the chat store: the role IDs
@@ -359,7 +372,9 @@ func (gw *Gateway) Start(ctx context.Context) error {
 				serverSet[srvID] = struct{}{}
 			}
 		}
-		// Fan out to all clients in those servers, deduplicated.
+		// Fan out to all clients in those servers, deduplicated, except
+		// those with a block between them and the user: across a block each
+		// sees the other as offline.
 		sent := make(map[*Client]struct{})
 		for srvID := range serverSet {
 			for client := range gw.serverClients[srvID] {
@@ -367,6 +382,9 @@ func (gw *Gateway) Start(ctx context.Context) error {
 					continue
 				}
 				sent[client] = struct{}{}
+				if _, blocked := client.blocked[userID]; blocked {
+					continue
+				}
 				select {
 				case client.Send <- envelope:
 				default:

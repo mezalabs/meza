@@ -21,17 +21,31 @@ import (
 
 // Worker processes embed fetch jobs from NATS.
 type Worker struct {
-	nc             *nats.Conn
+	nc               *nats.Conn
 	linkPreviewStore store.LinkPreviewStorer
-	httpClient     *http.Client
+	channels         channelGetter
+	messages         messageGetter
+	httpClient       *http.Client
+}
+
+// channelGetter and messageGetter are what the worker needs to tell where an
+// embeds update goes: *store.ChatStore and *store.MessageStore have them.
+type channelGetter interface {
+	GetChannel(ctx context.Context, channelID string) (*models.Channel, error)
+}
+
+type messageGetter interface {
+	GetMessage(ctx context.Context, channelID, messageID string) (*models.Message, error)
 }
 
 // NewWorker creates an embed worker.
-func NewWorker(nc *nats.Conn, lps store.LinkPreviewStorer) *Worker {
+func NewWorker(nc *nats.Conn, lps store.LinkPreviewStorer, channels channelGetter, messages messageGetter) *Worker {
 	return &Worker{
-		nc:             nc,
+		nc:               nc,
 		linkPreviewStore: lps,
-		httpClient:     NewSafeClient(),
+		channels:         channels,
+		messages:         messages,
+		httpClient:       NewSafeClient(),
 	}
 }
 
@@ -102,7 +116,7 @@ func (w *Worker) processJob(ctx context.Context, job *v1.EmbedFetchJob) {
 	}
 
 	// Publish EMBEDS_UPDATE event.
-	w.publishEmbedsUpdate(job.ChannelId, job.MessageId, embeds)
+	w.publishEmbedsUpdate(ctx, job.ChannelId, job.MessageId, embeds)
 }
 
 func (w *Worker) fetchAndParse(ctx context.Context, rawURL, urlHash string) *models.LinkPreview {
@@ -143,7 +157,32 @@ func (w *Worker) fetchAndParse(ctx context.Context, rawURL, urlHash string) *mod
 	}
 }
 
-func (w *Worker) publishEmbedsUpdate(channelID, messageID string, embeds []*v1.LinkEmbed) {
+// deliverySubject is where an embeds update goes: where its message went. In
+// a declined message request that is the author's own devices, never the
+// channel (the chat service's SendMessage). ok is false when that can't be
+// told, and then it goes nowhere.
+func (w *Worker) deliverySubject(ctx context.Context, channelID, messageID string) (subject string, ok bool) {
+	ch, err := w.channels.GetChannel(ctx, channelID)
+	if err != nil {
+		slog.Error("get channel for embeds update", "err", err, "channel", channelID)
+		return "", false
+	}
+	if ch.Type != 3 || ch.DMStatus != "declined" {
+		return subjects.DeliverChannel(channelID), true
+	}
+	msg, err := w.messages.GetMessage(ctx, channelID, messageID)
+	if err != nil {
+		slog.Error("get message for embeds update", "err", err, "channel", channelID, "message", messageID)
+		return "", false
+	}
+	return subjects.UserSubscription(msg.AuthorID), true
+}
+
+func (w *Worker) publishEmbedsUpdate(ctx context.Context, channelID, messageID string, embeds []*v1.LinkEmbed) {
+	subject, ok := w.deliverySubject(ctx, channelID, messageID)
+	if !ok {
+		return
+	}
 	event := &v1.Event{
 		Id:        models.NewID(),
 		Type:      v1.EventType_EVENT_TYPE_EMBEDS_UPDATE,
@@ -161,8 +200,8 @@ func (w *Worker) publishEmbedsUpdate(channelID, messageID string, embeds []*v1.L
 		slog.Error("marshal embeds update event", "err", err)
 		return
 	}
-	if err := w.nc.Publish(subjects.DeliverChannel(channelID), data); err != nil {
-		slog.Error("publish embeds update", "err", err, "channel", channelID)
+	if err := w.nc.Publish(subject, data); err != nil {
+		slog.Error("publish embeds update", "err", err, "subject", subject)
 	}
 }
 
