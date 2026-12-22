@@ -12,6 +12,7 @@ import (
 
 	v1 "github.com/mezalabs/meza/gen/meza/v1"
 	"github.com/mezalabs/meza/internal/auth"
+	"github.com/mezalabs/meza/internal/models"
 	"github.com/mezalabs/meza/internal/permissions"
 )
 
@@ -192,48 +193,47 @@ func TestPlaceInHiddenCategoryOrChannel(t *testing.T) {
 	w.overrideRole(hidden, w.serverID, 0, permissions.ViewChannel)
 	public, private := w.text("public", false), w.text("private", true)
 	name := "renamed"
-	calls := map[string]func(ctx context.Context) error{
-		"MoveChannel(into hidden category)": func(ctx context.Context) error {
-			_, err := w.svc.MoveChannel(ctx, connect.NewRequest(&v1.MoveChannelRequest{ChannelId: public, ChannelGroupId: hidden}))
-			return err
-		},
-		"MoveChannel(before hidden channel)": func(ctx context.Context) error {
-			_, err := w.svc.MoveChannel(ctx, connect.NewRequest(&v1.MoveChannelRequest{ChannelId: public, BeforeChannelId: &private}))
-			return err
-		},
-		"UpdateChannel(into hidden category)": func(ctx context.Context) error {
-			_, err := w.svc.UpdateChannel(ctx, connect.NewRequest(&v1.UpdateChannelRequest{ChannelId: public, ChannelGroupId: &hidden}))
-			return err
-		},
-		"UpdateChannelGroup": func(ctx context.Context) error {
-			_, err := w.svc.UpdateChannelGroup(ctx, connect.NewRequest(&v1.UpdateChannelGroupRequest{ChannelGroupId: hidden, Name: &name}))
-			return err
-		},
-		"UpdateSystemMessageConfig(hidden welcome channel)": func(ctx context.Context) error {
-			_, err := w.svc.UpdateSystemMessageConfig(ctx, connect.NewRequest(&v1.UpdateSystemMessageConfigRequest{ServerId: w.serverID, WelcomeChannelId: &private}))
-			return err
-		},
-		"DeleteChannelGroup": func(ctx context.Context) error {
-			_, err := w.svc.DeleteChannelGroup(ctx, connect.NewRequest(&v1.DeleteChannelGroupRequest{ChannelGroupId: hidden}))
-			return err
-		},
-	}
 	noCategory := `permission_denied "no access to this category"`
 	noChannel := `permission_denied "no access to this channel"`
 	// DeleteChannelGroup last: it takes the category away.
-	for _, tc := range []struct{ call, denied string }{
-		{"MoveChannel(into hidden category)", noCategory},
-		{"MoveChannel(before hidden channel)", noChannel},
-		{"UpdateChannel(into hidden category)", noCategory},
-		{"UpdateChannelGroup", noCategory},
-		{"UpdateSystemMessageConfig(hidden welcome channel)", `invalid_argument "channel ` + private + ` not found"`},
-		{"DeleteChannelGroup", noCategory},
+	for _, tc := range []struct {
+		name, denied string
+		call         func(ctx context.Context) error
+	}{
+		{"CreateChannel(in hidden category)", noCategory, func(ctx context.Context) error {
+			_, err := w.svc.CreateChannel(ctx, connect.NewRequest(&v1.CreateChannelRequest{ServerId: w.serverID, Name: "new-" + strings.ToLower(models.NewID()[20:]), Type: v1.ChannelType_CHANNEL_TYPE_TEXT, ChannelGroupId: &hidden}))
+			return err
+		}},
+		{"MoveChannel(into hidden category)", noCategory, func(ctx context.Context) error {
+			_, err := w.svc.MoveChannel(ctx, connect.NewRequest(&v1.MoveChannelRequest{ChannelId: public, ChannelGroupId: hidden}))
+			return err
+		}},
+		{"MoveChannel(before hidden channel)", noChannel, func(ctx context.Context) error {
+			_, err := w.svc.MoveChannel(ctx, connect.NewRequest(&v1.MoveChannelRequest{ChannelId: public, BeforeChannelId: &private}))
+			return err
+		}},
+		{"UpdateChannel(into hidden category)", noCategory, func(ctx context.Context) error {
+			_, err := w.svc.UpdateChannel(ctx, connect.NewRequest(&v1.UpdateChannelRequest{ChannelId: public, ChannelGroupId: &hidden}))
+			return err
+		}},
+		{"UpdateChannelGroup", noCategory, func(ctx context.Context) error {
+			_, err := w.svc.UpdateChannelGroup(ctx, connect.NewRequest(&v1.UpdateChannelGroupRequest{ChannelGroupId: hidden, Name: &name}))
+			return err
+		}},
+		{"UpdateSystemMessageConfig(hidden welcome channel)", `invalid_argument "channel ` + private + ` not found"`, func(ctx context.Context) error {
+			_, err := w.svc.UpdateSystemMessageConfig(ctx, connect.NewRequest(&v1.UpdateSystemMessageConfigRequest{ServerId: w.serverID, WelcomeChannelId: &private}))
+			return err
+		}},
+		{"DeleteChannelGroup", noCategory, func(ctx context.Context) error {
+			_, err := w.svc.DeleteChannelGroup(ctx, connect.NewRequest(&v1.DeleteChannelGroupRequest{ChannelGroupId: hidden}))
+			return err
+		}},
 	} {
-		if got := outcome(calls[tc.call](w.as("other"))); got != tc.denied {
-			t.Errorf("%s as other = %s, want %s", tc.call, got, tc.denied)
+		if got := outcome(tc.call(w.as("other"))); got != tc.denied {
+			t.Errorf("%s as other = %s, want %s", tc.name, got, tc.denied)
 		}
-		if got := outcome(calls[tc.call](w.as("admin"))); got != "ok" {
-			t.Errorf("%s as admin = %s, want ok", tc.call, got)
+		if got := outcome(tc.call(w.as("admin"))); got != "ok" {
+			t.Errorf("%s as admin = %s, want ok", tc.name, got)
 		}
 	}
 }

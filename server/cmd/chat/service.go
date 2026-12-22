@@ -757,6 +757,9 @@ func (s *chatService) CreateChannel(ctx context.Context, req *connect.Request[v1
 		if group.ServerID != req.Msg.ServerId {
 			return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("channel group does not belong to this server"))
 		}
+		if err := s.requireCategoryAccess(ctx, userID, group.ServerID, gid); err != nil {
+			return nil, err
+		}
 	}
 
 	// Apply server default privacy if the client didn't explicitly set is_private.
