@@ -122,6 +122,7 @@ type chatService struct {
 	rdb                        *redis.Client
 	permCache                  *permissions.Cache
 	imageSigner                *imageproxy.Signer
+	platformAdmins             map[string]bool
 	systemMessageConfigCache   sync.Map // map[serverID]*cachedSystemMessageConfig
 }
 
@@ -155,6 +156,7 @@ type chatServiceConfig struct {
 	RDB                     *redis.Client
 	PermCache               *permissions.Cache
 	ImageSigner             *imageproxy.Signer
+	PlatformAdminIDs        []string
 }
 
 func newChatService(cfg chatServiceConfig) *chatService {
@@ -188,6 +190,7 @@ func newChatService(cfg chatServiceConfig) *chatService {
 		rdb:                     cfg.RDB,
 		permCache:               cfg.PermCache,
 		imageSigner:             cfg.ImageSigner,
+		platformAdmins:          platformAdminSet(cfg.PlatformAdminIDs),
 	}
 }
 

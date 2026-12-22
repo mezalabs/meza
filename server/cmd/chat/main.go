@@ -133,6 +133,7 @@ func main() {
 		RDB:                     rdb,
 		PermCache:               permCache,
 		ImageSigner:             imageSigner,
+		PlatformAdminIDs:        cfg.PlatformAdminIDs,
 	})
 
 	// Resume Space captures and deletions interrupted between Postgres and

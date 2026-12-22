@@ -296,8 +296,8 @@ func (s *chatService) ReportUser(ctx context.Context, req *connect.Request[v1.Re
 }
 
 // ListReports returns reports filtered by server scope and status. The caller
-// must hold MANAGE_REPORTS in the requested server, or be a global Administrator
-// for the platform queue (server_id == "").
+// must hold MANAGE_REPORTS in the requested server, or, for the platform queue
+// (server_id == ""), be listed in MEZA_PLATFORM_ADMIN_IDS.
 func (s *chatService) ListReports(ctx context.Context, req *connect.Request[v1.ListReportsRequest]) (*connect.Response[v1.ListReportsResponse], error) {
 	userID, ok := auth.UserIDFromContext(ctx)
 	if !ok {
@@ -316,8 +316,8 @@ func (s *chatService) ListReports(ctx context.Context, req *connect.Request[v1.L
 		err        error
 	)
 	if req.Msg.ServerId == "" {
-		// Platform queue: requires global Administrator.
-		if !s.isPlatformAdministrator(ctx, userID) {
+		// Platform queue: only users listed in MEZA_PLATFORM_ADMIN_IDS.
+		if !s.isPlatformAdministrator(userID) {
 			return nil, connect.NewError(connect.CodePermissionDenied, errors.New("platform administrator required"))
 		}
 		reports, nextCursor, err = s.reportStore.ListPlatformReports(ctx, statusStr, req.Msg.Cursor, limit)
@@ -378,7 +378,7 @@ func (s *chatService) ResolveReport(ctx context.Context, req *connect.Request[v1
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
 	if report.ServerID == nil {
-		if !s.isPlatformAdministrator(ctx, userID) {
+		if !s.isPlatformAdministrator(userID) {
 			return nil, connect.NewError(connect.CodePermissionDenied, errors.New("platform administrator required"))
 		}
 	} else {
@@ -510,24 +510,22 @@ func (s *chatService) notifyServerOfReport(ctx context.Context, serverID string)
 	}
 }
 
-// isPlatformAdministrator returns true if the user holds Administrator on at
-// least one server they own. Meza has no global "platform admin" concept, so
-// we approximate with "server owner of any server" via a presence check.
-// In production this should be tightened to a dedicated platform_admins table
-// or similar; for v1 we treat any user owning at least one server as eligible
-// to view the platform queue. Documented in RUNBOOK_REPORTS.md.
-func (s *chatService) isPlatformAdministrator(ctx context.Context, userID string) bool {
-	servers, err := s.chatStore.ListAllServers(ctx)
-	if err != nil {
-		slog.Warn("platform admin check failed", "err", err, "user", userID)
-		return false
-	}
-	for _, srv := range servers {
-		if srv.OwnerID == userID {
-			return true
+// isPlatformAdministrator reports whether the user may read and resolve the
+// platform report queue: only the user IDs in MEZA_PLATFORM_ADMIN_IDS. With
+// none configured, nobody can; operators use `meza-admin digest-reports`.
+func (s *chatService) isPlatformAdministrator(userID string) bool {
+	return s.platformAdmins[userID]
+}
+
+// platformAdminSet builds the allowlist, ignoring blanks and spaces.
+func platformAdminSet(ids []string) map[string]bool {
+	set := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		if id = strings.TrimSpace(id); id != "" {
+			set[id] = true
 		}
 	}
-	return false
+	return set
 }
 
 // sanitizeReason strips control characters, bidi overrides, and zero-width
