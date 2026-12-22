@@ -237,3 +237,119 @@ func TestPlaceInHiddenCategoryOrChannel(t *testing.T) {
 		}
 	}
 }
+
+// Making a channel private keeps whoever did it in it, as creating a private
+// channel does.
+func TestMakeChannelPrivateKeepsCaller(t *testing.T) {
+	w := newAccessWorld(t)
+	w.grant("other", w.role("manager", permissions.ManageChannels))
+	ch := w.text("soon-private", false)
+	private := true
+	_, err := w.svc.UpdateChannel(w.as("other"), connect.NewRequest(&v1.UpdateChannelRequest{ChannelId: ch, IsPrivate: &private}))
+	w.must("UpdateChannel", err)
+	if _, err := w.svc.openChannel(context.Background(), w.users["other"], ch, 0); err != nil {
+		t.Errorf("after making it private, the manager can't see it: %v", err)
+	}
+	if _, err := w.svc.openChannel(context.Background(), w.users["member"], ch, 0); err == nil {
+		t.Error("after making it private, a member who wasn't added still sees it")
+	}
+}
+
+// Nobody but the owner and administrators can change overrides so that they
+// no longer see the channel or category they are changing.
+func TestOverrideChangesCantLockCallerOut(t *testing.T) {
+	w := newAccessWorld(t)
+	view := permissions.ViewChannel
+	viewer := w.role("viewer", 0)
+	manager := w.role("manager", view|permissions.ManageRoles|permissions.ManageChannels)
+	_, err := w.svc.SetMemberRoles(w.as("owner"), connect.NewRequest(&v1.SetMemberRolesRequest{ServerId: w.serverID, UserId: w.users["other"], RoleIds: []string{viewer, manager}}))
+	w.must("SetMemberRoles", err)
+	w.grant("admin", w.role("top admin", permissions.Administrator)) // above both
+	category := w.category("category")
+	w.overrideRole(category, w.serverID, 0, view)
+	inCategory, _ := w.channel("in-category", v1.ChannelType_CHANNEL_TYPE_TEXT, false, category)
+	w.overrideRole(inCategory, viewer, view, 0)
+	public := w.text("public", false)
+	shown := w.text("shown", false)
+	w.overrideRole(shown, w.serverID, 0, view)
+	w.overrideRole(shown, viewer, view, 0)
+
+	const (
+		channelLockout  = `failed_precondition "this change would remove your own access to the channel"`
+		categoryLockout = `failed_precondition "this change would remove your own access to the category"`
+	)
+	for _, tc := range []struct {
+		name string
+		call func(ctx context.Context) error
+		want string // as "other"; administrators may
+	}{
+		{"deny ViewChannel to a role of theirs while another allows it", func(ctx context.Context) error {
+			_, err := w.svc.SetPermissionOverride(ctx, connect.NewRequest(&v1.SetPermissionOverrideRequest{TargetId: shown, RoleId: w.serverID, Deny: view}))
+			return err
+		}, "ok"},
+		{"deny @everyone ViewChannel", func(ctx context.Context) error {
+			_, err := w.svc.SetPermissionOverride(ctx, connect.NewRequest(&v1.SetPermissionOverrideRequest{TargetId: public, RoleId: w.serverID, Deny: view}))
+			return err
+		}, channelLockout},
+		{"delete the allow that shows the channel", func(ctx context.Context) error {
+			_, err := w.svc.DeletePermissionOverride(ctx, connect.NewRequest(&v1.DeletePermissionOverrideRequest{TargetId: shown, RoleId: viewer}))
+			return err
+		}, channelLockout},
+		{"sync with a category that hides it", func(ctx context.Context) error {
+			_, err := w.svc.SyncChannelPermissions(ctx, connect.NewRequest(&v1.SyncChannelPermissionsRequest{ChannelId: inCategory}))
+			return err
+		}, channelLockout},
+	} { // the allowed change first: the administrator's below hide channels from "other"
+		if got := outcome(tc.call(w.as("other"))); got != tc.want {
+			t.Errorf("%s as other = %s, want %s", tc.name, got, tc.want)
+		}
+		if got := outcome(tc.call(w.as("admin"))); got != "ok" {
+			t.Errorf("%s as admin = %s, want ok", tc.name, got)
+		}
+	}
+
+	// A category they see only through a role's allow.
+	w.overrideRole(category, viewer, view, 0)
+	_, err = w.svc.DeletePermissionOverride(w.as("other"), connect.NewRequest(&v1.DeletePermissionOverrideRequest{TargetId: category, RoleId: viewer}))
+	if got := outcome(err); got != categoryLockout {
+		t.Errorf("deleting the allow that shows the category = %s, want %s", got, categoryLockout)
+	}
+}
+
+// Saving system messages checks only the channels it changes: one already set
+// may be hidden from whoever saves.
+func TestSystemMessageChannelsAlreadySet(t *testing.T) {
+	w := newAccessWorld(t)
+	w.grant("other", w.role("manager", permissions.ManageServer))
+	modLog, hidden := w.text("mod-log", true), w.text("hidden", true)
+	_, err := w.svc.UpdateSystemMessageConfig(w.as("owner"), connect.NewRequest(&v1.UpdateSystemMessageConfigRequest{ServerId: w.serverID, ModLogChannelId: &modLog}))
+	w.must("UpdateSystemMessageConfig as owner", err)
+
+	off := false
+	_, err = w.svc.UpdateSystemMessageConfig(w.as("other"), connect.NewRequest(&v1.UpdateSystemMessageConfigRequest{ServerId: w.serverID, ModLogChannelId: &modLog, JoinEnabled: &off}))
+	if got := outcome(err); got != "ok" {
+		t.Errorf("saving with the mod-log channel already set = %s, want ok", got)
+	}
+	_, err = w.svc.UpdateSystemMessageConfig(w.as("other"), connect.NewRequest(&v1.UpdateSystemMessageConfigRequest{ServerId: w.serverID, ModLogChannelId: &hidden}))
+	if got, want := outcome(err), `invalid_argument "channel `+hidden+` not found"`; got != want {
+		t.Errorf("changing the mod-log channel to a hidden one = %s, want %s", got, want)
+	}
+}
+
+// The first save of a server's system messages keeps what it says.
+func TestFirstSystemMessageConfigSave(t *testing.T) {
+	w := newAccessWorld(t)
+	welcome := w.text("welcome", false)
+	off, template := false, "{user} left"
+	resp, err := w.svc.UpdateSystemMessageConfig(w.as("owner"), connect.NewRequest(&v1.UpdateSystemMessageConfigRequest{
+		ServerId: w.serverID, WelcomeChannelId: &welcome, JoinEnabled: &off, LeaveTemplate: &template,
+	}))
+	w.must("UpdateSystemMessageConfig", err)
+	got, err := w.svc.GetSystemMessageConfig(w.as("owner"), connect.NewRequest(&v1.GetSystemMessageConfigRequest{ServerId: w.serverID}))
+	w.must("GetSystemMessageConfig", err)
+	for name, cfg := range map[string]*v1.ServerSystemMessageConfig{"response": resp.Msg.Config, "stored": got.Msg.Config} {
+		if cfg.GetWelcomeChannelId() != welcome || cfg.JoinEnabled || cfg.GetLeaveTemplate() != template || !cfg.LeaveEnabled {
+			t.Errorf("%s config = %v, want welcome %s, joins off, leave template %q", name, cfg, welcome, template)
+		}
+	}
+}

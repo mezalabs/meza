@@ -80,6 +80,27 @@ func (s *chatService) AddChannelMember(ctx context.Context, req *connect.Request
 	return connect.NewResponse(&v1.AddChannelMemberResponse{}), nil
 }
 
+// keepInChannel adds the user to a server channel unless they are in it, and
+// tells its members, whose clients then share its key with them.
+func (s *chatService) keepInChannel(ctx context.Context, ch *models.Channel, userID string) error {
+	isMember, err := s.chatStore.IsChannelMember(ctx, ch.ID, userID)
+	if err != nil {
+		slog.Error("checking channel membership", "err", err, "channel", ch.ID, "user", userID)
+		return connect.NewError(connect.CodeInternal, errors.New("internal error"))
+	}
+	if isMember {
+		return nil
+	}
+	if err := s.chatStore.AddChannelMember(ctx, ch.ID, userID); err != nil {
+		slog.Error("adding channel member", "err", err, "channel", ch.ID, "user", userID)
+		return connect.NewError(connect.CodeInternal, errors.New("internal error"))
+	}
+	s.permCache.InvalidateUser(ctx, userID, ch.ServerID)
+	s.publishChannelMemberEvent(ch, userID, userID, v1.EventType_EVENT_TYPE_CHANNEL_MEMBER_ADD)
+	s.publishCompanionMemberEvent(ctx, ch, userID, userID, v1.EventType_EVENT_TYPE_CHANNEL_MEMBER_ADD)
+	return nil
+}
+
 // addGroupDMMember handles adding a member to a group DM channel.
 func (s *chatService) addGroupDMMember(ctx context.Context, ch *models.Channel, callerID, targetID string) (*connect.Response[v1.AddChannelMemberResponse], error) {
 	// Only the creator can add members.

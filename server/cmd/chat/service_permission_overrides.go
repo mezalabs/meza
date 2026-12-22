@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"time"
 
 	"connectrpc.com/connect"
@@ -69,6 +70,82 @@ func (s *chatService) openOverrideTarget(ctx context.Context, userID, targetID, 
 	}
 	_, err := s.openChannel(ctx, userID, targetID, 0)
 	return err
+}
+
+// refuseOwnLockout fails if changing the target's overrides would leave the
+// caller unable to see it: change gets its overrides and returns them as they
+// would be. Membership, not overrides, shows a private channel, and the owner
+// and administrators see everything, so only others changing a public channel
+// or a category can lose it.
+func (s *chatService) refuseOwnLockout(ctx context.Context, userID, serverID, targetID string, isGroup bool, change func([]*models.PermissionOverride) []*models.PermissionOverride) error {
+	list := func(id string) ([]*models.PermissionOverride, error) {
+		if id == "" {
+			return nil, nil
+		}
+		overrides, err := s.permissionOverrideStore.ListOverridesByTarget(ctx, id)
+		if err != nil {
+			slog.Error("listing overrides", "err", err, "target", id)
+			return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
+		}
+		return overrides, nil
+	}
+	what, groupID := "category", targetID
+	var channelOverrides []*models.PermissionOverride
+	if !isGroup {
+		ch, err := s.chatStore.GetChannel(ctx, targetID)
+		if err != nil {
+			return connect.NewError(connect.CodeNotFound, errors.New("target not found"))
+		}
+		if ch.IsPrivate {
+			return nil
+		}
+		what, groupID = "channel", ch.ChannelGroupID
+		if channelOverrides, err = list(targetID); err != nil {
+			return err
+		}
+		channelOverrides = change(channelOverrides)
+	}
+	groupOverrides, err := list(groupID)
+	if err != nil {
+		return err
+	}
+	if isGroup {
+		groupOverrides = change(groupOverrides)
+	}
+
+	base, err := s.channelAccess.PermissionInput(ctx, userID, serverID, "")
+	if err != nil {
+		slog.Error("getting permissions for lockout check", "err", err, "user", userID, "server", serverID)
+		return connect.NewError(connect.CodeInternal, errors.New("internal error"))
+	}
+	input := base.ResolveInput
+	mine := map[string]bool{serverID: true} // @everyone
+	for _, id := range base.RoleIDs {
+		mine[id] = true
+	}
+	apply := func(overrides []*models.PermissionOverride, roles *[]permissions.Override, user **permissions.Override) {
+		for _, o := range overrides {
+			switch {
+			case o.UserID == userID:
+				*user = &permissions.Override{Allow: o.Allow, Deny: o.Deny}
+			case o.RoleID != "" && mine[o.RoleID]:
+				*roles = append(*roles, permissions.Override{Allow: o.Allow, Deny: o.Deny})
+			}
+		}
+	}
+	apply(groupOverrides, &input.GroupRoleOverrides, &input.GroupUserOverride)
+	apply(channelOverrides, &input.ChannelRoleOverrides, &input.ChannelUserOverride)
+	if permissions.Has(permissions.ResolveEffective(input, time.Now().Unix()), permissions.ViewChannel) {
+		return nil
+	}
+	return connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("this change would remove your own access to the %s", what))
+}
+
+// withoutOverride returns overrides without the one for the role or user.
+func withoutOverride(overrides []*models.PermissionOverride, roleID, userID string) []*models.PermissionOverride {
+	return slices.DeleteFunc(slices.Clone(overrides), func(o *models.PermissionOverride) bool {
+		return o.RoleID == roleID && o.UserID == userID
+	})
 }
 
 func (s *chatService) SetPermissionOverride(ctx context.Context, req *connect.Request[v1.SetPermissionOverrideRequest]) (*connect.Response[v1.SetPermissionOverrideResponse], error) {
@@ -179,6 +256,12 @@ func (s *chatService) SetPermissionOverride(ctx context.Context, req *connect.Re
 		}
 	}
 
+	if err := s.refuseOwnLockout(ctx, userID, serverID, req.Msg.TargetId, isGroup, func(overrides []*models.PermissionOverride) []*models.PermissionOverride {
+		return append(withoutOverride(overrides, override.RoleID, override.UserID), override)
+	}); err != nil {
+		return nil, err
+	}
+
 	created, err := s.permissionOverrideStore.SetOverride(ctx, override)
 	if err != nil {
 		slog.Error("setting permission override", "err", err, "user", userID, "target", req.Msg.TargetId)
@@ -281,6 +364,11 @@ func (s *chatService) DeletePermissionOverride(ctx context.Context, req *connect
 	callerPos, _, srv, permErr := s.requirePermission(ctx, userID, serverID, permissions.ManageRoles)
 	if permErr != nil {
 		return nil, permErr
+	}
+	if err := s.refuseOwnLockout(ctx, userID, serverID, req.Msg.TargetId, isGroup, func(overrides []*models.PermissionOverride) []*models.PermissionOverride {
+		return withoutOverride(overrides, req.Msg.RoleId, req.Msg.UserId)
+	}); err != nil {
+		return nil, err
 	}
 
 	if isRoleOverride {
@@ -425,6 +513,12 @@ func (s *chatService) SyncChannelPermissions(ctx context.Context, req *connect.R
 				return nil, connect.NewError(connect.CodePermissionDenied, errors.New("cannot sync: channel has overrides for a user at or above your role position"))
 			}
 		}
+	}
+
+	if err := s.refuseOwnLockout(ctx, userID, ch.ServerID, ch.ID, false, func([]*models.PermissionOverride) []*models.PermissionOverride {
+		return nil // the category's apply
+	}); err != nil {
+		return nil, err
 	}
 
 	// Atomically delete all channel-level overrides and mark as synced

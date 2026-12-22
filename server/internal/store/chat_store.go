@@ -2170,15 +2170,16 @@ func (s *ChatStore) UpsertSystemMessageConfig(ctx context.Context, serverID stri
 	ctx, cancel := context.WithTimeout(ctx, defaultQueryTimeout)
 	defer cancel()
 
-	// Build dynamic SET clause for the ON CONFLICT UPDATE.
+	// The fields given go into the new row, or over those of the existing one.
+	cols, values := []string{"server_id"}, []string{"$1"}
 	setClauses := []string{"updated_at = now()"}
 	args := []any{serverID}
-	argIdx := 2
 
 	addOpt := func(col string, val any) {
-		setClauses = append(setClauses, fmt.Sprintf("%s = $%d", col, argIdx))
 		args = append(args, val)
-		argIdx++
+		cols = append(cols, col)
+		values = append(values, fmt.Sprintf("$%d", len(args)))
+		setClauses = append(setClauses, fmt.Sprintf("%s = EXCLUDED.%s", col, col))
 	}
 
 	if opts.WelcomeChannelID != nil {
@@ -2219,10 +2220,10 @@ func (s *ChatStore) UpsertSystemMessageConfig(ctx context.Context, serverID stri
 	}
 
 	query := fmt.Sprintf(
-		`INSERT INTO server_system_message_config (server_id) VALUES ($1)
+		`INSERT INTO server_system_message_config (%s) VALUES (%s)
 		 ON CONFLICT (server_id) DO UPDATE SET %s
 		 RETURNING %s`,
-		strings.Join(setClauses, ", "),
+		strings.Join(cols, ", "), strings.Join(values, ", "), strings.Join(setClauses, ", "),
 		systemMessageConfigColumns,
 	)
 

@@ -1727,6 +1727,13 @@ func (s *chatService) UpdateChannel(ctx context.Context, req *connect.Request[v1
 		// Its @everyone override or the category it inherits from changed.
 		defer s.invalidateChannelPermissions(ctx, ch)
 	}
+	// Making a channel private keeps whoever did it in it, as creating one
+	// does: else a manager who isn't an administrator would lose it.
+	if privacyToggled && updated.IsPrivate {
+		if err := s.keepInChannel(ctx, updated, userID); err != nil {
+			return nil, err
+		}
+	}
 
 	// Handle permissions when channel_group_id changes.
 	if channelGroupID != nil && *channelGroupID != ch.ChannelGroupID {
@@ -2763,12 +2770,25 @@ func (s *chatService) UpdateSystemMessageConfig(ctx context.Context, req *connec
 		return nil, permErr
 	}
 
-	// Validate channel IDs are text channels in this server.
-	for _, chID := range []*string{req.Msg.WelcomeChannelId, req.Msg.ModLogChannelId} {
-		if chID == nil || *chID == "" {
+	// Validate channel IDs are text channels in this server. Those it changes
+	// must be ones the caller can see: they are told whether they exist. The
+	// client sends those already set too, which may be hidden from them.
+	current, err := s.chatStore.GetSystemMessageConfig(ctx, req.Msg.ServerId)
+	if err != nil {
+		slog.Error("getting system message config", "err", err, "server", req.Msg.ServerId)
+		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
+	}
+	if current == nil {
+		current = &models.ServerSystemMessageConfig{}
+	}
+	for _, change := range []struct{ to, from *string }{
+		{req.Msg.WelcomeChannelId, current.WelcomeChannelID},
+		{req.Msg.ModLogChannelId, current.ModLogChannelID},
+	} {
+		chID := change.to
+		if chID == nil || *chID == "" || change.from != nil && *change.from == *chID {
 			continue
 		}
-		// Only one the caller can see: it is told whether it exists.
 		ch, err := s.openChannel(ctx, userID, *chID, 0)
 		if err != nil {
 			return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("channel %s not found", *chID))
