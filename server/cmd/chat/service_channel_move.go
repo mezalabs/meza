@@ -81,14 +81,9 @@ func (s *chatService) MoveChannel(ctx context.Context, req *connect.Request[v1.M
 	for _, c := range moved {
 		s.publishChannelUpdate(c)
 	}
-	visible, err := s.chatStore.ListChannels(ctx, ch.ServerID, userID)
+	sees, err := s.visibleChannelIDs(ctx, userID, ch.ServerID)
 	if err != nil {
-		slog.Error("listing channels after move", "err", err, "user", userID, "server", ch.ServerID)
-		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
-	}
-	sees := make(map[string]bool, len(visible))
-	for _, c := range visible {
-		sees[c.ID] = true
+		return nil, err
 	}
 	var out []*v1.Channel
 	for _, c := range moved {

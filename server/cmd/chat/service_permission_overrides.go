@@ -57,18 +57,28 @@ func (s *chatService) resolveTargetServerID(ctx context.Context, targetID string
 	return "", false, errors.New("target not found")
 }
 
-// openOverrideTarget checks that the caller may look at a target's overrides:
-// for a category, being in its server; for a channel, seeing it. A DM has none,
-// and answers as a target that doesn't exist.
+// openOverrideTarget checks that the caller can see a category or channel, as
+// they must to look at or change its overrides. A DM has none, and answers as a
+// target that doesn't exist.
 func (s *chatService) openOverrideTarget(ctx context.Context, userID, targetID, serverID string, isGroup bool) error {
 	if serverID == "" {
 		return connect.NewError(connect.CodeNotFound, errors.New("target not found"))
 	}
-	if isGroup {
-		return s.requireMembership(ctx, userID, serverID)
+	if !isGroup {
+		_, err := s.openChannel(ctx, userID, targetID, 0)
+		return err
 	}
-	_, err := s.openChannel(ctx, userID, targetID, 0)
-	return err
+	if err := s.requireMembership(ctx, userID, serverID); err != nil {
+		return err
+	}
+	visible, err := s.filterVisibleGroups(ctx, userID, serverID, []*models.ChannelGroup{{ID: targetID, ServerID: serverID}})
+	if err != nil {
+		return err
+	}
+	if len(visible) == 0 {
+		return connect.NewError(connect.CodePermissionDenied, errors.New("no access to this category"))
+	}
+	return nil
 }
 
 func (s *chatService) SetPermissionOverride(ctx context.Context, req *connect.Request[v1.SetPermissionOverrideRequest]) (*connect.Response[v1.SetPermissionOverrideResponse], error) {

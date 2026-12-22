@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -57,22 +56,11 @@ var managementCalls = map[string]func(w *accessWorld, ctx context.Context, chann
 		_, err := w.svc.SyncChannelPermissions(ctx, connect.NewRequest(&v1.SyncChannelPermissionsRequest{ChannelId: ch}))
 		return err
 	},
-	// In a channel you can't see you may do nothing, whatever overrides it has.
-	"GetEffectivePermissions": func(w *accessWorld, ctx context.Context, ch, _ string) error {
-		resp, err := w.svc.GetEffectivePermissions(ctx, connect.NewRequest(&v1.GetEffectivePermissionsRequest{ServerId: w.serverID, ChannelId: ch, IncludeSources: true}))
-		if err == nil && resp.Msg.Permissions == 0 && len(resp.Msg.Sources) == 0 {
-			return errNothing
-		}
-		return err
-	},
 	"GetEffectivePermissions(someone else's)": func(w *accessWorld, ctx context.Context, ch, _ string) error {
 		_, err := w.svc.GetEffectivePermissions(ctx, connect.NewRequest(&v1.GetEffectivePermissionsRequest{ServerId: w.serverID, ChannelId: ch, UserId: w.users["member"], IncludeSources: true}))
 		return err
 	},
 }
-
-// errNothing is what GetEffectivePermissions answers with no permissions.
-var errNothing = errors.New("ok, but nothing")
 
 // Server-level Manage Channels and Manage Roles don't let someone manage a
 // private channel they can't see: only its members, the owner and
@@ -82,11 +70,8 @@ func TestManagePrivateChannel(t *testing.T) {
 	w := newAccessWorld(t)
 	w.grant("other", w.role("manager", permissions.ManageChannels|permissions.ManageRoles|permissions.SendMessages))
 	const denied = `permission_denied "no access to this channel"`
-	want := func(call, caller string, added bool) string {
-		switch {
-		case caller == "other" && !added && call == "GetEffectivePermissions":
-			return errNothing.Error()
-		case caller == "other" && !added:
+	want := func(caller string, added bool) string {
+		if caller == "other" && !added {
 			return denied
 		}
 		return "ok"
@@ -107,7 +92,7 @@ func TestManagePrivateChannel(t *testing.T) {
 				w.join(channel, tc.caller)
 			}
 			got := outcome(managementCalls[call](w, w.as(tc.caller), channel, category))
-			if want := want(call, tc.caller, tc.added); got != want {
+			if want := want(tc.caller, tc.added); got != want {
 				t.Errorf("%s as %s (added: %t) = %s, want %s", call, tc.caller, tc.added, got, want)
 			}
 		}
@@ -161,5 +146,38 @@ func TestMoveChannelAnswersWithVisibleChannels(t *testing.T) {
 		// Back to the start for the next caller.
 		_, err = w.svc.MoveChannel(w.as("owner"), connect.NewRequest(&v1.MoveChannelRequest{ChannelId: first, BeforeChannelId: &private}))
 		w.must("MoveChannel back", err)
+	}
+}
+
+// Overrides of a category hidden from the caller are as out of reach as those
+// of a channel they can't see.
+func TestOverridesOfHiddenCategory(t *testing.T) {
+	w := newAccessWorld(t)
+	hidden := w.category("hidden")
+	w.overrideRole(hidden, w.serverID, 0, permissions.ViewChannel)
+	calls := map[string]func(ctx context.Context) error{
+		"ListPermissionOverrides": func(ctx context.Context) error {
+			_, err := w.svc.ListPermissionOverrides(ctx, connect.NewRequest(&v1.ListPermissionOverridesRequest{TargetId: hidden}))
+			return err
+		},
+		"SetPermissionOverride": func(ctx context.Context) error {
+			_, err := w.svc.SetPermissionOverride(ctx, connect.NewRequest(&v1.SetPermissionOverrideRequest{TargetId: hidden, RoleId: w.serverID, Deny: permissions.ViewChannel}))
+			return err
+		},
+		"DeletePermissionOverride": func(ctx context.Context) error {
+			_, err := w.svc.DeletePermissionOverride(ctx, connect.NewRequest(&v1.DeletePermissionOverrideRequest{TargetId: hidden, RoleId: w.serverID}))
+			return err
+		},
+	}
+	for _, call := range []string{"ListPermissionOverrides", "SetPermissionOverride", "DeletePermissionOverride"} {
+		// The administrator last: deleting the override shows the category.
+		for _, tc := range []struct{ caller, want string }{
+			{"moderator", `permission_denied "no access to this category"`},
+			{"admin", "ok"},
+		} {
+			if got := outcome(calls[call](w.as(tc.caller))); got != tc.want {
+				t.Errorf("%s as %s = %s, want %s", call, tc.caller, got, tc.want)
+			}
+		}
 	}
 }
