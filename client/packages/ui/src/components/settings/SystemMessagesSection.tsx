@@ -137,6 +137,14 @@ function templateError(err: unknown): string | null {
   return null;
 }
 
+/**
+ * The channels system messages can go to: every text channel you can see,
+ * private ones too, since a staff-only mod log is usually what you want.
+ */
+export function systemMessageChannels(channels: Channel[]): Channel[] {
+  return channels.filter((c) => c.type === ChannelType.TEXT);
+}
+
 export function SystemMessagesSection({
   serverId,
 }: SystemMessagesSectionProps) {
@@ -153,7 +161,7 @@ export function SystemMessagesSection({
   const [error, setError] = useState<string | null>(null);
 
   const textChannels = useMemo(
-    () => channels.filter((c) => !c.isPrivate && c.type === ChannelType.TEXT),
+    () => systemMessageChannels(channels),
     [channels],
   );
   // With no channel picked, the server posts to the first default text
@@ -265,7 +273,7 @@ export function SystemMessagesSection({
   );
 }
 
-function ChannelCard({
+export function ChannelCard({
   title,
   description,
   defaultLabel,
@@ -311,6 +319,7 @@ function ChannelCard({
             {textChannels.map((ch) => (
               <option key={ch.id} value={ch.id}>
                 #{ch.name}
+                {ch.isPrivate ? ' (private)' : ''}
               </option>
             ))}
           </select>

@@ -151,7 +151,8 @@ func TestInvitePrivacy(t *testing.T) {
 	}
 }
 
-// A ban reason goes to a private mod log, never to a channel every member reads.
+// A ban reason goes to the mod log the admin chose, public or private, never
+// to the default channel system messages fall back to.
 func TestBanReasonOnlyInModLog(t *testing.T) {
 	w := newAccessWorld(t)
 	general := w.general()
@@ -191,14 +192,14 @@ func TestBanReasonOnlyInModLog(t *testing.T) {
 		t.Errorf("ban reason in the mod log = %q, want it", got)
 	}
 
-	// A mod log every member reads gets no reason either.
+	// A public channel the admin chose as the mod log gets it too.
 	public, _ := w.channel("public-log", v1.ChannelType_CHANNEL_TYPE_TEXT, false, "")
 	_, err = w.svc.chatStore.UpsertSystemMessageConfig(context.Background(), w.serverID, store.UpsertSystemMessageConfigOpts{ModLogChannelID: &public})
 	w.must("UpsertSystemMessageConfig", err)
 	w.svc.systemMessageConfigCache.Delete(w.serverID)
 	ban("timed out")
-	if got := reasonIn(public); got != "" {
-		t.Errorf("ban reason in a public mod log = %q, want none", got)
+	if got := reasonIn(public); got != "private note about timed out" {
+		t.Errorf("ban reason in a public mod log = %q, want it", got)
 	}
 }
 
