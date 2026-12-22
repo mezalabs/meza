@@ -747,8 +747,9 @@ func (s *ChatStore) AddMember(ctx context.Context, userID, serverID string) erro
 }
 
 // RemoveMember removes the user from the server together with its private
-// channel memberships and channel key envelopes there, in one transaction, so
-// a user who leaves (or is kicked) keeps no access to come back to.
+// channel memberships, channel key envelopes and what its user permission
+// overrides allow there, in one transaction, so a user who leaves (or is kicked)
+// keeps no access to come back to.
 func (s *ChatStore) RemoveMember(ctx context.Context, userID, serverID string) error {
 	ctx, cancel := context.WithTimeout(ctx, defaultQueryTimeout)
 	defer cancel()
@@ -1150,7 +1151,8 @@ func (s *ChatStore) IsChannelMember(ctx context.Context, channelID, userID strin
 }
 
 // removeChannelAccess deletes the user's channel_members and
-// channel_key_envelopes rows for the server's channels.
+// channel_key_envelopes rows for the server's channels, and clears what the
+// user's own permission overrides on its channels and categories allow.
 func removeChannelAccess(ctx context.Context, tx pgx.Tx, userID, serverID string) error {
 	if _, err := tx.Exec(ctx,
 		`DELETE FROM channel_members cm
@@ -1168,6 +1170,23 @@ func removeChannelAccess(ctx context.Context, tx pgx.Tx, userID, serverID string
 		serverID, userID,
 	); err != nil {
 		return fmt.Errorf("remove key envelopes for server: %w", err)
+	}
+	// The user's overrides lose what they allow, so rejoining gives nothing
+	// back; what they deny stays, so leaving doesn't lift a restriction.
+	const inServer = `user_id = $2
+		 AND (channel_id IN (SELECT id FROM channels WHERE server_id = $1)
+		   OR channel_group_id IN (SELECT id FROM channel_groups WHERE server_id = $1))`
+	if _, err := tx.Exec(ctx,
+		`DELETE FROM permission_overrides WHERE deny = 0 AND `+inServer,
+		serverID, userID,
+	); err != nil {
+		return fmt.Errorf("remove permission overrides for server: %w", err)
+	}
+	if _, err := tx.Exec(ctx,
+		`UPDATE permission_overrides SET allow = 0 WHERE allow <> 0 AND `+inServer,
+		serverID, userID,
+	); err != nil {
+		return fmt.Errorf("clear permission override allows for server: %w", err)
 	}
 	return nil
 }
