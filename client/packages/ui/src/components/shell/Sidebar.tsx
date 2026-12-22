@@ -77,6 +77,7 @@ import {
 import { useShallow } from 'zustand/react/shallow';
 import { useDisplayName } from '../../hooks/useDisplayName.ts';
 import { useLocalSpeaking } from '../../hooks/useLocalSpeaking.ts';
+import { useMediaImage } from '../../hooks/useMediaImage.ts';
 import { useMobile } from '../../hooks/useMobile.ts';
 import { useVoiceChannelParticipants } from '../../hooks/useVoiceChannelParticipants.ts';
 import { useVoiceConnection } from '../../hooks/useVoiceConnection.ts';
@@ -1365,6 +1366,7 @@ function ServerIcon({
   const iconSrc = iconUrl
     ? resolveMediaUrl(serverId, iconUrl, { thumb: !hovered }) || undefined
     : undefined;
+  const icon = useMediaImage(iconSrc);
   const muted = useOwnMuted('server', serverId);
   // Notification preferences live on the origin; a federated server has none.
   const federated = useFederationStore((s) => !!s.serverIndex[serverId]);
@@ -1376,7 +1378,7 @@ function ServerIcon({
         <button
           type="button"
           className={`${RAIL_TILE} ${muted && !isSelected ? MUTED : ''} ${
-            isSelected ? (iconSrc ? '' : RAIL_SELECTED) : RAIL_IDLE
+            isSelected ? (icon ? '' : RAIL_SELECTED) : RAIL_IDLE
           }`}
           aria-current={isSelected ? 'page' : undefined}
           aria-describedby={marked ? markId : undefined}
@@ -1385,8 +1387,15 @@ function ServerIcon({
           onMouseLeave={() => setHovered(false)}
           onClick={onSelect}
         >
-          {iconSrc ? (
-            <img src={iconSrc} alt="" className="h-full w-full object-cover" />
+          {icon ? (
+            <img
+              key={icon.key}
+              onError={icon.onError}
+              onLoad={icon.onLoad}
+              src={icon.src}
+              alt=""
+              className="h-full w-full object-cover"
+            />
           ) : (
             serverName.charAt(0).toUpperCase()
           )}

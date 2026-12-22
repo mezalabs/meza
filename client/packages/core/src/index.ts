@@ -724,7 +724,11 @@ export {
   onKeyboardWillHide,
   onKeyboardWillShow,
 } from './utils/keyboard.ts';
-export { originMediaQuery, resolveMediaUrl } from './utils/media-url.ts';
+export {
+  originMediaQuery,
+  resolveMediaUrl,
+  useMediaCredential,
+} from './utils/media-url.ts';
 export type { MessageMentions } from './utils/mentions.ts';
 export {
   anchorCorrection,
@@ -750,6 +754,11 @@ export {
   isCapacitor,
   isElectron,
 } from './utils/platform.ts';
+export {
+  noteAppLeft,
+  noteAppResumed,
+  useRetrySignal,
+} from './utils/retry-signal.ts';
 export {
   MAX_FILENAME_LENGTH,
   sanitizeFilename,

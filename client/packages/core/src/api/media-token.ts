@@ -2,6 +2,7 @@ import { createClient } from '@connectrpc/connect';
 import { AuthService } from '@meza/gen/meza/v1/auth_pb.ts';
 import { create } from 'zustand';
 import { useAuthStore } from '../store/auth.ts';
+import { useRetrySignal } from '../utils/retry-signal.ts';
 import { transport } from './client.ts';
 
 /**
@@ -47,12 +48,21 @@ interface StoredMediaToken {
 }
 
 /**
- * Whether the media token question is settled for this login: a token is in
- * hand, or the server could not give one. The app waits for this before it
- * renders media, so the first images don't fall back to the access token.
+ * `settled`: whether the media token question is settled for this login: a
+ * token is in hand, or the server could not give one. The app waits for this
+ * before it renders media, so the first images don't fall back to the access
+ * token.
+ *
+ * `version`: goes up whenever the token is replaced or dropped, so media URLs
+ * are built again (with a new one after an old one ran out, as after a night
+ * in the background). See useMediaCredential.
  */
-export const useMediaTokenStore = create<{ settled: boolean }>(() => ({
+export const useMediaTokenStore = create<{
+  settled: boolean;
+  version: number;
+}>(() => ({
   settled: false,
+  version: 0,
 }));
 
 const authClient = createClient(AuthService, transport);
@@ -93,6 +103,8 @@ function load(): StoredMediaToken | null {
 function save(token: StoredMediaToken | null): void {
   current = token;
   loaded = true;
+  // Never called while rendering: from a fetch, a logout or a login change.
+  useMediaTokenStore.setState((s) => ({ version: s.version + 1 }));
   try {
     if (token) {
       globalThis.localStorage?.setItem(STORAGE_KEY, JSON.stringify(token));
@@ -181,14 +193,19 @@ export function prefetchMediaToken(): Promise<void> {
   return inFlight ?? Promise.resolve();
 }
 
-/** Forget the media token (the login ended). */
-export function clearMediaToken(): void {
+/** Drop a renewal in flight and the timing of past ones (the login changed). */
+function resetRenewals(): void {
   generation++;
   inFlight = null;
   lastFailure = 0;
   lastRenewal = 0;
-  save(null);
   useMediaTokenStore.setState({ settled: false });
+}
+
+/** Forget the media token (the login ended). */
+export function clearMediaToken(): void {
+  resetRenewals();
+  save(null);
 }
 
 // A different login (another account, or this one signed in again) in this
@@ -203,12 +220,15 @@ function watchOwner(): void {
   watchingOwner = true;
   useAuthStore.subscribe((state, previous) => {
     if (state.owner === previous.owner) return;
-    generation++;
-    inFlight = null;
-    lastFailure = 0;
-    lastRenewal = 0;
-    useMediaTokenStore.setState({ settled: false });
+    resetRenewals();
     const stored = load();
     if (stored && stored.owner !== state.owner) save(null);
+  });
+  // Back in front, or online: a renewal that failed while away, most often
+  // because the network wasn't up yet on resume, is tried again now rather
+  // than minutes later, when the token is missing or due.
+  useRetrySignal.subscribe(() => {
+    lastFailure = 0;
+    getMediaToken();
   });
 }

@@ -13,6 +13,8 @@ const gatewayConnect = vi.fn();
 const gatewayDisconnect = vi.fn();
 const bootstrapSession = vi.fn();
 const clearAuth = vi.fn();
+const noteAppResumed = vi.fn();
+const noteAppLeft = vi.fn();
 
 vi.mock('@meza/core', () => ({
   applyDeepLinkInvite: vi.fn(),
@@ -22,6 +24,8 @@ vi.mock('@meza/core', () => ({
   gatewayDisconnect: (opts?: { preserveReconnect?: boolean }) =>
     gatewayDisconnect(opts),
   isSessionReady: () => sessionReady,
+  noteAppResumed: () => noteAppResumed(),
+  noteAppLeft: () => noteAppLeft(),
   parseDeepLink: vi.fn(),
   startBadgeSync: vi.fn(),
   stopBadgeSync: vi.fn(),
@@ -129,6 +133,18 @@ describe('setupAppLifecycle — resume/background race', () => {
 
     expect(bootstrapSession).not.toHaveBeenCalled();
     expect(gatewayConnect).toHaveBeenCalledWith({ owner: 'unit' });
+  });
+
+  it('says when the app leaves and comes back, so what failed while away is retried', async () => {
+    sessionReady = true;
+    const { App, fire } = makeFakeApp();
+    setupAppLifecycle(App);
+
+    await fire(false);
+    expect(noteAppLeft).toHaveBeenCalledTimes(1);
+    expect(noteAppResumed).not.toHaveBeenCalled();
+    await fire(true);
+    expect(noteAppResumed).toHaveBeenCalledTimes(1);
   });
 
   it('pauses with preserveReconnect on background', async () => {

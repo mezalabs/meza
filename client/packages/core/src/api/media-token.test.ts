@@ -21,6 +21,7 @@ const {
   prefetchMediaToken,
   useMediaTokenStore,
 } = await import('./media-token.ts');
+const { useRetrySignal } = await import('../utils/retry-signal.ts');
 const { originMediaQuery, resolveMediaUrl } = await import(
   '../utils/media-url.ts'
 );
@@ -137,6 +138,40 @@ describe('media token', () => {
     issue('media-1', NOW + 11 * HOUR);
     await prefetchMediaToken();
     expect(getMediaToken()).toBe('media-1');
+  });
+
+  it('tries again at once when the app comes back, not minutes after a failed renewal', async () => {
+    // The token ran out in the background, and the renewal on resume failed:
+    // the network wasn't back yet.
+    getMediaTokenRpc.mockRejectedValueOnce(new Error('network'));
+    await prefetchMediaToken();
+    expect(originMediaQuery()).toBe('?token=access-1');
+    vi.setSystemTime(NOW + 5 * 1000);
+    issue('media-1', NOW + 11 * HOUR);
+    useRetrySignal.setState((s) => ({ tries: s.tries + 1 }));
+    await prefetchMediaToken();
+    expect(getMediaTokenRpc).toHaveBeenCalledTimes(2);
+    expect(originMediaQuery()).toBe('?token=media-1');
+  });
+
+  it('says when the token changes, so URLs built from an old one are rebuilt', async () => {
+    const version = () => useMediaTokenStore.getState().version;
+    const start = version();
+    issue('media-1', NOW + 11 * HOUR);
+    await prefetchMediaToken();
+    expect(version()).toBeGreaterThan(start);
+
+    // Renewed after a long time in the background.
+    const before = version();
+    vi.setSystemTime(NOW + 13 * HOUR);
+    issue('media-2', NOW + 24 * HOUR);
+    await prefetchMediaToken();
+    expect(getMediaToken()).toBe('media-2');
+    expect(version()).toBeGreaterThan(before);
+
+    const loggedIn = version();
+    clearMediaToken();
+    expect(version()).toBeGreaterThan(loggedIn);
   });
 
   it('is not used signed out', () => {

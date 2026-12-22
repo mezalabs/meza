@@ -1,4 +1,4 @@
-import { getMediaToken } from '../api/media-token.ts';
+import { getMediaToken, useMediaTokenStore } from '../api/media-token.ts';
 import { useAuthStore } from '../store/auth.ts';
 import { useFederationStore } from '../store/federation.ts';
 import { getBaseUrl } from './platform.ts';
@@ -44,4 +44,18 @@ export function resolveMediaUrl(
 export function originMediaQuery(): string {
   const token = getMediaToken() ?? useAuthStore.getState().accessToken;
   return token ? `?token=${encodeURIComponent(token)}` : '';
+}
+
+/**
+ * Subscribes a component that builds origin media URLs to the credential in
+ * them, so it renders again, with a URL that works, when that changes: a new
+ * media token (one ran out, as over a night in the background), or a
+ * refreshed access token while there is no usable media token.
+ */
+export function useMediaCredential(): void {
+  useMediaTokenStore((s) => s.version);
+  // While there is no usable media token (none yet, or it ran out), URLs
+  // carry the access token: follow its refreshes too.
+  const media = getMediaToken();
+  useAuthStore((s) => (media ? null : s.accessToken));
 }

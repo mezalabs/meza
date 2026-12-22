@@ -18,6 +18,8 @@ import {
   gatewayConnect,
   gatewayDisconnect,
   isSessionReady,
+  noteAppLeft,
+  noteAppResumed,
   parseDeepLink,
   startBadgeSync,
   startPushRegistration,
@@ -90,6 +92,11 @@ export function setupAppLifecycle(
 ): void {
   App.addListener('appStateChange', async ({ isActive }) => {
     const myGen = ++lifecycleGen;
+    // So what failed while away (an avatar cut off mid-download, a media
+    // token renewal before the network was back) is retried on return.
+    // visibilitychange says the same, but not on every WebView.
+    if (isActive) noteAppResumed();
+    else noteAppLeft();
     const { isAuthenticated, accessToken, owner } = useAuthStore.getState();
     if (!isAuthenticated || !accessToken || !owner) return;
 
