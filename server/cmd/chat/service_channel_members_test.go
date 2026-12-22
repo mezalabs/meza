@@ -100,7 +100,10 @@ func (m *channelMemberAwareMockChatStore) CountChannelMembers(_ context.Context,
 	return 0, nil
 }
 
-func (m *channelMemberAwareMockChatStore) RemoveChannelMembersForServer(_ context.Context, userID, serverID string) error {
+func (m *channelMemberAwareMockChatStore) RemoveMember(ctx context.Context, userID, serverID string) error {
+	if err := m.mockChatStore.RemoveMember(ctx, userID, serverID); err != nil {
+		return err
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for chID, ch := range m.channels {

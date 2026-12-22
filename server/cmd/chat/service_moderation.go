@@ -15,6 +15,7 @@ import (
 	v1 "github.com/mezalabs/meza/gen/meza/v1"
 	"github.com/mezalabs/meza/internal/auth"
 	"github.com/mezalabs/meza/internal/models"
+	bfnats "github.com/mezalabs/meza/internal/nats"
 	"github.com/mezalabs/meza/internal/permissions"
 	"github.com/mezalabs/meza/internal/profilevis"
 	"github.com/mezalabs/meza/internal/store"
@@ -459,34 +460,7 @@ func (s *chatService) KickMember(ctx context.Context, req *connect.Request[v1.Ki
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
 
-	// Clean up channel_members for the kicked user in this server.
-	if err := s.chatStore.RemoveChannelMembersForServer(ctx, req.Msg.UserId, req.Msg.ServerId); err != nil {
-		slog.Error("removing channel members for kicked user", "err", err, "user", req.Msg.UserId, "server", req.Msg.ServerId)
-	}
-
-	// Publish member remove event.
-	event := &v1.Event{
-		Id:        models.NewID(),
-		Type:      v1.EventType_EVENT_TYPE_MEMBER_REMOVE,
-		Timestamp: timestamppb.New(time.Now()),
-		Payload: &v1.Event_MemberRemove{
-			MemberRemove: &v1.MemberRemoveEvent{
-				ServerId: req.Msg.ServerId,
-				UserId:   req.Msg.UserId,
-			},
-		},
-	}
-	eventData, err := proto.Marshal(event)
-	if err != nil {
-		slog.Error("marshaling event", "err", err)
-	} else {
-		if err := s.nc.Publish(subjects.ServerMember(req.Msg.ServerId), eventData); err != nil {
-			slog.Warn("nats publish failed", "subject", subjects.ServerMember(req.Msg.ServerId), "err", err)
-		}
-	}
-
-	// Signal gateway to refresh channel subscriptions for the kicked user.
-	s.nc.Publish(subjects.UserSubscription(req.Msg.UserId), nil)
+	bfnats.PublishMemberRemoved(s.nc, req.Msg.ServerId, req.Msg.UserId)
 
 	// Emit system message (config-aware: channel routing, enable/disable, templates).
 	s.publishServerSystemMessage(ctx, req.Msg.ServerId,
@@ -571,34 +545,7 @@ func (s *chatService) BanMember(ctx context.Context, req *connect.Request[v1.Ban
 			return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 		}
 
-		// Clean up channel_members for the banned user in this server.
-		if err := s.chatStore.RemoveChannelMembersForServer(ctx, req.Msg.UserId, req.Msg.ServerId); err != nil {
-			slog.Error("removing channel members for banned user", "err", err, "user", req.Msg.UserId, "server", req.Msg.ServerId)
-		}
-
-		// Publish member remove event.
-		event := &v1.Event{
-			Id:        models.NewID(),
-			Type:      v1.EventType_EVENT_TYPE_MEMBER_REMOVE,
-			Timestamp: timestamppb.New(time.Now()),
-			Payload: &v1.Event_MemberRemove{
-				MemberRemove: &v1.MemberRemoveEvent{
-					ServerId: req.Msg.ServerId,
-					UserId:   req.Msg.UserId,
-				},
-			},
-		}
-		eventData, err := proto.Marshal(event)
-		if err != nil {
-			slog.Error("marshaling event", "err", err)
-		} else {
-			if err := s.nc.Publish(subjects.ServerMember(req.Msg.ServerId), eventData); err != nil {
-				slog.Warn("nats publish failed", "subject", subjects.ServerMember(req.Msg.ServerId), "err", err)
-			}
-		}
-
-		// Signal gateway to refresh channel subscriptions for the banned user.
-		s.nc.Publish(subjects.UserSubscription(req.Msg.UserId), nil)
+		bfnats.PublishMemberRemoved(s.nc, req.Msg.ServerId, req.Msg.UserId)
 	} else {
 		// Pre-emptive ban — no hierarchy check needed.
 		created, err := s.banStore.CreateBan(ctx, ban)

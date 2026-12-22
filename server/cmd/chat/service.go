@@ -25,6 +25,7 @@ import (
 	"github.com/mezalabs/meza/internal/embed"
 	"github.com/mezalabs/meza/internal/imageproxy"
 	"github.com/mezalabs/meza/internal/models"
+	bfnats "github.com/mezalabs/meza/internal/nats"
 	"github.com/mezalabs/meza/internal/permissions"
 	"github.com/mezalabs/meza/internal/protoconv"
 	"github.com/mezalabs/meza/internal/store"
@@ -2171,33 +2172,7 @@ func (s *chatService) JoinServer(ctx context.Context, req *connect.Request[v1.Jo
 		return nil, connect.NewError(connect.CodeInternal, errors.New("get server failed"))
 	}
 
-	now := time.Now()
-	memberProto := memberToProto(&models.Member{
-		UserID:   userID,
-		ServerID: consumed.ServerID,
-		JoinedAt: now,
-	})
-	memberProto.InviterUserId = inv.CreatorID
-	event := &v1.Event{
-		Id:        models.NewID(),
-		Type:      v1.EventType_EVENT_TYPE_MEMBER_JOIN,
-		Timestamp: timestamppb.New(now),
-		Payload: &v1.Event_MemberJoin{
-			MemberJoin: memberProto,
-		},
-	}
-	eventData, err := proto.Marshal(event)
-	if err != nil {
-		slog.Error("marshaling event", "err", err)
-		// Don't return error - the DB mutation succeeded, event broadcast is best-effort
-	} else {
-		if err := s.nc.Publish(subjects.ServerMember(consumed.ServerID), eventData); err != nil {
-			slog.Warn("nats publish failed", "subject", subjects.ServerMember(consumed.ServerID), "err", err)
-		}
-	}
-
-	// Signal gateway to refresh channel subscriptions for this user.
-	s.nc.Publish(subjects.UserSubscription(userID), nil)
+	bfnats.PublishMemberJoined(s.nc, consumed.ServerID, userID, inv.CreatorID, time.Now())
 
 	// Emit system message (config-aware: channel routing, enable/disable, templates).
 	s.publishServerSystemMessage(ctx, consumed.ServerID,
@@ -2245,34 +2220,7 @@ func (s *chatService) LeaveServer(ctx context.Context, req *connect.Request[v1.L
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
 
-	// Clean up channel_members and channel_key_envelopes for the leaving user.
-	if err := s.chatStore.RemoveChannelMembersForServer(ctx, userID, req.Msg.ServerId); err != nil {
-		slog.Error("removing channel members for leaving user", "err", err, "user", userID, "server", req.Msg.ServerId)
-	}
-
-	event := &v1.Event{
-		Id:        models.NewID(),
-		Type:      v1.EventType_EVENT_TYPE_MEMBER_REMOVE,
-		Timestamp: timestamppb.New(time.Now()),
-		Payload: &v1.Event_MemberRemove{
-			MemberRemove: &v1.MemberRemoveEvent{
-				ServerId: req.Msg.ServerId,
-				UserId:   userID,
-			},
-		},
-	}
-	eventData, err := proto.Marshal(event)
-	if err != nil {
-		slog.Error("marshaling event", "err", err)
-		// Don't return error - the DB mutation succeeded, event broadcast is best-effort
-	} else {
-		if err := s.nc.Publish(subjects.ServerMember(req.Msg.ServerId), eventData); err != nil {
-			slog.Warn("nats publish failed", "subject", subjects.ServerMember(req.Msg.ServerId), "err", err)
-		}
-	}
-
-	// Signal gateway to refresh channel subscriptions for this user.
-	s.nc.Publish(subjects.UserSubscription(userID), nil)
+	bfnats.PublishMemberRemoved(s.nc, req.Msg.ServerId, userID)
 
 	// Emit system message (config-aware: channel routing, enable/disable, templates).
 	s.publishServerSystemMessage(ctx, req.Msg.ServerId,

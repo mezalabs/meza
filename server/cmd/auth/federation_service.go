@@ -15,11 +15,13 @@ import (
 
 	"connectrpc.com/connect"
 	"github.com/golang-jwt/jwt/v5"
+	"github.com/nats-io/nats.go"
 	"github.com/redis/go-redis/v9"
 
 	v1 "github.com/mezalabs/meza/gen/meza/v1"
 	"github.com/mezalabs/meza/internal/auth"
 	"github.com/mezalabs/meza/internal/federation"
+	bfnats "github.com/mezalabs/meza/internal/nats"
 	"github.com/mezalabs/meza/internal/store"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -32,8 +34,15 @@ type federationService struct {
 	banStore        store.BanStorer
 	ed25519Keys     *auth.Ed25519Keys
 	instanceURL     string // This instance's public URL
-	verifier        *federation.Verifier
+	verifier        assertionVerifier
 	redisClient     *redis.Client // For jti replay protection (nil = no protection)
+	nc              *nats.Conn    // For member and subscription events (nil = none sent)
+}
+
+// assertionVerifier checks a federation assertion from the origin
+// (*federation.Verifier in production).
+type assertionVerifier interface {
+	VerifyAssertion(ctx context.Context, tokenString string) (*auth.FederationAssertionClaims, error)
 }
 
 // consumeJTI ensures a federation assertion jti is used only once.
@@ -249,7 +258,7 @@ func (s *federationService) FederationJoin(ctx context.Context, req *connect.Req
 	}
 
 	// Atomically create shadow user + add guild membership (includes in-tx ban check)
-	shadowUser, err := s.federationStore.FederationJoinTx(
+	shadowUser, joined, err := s.federationStore.FederationJoinTx(
 		ctx,
 		assertionClaims.Issuer,
 		assertionClaims.UserID,
@@ -263,6 +272,10 @@ func (s *federationService) FederationJoin(ctx context.Context, req *connect.Req
 		}
 		slog.Error("federation join tx", "err", err, "remote_user", assertionClaims.UserID, "server", invite.ServerID)
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
+	}
+
+	if joined {
+		bfnats.PublishMemberJoined(s.nc, invite.ServerID, shadowUser.ID, invite.CreatorID, time.Now())
 	}
 
 	// Generate local token pair for the shadow user
@@ -472,11 +485,13 @@ func (s *federationService) FederationLeave(ctx context.Context, req *connect.Re
 		return nil, connect.NewError(connect.CodeNotFound, errors.New("not a member of this server"))
 	}
 
-	// Remove membership (shadow user row stays for message attribution)
+	// Remove membership along with private channel access and key envelopes
+	// (shadow user row stays for message attribution).
 	if err := s.chatStore.RemoveMember(ctx, userID, req.Msg.ServerId); err != nil {
 		slog.Error("federation leave", "err", err, "user", userID, "server", req.Msg.ServerId)
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
+	bfnats.PublishMemberRemoved(s.nc, req.Msg.ServerId, userID)
 
 	slog.Info("federation leave", "user", userID, "server", req.Msg.ServerId)
 

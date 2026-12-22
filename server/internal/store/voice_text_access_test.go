@@ -236,7 +236,7 @@ func TestVoiceTextAccess_Deletion(t *testing.T) {
 	if err := f2.chat.AddChannelMember(ctx, f2.voiceID, f2.alice); err != nil {
 		t.Fatal(err)
 	}
-	if err := f2.chat.RemoveChannelMembersForServer(ctx, f2.alice, f2.serverID); err != nil {
+	if err := f2.chat.RemoveMember(ctx, f2.alice, f2.serverID); err != nil {
 		t.Fatalf("remove from server: %v", err)
 	}
 	f2.requireAccess(t, "left the server's channels")
@@ -355,7 +355,7 @@ func TestVoiceTextAccess_NoDeadlocks(t *testing.T) {
 			return err
 		}},
 		{"leaving the server and member", addAlice, func(f *voiceFixture, _ string, _ int) error {
-			return f.chat.RemoveChannelMembersForServer(ctx, f.alice, f.serverID)
+			return f.chat.RemoveMember(ctx, f.alice, f.serverID)
 		}, func(f *voiceFixture, _ string, _ int) error {
 			return f.chat.RemoveChannelMember(ctx, f.voiceID, f.alice)
 		}},

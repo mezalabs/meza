@@ -161,6 +161,7 @@ func main() {
 		ed25519Keys:     ed25519Keys,
 		instanceURL:     cfg.InstanceURL,
 		redisClient:     svc.redisClient, // Shared Redis for jti replay protection
+		nc:              nc,
 	}
 
 	// Set up federation verifier if federation is enabled

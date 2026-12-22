@@ -362,9 +362,6 @@ func (m *mockChatStore) CountChannelMembers(_ context.Context, _ string) (int, e
 func (m *mockChatStore) IsChannelMember(_ context.Context, _, _ string) (bool, error) {
 	return false, nil
 }
-func (m *mockChatStore) RemoveChannelMembersForServer(_ context.Context, _, _ string) error {
-	return nil
-}
 func (m *mockChatStore) ClearChannelMembers(_ context.Context, _ string) error {
 	return nil
 }

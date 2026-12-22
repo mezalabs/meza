@@ -79,14 +79,16 @@ func (s *FederationStore) LookupShadowUserID(ctx context.Context, homeServer, re
 //   - Member row: ON CONFLICT (user_id, server_id) refreshes joined_at
 //     so a re-join after leave (or admin kick) is recorded correctly.
 //
+// joined reports whether the user was not a member before.
+//
 // Shadow user rows are never deleted (kept for message attribution).
-func (s *FederationStore) FederationJoinTx(ctx context.Context, homeServer, remoteUserID, displayName, avatarURL, serverID string) (*models.User, error) {
+func (s *FederationStore) FederationJoinTx(ctx context.Context, homeServer, remoteUserID, displayName, avatarURL, serverID string) (user *models.User, joined bool, err error) {
 	ctx, cancel := context.WithTimeout(ctx, defaultQueryTimeout)
 	defer cancel()
 
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("begin tx: %w", err)
+		return nil, false, fmt.Errorf("begin tx: %w", err)
 	}
 	defer tx.Rollback(ctx)
 
@@ -108,7 +110,7 @@ func (s *FederationStore) FederationJoinTx(ctx context.Context, homeServer, remo
 		id, username, displayName, avatarURL, homeServer, remoteUserID, now,
 	).Scan(&u.ID, &u.Username, &u.DisplayName, &u.AvatarURL, &u.IsFederated, &u.HomeServer, &u.RemoteUserID, &u.CreatedAt)
 	if err != nil {
-		return nil, fmt.Errorf("upsert shadow user: %w", err)
+		return nil, false, fmt.Errorf("upsert shadow user: %w", err)
 	}
 
 	// Step 2: Check ban inside transaction (prevents TOCTOU race with concurrent ban)
@@ -118,29 +120,31 @@ func (s *FederationStore) FederationJoinTx(ctx context.Context, homeServer, remo
 		serverID, u.ID,
 	).Scan(&banned)
 	if err != nil {
-		return nil, fmt.Errorf("check ban: %w", err)
+		return nil, false, fmt.Errorf("check ban: %w", err)
 	}
 	if banned {
-		return nil, ErrBannedFromServer
+		return nil, false, ErrBannedFromServer
 	}
 
 	// Step 3: Add guild membership — idempotent via PK (user_id, server_id).
 	// On conflict (user already a member), refresh joined_at so a re-join
 	// after leave or admin kick is properly timestamped.
-	_, err = tx.Exec(ctx,
+	// xmax = 0 tells a fresh insert from an update of an existing row.
+	err = tx.QueryRow(ctx,
 		`INSERT INTO members (user_id, server_id, joined_at) VALUES ($1, $2, $3)
-		 ON CONFLICT (user_id, server_id) DO UPDATE SET joined_at = EXCLUDED.joined_at`,
+		 ON CONFLICT (user_id, server_id) DO UPDATE SET joined_at = EXCLUDED.joined_at
+		 RETURNING xmax = 0`,
 		u.ID, serverID, now,
-	)
+	).Scan(&joined)
 	if err != nil {
-		return nil, fmt.Errorf("add member: %w", err)
+		return nil, false, fmt.Errorf("add member: %w", err)
 	}
 
 	if err := tx.Commit(ctx); err != nil {
-		return nil, fmt.Errorf("commit tx: %w", err)
+		return nil, false, fmt.Errorf("commit tx: %w", err)
 	}
 
-	return &u, nil
+	return &u, joined, nil
 }
 
 // ErrBannedFromServer is returned when a banned user tries to join via federation.

@@ -134,9 +134,6 @@ func (m *mockChatStore) ListChannelMembers(context.Context, string) ([]*models.M
 func (m *mockChatStore) IsChannelMember(context.Context, string, string) (bool, error) {
 	panic("not implemented")
 }
-func (m *mockChatStore) RemoveChannelMembersForServer(context.Context, string, string) error {
-	panic("not implemented")
-}
 func (m *mockChatStore) ClearChannelMembers(context.Context, string) error {
 	panic("not implemented")
 }
