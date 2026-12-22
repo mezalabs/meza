@@ -59,7 +59,7 @@ func (s *BanStore) CreateBanAndRemoveMember(ctx context.Context, ban *models.Ban
 
 	_, err = tx.Exec(ctx,
 		`INSERT INTO bans (server_id, user_id, reason, banned_by, created_at)
-		 VALUES ($1, $2, $3, $4, $5)`,
+		 VALUES ($1, $2, NULLIF($3, ''), $4, $5)`,
 		ban.ServerID, ban.UserID, ban.Reason, ban.BannedBy, ban.CreatedAt,
 	)
 	if err != nil {
@@ -90,7 +90,7 @@ func (s *BanStore) CreateBan(ctx context.Context, ban *models.Ban) (bool, error)
 
 	result, err := s.pool.Exec(ctx,
 		`INSERT INTO bans (server_id, user_id, reason, banned_by, created_at)
-		 VALUES ($1, $2, $3, $4, $5)
+		 VALUES ($1, $2, NULLIF($3, ''), $4, $5)
 		 ON CONFLICT (server_id, user_id) DO NOTHING`,
 		ban.ServerID, ban.UserID, ban.Reason, ban.BannedBy, ban.CreatedAt,
 	)
@@ -134,7 +134,7 @@ func (s *BanStore) ListBans(ctx context.Context, serverID string) ([]*models.Ban
 	defer cancel()
 
 	rows, err := s.pool.Query(ctx,
-		`SELECT server_id, user_id, reason, banned_by, created_at
+		`SELECT server_id, user_id, COALESCE(reason, ''), banned_by, created_at
 		 FROM bans WHERE server_id = $1
 		 ORDER BY created_at DESC`,
 		serverID,

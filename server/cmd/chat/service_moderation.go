@@ -520,10 +520,12 @@ func (s *chatService) BanMember(ctx context.Context, req *connect.Request[v1.Ban
 		return nil, connect.NewError(connect.CodeAlreadyExists, errors.New("user is already banned"))
 	}
 
+	// Bans keep at most 512 characters of reason (bans_reason_check); none is NULL.
+	reason := truncateRunes(req.Msg.GetReason(), 512)
 	ban := &models.Ban{
 		ServerID:  req.Msg.ServerId,
 		UserID:    req.Msg.UserId,
-		Reason:    req.Msg.GetReason(),
+		Reason:    reason,
 		BannedBy:  &userID,
 		CreatedAt: time.Now(),
 	}
@@ -564,7 +566,6 @@ func (s *chatService) BanMember(ctx context.Context, req *connect.Request[v1.Ban
 	}
 
 	// Emit system message (config-aware: channel routing, enable/disable, templates).
-	reason := truncate(req.Msg.GetReason(), 512)
 	s.publishServerSystemMessage(ctx, req.Msg.ServerId,
 		uint32(v1.MessageType_MESSAGE_TYPE_MEMBER_KICK), "ban",
 		MemberKickContent{UserID: req.Msg.UserId, ActorID: userID, Action: "ban", Reason: reason},
