@@ -161,17 +161,17 @@ const viteBinding = {
 // ─── Platform floors ────────────────────────────────────────────────────────
 
 // The oldest OS versions the apps support. Capacitor 7 is what keeps iOS 14
-// and Android API 23 buildable, so its major is part of the floor. Electron
+// and Android API 24 buildable, so its major is part of the floor. Electron
 // isn't pinned here: its majors carry security fixes, and nothing in the repo
 // states the macOS floor separately from Electron's own.
-export const FLOORS = { ios: '14.0', android: 23, capacitor: 7 };
+export const FLOORS = { ios: '14.0', android: 24, capacitor: 7 };
 const WEB_VITE_CONFIG = 'client/packages/web/vite.config.ts';
 const PBXPROJ = 'client/packages/mobile/ios/App/App.xcodeproj/project.pbxproj';
 const ANDROID_VARS = 'client/packages/mobile/android/variables.gradle';
 
 const platformFloors = {
   id: 'platform-floors',
-  title: 'iOS 14 and Android API 23 floors: web build target, Xcode deployment target, minSdkVersion, Capacitor 7',
+  title: 'iOS 14 and Android API 24 floors: web build target, Xcode deployment target, minSdkVersion, Capacitor 7',
   paths: ['client/package.json', 'client/packages/', CLIENT_LOCK],
   run(ctx) {
     const problems = [];
@@ -228,7 +228,7 @@ const platformFloors = {
     if (problems.length) {
       return fail(
         ...problems,
-        'Fix: put these back. The floors are deliberate (iOS 14, Android API 23, which Capacitor 7 supports); raising one is a decision for its own PR, made by changing FLOORS in scripts/policy/checks.mjs.',
+        'Fix: put these back. The floors are deliberate (iOS 14, Android API 24, which Capacitor 7 supports); raising one is a decision for its own PR, made by changing FLOORS in scripts/policy/checks.mjs.',
       );
     }
     return pass();

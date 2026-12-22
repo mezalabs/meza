@@ -125,7 +125,7 @@ function goodFiles() {
     'client/packages/core/src/a.test.ts': "import { test } from 'vitest';\ntest('x', () => {});\n",
     'client/.npmrc': NPMRC,
     'scripts/seed/.npmrc': NPMRC,
-    'client/packages/mobile/android/variables.gradle': 'ext {\n    minSdkVersion = 23\n    compileSdkVersion = 35\n}\n',
+    'client/packages/mobile/android/variables.gradle': 'ext {\n    minSdkVersion = 24\n    compileSdkVersion = 35\n}\n',
     'client/packages/mobile/ios/App/App.xcodeproj/project.pbxproj':
       '\t\t\t\tIPHONEOS_DEPLOYMENT_TARGET = 14.0;\n\t\t\t\tIPHONEOS_DEPLOYMENT_TARGET = 14.0;\n',
     'server/go.mod': 'module example.com/server\n\ngo 1.27.4\n\nrequire (\n\texample.com/a v1.0.0\n\texample.com/x v0.1.0 // indirect\n)\n',
@@ -406,11 +406,11 @@ describe('platform-floors', () => {
     }));
     expectStatus(r, 'fail', /IPHONEOS_DEPLOYMENT_TARGET = 15\.0; the floor is 14\.0/);
   });
-  test('Android minSdkVersion raised to 24', async () => {
+  test('Android minSdkVersion raised to 25', async () => {
     const r = await check('platform-floors', fixture({
-      'client/packages/mobile/android/variables.gradle': 'ext {\n    minSdkVersion = 24\n}\n',
+      'client/packages/mobile/android/variables.gradle': 'ext {\n    minSdkVersion = 25\n}\n',
     }));
-    expectStatus(r, 'fail', /minSdkVersion = 24; the floor is 23/);
+    expectStatus(r, 'fail', /minSdkVersion = 25; the floor is 24/);
   });
 });
 
