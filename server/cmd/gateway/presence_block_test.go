@@ -37,7 +37,7 @@ func (f *fakeBlocks) set(a, b string, blocked bool) {
 }
 
 // Presence updates don't cross a block, either way, and come back once it is
-// lifted and the gateway reloads. Everyone else in the server still gets them.
+// lifted and the gateway reloads. A new block sends the other as offline. Everyone else in the server still gets them.
 func TestPresenceFanoutSkipsBlocks(t *testing.T) {
 	blocker, blocked, bystander := models.NewID(), models.NewID(), models.NewID()
 	serverID := models.NewID()
@@ -119,5 +119,15 @@ func TestPresenceFanoutSkipsBlocks(t *testing.T) {
 	publish(blocked)
 	if got := next(conns[blocker]); got != blocked {
 		t.Errorf("after unblock, got presence of %s, want %s", got, blocked)
+	}
+
+	// Blocked again while connected: the reload replaces the presence the
+	// client holds with offline, without status text.
+	blocks.set(blocker, blocked, true)
+	nc.Publish(subjects.UserSubscription(blocker), nil)
+	nc.Flush()
+	p := readEvent(t, conns[blocker]).GetPresenceUpdate()
+	if p.GetUserId() != blocked || p.GetStatus() != v1.PresenceStatus_PRESENCE_STATUS_OFFLINE || p.GetStatusText() != "" {
+		t.Errorf("on block, got presence %v, want %s offline", p, blocked)
 	}
 }

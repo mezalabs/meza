@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	v1 "github.com/mezalabs/meza/gen/meza/v1"
 	"github.com/mezalabs/meza/internal/models"
 	"github.com/mezalabs/meza/internal/store"
 )
@@ -223,7 +224,7 @@ func (gw *Gateway) refreshClient(client *Client) error {
 	ctx, cancel := context.WithTimeout(context.Background(), refreshTimeout)
 	defer cancel()
 
-	if err := gw.refreshBlocks(ctx, client); err != nil {
+	if err := gw.refreshBlocks(ctx, client, seq); err != nil {
 		return err
 	}
 
@@ -262,9 +263,10 @@ func (gw *Gateway) refreshClient(client *Client) error {
 }
 
 // refreshBlocks reloads who the client's user has a block with, either way.
-// On failure it keeps the set it had: a reload follows the block that
-// changed it, and is retried until it succeeds.
-func (gw *Gateway) refreshBlocks(ctx context.Context, client *Client) error {
+// Each user newly blocked is sent as offline, replacing whatever presence the
+// client last had for them. On failure it keeps the set it had: a reload
+// follows the block that changed it, and is retried until it succeeds.
+func (gw *Gateway) refreshBlocks(ctx context.Context, client *Client, seq uint64) error {
 	if gw.blocks == nil {
 		return nil
 	}
@@ -278,9 +280,36 @@ func (gw *Gateway) refreshBlocks(ctx context.Context, client *Client) error {
 		blocked[id] = struct{}{}
 	}
 	gw.mu.Lock()
-	client.blocked = blocked
-	gw.mu.Unlock()
+	defer gw.mu.Unlock()
+	// A slower, older read mustn't replace a newer one; see Client.refreshed.
+	if client.removed || client.blocksSeq > seq {
+		return nil
+	}
+	first := client.blocksSeq == 0
+	old := client.blocked
+	client.blocked, client.blocksSeq = blocked, seq
+	if first {
+		return nil // the client reads presence after READY, blocks applied
+	}
+	for id := range blocked {
+		if _, had := old[id]; had {
+			continue
+		}
+		envelope := signalEnvelope(&v1.Event{
+			Type:    v1.EventType_EVENT_TYPE_PRESENCE_UPDATE,
+			Payload: &v1.Event_PresenceUpdate{PresenceUpdate: offlinePresence(id)},
+		})
+		if envelope != nil {
+			gw.sendLocked(client, envelope)
+		}
+	}
 	return nil
+}
+
+// offlinePresence is how a user with a block between them and the client
+// looks: offline, with no status text.
+func offlinePresence(userID string) *v1.GetPresenceResponse {
+	return &v1.GetPresenceResponse{UserId: userID, Status: v1.PresenceStatus_PRESENCE_STATUS_OFFLINE}
 }
 
 func (gw *Gateway) setServers(client *Client, seq uint64, serverIDs []string) {

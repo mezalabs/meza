@@ -266,7 +266,9 @@ func (s *chatService) checkDMPrivacy(ctx context.Context, callerID string, targe
 // checkGroupDMBlocks refuses, with errUnableToMessage, to put any of joining
 // in a group DM with any of members (joining may be among them) when the two
 // have a block between them, either way. The error doesn't say who: that would
-// tell the caller who blocked whom.
+// tell the caller who blocked whom. A caller with no block of their own can
+// still tell that two others have one; that is the price of never putting
+// them in one group.
 func (s *chatService) checkGroupDMBlocks(ctx context.Context, joining, members []string) error {
 	for _, id := range joining {
 		blocked, err := s.blockStore.ListBlockedEither(ctx, id)
