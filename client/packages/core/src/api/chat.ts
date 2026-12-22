@@ -1627,6 +1627,8 @@ export async function blockUser(userId: string) {
   try {
     await chatClient.blockUser({ userId });
     useBlockStore.getState().removeBlockedUser(userId);
+    // A block hides their profile: drop the full copy held.
+    useUsersStore.getState().markProfileStale(userId);
     // Re-fetch to get the full User object in the store
     listBlocks().catch(() => {});
   } catch (err) {
@@ -1638,6 +1640,8 @@ export async function unblockUser(userId: string) {
   try {
     await chatClient.unblockUser({ userId });
     useBlockStore.getState().removeBlockedUser(userId);
+    // Their profile may be visible again: drop the limited copy held.
+    useUsersStore.getState().markProfileStale(userId);
   } catch (err) {
     throw new Error(mapChatError(err), { cause: err });
   }

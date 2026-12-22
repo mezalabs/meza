@@ -113,6 +113,23 @@ describe('useUsersStore', () => {
     expect(state.profiles.u1?.displayName).toBe('Crob 2');
   });
 
+  it('asks again when a member list shows a profile that was hidden', () => {
+    const store = useUsersStore.getState();
+    store.setProfile('u1', storedUser({ profileLimited: true, bio: '' }));
+    store.mergeMemberProfiles([memberProfile()]);
+    expect(useUsersStore.getState().isProfileFresh('u1')).toBe(false);
+  });
+
+  it('asks again after a block changes what may be seen', () => {
+    const store = useUsersStore.getState();
+    store.setProfile('u1', storedUser());
+    store.markProfileStale('u1');
+    expect(useUsersStore.getState().isProfileFresh('u1')).toBe(false);
+    expect(useUsersStore.getState().profiles.u1?.bio).toBe(
+      'streaming most nights',
+    );
+  });
+
   it('leaves a fetched profile fresh across a member-list load', () => {
     const store = useUsersStore.getState();
     store.setProfile('u1', storedUser());

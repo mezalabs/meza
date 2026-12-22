@@ -30,6 +30,8 @@ export interface UsersActions {
    * limited one is hidden from them, so nothing held survives it.
    */
   mergeMemberProfiles: (profiles: StoredUser[]) => void;
+  /** What may be seen of them changed (a block): ask GetProfile again. */
+  markProfileStale: (userId: string) => void;
   getProfile: (userId: string) => StoredUser | undefined;
   /** Whether a GetProfile fetched it within `ttlMs`. */
   isProfileFresh: (userId: string, ttlMs?: number) => boolean;
@@ -59,11 +61,20 @@ export const useUsersStore = create<UsersState & UsersActions>()(
     mergeMemberProfiles: (profiles) => {
       set((state) => {
         for (const profile of profiles) {
-          state.profiles[profile.id] = mergeMemberProfile(
-            state.profiles[profile.id],
-            profile,
-          );
+          const existing = state.profiles[profile.id];
+          // Hidden before, visible now: the held copy lacks connections and
+          // createdAt, so the next reader must ask GetProfile for them.
+          if (existing?.profileLimited && !profile.profileLimited) {
+            delete state.profileFetchedAt[profile.id];
+          }
+          state.profiles[profile.id] = mergeMemberProfile(existing, profile);
         }
+      });
+    },
+
+    markProfileStale: (userId) => {
+      set((state) => {
+        delete state.profileFetchedAt[userId];
       });
     },
 
