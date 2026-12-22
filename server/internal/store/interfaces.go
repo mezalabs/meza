@@ -89,7 +89,6 @@ type AuthStorer interface {
 	// or expired; any other error says nothing about the token.
 	RotateRefreshToken(ctx context.Context, oldHash, newHash string, expiresAt time.Time) error
 	DeleteRefreshTokensByUser(ctx context.Context, userID string) error
-	DeleteRefreshTokensByDevice(ctx context.Context, userID, deviceID string) error
 	GetKeyBundle(ctx context.Context, userID string) (*models.EncryptedBundle, error)
 	// ChangePassword replaces the credentials and, in the same transaction, ends
 	// every session except keepDeviceID's. It returns the devices signed out,
@@ -402,6 +401,9 @@ type DeviceStorer interface {
 	// tokens, which would otherwise outlive the blocklist entry.
 	DeleteDevice(ctx context.Context, userID, deviceID string) error
 	DeleteAllOtherDevices(ctx context.Context, userID, currentDeviceID string) ([]string, error)
+	// DisablePush turns push off for a device and clears its push token and
+	// web-push subscription, e.g. once the push service has dropped it.
+	DisablePush(ctx context.Context, userID, deviceID string) error
 	TouchLastSeen(ctx context.Context, userID, deviceID string) error
 	PruneStaleWebDevices(ctx context.Context, olderThan time.Duration) (int64, error)
 }

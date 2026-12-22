@@ -31,9 +31,6 @@ func TestEndingSessionDuringRenewal(t *testing.T) {
 			}
 			return err
 		}, []string{"phone"}},
-		{"log out", func(ctx context.Context, pool *pgxpool.Pool, userID string) error {
-			return NewAuthStore(pool).DeleteRefreshTokensByDevice(ctx, userID, "laptop")
-		}, []string{"phone", "tablet"}},
 		{"end all sessions", func(ctx context.Context, pool *pgxpool.Pool, userID string) error {
 			return NewAuthStore(pool).DeleteRefreshTokensByUser(ctx, userID)
 		}, nil},

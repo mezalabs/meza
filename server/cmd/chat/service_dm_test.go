@@ -87,9 +87,6 @@ func (s *dmMockAuthStore) RotateRefreshToken(context.Context, string, string, ti
 	return nil
 }
 func (s *dmMockAuthStore) DeleteRefreshTokensByUser(context.Context, string) error { return nil }
-func (s *dmMockAuthStore) DeleteRefreshTokensByDevice(context.Context, string, string) error {
-	return nil
-}
 func (s *dmMockAuthStore) GetKeyBundle(context.Context, string) (*models.EncryptedBundle, error) {
 	return nil, nil
 }

@@ -266,9 +266,14 @@ func (s *authService) Logout(ctx context.Context, req *connect.Request[v1.Logout
 		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("no current device"))
 	}
 
-	// Delete refresh tokens for the current device so they cannot be reused.
-	if err := s.store.DeleteRefreshTokensByDevice(ctx, userID, deviceID); err != nil {
-		slog.Error("logout: delete refresh tokens", "err", err, "user", userID, "device", deviceID)
+	// End the device's session: delete its refresh tokens and its device
+	// row. Each sign-in gets a new device ID, so the row is never reused,
+	// and deleting it also drops its push token or web-push subscription,
+	// which would otherwise keep sending the account's notifications to a
+	// device nobody is signed in to. A session without a device row still
+	// loses its tokens.
+	if err := s.deviceStore.DeleteDevice(ctx, userID, deviceID); err != nil && !errors.Is(err, store.ErrDeviceNotFound) {
+		slog.Error("logout: delete device", "err", err, "user", userID, "device", deviceID)
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
 
@@ -743,7 +748,7 @@ func (s *authService) RevokeDevice(ctx context.Context, req *connect.Request[v1.
 	}
 
 	if err := s.deviceStore.DeleteDevice(ctx, userID, req.Msg.DeviceId); err != nil {
-		if strings.Contains(err.Error(), "not found") {
+		if errors.Is(err, store.ErrDeviceNotFound) {
 			return nil, connect.NewError(connect.CodeNotFound, errors.New("device not found"))
 		}
 		slog.Error("revoke device", "err", err, "user", userID)
