@@ -4,6 +4,7 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"sort"
 	"text/tabwriter"
@@ -24,40 +25,51 @@ import (
 // retry policy, and unit-test surface area we don't need.
 func cmdDigestReports(ctx context.Context, args []string, reportStore store.ReportStorer) {
 	fs := flag.NewFlagSet("digest-reports", flag.ExitOnError)
-	limit := fs.Int("limit", 200, "max reports to scan")
 	fs.Parse(args)
-
-	// V1 only digests the platform queue (server_id IS NULL). Per-server
-	// digests are server-mod responsibility, surfaced via the in-app
-	// ReportsSection panel.
-	reports, _, err := reportStore.ListPlatformReports(ctx, models.ReportStatusOpen, "", *limit)
-	if err != nil {
+	if err := digestReports(ctx, os.Stdout, reportStore, time.Now()); err != nil {
 		fmt.Fprintf(os.Stderr, "list reports: %v\n", err)
 		os.Exit(1)
 	}
+}
+
+// digestReports writes the digest of every open report in the platform
+// queue, reading it a page at a time: the store hands out at most 100 a call.
+func digestReports(ctx context.Context, w io.Writer, reportStore store.ReportStorer, now time.Time) error {
+	// V1 only digests the platform queue (server_id IS NULL). Per-server
+	// digests are server-mod responsibility, surfaced via the in-app
+	// ReportsSection panel.
+	var reports []*models.Report
+	for cursor := ""; ; {
+		page, next, err := reportStore.ListPlatformReports(ctx, models.ReportStatusOpen, cursor, 100)
+		if err != nil {
+			return err
+		}
+		reports = append(reports, page...)
+		if next == "" {
+			break
+		}
+		cursor = next
+	}
 
 	if len(reports) == 0 {
-		fmt.Println("No open reports in the platform queue.")
-		return
+		fmt.Fprintln(w, "No open reports in the platform queue.")
+		return nil
 	}
 
 	// Aggregate by category.
 	byCategory := make(map[string]int)
-	var oldest *models.Report
+	oldest := reports[0]
 	for _, r := range reports {
 		byCategory[r.Category]++
-		if oldest == nil || r.CreatedAt.Before(oldest.CreatedAt) {
+		if r.CreatedAt.Before(oldest.CreatedAt) {
 			oldest = r
 		}
 	}
 
-	now := time.Now()
-	fmt.Printf("Meza reports digest — %s\n\n", now.UTC().Format(time.RFC3339))
-	fmt.Printf("Total open in platform queue: %d (showing up to %d)\n", len(reports), *limit)
-	if oldest != nil {
-		age := now.Sub(oldest.CreatedAt).Truncate(time.Minute)
-		fmt.Printf("Oldest open report: %s ago (%s)\n\n", age, oldest.ID)
-	}
+	fmt.Fprintf(w, "Meza reports digest — %s\n\n", now.UTC().Format(time.RFC3339))
+	fmt.Fprintf(w, "Total open in platform queue: %d\n", len(reports))
+	age := now.Sub(oldest.CreatedAt).Truncate(time.Minute)
+	fmt.Fprintf(w, "Oldest open report: %s ago (%s)\n\n", age, oldest.ID)
 
 	// Print sorted breakdown by category.
 	type cat struct {
@@ -70,7 +82,7 @@ func cmdDigestReports(ctx context.Context, args []string, reportStore store.Repo
 	}
 	sort.Slice(cats, func(i, j int) bool { return cats[i].count > cats[j].count })
 
-	tw := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
+	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(tw, "Category\tCount")
 	fmt.Fprintln(tw, "--------\t-----")
 	for _, c := range cats {
@@ -78,5 +90,6 @@ func cmdDigestReports(ctx context.Context, args []string, reportStore store.Repo
 	}
 	tw.Flush()
 
-	fmt.Printf("\nReview at: <your-app-url>/settings/platform/reports\n")
+	fmt.Fprintf(w, "\nReview at: <your-app-url>/settings/platform/reports\n")
+	return nil
 }
