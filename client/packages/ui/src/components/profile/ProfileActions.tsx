@@ -13,7 +13,6 @@ export const profileButton = {
   quiet: `${base} bg-bg-surface text-text-muted hover:bg-bg-elevated hover:text-text`,
   positive: `${base} bg-success text-black hover:bg-success/80`,
 };
-const { neutral, positive } = profileButton;
 
 const PENDING: Record<FriendAction, string> = {
   add: 'Sending…',
@@ -41,7 +40,7 @@ export function FriendActionButtons({
       return (
         <button
           type="button"
-          className={neutral}
+          className={profileButton.neutral}
           disabled={!!busy}
           onClick={() => run('add')}
         >
@@ -53,7 +52,7 @@ export function FriendActionButtons({
       return (
         <button
           type="button"
-          className={neutral}
+          className={profileButton.neutral}
           disabled={!!busy}
           onClick={() => run('cancel')}
           title="Cancel the friend request"
@@ -66,7 +65,7 @@ export function FriendActionButtons({
         <>
           <button
             type="button"
-            className={positive}
+            className={profileButton.positive}
             disabled={!!busy}
             onClick={() => run('accept')}
           >
@@ -75,7 +74,7 @@ export function FriendActionButtons({
           </button>
           <button
             type="button"
-            className={neutral}
+            className={profileButton.neutral}
             disabled={!!busy}
             onClick={() => run('decline')}
             aria-label="Decline friend request"
@@ -90,7 +89,7 @@ export function FriendActionButtons({
       return (
         <button
           type="button"
-          className={`${neutral} hover:text-error`}
+          className={`${profileButton.neutral} hover:text-error`}
           disabled={!!busy}
           onClick={() => run('remove')}
           title="Remove friend"

@@ -36,6 +36,8 @@ import {
 import { useFriendActions } from './useFriendActions.ts';
 import { useProfile, useProfileExtras } from './useProfileData.ts';
 
+const closeOverlay = () => useTilingStore.getState().closeOverlay();
+
 interface ProfileViewProps {
   userId: string;
   /** The server it was opened from: their roles there and join date. */
@@ -47,7 +49,6 @@ export function ProfileView({ userId, serverId }: ProfileViewProps) {
   const { isOwn, isBlocked, voiceActivity, mutualServers, mutualFriends } =
     useProfileExtras(userId, { withMutualFriends: true });
   const membership = useServerMembership(userId, serverId);
-  const closeOverlay = () => useTilingStore.getState().closeOverlay();
 
   if (!profile) {
     if (problem === 'not-found') {
@@ -197,7 +198,7 @@ function HeaderActions({
             type="button"
             className={profileButton.primary}
             onClick={() => {
-              useTilingStore.getState().closeOverlay();
+              closeOverlay();
               openDM(userId);
             }}
           >

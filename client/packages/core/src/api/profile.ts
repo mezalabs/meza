@@ -46,9 +46,18 @@ export async function getMutualServers(
   );
 }
 
-export async function getMutualFriends(userId: string): Promise<StoredUser[]> {
-  const res = await chatClient.getMutualFriends({ userId });
-  return res.users.map(toStoredUser);
+export async function getMutualFriends(
+  userId: string,
+  opts?: { maxAgeMs?: number },
+): Promise<StoredUser[]> {
+  return cachedFetch(
+    `mutual-friends:${userId}`,
+    async () => {
+      const res = await chatClient.getMutualFriends({ userId });
+      return res.users.map(toStoredUser);
+    },
+    { maxAgeMs: opts?.maxAgeMs },
+  );
 }
 
 export async function getUserVoiceActivity(

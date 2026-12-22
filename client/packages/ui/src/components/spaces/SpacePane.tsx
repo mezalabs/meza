@@ -65,6 +65,7 @@ import {
 } from '../../stores/mobileSpace.ts';
 import { showChannelPane } from '../../stores/tiling.ts';
 import { extractDroppedFiles, skippedNotices } from '../../utils/fileDrop.ts';
+import { plural } from '../../utils/plural.ts';
 import { openFileDialog } from '../../utils/uiTiming.ts';
 import { fileVisual, formatSize } from './fileVisuals.tsx';
 import {
@@ -82,6 +83,7 @@ import {
   spaceDragOf,
   startSpaceDrag,
 } from './spaceDrag.tsx';
+
 import {
   crumbLabel,
   type EntryActionKey,
@@ -1094,10 +1096,6 @@ const detailsGrid =
 
 function crumbLabelFor(e: SpaceEntry | undefined) {
   return e ? crumbLabel(e) : undefined;
-}
-
-function plural(n: number, noun: string) {
-  return `${n} ${noun}${n === 1 ? '' : 's'}`;
 }
 
 /** "2 folders, 4 files · 1.2 MB", leaving out the parts that are zero. */

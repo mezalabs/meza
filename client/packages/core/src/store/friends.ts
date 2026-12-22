@@ -18,7 +18,6 @@ export interface FriendActions {
   addIncomingRequest: (request: FriendRequestEntry) => void;
   removeIncomingRequest: (userId: string) => void;
   setOutgoingRequests: (requests: FriendRequestEntry[]) => void;
-  addOutgoingRequest: (request: FriendRequestEntry) => void;
   removeOutgoingRequest: (userId: string) => void;
   /**
    * Composite action: remove from both request lists and add as friend
@@ -88,16 +87,6 @@ export const useFriendStore = create<FriendState & FriendActions>()(
     setOutgoingRequests: (requests) => {
       set((state) => {
         state.outgoingRequests = requests;
-      });
-    },
-
-    addOutgoingRequest: (request) => {
-      set((state) => {
-        if (
-          !state.outgoingRequests.some((r) => r.user?.id === request.user?.id)
-        ) {
-          state.outgoingRequests.unshift(request);
-        }
       });
     },
 

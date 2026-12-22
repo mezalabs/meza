@@ -208,7 +208,6 @@ export {
   getWebhookImageURL,
   raiseMediaPriority,
   resolveIconUrl,
-  resolveLocalMediaUrl,
   uploadEncryptedFile,
   uploadFile,
 } from './api/media.ts';

@@ -6,7 +6,7 @@ import {
   useAuthStore,
 } from '@meza/core';
 import { PlusIcon, TrashIcon, XIcon } from '@phosphor-icons/react';
-import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useMemo, useState } from 'react';
 import { useImageCropUpload } from '../../hooks/useImageCropUpload.ts';
 import { ACCEPTED_IMAGE_TYPES } from '../../utils/image-utils.ts';
 import { utf8Length } from '../../utils/utf8Length.ts';
@@ -53,34 +53,18 @@ export function ProfileSettingsSection() {
   const user = useAuthStore((s) => s.user);
   const navigate = useSettingsNavigate();
   const status = useSettingsStatus();
-  const [draft, setDraft] = useState<ProfileDraft | null>(
-    user ? draftFromProfile(user) : null,
+  // Only what was edited here: every other field follows the profile, so
+  // an edit saved on another device shows, and Save doesn't send it back.
+  const [edits, setEdits] = useState<Partial<ProfileDraft>>({});
+  const draft = useMemo(
+    () => (user ? { ...draftFromProfile(user), ...edits } : null),
+    [user, edits],
   );
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
-  // Follow an edit saved on another device in every field this one hasn't
-  // touched, so Save doesn't put the other device's fields back.
-  const baseline = useRef(user ? draftFromProfile(user) : null);
-  useEffect(() => {
-    if (!user) return;
-    const next = draftFromProfile(user);
-    const prev = baseline.current;
-    setDraft((d) => {
-      if (!d || !prev) return next;
-      const merged = { ...d };
-      for (const key of Object.keys(next) as (keyof ProfileDraft)[]) {
-        if (JSON.stringify(d[key]) === JSON.stringify(prev[key])) {
-          Object.assign(merged, { [key]: next[key] });
-        }
-      }
-      return merged;
-    });
-    baseline.current = next;
-  }, [user]);
-
   const set = <K extends keyof ProfileDraft>(key: K, value: ProfileDraft[K]) =>
-    setDraft((d) => (d ? { ...d, [key]: value } : d));
+    setEdits((e) => ({ ...e, [key]: value }));
 
   const avatarUpload = useImageCropUpload({
     purpose: UploadPurpose.PROFILE_AVATAR,
@@ -110,11 +94,7 @@ export function ProfileSettingsSection() {
     setSaveError(null);
     try {
       await updateProfile(changes);
-      const saved = useAuthStore.getState().user;
-      if (saved) {
-        baseline.current = draftFromProfile(saved);
-        setDraft(draftFromProfile(saved));
-      }
+      setEdits({});
       status.saved();
     } catch (err) {
       setSaveError(
@@ -132,7 +112,7 @@ export function ProfileSettingsSection() {
     error: saveError,
     onSave: () => void save(),
     onReset: () => {
-      if (user) setDraft(draftFromProfile(user));
+      setEdits({});
       setSaveError(null);
     },
   });

@@ -59,6 +59,9 @@ export function useProfile(userId: string) {
   return { profile, problem, retry: () => setAttempt((n) => n + 1) };
 }
 
+// One empty list, so resetting what's already empty doesn't re-render.
+const NONE: never[] = [];
+
 /**
  * What a profile shows beside the profile itself: presence, voice activity,
  * mutual servers and, when asked, mutual friends. Skipped for yourself and
@@ -71,9 +74,9 @@ export function useProfileExtras(
 ) {
   const isOwn = useAuthStore((s) => s.user?.id === userId);
   const isBlocked = useBlockStore((s) => s.isBlocked(userId));
-  const [voiceActivity, setVoiceActivity] = useState<VoiceActivity[]>([]);
-  const [mutualServers, setMutualServers] = useState<StoredServer[]>([]);
-  const [mutualFriends, setMutualFriends] = useState<StoredUser[]>([]);
+  const [voiceActivity, setVoiceActivity] = useState<VoiceActivity[]>(NONE);
+  const [mutualServers, setMutualServers] = useState<StoredServer[]>(NONE);
+  const [mutualFriends, setMutualFriends] = useState<StoredUser[]>(NONE);
 
   useEffect(() => {
     getPresence(userId, { maxAgeMs: 30_000 }).catch(() => {});
@@ -81,9 +84,9 @@ export function useProfileExtras(
 
   const withMutuals = !isOwn && !isBlocked;
   useEffect(() => {
-    setVoiceActivity([]);
-    setMutualServers([]);
-    setMutualFriends([]);
+    setVoiceActivity(NONE);
+    setMutualServers(NONE);
+    setMutualFriends(NONE);
     if (!withMutuals) return;
     let live = true;
     getUserVoiceActivity(userId, { maxAgeMs: 15_000 })
@@ -93,7 +96,7 @@ export function useProfileExtras(
       .then((ms) => live && setMutualServers(ms))
       .catch(() => {});
     if (withMutualFriends) {
-      getMutualFriends(userId)
+      getMutualFriends(userId, { maxAgeMs: 60_000 })
         .then((mf) => live && setMutualFriends(mf))
         .catch(() => {});
     }

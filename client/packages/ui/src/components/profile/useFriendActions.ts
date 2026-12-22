@@ -2,7 +2,8 @@ import {
   acceptFriendRequest,
   cancelFriendRequest,
   declineFriendRequest,
-  refreshFriends,
+  listFriendRequests,
+  listFriends,
   removeFriend,
   sendFriendRequest,
   useFriendStore,
@@ -19,18 +20,29 @@ const FAILURE: Record<FriendAction, string> = {
   remove: 'Couldn’t remove this friend.',
 };
 
-const ACTIONS: Record<FriendAction, (userId: string) => Promise<unknown>> = {
-  add: (userId) => sendFriendRequest({ userId }),
-  cancel: cancelFriendRequest,
-  accept: acceptFriendRequest,
-  decline: declineFriendRequest,
-  remove: removeFriend,
+/** Each action, and the lists it changes, read again after. */
+const ACTIONS: Record<
+  FriendAction,
+  { send: (userId: string) => Promise<unknown>; reread: () => Promise<unknown> }
+> = {
+  // A request may be accepted at once (they had asked you): both lists.
+  add: {
+    send: (userId) => sendFriendRequest({ userId }),
+    reread: () => Promise.all([listFriends(), listFriendRequests()]),
+  },
+  cancel: { send: cancelFriendRequest, reread: listFriendRequests },
+  accept: {
+    send: acceptFriendRequest,
+    reread: () => Promise.all([listFriends(), listFriendRequests()]),
+  },
+  decline: { send: declineFriendRequest, reread: listFriendRequests },
+  remove: { send: removeFriend, reread: listFriends },
 };
 
 /**
- * Friend actions on one person. Each reads the friend lists again after, as
- * the person menu does: the server sends no event for your own request, so
- * without it "Add friend" would stay on screen after it worked.
+ * Friend actions on one person. Each reads the lists it changed again: the
+ * server sends no event for your own request, so without it "Add friend"
+ * would stay on screen after it worked.
  */
 export function useFriendActions(userId: string) {
   const relationship = useFriendStore((s) => s.getRelationship(userId));
@@ -42,8 +54,8 @@ export function useFriendActions(userId: string) {
     setBusy(action);
     setError('');
     try {
-      await ACTIONS[action](userId);
-      await refreshFriends().catch(() => {});
+      await ACTIONS[action].send(userId);
+      await ACTIONS[action].reread().catch(() => {});
     } catch {
       setError(FAILURE[action]);
     } finally {

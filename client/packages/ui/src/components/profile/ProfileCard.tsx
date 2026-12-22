@@ -1,6 +1,5 @@
 import {
   resolveIconUrl,
-  resolveLocalMediaUrl,
   type StoredServer,
   type StoredUser,
   useMemberStore,
@@ -17,6 +16,7 @@ import { ObjectMenu } from '../../menus/ObjectMenu.tsx';
 import { useNavigationStore } from '../../stores/navigation.ts';
 import { openProfilePane, useTilingStore } from '../../stores/tiling.ts';
 import { roleColorHex } from '../../utils/color.ts';
+import { plural } from '../../utils/plural.ts';
 import { RoleMenu } from '../chat/ContentMenus.tsx';
 import { Avatar } from '../shared/Avatar.tsx';
 import { MarkdownRenderer } from '../shared/MarkdownRenderer.tsx';
@@ -90,7 +90,7 @@ export function ProfileBanner({
     >
       {profile.bannerUrl && (
         <img
-          src={resolveLocalMediaUrl(profile.bannerUrl, false)}
+          src={resolveIconUrl(profile.bannerUrl, false)}
           alt=""
           className="h-full w-full object-cover"
         />
@@ -373,9 +373,6 @@ function LinkList({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-const counted = (n: number, noun: string) =>
-  `${n} ${noun}${n === 1 ? '' : 's'}`;
-
 /** Voice channels they're in; joining one goes there and connects. */
 export function VoiceActivityList({
   activity,
@@ -437,7 +434,7 @@ export function MutualServerList({
   if (servers.length === 0) return null;
   const shown = limit ? servers.slice(0, limit) : servers;
   return (
-    <LinkList title={counted(servers.length, 'mutual server')}>
+    <LinkList title={plural(servers.length, 'mutual server')}>
       {shown.map((s) => (
         <button
           key={s.id}
@@ -481,7 +478,7 @@ export function MutualFriendList({
 }) {
   if (friends.length === 0) return null;
   return (
-    <LinkList title={counted(friends.length, 'mutual friend')}>
+    <LinkList title={plural(friends.length, 'mutual friend')}>
       {friends.map((f) => (
         <button
           key={f.id}
