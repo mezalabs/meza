@@ -11,6 +11,7 @@ import {
   cachedFetch,
   clearCachedFetches,
 } from '../lib/cached-fetch.ts';
+import { unsubscribePush } from '../push/push-manager.ts';
 import { useAudioSettingsStore } from '../store/audioSettings.ts';
 import {
   assertAttached,
@@ -566,7 +567,11 @@ export async function logout() {
     .catch(() => {})
     .finally(() => clearTimeout(timer));
   const close = clearAuth(owner);
-  await Promise.all([close, notification]);
+  await Promise.all([
+    close,
+    notification,
+    unsubscribePush(LOGOUT_NOTIFY_TIMEOUT_MS),
+  ]);
 }
 
 // Every local loss of authority (including a foreign replacement) gets the

@@ -57,7 +57,13 @@ func StartTestNATS(t *testing.T) *nats.Conn {
 // given user. It is generic over the request message type.
 func AuthedRequest[T any](t *testing.T, userID string, msg *T) *connect.Request[T] {
 	t.Helper()
-	accessToken, _, err := auth.GenerateTokenPairEd25519(userID, "device-1", TestEd25519Keys, "", false)
+	return AuthedDeviceRequest(t, userID, "device-1", msg)
+}
+
+// AuthedDeviceRequest is AuthedRequest for a given device.
+func AuthedDeviceRequest[T any](t *testing.T, userID, deviceID string, msg *T) *connect.Request[T] {
+	t.Helper()
+	accessToken, _, err := auth.GenerateTokenPairEd25519(userID, deviceID, TestEd25519Keys, "", false)
 	if err != nil {
 		t.Fatalf("generate token: %v", err)
 	}

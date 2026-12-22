@@ -254,18 +254,6 @@ func (m *mockAuthStore) DeleteRefreshTokensByUser(_ context.Context, userID stri
 	return nil
 }
 
-func (m *mockAuthStore) DeleteRefreshTokensByDevice(_ context.Context, userID, deviceID string) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	for hash, entry := range m.refreshTokens {
-		if entry.userID == userID && entry.deviceID == deviceID {
-			delete(m.refreshTokens, hash)
-		}
-	}
-	return nil
-}
-
 func (m *mockAuthStore) RotateRefreshToken(_ context.Context, oldHash, newHash string, expiresAt time.Time) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -422,7 +410,7 @@ func (m *mockDeviceStore) DeleteDevice(_ context.Context, userID, deviceID strin
 	defer m.mu.Unlock()
 	d, ok := m.devices[deviceID]
 	if !ok || d.UserID != userID {
-		return fmt.Errorf("device not found")
+		return fmt.Errorf("device %w", store.ErrNotFound)
 	}
 	delete(m.devices, deviceID)
 	return nil
@@ -440,6 +428,8 @@ func (m *mockDeviceStore) DeleteAllOtherDevices(_ context.Context, userID, curre
 	}
 	return deleted, nil
 }
+
+func (m *mockDeviceStore) DisablePush(_ context.Context, _, _, _ string) error { return nil }
 
 func (m *mockDeviceStore) TouchLastSeen(_ context.Context, _, _ string) error { return nil }
 

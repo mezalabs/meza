@@ -89,7 +89,6 @@ type AuthStorer interface {
 	// or expired; any other error says nothing about the token.
 	RotateRefreshToken(ctx context.Context, oldHash, newHash string, expiresAt time.Time) error
 	DeleteRefreshTokensByUser(ctx context.Context, userID string) error
-	DeleteRefreshTokensByDevice(ctx context.Context, userID, deviceID string) error
 	GetKeyBundle(ctx context.Context, userID string) (*models.EncryptedBundle, error)
 	// ChangePassword replaces the credentials and, in the same transaction, ends
 	// every session except keepDeviceID's. It returns the devices signed out,
@@ -393,6 +392,8 @@ type AuditLogStorer interface {
 
 // DeviceStorer provides access to device/push-token data in Postgres.
 type DeviceStorer interface {
+	// UpsertDevice saves a device of a live session; it returns
+	// ErrSessionEnded if the device has no live refresh token.
 	UpsertDevice(ctx context.Context, device *models.Device) error
 	GetDevice(ctx context.Context, userID, deviceID string) (*models.Device, error)
 	GetUserDevices(ctx context.Context, userID string) ([]*models.Device, error)
@@ -402,6 +403,11 @@ type DeviceStorer interface {
 	// tokens, which would otherwise outlive the blocklist entry.
 	DeleteDevice(ctx context.Context, userID, deviceID string) error
 	DeleteAllOtherDevices(ctx context.Context, userID, currentDeviceID string) ([]string, error)
+	// DisablePush turns push off for a device and clears its push token and
+	// web-push subscription, once the push service has dropped address (its
+	// token or endpoint). It does nothing if the device has moved on to
+	// another address since.
+	DisablePush(ctx context.Context, userID, deviceID, address string) error
 	TouchLastSeen(ctx context.Context, userID, deviceID string) error
 	PruneStaleWebDevices(ctx context.Context, olderThan time.Duration) (int64, error)
 }

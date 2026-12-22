@@ -27,7 +27,6 @@ export class CapacitorPushAdapter implements PushAdapter {
   /** Handles for subscription-related listeners, cleared on unsubscribe. */
   private registrationHandle?: PluginListenerHandle;
   private registrationErrorHandle?: PluginListenerHandle;
-  private tapHandle?: PluginListenerHandle;
 
   async subscribe(): Promise<PushSubscriptionDetails | null> {
     // On Android, FirebaseMessaging.getInstance() crashes the native process
@@ -181,12 +180,12 @@ export class CapacitorPushAdapter implements PushAdapter {
   }
 
   async unsubscribe(): Promise<void> {
+    // The tap listener is installed once at startup (capacitor-init) and must
+    // survive sign-out, or taps stop navigating after the next sign-in.
     await this.registrationHandle?.remove();
     await this.registrationErrorHandle?.remove();
-    await this.tapHandle?.remove();
     this.registrationHandle = undefined;
     this.registrationErrorHandle = undefined;
-    this.tapHandle = undefined;
   }
 
   onNotificationTap(callback: (data: Record<string, string>) => void): void {
@@ -196,12 +195,8 @@ export class CapacitorPushAdapter implements PushAdapter {
         const data = action.notification.data as Record<string, string>;
         callback(data);
       },
-    )
-      .then((handle) => {
-        this.tapHandle = handle;
-      })
-      .catch((err) => {
-        console.error('Failed to add notification tap listener:', err);
-      });
+    ).catch((err) => {
+      console.error('Failed to add notification tap listener:', err);
+    });
   }
 }

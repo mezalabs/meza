@@ -25,6 +25,33 @@ async function registerDevice(
 
 type AuthView = { isAuthenticated: boolean; owner: string | null };
 
+/** The adapter startPushRegistration was given, for unsubscribePush. */
+let activeAdapter: PushAdapter | null = null;
+
+/**
+ * Drop this install's push subscription when the user signs out.
+ * Best-effort: errors are logged and a push service that doesn't answer
+ * within timeoutMs is left behind. Only web push really unsubscribes (the
+ * Capacitor and Electron adapters keep their token); the server deletes the
+ * signed-out device either way, which is what stops the pushes.
+ */
+export async function unsubscribePush(timeoutMs: number): Promise<void> {
+  if (!activeAdapter) return;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      activeAdapter.unsubscribe(),
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, timeoutMs);
+      }),
+    ]);
+  } catch (err) {
+    console.warn('Push unsubscribe failed:', err);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /**
  * Register this device for push once per sign-in, but only after the
  * encrypted session is ready. Registering on the auth commit alone could
@@ -33,6 +60,7 @@ type AuthView = { isAuthenticated: boolean; owner: string | null };
  * Returns a function that stops watching for sign-ins.
  */
 export function startPushRegistration(adapter: PushAdapter): () => void {
+  activeAdapter = adapter;
   const stillCurrent = (owner: string) => {
     const { isAuthenticated, owner: current } = useAuthStore.getState();
     return isAuthenticated && current === owner && isSessionReady();

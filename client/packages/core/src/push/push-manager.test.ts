@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useAuthStore } from '../store/auth.ts';
-import { startPushRegistration } from './push-manager.ts';
+import { startPushRegistration, unsubscribePush } from './push-manager.ts';
 import type { PushAdapter, PushSubscriptionDetails } from './types.ts';
 
 // Readiness with the session module's semantics: listeners fire once on
@@ -152,5 +152,33 @@ describe('startPushRegistration', () => {
     grants[0]?.(DETAILS);
     await flush();
     expect(registerDevice).not.toHaveBeenCalled();
+  });
+});
+
+describe('unsubscribePush', () => {
+  it('unsubscribes the registered adapter', async () => {
+    const a = adapter();
+    start(a);
+    await unsubscribePush(1_000);
+    expect(a.unsubscribe).toHaveBeenCalledOnce();
+  });
+
+  it('swallows adapter errors', async () => {
+    const a = adapter();
+    a.unsubscribe = vi.fn(async () => {
+      throw new Error('push service down');
+    });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    start(a);
+    await expect(unsubscribePush(1_000)).resolves.toBeUndefined();
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it('gives up on a push service that does not answer', async () => {
+    const a = adapter();
+    a.unsubscribe = vi.fn(() => new Promise<void>(() => {}));
+    start(a);
+    await expect(unsubscribePush(10)).resolves.toBeUndefined();
   });
 });

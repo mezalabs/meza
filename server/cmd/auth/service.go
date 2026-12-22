@@ -266,9 +266,14 @@ func (s *authService) Logout(ctx context.Context, req *connect.Request[v1.Logout
 		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("no current device"))
 	}
 
-	// Delete refresh tokens for the current device so they cannot be reused.
-	if err := s.store.DeleteRefreshTokensByDevice(ctx, userID, deviceID); err != nil {
-		slog.Error("logout: delete refresh tokens", "err", err, "user", userID, "device", deviceID)
+	// End the device's session: delete its refresh tokens and its device
+	// row. Each sign-in gets a new device ID, so the row is never reused,
+	// and deleting it also drops its push token or web-push subscription,
+	// which would otherwise keep sending the account's notifications to a
+	// device nobody is signed in to. A session without a device row still
+	// loses its tokens.
+	if err := s.deviceStore.DeleteDevice(ctx, userID, deviceID); err != nil && !errors.Is(err, store.ErrNotFound) {
+		slog.Error("logout: delete device", "err", err, "user", userID, "device", deviceID)
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
 
@@ -674,7 +679,7 @@ func (s *authService) RegisterDevice(ctx context.Context, req *connect.Request[v
 	}
 	deviceID, _ := auth.DeviceIDFromContext(ctx)
 	if deviceID == "" {
-		deviceID = models.NewID()
+		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("no current device"))
 	}
 
 	r := req.Msg
@@ -687,6 +692,9 @@ func (s *authService) RegisterDevice(ctx context.Context, req *connect.Request[v
 	}
 	if len(r.DeviceName) > 100 {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("device_name must be at most 100 characters"))
+	}
+	if err := checkPushFieldLengths(r); err != nil {
+		return nil, err
 	}
 
 	// If the client didn't send a device name, derive one from the User-Agent
@@ -724,6 +732,9 @@ func (s *authService) RegisterDevice(ctx context.Context, req *connect.Request[v
 	}
 
 	if err := s.deviceStore.UpsertDevice(ctx, device); err != nil {
+		if errors.Is(err, store.ErrSessionEnded) {
+			return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("session ended"))
+		}
 		slog.Error("register device", "err", err, "user", userID)
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
@@ -731,6 +742,35 @@ func (s *authService) RegisterDevice(ctx context.Context, req *connect.Request[v
 	return connect.NewResponse(&v1.RegisterDeviceResponse{
 		DeviceId: deviceID,
 	}), nil
+}
+
+// Push address limits. Web-push endpoints from the browser push services
+// (FCM, Mozilla autopush, Apple, WNS) are a few hundred bytes, FCM
+// registration tokens under 200, and a subscription's p256dh and auth keys
+// 87 and 22 characters of base64url. The limits leave several times that
+// headroom and keep rows small enough to index.
+const (
+	maxPushEndpointLen = 2048
+	maxPushTokenLen    = 1024
+	maxPushKeyLen      = 256
+)
+
+func checkPushFieldLengths(r *v1.RegisterDeviceRequest) error {
+	for _, f := range []struct {
+		name  string
+		value *string
+		max   int
+	}{
+		{"push_endpoint", r.PushEndpoint, maxPushEndpointLen},
+		{"push_token", r.PushToken, maxPushTokenLen},
+		{"push_p256dh", r.PushP256Dh, maxPushKeyLen},
+		{"push_auth", r.PushAuth, maxPushKeyLen},
+	} {
+		if f.value != nil && len(*f.value) > f.max {
+			return connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("%s must be at most %d bytes", f.name, f.max))
+		}
+	}
+	return nil
 }
 
 func (s *authService) RevokeDevice(ctx context.Context, req *connect.Request[v1.RevokeDeviceRequest]) (*connect.Response[v1.RevokeDeviceResponse], error) {
@@ -743,7 +783,7 @@ func (s *authService) RevokeDevice(ctx context.Context, req *connect.Request[v1.
 	}
 
 	if err := s.deviceStore.DeleteDevice(ctx, userID, req.Msg.DeviceId); err != nil {
-		if strings.Contains(err.Error(), "not found") {
+		if errors.Is(err, store.ErrNotFound) {
 			return nil, connect.NewError(connect.CodeNotFound, errors.New("device not found"))
 		}
 		slog.Error("revoke device", "err", err, "user", userID)
