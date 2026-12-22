@@ -1,5 +1,4 @@
 import { useAuthStore } from '@meza/core';
-import { openProfilePane } from '../../stores/tiling.ts';
 import { Avatar } from '../shared/Avatar.tsx';
 import {
   buttonStyles,
@@ -28,15 +27,11 @@ export function AccountSection() {
         <button
           type="button"
           className={buttonStyles.primary}
-          onClick={() => openProfilePane(user.id, true)}
+          onClick={() => navigate('profile')}
         >
           Edit profile
         </button>
       </div>
-      <p className="-mt-5 text-xs text-text-subtle">
-        Your display name, picture and bio are part of your profile, which opens
-        in its own panel.
-      </p>
 
       <SettingsGroup title="Signing in">
         <dl className="divide-y divide-border/60 rounded-lg border border-border">

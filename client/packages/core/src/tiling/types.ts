@@ -15,7 +15,8 @@ export type PaneContent =
       participantName?: string;
     }
   | { type: 'settings'; section?: string }
-  | { type: 'profile'; userId: string; editing?: boolean }
+  /** serverId: where the profile was opened from, for roles and join date. */
+  | { type: 'profile'; userId: string; serverId?: string }
   | { type: 'serverSettings'; serverId: string; section?: string }
   | { type: 'channelSettings'; serverId: string; channelId: string }
   | { type: 'space'; channelId: string; folderId?: string }

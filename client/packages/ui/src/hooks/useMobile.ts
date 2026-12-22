@@ -1,17 +1,10 @@
 import { useSyncExternalStore } from 'react';
+import { mediaQueryStore } from './mediaQueryStore.ts';
 
-const MOBILE_QUERY = '(max-width: 767px)';
-
-function subscribe(callback: () => void): () => void {
-  const mql = window.matchMedia(MOBILE_QUERY);
-  mql.addEventListener('change', callback);
-  return () => mql.removeEventListener('change', callback);
-}
+const mobile = mediaQueryStore('(max-width: 767px)');
 
 /** Whether the viewport is mobile now; useMobile follows changes. */
-export function isMobileViewport(): boolean {
-  return window.matchMedia(MOBILE_QUERY).matches;
-}
+export const isMobileViewport = mobile.getSnapshot;
 
 function getServerSnapshot(): boolean {
   return false;
@@ -23,5 +16,9 @@ function getServerSnapshot(): boolean {
  * Returns `false` during SSR / initial server render for hydration safety.
  */
 export function useMobile(): boolean {
-  return useSyncExternalStore(subscribe, isMobileViewport, getServerSnapshot);
+  return useSyncExternalStore(
+    mobile.subscribe,
+    mobile.getSnapshot,
+    getServerSnapshot,
+  );
 }

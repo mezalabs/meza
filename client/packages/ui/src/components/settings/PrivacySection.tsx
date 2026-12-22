@@ -71,7 +71,7 @@ const FRIEND_REQUEST_PRIVACY_OPTIONS = [
   },
 ] as const;
 
-const PROFILE_PRIVACY_OPTIONS = [
+export const PROFILE_PRIVACY_OPTIONS = [
   {
     value: 'everyone',
     label: 'Everyone',
@@ -81,7 +81,7 @@ const PROFILE_PRIVACY_OPTIONS = [
     value: 'server_co_members',
     label: 'Server Members',
     description:
-      'Only people who share a server with you can see your full profile.',
+      'Friends and people who share a server with you can see your full profile.',
   },
   {
     value: 'friends',

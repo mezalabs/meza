@@ -4,6 +4,7 @@ import {
   TextSelection,
   type Transaction,
 } from 'prosemirror-state';
+import { utf8Length } from '../../../utils/utf8Length.ts';
 import {
   deserializeText,
   serializeFragment,
@@ -98,10 +99,6 @@ export function decidePaste(
     return { kind: 'attach', filename: PASTE_FILENAME, text };
   }
   return { kind: 'too-long', overBy: plan.overBy };
-}
-
-function utf8Length(text: string): number {
-  return new TextEncoder().encode(text).length;
 }
 
 /**

@@ -67,7 +67,8 @@ export class DMPage {
 
   /**
    * Open the requester's profile from their friend request on the DMs home
-   * pane and press Message, which creates (or gets) the DM.
+   * pane and press Message, which creates (or gets) the DM and opens it.
+   * Then back to the home pane, where the request still is.
    */
   async messageFromFriendRequest(username: string) {
     const row = this.friendRequestRow(username);
@@ -78,9 +79,13 @@ export class DMPage {
       .filter({ hasText: new RegExp(username.replace(/^e2e_/, ''), 'i') })
       .first()
       .click();
-    const profile = this.page.getByRole('dialog');
+    const profile = this.page.getByRole('dialog', { name: 'Profile' });
     await profile.getByRole('button', { name: 'Message', exact: true }).click();
     await expect(profile).toHaveCount(0);
+    await expect(
+      this.main.getByText('Quick Actions', { exact: true }),
+    ).toHaveCount(0);
+    await this.openHome();
   }
 
   async declineFriendRequest(username: string) {

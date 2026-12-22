@@ -404,7 +404,7 @@ function RoleMembersDialog({
                   className="w-full rounded-md px-2 py-1.5 text-left text-sm text-text hover:bg-bg-surface"
                   onClick={() => {
                     onClose();
-                    openProfilePane(m.userId);
+                    openProfilePane(m.userId, { serverId });
                   }}
                 >
                   {m.name}

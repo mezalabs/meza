@@ -2,6 +2,8 @@
 // pasted, kept free of React and the DOM so they can be unit-tested in node.
 // The chat drop zone, the composer and a Space's drop zone all use them.
 
+import { plural } from './plural.ts';
+
 /** What the chat composer accepts per message (the server allows 50 MB). */
 export const MAX_ATTACHMENTS = 10;
 export const MAX_ATTACHMENT_BYTES = 50 * 1024 * 1024;
@@ -107,10 +109,6 @@ export function planAttachments(
     } else plan.overLimit++;
   }
   return plan;
-}
-
-function plural(n: number, one: string, many = `${one}s`) {
-  return `${n} ${n === 1 ? one : many}`;
 }
 
 /** Short messages for what a drop or pick left out; empty when nothing was. */

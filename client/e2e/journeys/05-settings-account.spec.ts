@@ -62,22 +62,24 @@ test('Journey 5: Settings & Account', async ({ browser }, testInfo) => {
   });
 
   // ---- Chapter: Profile ----
+  // Your own card's Edit profile goes to Settings → Profile. (Journey 14
+  // covers the editor and how others see a profile.)
   await chapter(alicePage, testInfo, 'Profile', async () => {
     await alicePage.getByLabel('View profile').click();
-    await expect(
-      alicePage.getByRole('button', { name: 'Edit Profile' }).first(),
-    ).toBeVisible();
     await alicePage
-      .getByRole('button', { name: 'Edit Profile' })
-      .first()
+      .getByTestId('profile-view')
+      .getByRole('button', { name: 'Edit profile' })
       .click();
 
     const displayName = `Alice ${ts()}`;
     await alicePage.locator('#profile-display-name').fill(displayName);
     await alicePage.locator('#profile-bio').fill('E2E test bio');
-    await alicePage.getByRole('button', { name: 'Save' }).click();
+    await alicePage.getByRole('button', { name: 'Save Changes' }).click();
     await expect(
-      alicePage.locator('main').getByText(displayName),
+      alicePage.getByRole('region', { name: 'Unsaved changes' }),
+    ).toHaveCount(0);
+    await expect(
+      alicePage.getByTestId('profile-preview').getByText(displayName),
     ).toBeVisible();
   });
 

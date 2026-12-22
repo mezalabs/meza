@@ -472,9 +472,10 @@ export function getWebhookImageURL(path: unknown): string | undefined {
  * This helper detects that pattern and converts it to a full media URL via
  * {@link getMediaURL}; all other URLs are returned as-is.
  */
-export function resolveIconUrl(iconUrl: string): string {
-  const match = iconUrl.match(/^\/media\/([^/?]+)/);
-  return match ? getMediaURL(match[1], true) : iconUrl;
+/** A stored `/media/<id>` URL as one to load: the thumbnail, or the full image. */
+export function resolveIconUrl(url: string, thumbnail = true): string {
+  const match = url.match(/^\/media\/([^/?]+)/);
+  return match ? getMediaURL(match[1], thumbnail) : url;
 }
 
 export { UploadPurpose };

@@ -2,13 +2,14 @@ import { PresenceStatus, usePresenceStore } from '@meza/core';
 
 interface PresenceDotProps {
   userId: string;
-  size?: 'sm' | 'md';
+  size?: 'sm' | 'md' | 'lg';
   className?: string;
 }
 
 const sizeClasses = {
   sm: 'h-2 w-2',
   md: 'h-2.5 w-2.5',
+  lg: 'h-4 w-4',
 } as const;
 
 const statusColors: Record<PresenceStatus, string> = {
@@ -40,6 +41,8 @@ export function PresenceDot({
 
   return (
     <span
+      role="img"
+      aria-label={statusNames[status]}
       className={`inline-block rounded-full ${sizeClasses[size]} ${statusColors[status]} ${className}`}
       title={statusNames[status]}
     />

@@ -256,7 +256,7 @@ function renderPaneContent(
       return <ChannelView channelId={content.conversationId} />;
     case 'profile':
       return (
-        <ProfileView userId={content.userId} initialEditing={content.editing} />
+        <ProfileView userId={content.userId} serverId={content.serverId} />
       );
     case 'serverOnboarding':
       return <ServerOnboardingView serverId={content.serverId} />;

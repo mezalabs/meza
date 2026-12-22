@@ -3,6 +3,7 @@ import { Directory, Filesystem } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
 import { stripInvisibleControls, useToastStore } from '@meza/core';
 import { nanoid } from 'nanoid';
+import { utf8Length } from './utf8Length.ts';
 
 /** Where files wait for the share sheet, inside the app's private cache. */
 const SHARE_DIR = 'downloads';
@@ -149,9 +150,8 @@ function safeFileName(name: string): string {
     .replace(/[. ]+$/, '');
   if (!cleaned) return 'download';
   const { stem, ext } = splitName(cleaned);
-  const size = (s: string) => new TextEncoder().encode(s).length;
   const chars = Array.from(stem);
-  while (chars.length > 1 && size(chars.join('') + ext) > MAX_NAME_BYTES)
+  while (chars.length > 1 && utf8Length(chars.join('') + ext) > MAX_NAME_BYTES)
     chars.pop();
   return chars.join('') + ext;
 }

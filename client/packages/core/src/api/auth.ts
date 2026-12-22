@@ -282,9 +282,13 @@ export async function updateProfile(params: {
       );
       if (params.clearConnections) updates.connections = [];
       assertAttached(owner);
+      claimProfileWrite(userId, ++profileSeq);
       const updated = await repository().patchProfile(owner, userId, updates);
       assertAttached(owner);
       publishAuth(owner, updated);
+      // The card, chat and member list read the users store: show the new
+      // profile there now rather than when the gateway echo arrives.
+      useUsersStore.getState().setProfile(userId, allowed);
     }
     return res;
   } catch (err) {
@@ -338,8 +342,24 @@ export function getFreshProfile(
   return getProfile(userId);
 }
 
+/**
+ * Orders profile writes per user. A read takes a number when it starts and a
+ * save when its answer lands; a read is applied only if nothing with a higher
+ * number has been, so an older read never replaces a newer read or a save.
+ */
+let profileSeq = 0;
+const appliedProfileSeq = new Map<string, number>();
+
+/** Record `seq` as applied for `userId`, unless something newer already was. */
+function claimProfileWrite(userId: string, seq: number): boolean {
+  if ((appliedProfileSeq.get(userId) ?? 0) > seq) return false;
+  appliedProfileSeq.set(userId, seq);
+  return true;
+}
+
 async function fetchProfile(userId: string): Promise<StoredUser> {
   const owner = boundOwner();
+  const seq = ++profileSeq;
   try {
     const res = await authClient.getProfile({ userId });
     if (!res.user) {
@@ -347,7 +367,12 @@ async function fetchProfile(userId: string): Promise<StoredUser> {
     }
     const profile = toStoredUser(res.user);
     assertAttached(owner);
+    // A read started later, or a save, landed while this was in flight:
+    // keep it rather than put an older read back.
+    if (!claimProfileWrite(userId, seq)) return profile;
     useUsersStore.getState().setProfile(userId, profile);
+    const isOwn = useAuthStore.getState().user?.id === userId;
+    if (isOwn) await syncOwnProfile(owner, profile);
     return profile;
   } catch (err) {
     if (err instanceof ProfileNotFoundError) throw err;
@@ -356,6 +381,48 @@ async function fetchProfile(userId: string): Promise<StoredUser> {
     }
     throw new Error(mapAuthError(err), { cause: err });
   }
+}
+
+/** The profile fields of the signed-in user that another device can change. */
+const OWN_PROFILE_FIELDS = [
+  'displayName',
+  'avatarUrl',
+  'bio',
+  'pronouns',
+  'bannerUrl',
+  'themeColorPrimary',
+  'themeColorSecondary',
+  'connections',
+] as const satisfies readonly (keyof StoredUser)[];
+
+/**
+ * Write a freshly fetched own profile into the session, so Settings and the
+ * sidebar follow an edit made on another device. Writes nothing when it
+ * matches what the session holds.
+ */
+async function syncOwnProfile(owner: string, profile: StoredUser) {
+  const current = useAuthStore.getState().user;
+  if (!current || current.id !== profile.id) return;
+  const updates: Record<string, unknown> = {};
+  for (const key of OWN_PROFILE_FIELDS) {
+    if (JSON.stringify(current[key]) !== JSON.stringify(profile[key])) {
+      updates[key] = profile[key];
+    }
+  }
+  if (Object.keys(updates).length === 0) return;
+  const updated = await repository().patchProfile(owner, profile.id, updates);
+  assertAttached(owner);
+  publishAuth(owner, updated);
+}
+
+/**
+ * Fetch the signed-in user's profile again, bypassing the shared request
+ * cache: a USER_UPDATE about yourself means another device changed it.
+ */
+export async function refreshOwnProfile(): Promise<void> {
+  const userId = useAuthStore.getState().user?.id;
+  if (!userId) return;
+  await fetchProfile(userId);
 }
 
 function hydrateAudioPreferences(prefs: AudioPreferences | undefined) {
@@ -521,6 +588,7 @@ useAuthStore.subscribe((state, previous) => {
   useServerStore.getState().reset();
   clearCachedFetches();
   useUsersStore.setState({ profiles: {}, profileFetchedAt: {} });
+  appliedProfileSeq.clear();
   useChannelStore.getState().reset();
   useChannelGroupStore.getState().reset();
   useMessageStore.getState().reset();

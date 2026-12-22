@@ -10,6 +10,7 @@ import {
 } from '@meza/gen/meza/v1/gateway_pb.ts';
 import type { Message } from '@meza/gen/meza/v1/models_pb.ts';
 import { PresenceStatus } from '@meza/gen/meza/v1/presence_pb.ts';
+import { refreshOwnProfile } from '../api/auth.ts';
 import {
   listChannels as fetchChannels,
   listDMChannels as fetchDMChannels,
@@ -1385,6 +1386,11 @@ function dispatch(op: GatewayOpCode, payload: Uint8Array) {
         if (user) {
           // Identity only, for everyone: GetProfile has the rest.
           useUsersStore.getState().mergeIdentities([user]);
+          // About yourself: another device (or this one) changed it, so
+          // fetch all of it for the session too.
+          if (user.id === useAuthStore.getState().user?.id) {
+            refreshOwnProfile().catch(() => {});
+          }
         }
       }
       // Presence update events.

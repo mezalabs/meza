@@ -1,5 +1,5 @@
 import { Code, ConnectError } from '@connectrpc/connect';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { initTestAuth } from '../auth/test-store.ts';
 import { clearCachedFetches } from '../lib/cached-fetch.ts';
 import { boundOwner, useAuthStore } from '../store/auth.ts';
@@ -449,6 +449,150 @@ describe('getFreshProfile', () => {
     expect(p.profileLimited).toBe(true);
     expect(p.bio).toBe('');
     expect(useUsersStore.getState().profiles.u2?.bio).toBe('');
+  });
+});
+
+describe('own profile sync', () => {
+  const me = {
+    id: 'u1',
+    username: 'me',
+    displayName: 'Me',
+    avatarUrl: '',
+    emojiScale: 1,
+    bio: '',
+    pronouns: '',
+    bannerUrl: '',
+    themeColorPrimary: '',
+    themeColorSecondary: '',
+    simpleMode: false,
+    dmPrivacy: 'message_requests',
+    friendRequestPrivacy: 'everyone',
+    profilePrivacy: 'everyone',
+    connections: [],
+    createdAt: '',
+  };
+
+  it('updateProfile shows the new profile in the users store at once', async () => {
+    const { updateProfile } = await import('./auth.ts');
+    const { useUsersStore } = await import('../store/users.ts');
+    await useAuthStore.getState().setAuth('a', 'r', me, boundOwner());
+    mockAuthClient.updateProfile.mockResolvedValue({
+      user: { ...me, bio: 'hello', connections: [] },
+    });
+
+    await updateProfile({ bio: 'hello' });
+
+    expect(useUsersStore.getState().profiles.u1?.bio).toBe('hello');
+  });
+
+  it('refreshOwnProfile brings an edit from another device into the session', async () => {
+    const { refreshOwnProfile } = await import('./auth.ts');
+    await useAuthStore.getState().setAuth('a', 'r', me, boundOwner());
+    mockAuthClient.getProfile.mockResolvedValue({
+      user: {
+        ...me,
+        displayName: 'Renamed',
+        bio: 'from my phone',
+        connections: [
+          { platform: 'github', url: 'https://github.com/me', label: '' },
+        ],
+      },
+    });
+
+    await refreshOwnProfile();
+
+    const user = useAuthStore.getState().user;
+    expect(user?.displayName).toBe('Renamed');
+    expect(user?.bio).toBe('from my phone');
+    expect(user?.connections).toHaveLength(1);
+    // Settings that only this device sets are left alone.
+    expect(user?.dmPrivacy).toBe('message_requests');
+  });
+
+  // The clock moves between calls, as it does between real requests.
+  let clock: { mockRestore(): void };
+  beforeEach(() => {
+    let now = 1_000_000;
+    clock = vi.spyOn(Date, 'now').mockImplementation(() => (now += 10));
+  });
+  afterEach(() => clock.mockRestore());
+
+  /** A getProfile answer that lands only when `answer` is called. */
+  function heldRead(bio: string) {
+    let answer = () => {};
+    mockAuthClient.getProfile.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          answer = () => resolve({ user: { ...me, bio, connections: [] } });
+        }),
+    );
+    return () => answer();
+  }
+
+  it('two overlapping reads answered in order keep the second', async () => {
+    const { refreshOwnProfile } = await import('./auth.ts');
+    const { useUsersStore } = await import('../store/users.ts');
+    await useAuthStore.getState().setAuth('a', 'r', me, boundOwner());
+    const answerFirst = heldRead('first');
+    const answerSecond = heldRead('second');
+
+    const first = refreshOwnProfile();
+    const second = refreshOwnProfile();
+    answerFirst();
+    await first;
+    answerSecond();
+    await second;
+
+    expect(useUsersStore.getState().profiles.u1?.bio).toBe('second');
+    expect(useAuthStore.getState().user?.bio).toBe('second');
+  });
+
+  it('an older read landing after a newer one is dropped', async () => {
+    const { refreshOwnProfile } = await import('./auth.ts');
+    const { useUsersStore } = await import('../store/users.ts');
+    await useAuthStore.getState().setAuth('a', 'r', me, boundOwner());
+    const answerFirst = heldRead('first');
+    const answerSecond = heldRead('second');
+
+    const first = refreshOwnProfile();
+    const second = refreshOwnProfile();
+    answerSecond();
+    await second;
+    answerFirst();
+    await first;
+
+    expect(useUsersStore.getState().profiles.u1?.bio).toBe('second');
+    expect(useAuthStore.getState().user?.bio).toBe('second');
+  });
+
+  it('a read started before a save does not undo it', async () => {
+    const { refreshOwnProfile, updateProfile } = await import('./auth.ts');
+    const { useUsersStore } = await import('../store/users.ts');
+    await useAuthStore.getState().setAuth('a', 'r', me, boundOwner());
+    const answerRead = heldRead('before the save');
+    mockAuthClient.updateProfile.mockResolvedValue({
+      user: { ...me, bio: 'saved', connections: [] },
+    });
+
+    const read = refreshOwnProfile();
+    await updateProfile({ bio: 'saved' });
+    answerRead();
+    await read;
+
+    expect(useUsersStore.getState().profiles.u1?.bio).toBe('saved');
+    expect(useAuthStore.getState().user?.bio).toBe('saved');
+  });
+
+  it("another user's profile never touches the session", async () => {
+    const { getProfile } = await import('./auth.ts');
+    await useAuthStore.getState().setAuth('a', 'r', me, boundOwner());
+    mockAuthClient.getProfile.mockResolvedValue({
+      user: { ...me, id: 'u2', displayName: 'Someone else', connections: [] },
+    });
+
+    await getProfile('u2');
+
+    expect(useAuthStore.getState().user?.displayName).toBe('Me');
   });
 });
 

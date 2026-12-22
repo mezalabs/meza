@@ -114,10 +114,28 @@ export function resolveSection<T extends SettingsSectionDef>(
 
 export const USER_SECTIONS = [
   {
+    id: 'profile',
+    label: 'Profile',
+    group: 'Account',
+    keywords: [
+      'display name',
+      'avatar',
+      'picture',
+      'banner',
+      'bio',
+      'about me',
+      'pronouns',
+      'colors',
+      'colours',
+      'links',
+      'connections',
+    ],
+  },
+  {
     id: 'account',
     label: 'My Account',
     group: 'Account',
-    keywords: ['profile', 'username', 'display name', 'avatar', 'bio'],
+    keywords: ['username', 'email', 'password'],
   },
   {
     id: 'security',

@@ -999,9 +999,8 @@ function SidebarFooter() {
             >
               <Avatar
                 avatarUrl={user?.avatarUrl}
-                displayName={user?.displayName || 'Unknown'}
+                displayName={user?.displayName || user?.username || '?'}
                 size="md"
-                className="!bg-bg-elevated"
               />
             </span>
             {user?.id && (
@@ -1013,7 +1012,7 @@ function SidebarFooter() {
             )}
           </span>
           <span className="min-w-0 flex-1 truncate text-left text-base font-medium text-text">
-            {user?.displayName || 'Unknown'}
+            {user?.displayName || user?.username}
           </span>
         </button>
         <StatusPicker />

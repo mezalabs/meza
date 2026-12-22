@@ -1842,6 +1842,11 @@ async function fetchFriends() {
   }
 }
 
+/** Read friends and friend requests again, after acting on one. */
+export async function refreshFriends(): Promise<void> {
+  await Promise.all([listFriends(), listFriendRequests()]);
+}
+
 export async function listFriendRequests(opts?: { maxAgeMs?: number }) {
   return cachedFetch(CACHE_KEY.friendRequests, fetchFriendRequests, {
     maxAgeMs: opts?.maxAgeMs,
