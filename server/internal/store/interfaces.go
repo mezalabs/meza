@@ -404,8 +404,10 @@ type DeviceStorer interface {
 	DeleteDevice(ctx context.Context, userID, deviceID string) error
 	DeleteAllOtherDevices(ctx context.Context, userID, currentDeviceID string) ([]string, error)
 	// DisablePush turns push off for a device and clears its push token and
-	// web-push subscription, e.g. once the push service has dropped it.
-	DisablePush(ctx context.Context, userID, deviceID string) error
+	// web-push subscription, once the push service has dropped address (its
+	// token or endpoint). It does nothing if the device has moved on to
+	// another address since.
+	DisablePush(ctx context.Context, userID, deviceID, address string) error
 	TouchLastSeen(ctx context.Context, userID, deviceID string) error
 	PruneStaleWebDevices(ctx context.Context, olderThan time.Duration) (int64, error)
 }

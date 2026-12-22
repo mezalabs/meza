@@ -225,15 +225,18 @@ const clearPush = `push_enabled = false, push_token = NULL, push_endpoint = NULL
 		push_p256dh = NULL, push_auth = NULL, updated_at = now()`
 
 // DisablePush turns off push for one device and forgets its push token and
-// web-push subscription. It touches nothing else, so a device the push
-// service has dropped still ages out by last_seen_at.
-func (s *DeviceStore) DisablePush(ctx context.Context, userID, deviceID string) error {
+// web-push subscription, if the device still has the push address (token or
+// endpoint) the push service dropped: a late failure for an old address must
+// not clear one registered since. It touches nothing else, so a dropped
+// device still ages out by last_seen_at.
+func (s *DeviceStore) DisablePush(ctx context.Context, userID, deviceID, address string) error {
 	ctx, cancel := context.WithTimeout(ctx, defaultQueryTimeout)
 	defer cancel()
 
 	_, err := s.pool.Exec(ctx,
-		`UPDATE devices SET `+clearPush+` WHERE user_id = $1 AND id = $2`,
-		userID, deviceID,
+		`UPDATE devices SET `+clearPush+`
+		 WHERE user_id = $1 AND id = $2 AND (push_token = $3 OR push_endpoint = $3)`,
+		userID, deviceID, address,
 	)
 	if err != nil {
 		return fmt.Errorf("disable push: %w", err)

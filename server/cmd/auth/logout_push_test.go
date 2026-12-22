@@ -162,3 +162,67 @@ func TestRegisterDevice_TakesPushTokenFromOtherAccounts(t *testing.T) {
 		})
 	}
 }
+
+// Web-push endpoints up to the cap register and are released like short
+// ones (the index is a hash, so it takes any length); longer ones are
+// refused.
+func TestRegisterDevice_PushEndpointLength(t *testing.T) {
+	e := newPushTestEnv(t)
+	userA, deviceA := e.signIn(t)
+	userB, deviceB := e.signIn(t)
+	endpoint := func(n int) *v1.RegisterDeviceRequest {
+		url := "https://push.example.test/"
+		return &v1.RegisterDeviceRequest{Platform: "web",
+			PushEndpoint: proto.String(url + strings.Repeat("x", n-len(url))),
+			PushP256Dh:   proto.String("p256dh"), PushAuth: proto.String("auth")}
+	}
+
+	long := endpoint(maxPushEndpointLen)
+	if err := e.register(t, userA, deviceA, long); err != nil {
+		t.Fatalf("RegisterDevice with a %d-byte endpoint: %v", maxPushEndpointLen, err)
+	}
+	if err := e.register(t, userB, deviceB, long); err != nil {
+		t.Fatalf("RegisterDevice B: %v", err)
+	}
+	if n := len(e.pushDevices(t, userA)); n != 0 {
+		t.Fatalf("A still has %d push device(s) on the endpoint B registered", n)
+	}
+
+	err := e.register(t, userA, deviceA, endpoint(maxPushEndpointLen+1))
+	if connect.CodeOf(err) != connect.CodeInvalidArgument {
+		t.Fatalf("RegisterDevice with a too-long endpoint: got %v, want InvalidArgument", err)
+	}
+	tooLongToken := &v1.RegisterDeviceRequest{Platform: "android", PushToken: proto.String(strings.Repeat("t", maxPushTokenLen+1))}
+	if err := e.register(t, userA, deviceA, tooLongToken); connect.CodeOf(err) != connect.CodeInvalidArgument {
+		t.Fatalf("RegisterDevice with a too-long token: got %v, want InvalidArgument", err)
+	}
+}
+
+// The push service reporting an old token dead must not clear the token
+// the device registered since.
+func TestDisablePush_OnlyForTheFailedAddress(t *testing.T) {
+	e := newPushTestEnv(t)
+	ctx := context.Background()
+	userID, deviceID := e.signIn(t)
+	if err := e.register(t, userID, deviceID, &v1.RegisterDeviceRequest{Platform: "android", PushToken: proto.String("old-token")}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.register(t, userID, deviceID, &v1.RegisterDeviceRequest{Platform: "android", PushToken: proto.String("new-token")}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := e.devices.DisablePush(ctx, userID, deviceID, "old-token"); err != nil {
+		t.Fatal(err)
+	}
+	push := e.pushDevices(t, userID)
+	if len(push) != 1 || push[0].PushToken != "new-token" {
+		t.Fatalf("a late failure for the old token disabled the new one: %+v", push)
+	}
+
+	if err := e.devices.DisablePush(ctx, userID, deviceID, "new-token"); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(e.pushDevices(t, userID)); n != 0 {
+		t.Fatalf("after the current token failed, %d device(s) still push-enabled", n)
+	}
+}

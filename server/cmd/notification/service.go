@@ -1016,7 +1016,7 @@ func (s *notificationService) sendWebPush(ctx context.Context, device *models.De
 	if resp.StatusCode == 410 {
 		// 410 Gone — subscription expired, disable push for this device.
 		slog.Info("web push subscription expired, disabling", "user", device.UserID, "device", device.ID)
-		if err := s.deviceStore.DisablePush(ctx, device.UserID, device.ID); err != nil {
+		if err := s.deviceStore.DisablePush(ctx, device.UserID, device.ID, device.PushEndpoint); err != nil {
 			slog.Error("disable expired push device", "err", err)
 		}
 		return nil
@@ -1107,7 +1107,7 @@ func (s *notificationService) sendFCMPush(ctx context.Context, device *models.De
 	if err != nil {
 		if messaging.IsUnregistered(err) {
 			slog.Info("FCM token unregistered, disabling push", "user", device.UserID, "device", device.ID)
-			if dbErr := s.deviceStore.DisablePush(ctx, device.UserID, device.ID); dbErr != nil {
+			if dbErr := s.deviceStore.DisablePush(ctx, device.UserID, device.ID, device.PushToken); dbErr != nil {
 				slog.Error("disable unregistered FCM device", "err", dbErr)
 			}
 			return nil
@@ -1257,7 +1257,7 @@ func (s *notificationService) sendFCMRecoveryPush(ctx context.Context, device *m
 	if err != nil {
 		if messaging.IsUnregistered(err) {
 			slog.Info("FCM token unregistered, disabling push", "user", device.UserID, "device", device.ID)
-			if dbErr := s.deviceStore.DisablePush(ctx, device.UserID, device.ID); dbErr != nil {
+			if dbErr := s.deviceStore.DisablePush(ctx, device.UserID, device.ID, device.PushToken); dbErr != nil {
 				slog.Error("disable unregistered FCM device", "err", dbErr)
 			}
 			return nil

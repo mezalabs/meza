@@ -429,7 +429,7 @@ func (m *mockDeviceStore) DeleteAllOtherDevices(_ context.Context, userID, curre
 	return deleted, nil
 }
 
-func (m *mockDeviceStore) DisablePush(_ context.Context, _, _ string) error { return nil }
+func (m *mockDeviceStore) DisablePush(_ context.Context, _, _, _ string) error { return nil }
 
 func (m *mockDeviceStore) TouchLastSeen(_ context.Context, _, _ string) error { return nil }
 

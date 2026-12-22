@@ -693,6 +693,9 @@ func (s *authService) RegisterDevice(ctx context.Context, req *connect.Request[v
 	if len(r.DeviceName) > 100 {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("device_name must be at most 100 characters"))
 	}
+	if err := checkPushFieldLengths(r); err != nil {
+		return nil, err
+	}
 
 	// If the client didn't send a device name, derive one from the User-Agent
 	// header so all device-creation paths use the same server-side parser.
@@ -739,6 +742,35 @@ func (s *authService) RegisterDevice(ctx context.Context, req *connect.Request[v
 	return connect.NewResponse(&v1.RegisterDeviceResponse{
 		DeviceId: deviceID,
 	}), nil
+}
+
+// Push address limits. Web-push endpoints from the browser push services
+// (FCM, Mozilla autopush, Apple, WNS) are a few hundred bytes, FCM
+// registration tokens under 200, and a subscription's p256dh and auth keys
+// 87 and 22 characters of base64url. The limits leave several times that
+// headroom and keep rows small enough to index.
+const (
+	maxPushEndpointLen = 2048
+	maxPushTokenLen    = 1024
+	maxPushKeyLen      = 256
+)
+
+func checkPushFieldLengths(r *v1.RegisterDeviceRequest) error {
+	for _, f := range []struct {
+		name  string
+		value *string
+		max   int
+	}{
+		{"push_endpoint", r.PushEndpoint, maxPushEndpointLen},
+		{"push_token", r.PushToken, maxPushTokenLen},
+		{"push_p256dh", r.PushP256Dh, maxPushKeyLen},
+		{"push_auth", r.PushAuth, maxPushKeyLen},
+	} {
+		if f.value != nil && len(*f.value) > f.max {
+			return connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("%s must be at most %d bytes", f.name, f.max))
+		}
+	}
+	return nil
 }
 
 func (s *authService) RevokeDevice(ctx context.Context, req *connect.Request[v1.RevokeDeviceRequest]) (*connect.Response[v1.RevokeDeviceResponse], error) {
