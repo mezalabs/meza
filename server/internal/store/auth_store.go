@@ -547,26 +547,28 @@ func (s *AuthStore) ChangePassword(ctx context.Context, userID, oldAuthKeyHash, 
 	return ended, nil
 }
 
-func (s *AuthStore) GetRecoveryBundle(ctx context.Context, email string) ([]byte, []byte, []byte, error) {
+// GetRecoveryBundle returns ErrNotFound when the email has no account or the
+// account has no recovery bundle.
+func (s *AuthStore) GetRecoveryBundle(ctx context.Context, email string) ([]byte, []byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, defaultQueryTimeout)
 	defer cancel()
 
-	var recoveryBundle, recoveryIV, salt []byte
+	var recoveryBundle, recoveryIV []byte
 	err := s.pool.QueryRow(ctx,
-		`SELECT a.recovery_encrypted_key_bundle, a.recovery_key_bundle_iv, a.salt
+		`SELECT a.recovery_encrypted_key_bundle, a.recovery_key_bundle_iv
 		 FROM user_auth a JOIN users u ON u.id = a.user_id
 		 WHERE u.email = $1`, email,
-	).Scan(&recoveryBundle, &recoveryIV, &salt)
+	).Scan(&recoveryBundle, &recoveryIV)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, nil, nil, fmt.Errorf("user not found")
+			return nil, nil, fmt.Errorf("user %w", ErrNotFound)
 		}
-		return nil, nil, nil, fmt.Errorf("query recovery bundle: %w", err)
+		return nil, nil, fmt.Errorf("query recovery bundle: %w", err)
 	}
 	if recoveryBundle == nil {
-		return nil, nil, nil, fmt.Errorf("no recovery bundle set")
+		return nil, nil, fmt.Errorf("recovery bundle %w", ErrNotFound)
 	}
-	return recoveryBundle, recoveryIV, salt, nil
+	return recoveryBundle, recoveryIV, nil
 }
 
 // ErrInvalidRecoveryProof is returned when the recovery verifier does not match.

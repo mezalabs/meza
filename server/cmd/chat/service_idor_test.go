@@ -414,7 +414,7 @@ func (s *idorMockAuthStore) GetKeyBundle(context.Context, string) (*models.Encry
 func (s *idorMockAuthStore) ChangePassword(context.Context, string, string, string, []byte, models.EncryptedBundle, string) ([]string, error) {
 	panic("not implemented")
 }
-func (s *idorMockAuthStore) GetRecoveryBundle(context.Context, string) ([]byte, []byte, []byte, error) {
+func (s *idorMockAuthStore) GetRecoveryBundle(context.Context, string) ([]byte, []byte, error) {
 	panic("not implemented")
 }
 func (s *idorMockAuthStore) RecoverAccount(context.Context, string, string, []byte, models.EncryptedBundle, func([]byte) bool, ...string) (string, []string, error) {

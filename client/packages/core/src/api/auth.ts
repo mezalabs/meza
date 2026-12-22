@@ -407,7 +407,6 @@ export async function getRecoveryBundle(email: string) {
     return {
       recoveryEncryptedKeyBundle: res.recoveryEncryptedKeyBundle,
       recoveryKeyBundleIv: res.recoveryKeyBundleIv,
-      salt: res.salt,
     };
   } catch (err) {
     throw new Error(mapAuthError(err), { cause: err });

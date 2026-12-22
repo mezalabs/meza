@@ -67,3 +67,12 @@ func VerifyPassword(encoded string, password string) (bool, error) {
 	computedHash := argon2.IDKey([]byte(password), salt, time, memory, threads, argonKeyLen)
 	return subtle.ConstantTimeCompare(expectedHash, computedHash) == 1, nil
 }
+
+// dummySalt stands in for a stored salt in DummyVerify.
+var dummySalt = make([]byte, saltLen)
+
+// DummyVerify does the work VerifyPassword does against a real hash, for a
+// sign-in to an account that doesn't exist, so it takes as long to refuse.
+func DummyVerify(password string) {
+	argon2.IDKey([]byte(password), dummySalt, argonTime, argonMemory, argonThreads, argonKeyLen)
+}

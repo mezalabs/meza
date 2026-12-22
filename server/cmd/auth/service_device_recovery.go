@@ -223,9 +223,7 @@ func (s *authService) InitiateDeviceRecovery(ctx context.Context, req *connect.R
 	emailAddr, err := s.redisClient.Get(ctx, tokenIndexKey).Result()
 	if err != nil {
 		// Anti-enumeration: return success even if token is invalid
-		return connect.NewResponse(&v1.InitiateDeviceRecoveryResponse{
-			SessionId: generateFakeSessionID(s.hmacSecret, r.OtpSessionToken),
-		}), nil
+		return fakeInitiateResponse(s.hmacSecret, r.OtpSessionToken), nil
 	}
 
 	otpKey := fmt.Sprintf("recovery:otp:%s", emailAddr)
@@ -234,24 +232,18 @@ func (s *authService) InitiateDeviceRecovery(ctx context.Context, req *connect.R
 	result, err := otpConsumeScript.Run(ctx, s.redisClient, []string{otpKey}, tokenHashHex).Text()
 	if err != nil {
 		slog.Error("otp consume script", "err", err)
-		return connect.NewResponse(&v1.InitiateDeviceRecoveryResponse{
-			SessionId: generateFakeSessionID(s.hmacSecret, r.OtpSessionToken),
-		}), nil
+		return fakeInitiateResponse(s.hmacSecret, r.OtpSessionToken), nil
 	}
 
 	if result == "not_verified" || result == "already_consumed" || result == "invalid_token" {
-		return connect.NewResponse(&v1.InitiateDeviceRecoveryResponse{
-			SessionId: generateFakeSessionID(s.hmacSecret, r.OtpSessionToken),
-		}), nil
+		return fakeInitiateResponse(s.hmacSecret, r.OtpSessionToken), nil
 	}
 
 	// result is "ok:<user_id>"
 	_, userID, _ := strings.Cut(result, ":")
 	if userID == "" {
 		// Email doesn't exist — anti-enumeration: return fake session
-		return connect.NewResponse(&v1.InitiateDeviceRecoveryResponse{
-			SessionId: generateFakeSessionID(s.hmacSecret, r.OtpSessionToken),
-		}), nil
+		return fakeInitiateResponse(s.hmacSecret, r.OtpSessionToken), nil
 	}
 
 	// Rate limit: 3 recovery sessions per account per hour
@@ -266,12 +258,14 @@ func (s *authService) InitiateDeviceRecovery(ctx context.Context, req *connect.R
 		return nil, connect.NewError(connect.CodeResourceExhausted, errors.New("too many recovery attempts, try again later"))
 	}
 
-	// Generate session ID (32 bytes, hex-encoded)
-	sessionIDBytes := make([]byte, 32)
-	if _, err := rand.Read(sessionIDBytes); err != nil {
+	// The session ID names the request to the account's devices, through
+	// events and pushes; the secret goes only to this caller, and Poll and
+	// Complete need it, so seeing the ID isn't enough to take the account.
+	sessionID, err1 := randomHex32()
+	recoverySecret, err2 := randomHex32()
+	if err := errors.Join(err1, err2); err != nil {
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
-	sessionID := hex.EncodeToString(sessionIDBytes)
 
 	// Ensure one-session-per-user
 	userIndexKey := fmt.Sprintf("device:recovery:user:%s", userID)
@@ -290,6 +284,7 @@ func (s *authService) InitiateDeviceRecovery(ctx context.Context, req *connect.R
 	pipe.HSet(ctx, sessionKey,
 		"user_id", userID,
 		"ephemeral_pub", hex.EncodeToString(r.EphemeralPublicKey),
+		"secret_hash", hashToken(recoverySecret),
 		"state", "pending",
 	)
 	pipe.Expire(ctx, sessionKey, 5*time.Minute)
@@ -327,12 +322,32 @@ func (s *authService) InitiateDeviceRecovery(ctx context.Context, req *connect.R
 	}
 
 	return connect.NewResponse(&v1.InitiateDeviceRecoveryResponse{
-		SessionId: sessionID,
+		SessionId:      sessionID,
+		RecoverySecret: recoverySecret,
 	}), nil
 }
 
-// validSessionID checks that a session ID is a 64-character hex string (32 bytes).
-func validSessionID(id string) bool {
+// randomHex32 returns 32 random bytes, hex-encoded.
+func randomHex32() (string, error) {
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(b), nil
+}
+
+// fakeInitiateResponse answers an InitiateDeviceRecovery that starts no
+// session as one that does, so it doesn't tell whether the email has an account.
+func fakeInitiateResponse(secret, otpToken string) *connect.Response[v1.InitiateDeviceRecoveryResponse] {
+	return connect.NewResponse(&v1.InitiateDeviceRecoveryResponse{
+		SessionId:      generateFakeSessionID(secret, otpToken),
+		RecoverySecret: generateFakeSessionID(secret, "recovery-secret:"+otpToken),
+	})
+}
+
+// validHex32 checks that a session ID or recovery secret is a
+// 64-character hex string (32 bytes).
+func validHex32(id string) bool {
 	if len(id) != 64 {
 		return false
 	}
@@ -349,10 +364,13 @@ func generateFakeSessionID(secret, input string) string {
 
 // Lua script for atomic PollDeviceRecovery state transition.
 // If state=approved, atomically transitions to completed, extends TTL, and returns the bundle.
+// ARGV[1] is the hash of the requester's recovery secret; a session it
+// doesn't match answers as one that doesn't exist.
 var pollTransitionScript = redis.NewScript(`
 local key = KEYS[1]
 local state = redis.call('HGET', key, 'state')
 if state == nil or state == false then return 'expired' end
+if redis.call('HGET', key, 'secret_hash') ~= ARGV[1] then return 'expired' end
 if state == 'pending' then return 'pending' end
 if state == 'completed' or state == 'done' then return 'completed' end
 if state == 'approved' then
@@ -365,8 +383,8 @@ return state
 `)
 
 func (s *authService) PollDeviceRecovery(ctx context.Context, req *connect.Request[v1.PollDeviceRecoveryRequest]) (*connect.Response[v1.PollDeviceRecoveryResponse], error) {
-	if !validSessionID(req.Msg.SessionId) {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("invalid session_id"))
+	if !validHex32(req.Msg.SessionId) || !validHex32(req.Msg.RecoverySecret) {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("valid session_id and recovery_secret are required"))
 	}
 	if s.redisClient == nil {
 		return nil, connect.NewError(connect.CodeUnavailable, errors.New("recovery temporarily unavailable"))
@@ -374,7 +392,7 @@ func (s *authService) PollDeviceRecovery(ctx context.Context, req *connect.Reque
 
 	sessionKey := fmt.Sprintf("device:recovery:%s", req.Msg.SessionId)
 
-	result, err := pollTransitionScript.Run(ctx, s.redisClient, []string{sessionKey}).Text()
+	result, err := pollTransitionScript.Run(ctx, s.redisClient, []string{sessionKey}, hashToken(req.Msg.RecoverySecret)).Text()
 	if err != nil {
 		if errors.Is(err, redis.Nil) {
 			return connect.NewResponse(&v1.PollDeviceRecoveryResponse{Status: "expired"}), nil
@@ -424,7 +442,7 @@ return 'ok'
 
 func (s *authService) ApproveDeviceRecovery(ctx context.Context, req *connect.Request[v1.ApproveDeviceRecoveryRequest]) (*connect.Response[v1.ApproveDeviceRecoveryResponse], error) {
 	r := req.Msg
-	if !validSessionID(r.SessionId) || len(r.WrappedBundle) != 124 {
+	if !validHex32(r.SessionId) || len(r.WrappedBundle) != 124 {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("valid session_id and 124-byte wrapped_bundle are required"))
 	}
 
@@ -462,10 +480,12 @@ func (s *authService) ApproveDeviceRecovery(ctx context.Context, req *connect.Re
 }
 
 // Lua script for CompleteDeviceRecovery: check state is completed, transition to done.
+// ARGV[1] is the hash of the requester's recovery secret, as for Poll.
 var completeTransitionScript = redis.NewScript(`
 local key = KEYS[1]
 local state = redis.call('HGET', key, 'state')
 if state == nil or state == false then return 'expired' end
+if redis.call('HGET', key, 'secret_hash') ~= ARGV[1] then return 'expired' end
 if state == 'done' then return 'already_done' end
 if state ~= 'completed' then return 'not_ready:' .. state end
 redis.call('HSET', key, 'state', 'done')
@@ -476,8 +496,8 @@ return 'ok:' .. (uid or '') .. ':' .. (approver or '')
 
 func (s *authService) CompleteDeviceRecovery(ctx context.Context, req *connect.Request[v1.CompleteDeviceRecoveryRequest]) (*connect.Response[v1.CompleteDeviceRecoveryResponse], error) {
 	r := req.Msg
-	if !validSessionID(r.SessionId) || len(r.NewAuthKey) == 0 || len(r.NewSalt) == 0 {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("session_id, new_auth_key, and new_salt are required"))
+	if !validHex32(r.SessionId) || !validHex32(r.RecoverySecret) || len(r.NewAuthKey) == 0 || len(r.NewSalt) == 0 {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("session_id, recovery_secret, new_auth_key, and new_salt are required"))
 	}
 	if len(r.NewEncryptedKeyBundle) == 0 || len(r.NewKeyBundleIv) == 0 {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("new encrypted key bundle is required"))
@@ -492,7 +512,7 @@ func (s *authService) CompleteDeviceRecovery(ctx context.Context, req *connect.R
 	sessionKey := fmt.Sprintf("device:recovery:%s", r.SessionId)
 
 	// Atomic state check: completed -> done
-	result, err := completeTransitionScript.Run(ctx, s.redisClient, []string{sessionKey}).Text()
+	result, err := completeTransitionScript.Run(ctx, s.redisClient, []string{sessionKey}, hashToken(r.RecoverySecret)).Text()
 	if err != nil {
 		slog.Error("complete recovery transition", "err", err)
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))

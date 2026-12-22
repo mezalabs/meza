@@ -97,7 +97,7 @@ type AuthStorer interface {
 	// twice to keep the password and its sessions and only save new bundles.
 	// Returns ErrCredentialsChanged if oldAuthKeyHash is no longer current.
 	ChangePassword(ctx context.Context, userID, oldAuthKeyHash, newAuthKeyHash string, newSalt []byte, newBundle models.EncryptedBundle, keepDeviceID string) (endedDevices []string, err error)
-	GetRecoveryBundle(ctx context.Context, email string) (recoveryBundle, recoveryIV, salt []byte, err error)
+	GetRecoveryBundle(ctx context.Context, email string) (recoveryBundle, recoveryIV []byte, err error)
 	// RecoverAccount atomically verifies the recovery verifier and resets credentials.
 	// verifyVerifier is called with the stored hash inside the transaction; if it returns
 	// false, the transaction is rolled back and ErrInvalidRecoveryProof is returned.
