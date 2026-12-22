@@ -743,6 +743,26 @@ describe('gateway', () => {
       expect(users.isProfileFresh('u9')).toBe(false);
     });
 
+    it.each(['userBlocked', 'userUnblocked'] as const)(
+      'marks the profile stale on %s from another device',
+      async (kind) => {
+        useUsersStore.setState({ profiles: {}, profileFetchedAt: {} });
+        useUsersStore.getState().setProfile('u9', storedUser({ id: 'u9' }));
+
+        const sock = await connectAndOpen();
+        const event = create(EventSchema, {
+          payload: { case: kind, value: { userId: 'u9' } } as never,
+        });
+        deliverEnvelope(
+          sock,
+          GatewayOpCode.GATEWAY_OP_EVENT,
+          toBinary(EventSchema, event),
+        );
+
+        expect(useUsersStore.getState().isProfileFresh('u9')).toBe(false);
+      },
+    );
+
     it('dispatches memberRemove to the member store', async () => {
       useMemberStore
         .getState()

@@ -1281,6 +1281,8 @@ function dispatch(op: GatewayOpCode, payload: Uint8Array) {
         }
         if (userId) {
           useBlockStore.getState().addBlockedUserId(userId);
+          // What may be seen of them changed: ask GetProfile again.
+          useUsersStore.getState().markProfileStale(userId);
         }
       } else if (
         event.payload.case === 'userUnblocked' &&
@@ -1289,6 +1291,7 @@ function dispatch(op: GatewayOpCode, payload: Uint8Array) {
         const { userId } = event.payload.value;
         if (userId) {
           useBlockStore.getState().removeBlockedUser(userId);
+          useUsersStore.getState().markProfileStale(userId);
         }
         fetchDMChannels().catch(() => {});
       } else if (
