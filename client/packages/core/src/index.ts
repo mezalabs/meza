@@ -43,6 +43,7 @@ export { PresenceStatus } from '@meza/gen/meza/v1/presence_pb.ts';
 export {
   changePassword,
   finalizeRegistration,
+  getFreshProfile,
   getProfile,
   getRecoveryBundle,
   getSalt,

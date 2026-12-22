@@ -199,28 +199,22 @@ func TestGetProfileSelfKeepsSettings(t *testing.T) {
 	}
 }
 
-// The profile update broadcast goes to everyone in the user's servers alike,
-// so a profile limited to friends or to nobody leaves its extended fields out.
-func TestUpdateProfileBroadcastRespectsPrivacy(t *testing.T) {
-	for _, tc := range []struct {
-		privacy string
-		limited bool
-	}{
-		{"everyone", false},
-		{"server_co_members", false},
-		{"friends", true},
-		{"nobody", true},
-	} {
-		t.Run(tc.privacy, func(t *testing.T) {
+// The profile update broadcast goes alike to everyone in the user's servers,
+// blocked or not, so it carries identity only, whatever the visibility:
+// clients fetch the rest through GetProfile.
+func TestUpdateProfileBroadcastIsAlwaysLimited(t *testing.T) {
+	for _, privacy := range []string{"everyone", "server_co_members", "friends", "nobody"} {
+		t.Run(privacy, func(t *testing.T) {
 			w := setupVisibility(t)
-			u := w.addUser(tc.privacy)
+			u := w.addUser(privacy)
 
 			sub, err := w.nc.SubscribeSync(subjects.UserUpdate(u.ID))
 			if err != nil {
 				t.Fatalf("subscribe: %v", err)
 			}
+			name := "New Name"
 			bio := "new bio"
-			if _, err := w.client.UpdateProfile(context.Background(), testutil.AuthedRequest(t, u.ID, &v1.UpdateProfileRequest{Bio: &bio})); err != nil {
+			if _, err := w.client.UpdateProfile(context.Background(), testutil.AuthedRequest(t, u.ID, &v1.UpdateProfileRequest{DisplayName: &name, Bio: &bio})); err != nil {
 				t.Fatalf("UpdateProfile: %v", err)
 			}
 			msg, err := sub.NextMsg(2 * time.Second)
@@ -232,18 +226,14 @@ func TestUpdateProfileBroadcastRespectsPrivacy(t *testing.T) {
 				t.Fatalf("unmarshal: %v", err)
 			}
 			pu := event.GetUserUpdate().GetUser()
-			if pu.ProfileLimited != tc.limited {
-				t.Errorf("profile_limited = %v, want %v", pu.ProfileLimited, tc.limited)
+			if !pu.ProfileLimited {
+				t.Error("profile_limited = false, want true")
 			}
-			wantBio := bio
-			if tc.limited {
-				wantBio = ""
+			if pu.Bio != "" || pu.Pronouns != "" || pu.BannerUrl != "" || pu.ThemeColorPrimary != "" || pu.ThemeColorSecondary != "" {
+				t.Errorf("extended profile broadcast: %+v", pu)
 			}
-			if pu.Bio != wantBio || (tc.limited && (pu.Pronouns != "" || pu.BannerUrl != "" || pu.ThemeColorPrimary != "")) {
-				t.Errorf("broadcast = %+v", pu)
-			}
-			if pu.DisplayName != u.DisplayName || pu.AvatarUrl != u.AvatarURL {
-				t.Errorf("identity missing: %+v", pu)
+			if pu.Id != u.ID || pu.Username != u.Username || pu.DisplayName != name || pu.AvatarUrl != u.AvatarURL {
+				t.Errorf("identity wrong: %+v", pu)
 			}
 		})
 	}

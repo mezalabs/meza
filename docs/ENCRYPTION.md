@@ -452,7 +452,8 @@ Turning a Space on shows this trade-off in the confirmation, and the name dialog
 A profile is not end-to-end encrypted. The server stores the display name, bio, pronouns, theme colours, connections, avatar and banner as they are, and decodes and resizes the images. A status message lives in Redis only while its owner is connected. What protects a profile is who the server shows it to, not encryption:
 
 - **Profile visibility** (`profile_privacy`: everyone, server co-members, friends, nobody) decides who gets the bio, pronouns, banner, theme colours, connections and join date. Anyone else gets the username, display name and avatar, with `profile_limited` set. A block in either direction limits it the same way.
-- The **profile-change broadcast** goes alike to everyone who shares a server with the user, so for "friends" and "nobody" it carries only the username, display name and avatar. A friend's client asks `GetProfile` for the rest.
+- The **profile-change broadcast** goes alike to everyone who shares a server with the user, blocked or not, so it always carries only the username, display name and avatar, with `profile_limited` set. A client that wants the rest asks `GetProfile`.
+- **Lists in the chat service** (friends, friend requests, DM participants, mutual friends, blocked users) carry identity only: no join date, no settings.
 - **Settings** (emoji scale, simple mode, audio, the three privacy choices) are returned only to their owner.
 - A **status message** is never shown while its owner appears offline, since its presence alone would show they are connected.
 - Avatar and banner **files** are readable by any signed-in user who has their URL, whatever the profile's visibility.

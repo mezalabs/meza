@@ -480,3 +480,30 @@ func TestListMembersSidecarHidesProfileAcrossBlock(t *testing.T) {
 		t.Errorf("after block: bio=%q banner=%q limited=%v, want withheld", u.Bio, u.BannerUrl, u.ProfileLimited)
 	}
 }
+
+// Users the chat service lists are identity only: another user's join date
+// and settings come from GetProfile, which applies their profile visibility.
+func TestChatUsersCarryIdentityOnly(t *testing.T) {
+	env := setupProfileTestServer(t)
+	ctx := context.Background()
+	callerID, otherID, friendID := models.NewID(), models.NewID(), models.NewID()
+	env.friendStore.setMutualFriends(callerID, otherID, []*models.User{{
+		ID: friendID, Username: "friend", DisplayName: "Friend", AvatarURL: "/media/a",
+		EmojiScale: 2.5, CreatedAt: time.Now().Add(-time.Hour), Bio: "secret",
+	}})
+
+	resp, err := env.client.GetMutualFriends(ctx, testutil.AuthedRequest(t, callerID, &v1.GetMutualFriendsRequest{UserId: otherID}))
+	if err != nil {
+		t.Fatalf("GetMutualFriends: %v", err)
+	}
+	if len(resp.Msg.Users) != 1 {
+		t.Fatalf("friends = %d, want 1", len(resp.Msg.Users))
+	}
+	u := resp.Msg.Users[0]
+	if u.Id != friendID || u.Username != "friend" || u.DisplayName != "Friend" || u.AvatarUrl != "/media/a" {
+		t.Errorf("identity wrong: %+v", u)
+	}
+	if u.CreatedAt != nil || u.EmojiScale != 0 || u.Bio != "" {
+		t.Errorf("more than identity: created_at=%v emoji_scale=%v bio=%q", u.CreatedAt, u.EmojiScale, u.Bio)
+	}
+}

@@ -569,19 +569,17 @@ func (s *authService) UpdateProfile(ctx context.Context, req *connect.Request[v1
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
 
-	// Broadcast profile update to shared-server members via gateway fanout.
-	// Everyone there gets the same event, so a profile limited to friends or
-	// to nobody goes out without its extended fields; a friend's client asks
-	// GetProfile for them.
-	pubUser := userToPublicProto(user)
-	if user.ProfilePrivacy == "friends" || user.ProfilePrivacy == "nobody" {
-		pubUser = &v1.PublicUser{
-			Id:             user.ID,
-			Username:       user.Username,
-			DisplayName:    user.DisplayName,
-			AvatarUrl:      user.AvatarURL,
-			ProfileLimited: true,
-		}
+	// Broadcast the change to the user's servers via the gateway fan-out.
+	// The gateway sends one event to everyone there and knows nothing of
+	// profile visibility or blocks, so it carries identity only, marked
+	// limited. Clients keep what they hold and fetch the rest through
+	// GetProfile, which applies both.
+	pubUser := &v1.PublicUser{
+		Id:             user.ID,
+		Username:       user.Username,
+		DisplayName:    user.DisplayName,
+		AvatarUrl:      user.AvatarURL,
+		ProfileLimited: true,
 	}
 	event := &v1.Event{
 		Id:        models.NewID(),
@@ -1130,20 +1128,6 @@ func userToProto(u *models.User) *v1.User {
 		})
 	}
 	return proto
-}
-
-func userToPublicProto(u *models.User) *v1.PublicUser {
-	return &v1.PublicUser{
-		Id:                  u.ID,
-		Username:            u.Username,
-		DisplayName:         u.DisplayName,
-		AvatarUrl:           u.AvatarURL,
-		Bio:                 u.Bio,
-		Pronouns:            u.Pronouns,
-		BannerUrl:           u.BannerURL,
-		ThemeColorPrimary:   u.ThemeColorPrimary,
-		ThemeColorSecondary: u.ThemeColorSecondary,
-	}
 }
 
 func hashToken(token string) string {

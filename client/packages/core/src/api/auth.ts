@@ -319,6 +319,25 @@ export function getProfile(userId: string): Promise<StoredUser> {
   );
 }
 
+/**
+ * A profile to show: the one held if a full GetProfile fetched it within
+ * `maxAgeMs`, else fetched now. Broadcast and member-list profiles never
+ * count as fetched (USER_UPDATE carries identity only and is limited), so
+ * after one of those the reader asks GetProfile, which applies visibility
+ * and blocks.
+ */
+export function getFreshProfile(
+  userId: string,
+  maxAgeMs: number,
+): Promise<StoredUser> {
+  const users = useUsersStore.getState();
+  const held = users.profiles[userId];
+  if (held && users.isProfileFresh(userId, maxAgeMs)) {
+    return Promise.resolve(held);
+  }
+  return getProfile(userId);
+}
+
 async function fetchProfile(userId: string): Promise<StoredUser> {
   const owner = boundOwner();
   try {

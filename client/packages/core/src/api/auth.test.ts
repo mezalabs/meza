@@ -405,6 +405,72 @@ describe('getProfile', () => {
   });
 });
 
+describe('getFreshProfile', () => {
+  const held = {
+    id: 'u2',
+    username: 'them',
+    displayName: 'Them',
+    avatarUrl: '',
+    emojiScale: 1,
+    bio: 'old bio',
+    pronouns: '',
+    bannerUrl: '',
+    themeColorPrimary: '',
+    themeColorSecondary: '',
+    simpleMode: false,
+    dmPrivacy: '',
+    friendRequestPrivacy: '',
+    profilePrivacy: '',
+    connections: [],
+    createdAt: '',
+  };
+
+  it('reuses a profile GetProfile fetched recently', async () => {
+    const { getFreshProfile } = await import('./auth.ts');
+    const { useUsersStore } = await import('../store/users.ts');
+    useUsersStore.setState({ profiles: {}, profileFetchedAt: {} });
+    useUsersStore.getState().setProfile('u2', held);
+
+    expect((await getFreshProfile('u2', 300_000)).bio).toBe('old bio');
+    expect(mockAuthClient.getProfile).not.toHaveBeenCalled();
+  });
+
+  it('asks GetProfile after a broadcast made the profile stale', async () => {
+    const { getFreshProfile, publicUserToStored } = await import('./auth.ts');
+    const { useUsersStore } = await import('../store/users.ts');
+    await useAuthStore
+      .getState()
+      .setAuth('a', 'r', { ...held, id: 'me', username: 'me' }, boundOwner());
+    useUsersStore.setState({ profiles: {}, profileFetchedAt: {} });
+    useUsersStore.getState().setProfile('u2', held);
+    useUsersStore.getState().mergePublicProfiles([
+      publicUserToStored({
+        id: 'u2',
+        username: 'them',
+        displayName: 'Them',
+        avatarUrl: '',
+        bio: '',
+        pronouns: '',
+        bannerUrl: '',
+        themeColorPrimary: '',
+        themeColorSecondary: '',
+        profileLimited: true,
+      }),
+    ]);
+    // What GetProfile answers: here, limited across a block.
+    mockAuthClient.getProfile.mockResolvedValue({
+      user: { ...held, bio: '', profileLimited: true, connections: [] },
+    });
+
+    const p = await getFreshProfile('u2', 300_000);
+
+    expect(mockAuthClient.getProfile).toHaveBeenCalledWith({ userId: 'u2' });
+    expect(p.profileLimited).toBe(true);
+    expect(p.bio).toBe('');
+    expect(useUsersStore.getState().profiles.u2?.bio).toBe('');
+  });
+});
+
 describe('error mapping', () => {
   it('maps non-ConnectError to network error message', async () => {
     const { login } = await import('./auth.ts');

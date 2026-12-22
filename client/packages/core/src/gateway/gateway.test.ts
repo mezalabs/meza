@@ -30,6 +30,7 @@ import { useRoleStore } from '../store/roles.ts';
 import { useServerStore } from '../store/servers.ts';
 import { useSoundStore } from '../store/sounds.ts';
 import { useTypingStore } from '../store/typing.ts';
+import { useUsersStore } from '../store/users.ts';
 import { useVoiceStore } from '../store/voice.ts';
 
 // ---------------------------------------------------------------------------
@@ -692,6 +693,59 @@ describe('gateway', () => {
       expect(useMemberStore.getState().byServer.s1?.[0].nickname).toBe(
         'Updated',
       );
+    });
+
+    it('keeps what a limited userUpdate withholds, and marks it stale', async () => {
+      useUsersStore.setState({ profiles: {}, profileFetchedAt: {} });
+      useUsersStore.getState().setProfile('u9', {
+        id: 'u9',
+        username: 'crob',
+        displayName: 'Crob',
+        avatarUrl: '/media/old',
+        emojiScale: 1,
+        bio: 'held bio',
+        pronouns: 'he/him',
+        bannerUrl: '/media/banner',
+        themeColorPrimary: 'e11d48',
+        themeColorSecondary: '',
+        simpleMode: false,
+        dmPrivacy: '',
+        friendRequestPrivacy: '',
+        profilePrivacy: '',
+        connections: [],
+        createdAt: '2026-12-01T00:00:00.000Z',
+      });
+
+      const sock = await connectAndOpen();
+      const event = create(EventSchema, {
+        payload: {
+          case: 'userUpdate',
+          value: {
+            user: {
+              id: 'u9',
+              username: 'crob',
+              displayName: 'Crob Renamed',
+              avatarUrl: '/media/new',
+              profileLimited: true,
+            },
+          } as never,
+        },
+      });
+      deliverEnvelope(
+        sock,
+        GatewayOpCode.GATEWAY_OP_EVENT,
+        toBinary(EventSchema, event),
+      );
+
+      const users = useUsersStore.getState();
+      const p = users.profiles.u9;
+      expect(p?.displayName).toBe('Crob Renamed');
+      expect(p?.avatarUrl).toBe('/media/new');
+      expect(p?.bio).toBe('held bio');
+      expect(p?.bannerUrl).toBe('/media/banner');
+      expect(p?.createdAt).toBe('2026-12-01T00:00:00.000Z');
+      // The next reader goes to GetProfile (getFreshProfile).
+      expect(users.isProfileFresh('u9', 300_000)).toBe(false);
     });
 
     it('dispatches memberRemove to the member store', async () => {
