@@ -58,7 +58,7 @@ import { base64UrlToBytes, bytesToBase64Url } from '../utils/base64url.ts';
 import { type MoveTarget, planChannelMove } from '../utils/channel-move.ts';
 import type { MessageMentions } from '../utils/mentions.ts';
 import { getAppOrigin } from '../utils/platform.ts';
-import { publicUserToStored, toStoredUser } from './auth.ts';
+import { publicUserToStored } from './auth.ts';
 import { transport } from './client.ts';
 import { getPublicKeys, storeKeyEnvelopes } from './keys.ts';
 
@@ -397,9 +397,7 @@ async function fetchMembers(
     if (res.users?.length > 0) {
       useUsersStore
         .getState()
-        .mergePublicProfiles(res.users.map(publicUserToStored), {
-          forViewer: true,
-        });
+        .mergeMemberProfiles(res.users.map(publicUserToStored));
     }
     return res.members;
   } catch (err) {
@@ -1544,20 +1542,11 @@ export async function createGroupDMChannel(
   }
 }
 
-/**
- * Cache DM participants so useDisplayName / useAuthorAvatar can resolve them.
- * The chat service sends identity only, so this merges like a limited
- * broadcast: whatever else is held stays, and the next card refetches.
- */
+/** Cache DM participants (identity only) so names and avatars resolve. */
 function cacheDMParticipants(dmChannels: DMChannel[]) {
-  useUsersStore.getState().mergePublicProfiles(
-    dmChannels.flatMap((dm) =>
-      dm.participants.map((p) => ({
-        ...toStoredUser(p),
-        profileLimited: true,
-      })),
-    ),
-  );
+  useUsersStore
+    .getState()
+    .mergeIdentities(dmChannels.flatMap((dm) => dm.participants));
 }
 
 export async function listDMChannels() {

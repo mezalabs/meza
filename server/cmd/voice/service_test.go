@@ -5,14 +5,12 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"connectrpc.com/connect"
 	"github.com/jackc/pgx/v5"
-	"github.com/livekit/protocol/livekit"
 	v1 "github.com/mezalabs/meza/gen/meza/v1"
 	"github.com/mezalabs/meza/gen/meza/v1/mezav1connect"
 	"github.com/mezalabs/meza/internal/auth"
@@ -20,6 +18,7 @@ import (
 	"github.com/mezalabs/meza/internal/permissions"
 	"github.com/mezalabs/meza/internal/store"
 	"github.com/mezalabs/meza/internal/testutil"
+	"github.com/livekit/protocol/livekit"
 )
 
 // ---------- mock ChatStorer ----------
@@ -325,17 +324,8 @@ func (m *mockBlockStore) UnblockUser(context.Context, string, string) error { re
 func (m *mockBlockStore) IsBlockedEither(_ context.Context, userA, userB string) (bool, error) {
 	return m.blocked[userA+":"+userB] || m.blocked[userB+":"+userA], nil
 }
-func (m *mockBlockStore) ListBlockedEither(_ context.Context, userID string) ([]string, error) {
-	var ids []string
-	for k := range m.blocked {
-		blocker, blocked, _ := strings.Cut(k, ":")
-		if blocker == userID {
-			ids = append(ids, blocked)
-		} else if blocked == userID {
-			ids = append(ids, blocker)
-		}
-	}
-	return ids, nil
+func (m *mockBlockStore) ListBlockedEither(context.Context, string) ([]string, error) {
+	return nil, nil
 }
 
 func (m *mockBlockStore) ListBlocks(context.Context, string) ([]string, error) { return nil, nil }

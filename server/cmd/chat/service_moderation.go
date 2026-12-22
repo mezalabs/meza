@@ -95,7 +95,12 @@ func (s *chatService) ListMembers(ctx context.Context, req *connect.Request[v1.L
 // read once for the page rather than once per member.
 func (s *chatService) memberVisibility(ctx context.Context, callerID string) profilevis.Lookups {
 	ids, err := s.blockStore.ListBlockedEither(ctx, callerID)
-	v := pageVisibility{friends: s.friendStore, blocked: make(map[string]bool, len(ids)), blockErr: err}
+	v := pageVisibility{friends: s.friendStore, blocked: make(map[string]bool, len(ids))}
+	if err != nil {
+		// Unknown blocks hide every profile on the page, logged once.
+		slog.Error("listing blocks for member profiles", "err", err, "user", callerID)
+		v.blockedAll = true
+	}
 	for _, id := range ids {
 		v.blocked[id] = true
 	}
@@ -103,13 +108,13 @@ func (s *chatService) memberVisibility(ctx context.Context, callerID string) pro
 }
 
 type pageVisibility struct {
-	friends  store.FriendStorer
-	blocked  map[string]bool
-	blockErr error
+	friends    store.FriendStorer
+	blocked    map[string]bool
+	blockedAll bool
 }
 
 func (v pageVisibility) IsBlockedEither(_ context.Context, _, target string) (bool, error) {
-	return v.blocked[target], v.blockErr
+	return v.blockedAll || v.blocked[target], nil
 }
 
 func (v pageVisibility) AreFriends(ctx context.Context, a, b string) (bool, error) {

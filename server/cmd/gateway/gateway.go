@@ -410,14 +410,16 @@ func (gw *Gateway) Start(ctx context.Context) error {
 			}
 		}
 		userCls := gw.userClients[userID]
+		servers := make(map[string]struct{})
 		for _, c := range userCls {
 			send(c)
-		}
-		for _, c := range userCls {
 			for _, srvID := range c.Servers {
-				for client := range gw.serverClients[srvID] {
-					send(client)
-				}
+				servers[srvID] = struct{}{}
+			}
+		}
+		for srvID := range servers {
+			for client := range gw.serverClients[srvID] {
+				send(client)
 			}
 		}
 		gw.mu.RUnlock()

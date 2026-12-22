@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -111,16 +110,7 @@ func (b *profileMockBlockStore) IsBlockedEither(_ context.Context, userA, userB 
 func (b *profileMockBlockStore) ListBlockedEither(_ context.Context, userID string) ([]string, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	var ids []string
-	for k := range b.blocked {
-		blocker, blocked, _ := strings.Cut(k, ":")
-		if blocker == userID {
-			ids = append(ids, blocked)
-		} else if blocked == userID {
-			ids = append(ids, blocker)
-		}
-	}
-	return ids, nil
+	return blockedEither(b.blocked, userID), nil
 }
 
 func (b *profileMockBlockStore) ListBlocks(context.Context, string) ([]string, error) {

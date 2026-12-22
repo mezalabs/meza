@@ -631,7 +631,7 @@ describe('listDMChannels', () => {
     expect(bob?.displayName).toBe('Bobby');
     expect(bob?.bio).toBe('hello');
     expect(bob?.createdAt).toBe('2026-01-01T00:00:00Z');
-    expect(useUsersStore.getState().isProfileFresh('u2', 300_000)).toBe(false);
+    expect(useUsersStore.getState().isProfileFresh('u2')).toBe(false);
   });
 });
 

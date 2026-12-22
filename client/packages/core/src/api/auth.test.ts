@@ -415,32 +415,23 @@ describe('getFreshProfile', () => {
     useUsersStore.setState({ profiles: {}, profileFetchedAt: {} });
     useUsersStore.getState().setProfile('u2', held);
 
-    expect((await getFreshProfile('u2', 300_000)).bio).toBe('old bio');
+    expect((await getFreshProfile('u2')).bio).toBe('old bio');
     expect(mockAuthClient.getProfile).not.toHaveBeenCalled();
   });
 
   it('asks GetProfile after a broadcast made the profile stale', async () => {
-    const { getFreshProfile, publicUserToStored } = await import('./auth.ts');
+    const { getFreshProfile } = await import('./auth.ts');
     const { useUsersStore } = await import('../store/users.ts');
     await useAuthStore
       .getState()
       .setAuth('a', 'r', { ...held, id: 'me', username: 'me' }, boundOwner());
     useUsersStore.setState({ profiles: {}, profileFetchedAt: {} });
     useUsersStore.getState().setProfile('u2', held);
-    useUsersStore.getState().mergePublicProfiles([
-      publicUserToStored({
-        id: 'u2',
-        username: 'them',
-        displayName: 'Them',
-        avatarUrl: '',
-        bio: '',
-        pronouns: '',
-        bannerUrl: '',
-        themeColorPrimary: '',
-        themeColorSecondary: '',
-        profileLimited: true,
-      }),
-    ]);
+    useUsersStore
+      .getState()
+      .mergeIdentities([
+        { id: 'u2', username: 'them', displayName: 'Them', avatarUrl: '' },
+      ]);
     // What GetProfile answers: here, limited across a block.
     mockAuthClient.getProfile.mockResolvedValue({
       user: {
@@ -452,7 +443,7 @@ describe('getFreshProfile', () => {
       },
     });
 
-    const p = await getFreshProfile('u2', 300_000);
+    const p = await getFreshProfile('u2');
 
     expect(mockAuthClient.getProfile).toHaveBeenCalledWith({ userId: 'u2' });
     expect(p.profileLimited).toBe(true);

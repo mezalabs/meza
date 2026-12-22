@@ -6,7 +6,6 @@ import {
   getPresence,
   getProfile,
   getUserVoiceActivity,
-  PROFILE_MAX_AGE_MS,
   type StoredServer,
   type StoredUser,
   sendFriendRequest,
@@ -145,6 +144,7 @@ function ProfileCardContent({
 
   // A userUpdate carries identity only and marks the held profile stale, so
   // an open card refetches to show a changed bio, banner or colours too.
+  // (A member-list load leaves it fresh.)
   const fetched = useUsersStore(
     (s) => s.profileFetchedAt[userId] !== undefined,
   );
@@ -162,9 +162,7 @@ function ProfileCardContent({
     // A full profile fetched in the last 5 minutes is reused. A userUpdate
     // event (identity only) or the member list makes it stale, so the card
     // then asks GetProfile, which applies visibility and blocks.
-    const fresh = useUsersStore
-      .getState()
-      .isProfileFresh(userId, PROFILE_MAX_AGE_MS);
+    const fresh = useUsersStore.getState().isProfileFresh(userId);
     const profilePromise = getFreshProfile(userId);
 
     if (!fresh) setLoading(true);

@@ -740,7 +740,7 @@ describe('gateway', () => {
       expect(p?.bannerUrl).toBe('/media/banner');
       expect(p?.createdAt).toBe('2026-12-01T00:00:00.000Z');
       // The next reader goes to GetProfile (getFreshProfile).
-      expect(users.isProfileFresh('u9', 300_000)).toBe(false);
+      expect(users.isProfileFresh('u9')).toBe(false);
     });
 
     it('dispatches memberRemove to the member store', async () => {

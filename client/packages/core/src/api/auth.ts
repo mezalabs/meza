@@ -49,7 +49,7 @@ import { useSoundStore } from '../store/sounds.ts';
 import { useSpaceStore } from '../store/spaces.ts';
 import { useStreamSettingsStore } from '../store/streamSettings.ts';
 import { useTypingStore } from '../store/typing.ts';
-import { useUsersStore } from '../store/users.ts';
+import { PROFILE_MAX_AGE_MS, useUsersStore } from '../store/users.ts';
 import { useVoiceStore } from '../store/voice.ts';
 import { useVoiceParticipantsStore } from '../store/voiceParticipants.ts';
 import { getBaseUrl } from '../utils/platform.ts';
@@ -318,9 +318,6 @@ export function getProfile(userId: string): Promise<StoredUser> {
     },
   );
 }
-
-/** How long a fetched profile is shown without asking the server again. */
-export const PROFILE_MAX_AGE_MS = 300_000;
 
 /**
  * A profile to show: the one held if a full GetProfile fetched it within

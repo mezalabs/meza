@@ -654,7 +654,7 @@ func (s *authService) GetProfile(ctx context.Context, req *connect.Request[v1.Ge
 	}
 
 	full, err := profilevis.CanSeeFull(ctx, profilevis.Stores{
-		Blocks: s.blockStore, Friends: s.friendStore, Servers: s.chatStore,
+		BlockChecker: s.blockStore, FriendChecker: s.friendStore, ServerSharer: s.chatStore,
 	}, callerID, user)
 	if err != nil {
 		slog.Error("checking profile visibility", "err", err, "target_user", user.ID)

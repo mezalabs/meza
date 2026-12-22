@@ -8,17 +8,31 @@ export interface UsersState {
   profileFetchedAt: Record<string, number>;
 }
 
+/** How long a fetched profile is shown without asking the server again. */
+export const PROFILE_MAX_AGE_MS = 300_000;
+
+/** Who someone is: all a broadcast or a DM list says about them. */
+export type Identity = Pick<
+  StoredUser,
+  'id' | 'username' | 'displayName' | 'avatarUrl'
+>;
+
 export interface UsersActions {
   setProfile: (userId: string, profile: StoredUser) => void;
   /**
-   * Merge broadcast-safe profiles (ListMembers, USER_UPDATE; see
-   * publicUserToStored) in a single immer produce. They are partial, so they
-   * never count as a fetch: see mergePublicProfile.
+   * Take new names and avatars (USER_UPDATE, DM lists). The rest of what is
+   * held stays, but the profile counts as stale: something may have changed
+   * that the next reader must ask GetProfile for, which applies visibility.
    */
-  mergePublicProfiles: (profiles: StoredUser[], opts?: MergeOptions) => void;
+  mergeIdentities: (users: Identity[]) => void;
+  /**
+   * Take ListMembers' profiles, which the server cut for this viewer. A
+   * limited one is hidden from them, so nothing held survives it.
+   */
+  mergeMemberProfiles: (profiles: StoredUser[]) => void;
   getProfile: (userId: string) => StoredUser | undefined;
-  /** Returns true if the cached profile is fresh (fetched within `ttlMs`). */
-  isProfileFresh: (userId: string, ttlMs: number) => boolean;
+  /** Whether a GetProfile fetched it within `ttlMs`. */
+  isProfileFresh: (userId: string, ttlMs?: number) => boolean;
 }
 
 export const useUsersStore = create<UsersState & UsersActions>()(
@@ -33,18 +47,22 @@ export const useUsersStore = create<UsersState & UsersActions>()(
       });
     },
 
-    mergePublicProfiles: (profiles, opts) => {
+    mergeIdentities: (users) => {
+      set((state) => {
+        for (const user of users) {
+          state.profiles[user.id] = withIdentity(state.profiles[user.id], user);
+          delete state.profileFetchedAt[user.id];
+        }
+      });
+    },
+
+    mergeMemberProfiles: (profiles) => {
       set((state) => {
         for (const profile of profiles) {
-          state.profiles[profile.id] = mergePublicProfile(
+          state.profiles[profile.id] = mergeMemberProfile(
             state.profiles[profile.id],
             profile,
-            opts,
           );
-          // A PublicUser has no connections or createdAt, and a limited one
-          // may be out of date for a viewer who can see more: the next
-          // reader asks GetProfile.
-          delete state.profileFetchedAt[profile.id];
         }
       });
     },
@@ -53,50 +71,55 @@ export const useUsersStore = create<UsersState & UsersActions>()(
       return get().profiles[userId];
     },
 
-    isProfileFresh: (userId, ttlMs) => {
+    isProfileFresh: (userId, ttlMs = PROFILE_MAX_AGE_MS) => {
       const fetchedAt = get().profileFetchedAt[userId];
       return fetchedAt != null && Date.now() - fetchedAt < ttlMs;
     },
   })),
 );
 
-export interface MergeOptions {
-  /**
-   * The source answered for this viewer (ListMembers), so a limited profile
-   * means hidden from them: what was held is dropped, not kept. A broadcast
-   * or identity-only list is limited for everyone and keeps it.
-   */
-  forViewer?: boolean;
+/** `existing` with `user`'s name and avatar, or just those if none is held. */
+export function withIdentity(
+  existing: StoredUser | undefined,
+  user: Identity,
+): StoredUser {
+  const identity = {
+    id: user.id,
+    username: user.username,
+    displayName: user.displayName,
+    avatarUrl: user.avatarUrl,
+  };
+  if (existing) return { ...existing, ...identity };
+  return {
+    ...identity,
+    emojiScale: 1,
+    bio: '',
+    pronouns: '',
+    bannerUrl: '',
+    themeColorPrimary: '',
+    themeColorSecondary: '',
+    simpleMode: false,
+    dmPrivacy: '',
+    friendRequestPrivacy: '',
+    profilePrivacy: '',
+    connections: [],
+    createdAt: '',
+  };
 }
 
 /**
- * Lay a broadcast-safe profile over the one already held. Identity always
- * comes from `incoming`. The extended fields do only when it carries them:
- * a limited one withheld them, so what is held stays. Settings, connections
- * and createdAt are never in a PublicUser and always stay.
+ * Lay a member-list profile over the one held. A limited one is hidden from
+ * this viewer and replaces it whole. A full one brings the extended fields;
+ * connections and createdAt, which a PublicUser never carries, stay.
  */
-export function mergePublicProfile(
+export function mergeMemberProfile(
   existing: StoredUser | undefined,
   incoming: StoredUser,
-  { forViewer = false }: MergeOptions = {},
 ): StoredUser {
-  if (!existing) return incoming;
-  // Hidden from this viewer: nothing held survives, and the flag says so.
-  if (forViewer && incoming.profileLimited) return incoming;
-  const merged: StoredUser = {
-    ...existing,
-    id: incoming.id,
-    username: incoming.username,
-    displayName: incoming.displayName,
-    avatarUrl: incoming.avatarUrl,
+  if (!existing || incoming.profileLimited) return incoming;
+  return {
+    ...incoming,
+    connections: existing.connections,
+    createdAt: existing.createdAt,
   };
-  if (!incoming.profileLimited) {
-    merged.bio = incoming.bio;
-    merged.pronouns = incoming.pronouns;
-    merged.bannerUrl = incoming.bannerUrl;
-    merged.themeColorPrimary = incoming.themeColorPrimary;
-    merged.themeColorSecondary = incoming.themeColorSecondary;
-    merged.profileLimited = false;
-  }
-  return merged;
 }

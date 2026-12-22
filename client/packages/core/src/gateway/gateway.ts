@@ -10,7 +10,6 @@ import {
 } from '@meza/gen/meza/v1/gateway_pb.ts';
 import type { Message } from '@meza/gen/meza/v1/models_pb.ts';
 import { PresenceStatus } from '@meza/gen/meza/v1/presence_pb.ts';
-import { publicUserToStored } from '../api/auth.ts';
 import {
   listChannels as fetchChannels,
   listDMChannels as fetchDMChannels,
@@ -1381,9 +1380,8 @@ function dispatch(op: GatewayOpCode, payload: Uint8Array) {
       if (event.payload.case === 'userUpdate' && event.payload.value) {
         const { user } = event.payload.value;
         if (user) {
-          useUsersStore
-            .getState()
-            .mergePublicProfiles([publicUserToStored(user)]);
+          // Identity only, for everyone: GetProfile has the rest.
+          useUsersStore.getState().mergeIdentities([user]);
         }
       }
       // Presence update events.

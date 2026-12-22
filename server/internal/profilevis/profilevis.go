@@ -11,12 +11,23 @@ import (
 	"github.com/mezalabs/meza/internal/models"
 )
 
-// Lookups answers the questions the rule asks about caller and target.
-type Lookups interface {
-	IsBlockedEither(ctx context.Context, userA, userB string) (bool, error)
-	AreFriends(ctx context.Context, userA, userB string) (bool, error)
-	ShareAnyServer(ctx context.Context, userA, userB string) (bool, error)
-}
+// The questions the rule asks about caller and target.
+type (
+	BlockChecker interface {
+		IsBlockedEither(ctx context.Context, userA, userB string) (bool, error)
+	}
+	FriendChecker interface {
+		AreFriends(ctx context.Context, userA, userB string) (bool, error)
+	}
+	ServerSharer interface {
+		ShareAnyServer(ctx context.Context, userA, userB string) (bool, error)
+	}
+	Lookups interface {
+		BlockChecker
+		FriendChecker
+		ServerSharer
+	}
+)
 
 // CanSeeFull reports whether callerID may see target's extended profile. A
 // block either way hides it, then target's profile_privacy decides. A failed
@@ -58,27 +69,9 @@ func areFriends(ctx context.Context, l Lookups, callerID, targetID string) (bool
 	return ok, nil
 }
 
-// Stores adapts the three stores to Lookups.
+// Stores answers Lookups from the three stores.
 type Stores struct {
-	Blocks interface {
-		IsBlockedEither(ctx context.Context, userA, userB string) (bool, error)
-	}
-	Friends interface {
-		AreFriends(ctx context.Context, userA, userB string) (bool, error)
-	}
-	Servers interface {
-		ShareAnyServer(ctx context.Context, userA, userB string) (bool, error)
-	}
-}
-
-func (s Stores) IsBlockedEither(ctx context.Context, a, b string) (bool, error) {
-	return s.Blocks.IsBlockedEither(ctx, a, b)
-}
-
-func (s Stores) AreFriends(ctx context.Context, a, b string) (bool, error) {
-	return s.Friends.AreFriends(ctx, a, b)
-}
-
-func (s Stores) ShareAnyServer(ctx context.Context, a, b string) (bool, error) {
-	return s.Servers.ShareAnyServer(ctx, a, b)
+	BlockChecker
+	FriendChecker
+	ServerSharer
 }
