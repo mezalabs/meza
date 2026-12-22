@@ -22,6 +22,7 @@ import (
 	"github.com/mezalabs/meza/internal/auth"
 	"github.com/mezalabs/meza/internal/federation"
 	bfnats "github.com/mezalabs/meza/internal/nats"
+	"github.com/mezalabs/meza/internal/permissions"
 	"github.com/mezalabs/meza/internal/store"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -275,6 +276,9 @@ func (s *federationService) FederationJoin(ctx context.Context, req *connect.Req
 	}
 
 	if joined {
+		// Drop permissions the chat service (same Redis) cached during an
+		// earlier membership: they predate what leaving took away.
+		permissions.NewCache(s.redisClient).InvalidateUser(ctx, shadowUser.ID, invite.ServerID)
 		bfnats.PublishMemberJoined(s.nc, invite.ServerID, shadowUser.ID, invite.CreatorID, time.Now())
 	}
 

@@ -67,6 +67,8 @@ func newAccessWorld(t *testing.T) *accessWorld {
 	w.svc = newTestChatService(chatServiceConfig{
 		Pool:                    pool,
 		ChatStore:               store.NewChatStore(pool),
+		InviteStore:             store.NewInviteStore(pool),
+		BanStore:                store.NewBanStore(pool),
 		MessageStore:            w.messages,
 		RoleStore:               store.NewRoleStore(pool),
 		PinStore:                store.NewPinStore(pool),

@@ -17,6 +17,7 @@ import (
 	v1 "github.com/mezalabs/meza/gen/meza/v1"
 	"github.com/mezalabs/meza/internal/auth"
 	"github.com/mezalabs/meza/internal/models"
+	"github.com/mezalabs/meza/internal/permissions"
 	"github.com/mezalabs/meza/internal/store"
 	"github.com/mezalabs/meza/internal/subjects"
 	"github.com/mezalabs/meza/internal/testutil"
@@ -165,9 +166,10 @@ func TestFederationJoinCreatesShadowUserWithoutEmail(t *testing.T) {
 	}
 }
 
-// A federated user who leaves a server loses its private channels and their
-// keys, as LeaveServer, kick and ban do; members and the gateway hear of it;
-// and rejoining doesn't bring the channels back.
+// A federated user who leaves a server loses its private channels, their
+// keys and what its permission overrides allowed, as LeaveServer, kick and ban
+// do; members and the gateway hear of it; and rejoining doesn't bring the
+// channels back, nor permissions cached before.
 func TestFederationLeaveDropsPrivateChannelsAndKeys(t *testing.T) {
 	e := newFedTestEnv(t)
 	ctx := context.Background()
@@ -180,6 +182,13 @@ func TestFederationLeaveDropsPrivateChannelsAndKeys(t *testing.T) {
 	if err := e.ks.StoreKeyEnvelopes(ctx, e.private.ID, 1, []store.KeyEnvelope{{UserID: shadowID, Envelope: envelope}}); err != nil {
 		t.Fatalf("store envelope: %v", err)
 	}
+	if _, err := store.NewPermissionOverrideStore(e.pool).SetOverride(ctx, &models.PermissionOverride{
+		ID: models.NewID(), ChannelID: e.private.ID, UserID: shadowID, Allow: permissions.ViewChannel,
+	}); err != nil {
+		t.Fatalf("set override: %v", err)
+	}
+	cache := permissions.NewCache(e.fed.redisClient)
+	cache.Set(ctx, shadowID, e.server.ID, e.private.ID, permissions.ViewChannel)
 
 	memberEvents, err := e.nc.SubscribeSync(subjects.ServerMember(e.server.ID))
 	if err != nil {
@@ -201,6 +210,10 @@ func TestFederationLeaveDropsPrivateChannelsAndKeys(t *testing.T) {
 	if envs, _ := e.ks.GetKeyEnvelopes(ctx, e.private.ID, shadowID); len(envs) != 0 {
 		t.Errorf("after FederationLeave %d key envelope(s) for the private channel remain", len(envs))
 	}
+	var overrides int
+	if err := e.pool.QueryRow(ctx, `SELECT count(*) FROM permission_overrides WHERE user_id = $1`, shadowID).Scan(&overrides); err != nil || overrides != 0 {
+		t.Errorf("after FederationLeave %d permission override(s) for the user remain (%v)", overrides, err)
+	}
 
 	event := nextEvent(t, memberEvents)
 	if rm := event.GetMemberRemove(); rm.GetUserId() != shadowID || rm.GetServerId() != e.server.ID {
@@ -210,6 +223,9 @@ func TestFederationLeaveDropsPrivateChannelsAndKeys(t *testing.T) {
 
 	if again := e.join(t, "remote-1"); again != shadowID {
 		t.Fatalf("rejoin made a new shadow user")
+	}
+	if _, cached := cache.Get(ctx, shadowID, e.server.ID, e.private.ID); cached {
+		t.Error("after rejoining the user's earlier permissions are still cached")
 	}
 	if back, _ := e.cs.IsChannelMember(ctx, e.private.ID, shadowID); back {
 		t.Error("rejoining brought the private channel back")

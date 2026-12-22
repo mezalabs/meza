@@ -834,11 +834,12 @@ func (s *chatService) CreateChannel(ctx context.Context, req *connect.Request[v1
 					ID:        models.NewID(),
 					ChannelID: ch.ID,
 					RoleID:    ovr.RoleID,
+					UserID:    ovr.UserID,
 					Allow:     ovr.Allow,
 					Deny:      ovr.Deny,
 				}
 				if _, err := s.permissionOverrideStore.SetOverride(ctx, channelOverride); err != nil {
-					slog.Error("copying category override to channel", "err", err, "channel", ch.ID, "role", ovr.RoleID)
+					slog.Error("copying category override to channel", "err", err, "channel", ch.ID, "role", ovr.RoleID, "user", ovr.UserID)
 				}
 			}
 		}
@@ -2182,6 +2183,9 @@ func (s *chatService) JoinServer(ctx context.Context, req *connect.Request[v1.Jo
 		slog.Error("join: add member failed", "err", err, "user", userID, "server", consumed.ServerID)
 		return nil, connect.NewError(connect.CodeInternal, errors.New("add member failed"))
 	}
+	// Drop permissions cached during an earlier membership: they predate what
+	// leaving took away.
+	s.permCache.InvalidateUser(ctx, userID, consumed.ServerID)
 
 	srv, err := s.chatStore.GetServer(ctx, consumed.ServerID)
 	if err != nil {
