@@ -62,6 +62,27 @@ describe('mergePublicProfile', () => {
     expect(merged.profileLimited).toBe(false);
   });
 
+  it('drops what it held when a per-viewer list says hidden', () => {
+    const merged = mergePublicProfile(
+      fullProfile(),
+      publicUser({
+        bio: '',
+        pronouns: '',
+        bannerUrl: '',
+        themeColorPrimary: '',
+        themeColorSecondary: '',
+        profileLimited: true,
+      }),
+      { forViewer: true },
+    );
+    expect(merged.displayName).toBe('Crob 2');
+    expect(merged.bio).toBe('');
+    expect(merged.bannerUrl).toBe('');
+    expect(merged.connections).toHaveLength(0);
+    expect(merged.createdAt).toBe('');
+    expect(merged.profileLimited).toBe(true);
+  });
+
   it('lifts the limit when a full PublicUser arrives', () => {
     const merged = mergePublicProfile(
       fullProfile({ profileLimited: true, bio: '' }),

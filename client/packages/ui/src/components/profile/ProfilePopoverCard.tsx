@@ -4,6 +4,7 @@ import {
   getMediaURL,
   getMutualServers,
   getPresence,
+  getProfile,
   getUserVoiceActivity,
   PROFILE_MAX_AGE_MS,
   type StoredServer,
@@ -141,6 +142,17 @@ function ProfileCardContent({
   useEffect(() => {
     if (cachedProfile) setProfile(cachedProfile);
   }, [cachedProfile]);
+
+  // A userUpdate carries identity only and marks the held profile stale, so
+  // an open card refetches to show a changed bio, banner or colours too.
+  const fetched = useUsersStore(
+    (s) => s.profileFetchedAt[userId] !== undefined,
+  );
+  const wasFetchedRef = useRef(fetched);
+  useEffect(() => {
+    if (wasFetchedRef.current && !fetched) getProfile(userId).catch(() => {});
+    wasFetchedRef.current = fetched;
+  }, [userId, fetched]);
 
   // Runs per user opened, not per profile change: the profile it fetches
   // lands in the store, and re-running on that would fetch everything again.

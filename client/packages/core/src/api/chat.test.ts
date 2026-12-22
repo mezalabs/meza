@@ -563,6 +563,36 @@ describe('listMembers', () => {
     await listMembers('s1');
     expect(useMemberStore.getState().byServer.s1).toHaveLength(1);
   });
+
+  it('forgets a profile the list now hides from this viewer', async () => {
+    const { listMembers } = await import('./chat.ts');
+    useUsersStore
+      .getState()
+      .setProfile('u1', storedUser({ id: 'u1', bio: 'before the block' }));
+    mockClient.listMembers.mockResolvedValue({
+      members: [{ userId: 'u1', serverId: 's1' }],
+      users: [
+        {
+          id: 'u1',
+          username: 'crobhu',
+          displayName: 'Crob',
+          avatarUrl: '',
+          bio: '',
+          pronouns: '',
+          bannerUrl: '',
+          themeColorPrimary: '',
+          themeColorSecondary: '',
+          profileLimited: true,
+        },
+      ],
+    });
+
+    await listMembers('s1');
+
+    const held = useUsersStore.getState().profiles.u1;
+    expect(held?.bio).toBe('');
+    expect(held?.profileLimited).toBe(true);
+  });
 });
 
 describe('listDMChannels', () => {

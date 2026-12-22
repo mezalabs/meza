@@ -397,7 +397,9 @@ async function fetchMembers(
     if (res.users?.length > 0) {
       useUsersStore
         .getState()
-        .mergePublicProfiles(res.users.map(publicUserToStored));
+        .mergePublicProfiles(res.users.map(publicUserToStored), {
+          forViewer: true,
+        });
     }
     return res.members;
   } catch (err) {
