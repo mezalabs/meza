@@ -66,6 +66,15 @@ export async function openApp(page: Page): Promise<void> {
   await settleStartup(page, serverList);
 }
 
+/**
+ * Load the app on a phone and open a channel. A phone opens on the channel
+ * list, so not openApp, which waits for the list and the messages side by side.
+ */
+export async function openOnPhone(page: Page, channel: string): Promise<void> {
+  await page.goto('/');
+  await channelItem(page, channel).click();
+}
+
 /** Reload the app and wait until its startup has settled. */
 export async function reloadApp(page: Page): Promise<void> {
   const serverList = serverListFetch(page);

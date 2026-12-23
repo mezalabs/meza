@@ -13,33 +13,25 @@
 import { expect, test } from '../fixtures';
 import { ChannelPage } from '../pages/ChannelPage';
 import { RED_PNG } from '../pages/FileDrop';
-import { channelItem } from '../pages/Shell';
-import { createContext } from './helpers';
+import { openOnPhone } from '../pages/Shell';
+import { createContext, PHONE } from './helpers';
 
 test('Journey 16: Typing on a phone', async ({ browser }) => {
   test.setTimeout(90_000);
 
-  const { context, page } = await createContext(browser, 'bob', {
-    viewport: { width: 390, height: 844 },
-    isMobile: true,
-    hasTouch: true,
-  });
+  const { context, page } = await createContext(browser, 'bob', PHONE);
   try {
     const bob = new ChannelPage(page);
     const composer = bob.channelComposer('general');
-    const send = page.getByRole('button', { name: 'Send message' });
 
     await test.step('the keyboard types in an empty composer', async () => {
-      // A phone opens on the channel list, so not openApp, which waits for
-      // the channel list and the messages side by side.
-      await page.goto('/');
-      await channelItem(page, 'general').click();
+      await openOnPhone(page, 'general');
       await bob.waitForEncryption();
       await composer.tap();
       // What a keyboard's IME sends: text, with no key events to go by.
       await page.keyboard.insertText('typed on a phone');
       await expect(composer).toHaveText('typed on a phone');
-      await send.tap();
+      await bob.sendButton.tap();
       await bob.expectMessage('typed on a phone');
     });
 
@@ -51,7 +43,7 @@ test('Journey 16: Typing on a phone', async ({ browser }) => {
         mimeType: 'image/png',
         buffer: Buffer.from(RED_PNG, 'base64'),
       });
-      await send.tap();
+      await bob.sendButton.tap();
       await expect(
         bob.messageList.locator('img[alt="picture.png"]'),
       ).toBeVisible({ timeout: 30_000 });

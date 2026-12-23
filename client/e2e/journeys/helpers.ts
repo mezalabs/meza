@@ -136,6 +136,13 @@ export function reportFailures() {
  * Throws when that session is missing rather than opening a signed-out
  * context, which would fail much later on a sign-up screen.
  */
+/** A phone: what journeys that check the mobile layout pass createContext. */
+export const PHONE: BrowserContextOptions = {
+  viewport: { width: 390, height: 844 },
+  isMobile: true,
+  hasTouch: true,
+};
+
 export async function createContext(
   browser: Browser,
   name: string,

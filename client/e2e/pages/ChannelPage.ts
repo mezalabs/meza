@@ -102,8 +102,7 @@ export class ChannelPage {
     await this.waitForEncryption();
     await this.composer.fill(text);
     await this.composer.press('Enter');
-    // The typed text is gone once it's sent.
-    await expect(this.composer).not.toContainText(text);
+    await expect(this.composer).toHaveText('');
   }
 
   /**
