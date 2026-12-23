@@ -959,7 +959,7 @@ function dispatch(op: GatewayOpCode, payload: Uint8Array) {
         const joinedMember = event.payload.value;
         useMemberStore.getState().addMember(joinedMember);
         // E2EE: any online member distributes channel keys to the new member.
-        // The inviter distributes immediately; other members delay 3-8s as backup
+        // The inviter distributes immediately; other members delay 1-3s as backup
         // in case the inviter is offline. UPSERT semantics make duplicates harmless.
         if (
           joinedMember.userId !== currentUserId &&
@@ -968,6 +968,8 @@ function dispatch(op: GatewayOpCode, payload: Uint8Array) {
         ) {
           const serverId = joinedMember.serverId;
           const newUserId = joinedMember.userId;
+          // Only the inviter is told they invited them, in a copy addressed
+          // to them; the server's copy has them hand off again, harmlessly.
           const isInviter = joinedMember.inviterUserId === currentUserId;
           const jitterMs = isInviter ? 0 : 1000 + Math.random() * 2000;
           const gen = generation;
@@ -1025,7 +1027,7 @@ function dispatch(op: GatewayOpCode, payload: Uint8Array) {
         if (pref) useNotificationPrefsStore.getState().upsert(pref);
       } else if (event.payload.case === 'memberUpdate' && event.payload.value) {
         const member = event.payload.value;
-        useMemberStore.getState().updateMember(member);
+        useMemberStore.getState().applyMemberBroadcast(member);
         if (member.userId === currentUserId) {
           useNotificationPrefsStore
             .getState()

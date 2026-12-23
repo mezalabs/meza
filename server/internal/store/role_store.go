@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/mezalabs/meza/internal/models"
+	"github.com/mezalabs/meza/internal/permissions"
 )
 
 // RoleStore implements RoleStorer using PostgreSQL.
@@ -483,6 +484,23 @@ func (s *RoleStore) setMemberRoles(ctx context.Context, callerID, userID, server
 	}
 
 	return tx.Commit(ctx)
+}
+
+func (s *RoleStore) RoleHoldersOf(ctx context.Context, serverID string, perm int64) ([]string, error) {
+	ctx, cancel := context.WithTimeout(ctx, defaultQueryTimeout)
+	defer cancel()
+
+	rows, err := s.pool.Query(ctx,
+		`SELECT DISTINCT mr.user_id
+		 FROM member_roles mr
+		 JOIN roles r ON r.id = mr.role_id
+		 WHERE mr.server_id = $1 AND r.permissions & $2::bigint <> 0`,
+		serverID, perm|permissions.Administrator,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("query permission holders: %w", err)
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
 }
 
 func (s *RoleStore) GetMemberRoles(ctx context.Context, userID, serverID string) ([]*models.Role, error) {

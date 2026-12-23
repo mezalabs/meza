@@ -279,7 +279,11 @@ func (s *federationService) FederationJoin(ctx context.Context, req *connect.Req
 		// Drop permissions the chat service (same Redis) cached during an
 		// earlier membership: they predate what leaving took away.
 		permissions.NewCache(s.redisClient).InvalidateUser(ctx, shadowUser.ID, invite.ServerID)
-		bfnats.PublishMemberJoined(s.nc, invite.ServerID, shadowUser.ID, invite.CreatorID, time.Now())
+		inviter := invite.CreatorID
+		if ok, err := s.chatStore.IsMember(ctx, inviter, invite.ServerID); err != nil || !ok {
+			inviter = ""
+		}
+		bfnats.PublishMemberJoined(s.nc, invite.ServerID, shadowUser.ID, inviter, time.Now())
 	}
 
 	// Generate local token pair for the shadow user

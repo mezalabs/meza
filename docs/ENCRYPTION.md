@@ -432,10 +432,25 @@ MLS-era stores (`provider-state`, `mls-groups`) are automatically deleted on upg
 | Message content | Yes (AES-256-GCM) | No |
 | Message metadata | No | Yes (sender, channel, timestamp, key_version) |
 | Attachment bytes | Yes (AES-256-GCM, per-file key wrapped with the channel key) | No |
+| Attachment filename, content type, size, image dimensions | No | Yes (see below) |
+| Push notifications to Android and iOS | No | Sender, channel and server names (see below) |
 | Space file and folder names, folder tree | No | Yes (see below) |
 | Profile: display name, bio, pronouns, theme colours, connections | No | Yes (see below) |
 | Avatar and banner images | No | Yes (resized server-side) |
 | Status message | No | Yes (kept in Redis while connected) |
+
+### Attachments: what is not encrypted
+
+An attachment's bytes and thumbnail are encrypted; what describes them is not. The server stores, and can read:
+
+- the filename, which is also part of the file's S3 object key (`uploads/<user>/<attachment>/<filename>`)
+- the original content type (the upload itself is sent as `application/octet-stream`), the size, and an image's width and height
+
+The micro-thumbnail and the filename the recipient sees travel inside the encrypted message.
+
+### Push notifications: what leaves in plaintext
+
+A push to Android or iOS goes through Firebase Cloud Messaging (and APNs for iOS), which can read it. It never carries message content, but it does carry the sender's display name, the channel and server names, and IDs (sender, channel, server, message): the title and body read like "Alice: New message" in "#general · My Server". Account recovery pushes say only that a recovery was requested. Web push payloads are encrypted for the browser (RFC 8291), so the push service sees only the endpoint.
 
 ### Spaces: what is not encrypted
 

@@ -118,7 +118,13 @@ func (s *chatService) publishServerSystemMessage(ctx context.Context, serverID s
 	// Resolve target channel.
 	channelID := resolveChannelID(cfg, eventAction)
 	if channelID == "" {
-		// Fall back to default text channel.
+		// Fall back to default text channel, which every member reads: a
+		// moderator's reason goes only to the mod log the admin chose.
+		if c, ok := content.(MemberKickContent); ok {
+			c.Reason = ""
+			content = c
+			templateVars["reason"] = "" // MemberKickContent callers always pass vars
+		}
 		ch, err := s.getDefaultTextChannel(ctx, serverID)
 		if err != nil || ch == nil {
 			if err != nil {

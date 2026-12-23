@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 
@@ -43,10 +44,14 @@ func (s *chatService) ListMembers(ctx context.Context, req *connect.Request[v1.L
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
 
+	// Ask whether the caller sees timeouts only when someone else on the page has one.
+	seesTimeouts := slices.ContainsFunc(members, func(m *models.Member) bool {
+		return m.TimedOutUntil != nil && m.UserID != userID
+	}) && s.hasPermission(ctx, userID, req.Msg.ServerId, permissions.TimeoutMembers)
 	protoMembers := make([]*v1.Member, len(members))
 	userIDs := make([]string, len(members))
 	for i, m := range members {
-		protoMembers[i] = memberToProto(m)
+		protoMembers[i] = memberToProtoFor(m, userID, seesTimeouts)
 		userIDs[i] = m.UserID
 	}
 
@@ -244,7 +249,7 @@ func (s *chatService) UpdateMember(ctx context.Context, req *connect.Request[v1.
 	}
 
 	return connect.NewResponse(&v1.UpdateMemberResponse{
-		Member: memberProto,
+		Member: memberToProtoFor(member, userID, false),
 	}), nil
 }
 
@@ -363,7 +368,7 @@ func (s *chatService) SetMemberRoles(ctx context.Context, req *connect.Request[v
 	}
 
 	return connect.NewResponse(&v1.SetMemberRolesResponse{
-		Member: memberProto,
+		Member: memberToProtoFor(member, userID, false),
 	}), nil
 }
 
@@ -515,10 +520,12 @@ func (s *chatService) BanMember(ctx context.Context, req *connect.Request[v1.Ban
 		return nil, connect.NewError(connect.CodeAlreadyExists, errors.New("user is already banned"))
 	}
 
+	// Bans keep at most 512 characters of reason (bans_reason_check); none is NULL.
+	reason := truncateRunes(req.Msg.GetReason(), 512)
 	ban := &models.Ban{
 		ServerID:  req.Msg.ServerId,
 		UserID:    req.Msg.UserId,
-		Reason:    req.Msg.GetReason(),
+		Reason:    reason,
 		BannedBy:  &userID,
 		CreatedAt: time.Now(),
 	}
@@ -559,7 +566,6 @@ func (s *chatService) BanMember(ctx context.Context, req *connect.Request[v1.Ban
 	}
 
 	// Emit system message (config-aware: channel routing, enable/disable, templates).
-	reason := truncate(req.Msg.GetReason(), 512)
 	s.publishServerSystemMessage(ctx, req.Msg.ServerId,
 		uint32(v1.MessageType_MESSAGE_TYPE_MEMBER_KICK), "ban",
 		MemberKickContent{UserID: req.Msg.UserId, ActorID: userID, Action: "ban", Reason: reason},
@@ -1046,6 +1052,9 @@ func banToProto(b *models.Ban) *v1.Ban {
 	return ban
 }
 
+// memberToProto is a member as everyone in the server may see them, in
+// MEMBER_JOIN and MEMBER_UPDATE broadcasts too. Onboarding and rules progress
+// and timeouts are left out: memberToProtoFor adds them for who may see them.
 func memberToProto(m *models.Member) *v1.Member {
 	// @everyone role ID = server ID; always include it since every member
 	// implicitly has this role, but it is not stored in member_roles.
@@ -1053,15 +1062,26 @@ func memberToProto(m *models.Member) *v1.Member {
 	roleIDs = append(roleIDs, m.ServerID)
 	roleIDs = append(roleIDs, m.RoleIDs...)
 
-	pm := &v1.Member{
+	return &v1.Member{
 		UserId:   m.UserID,
 		ServerId: m.ServerID,
 		RoleIds:  roleIDs,
 		Nickname: m.Nickname,
 		JoinedAt: timestamppb.New(m.JoinedAt),
 	}
-	if m.TimedOutUntil != nil {
+}
+
+// memberToProtoFor is a member as viewerID may see them: their own row
+// carries their onboarding and rules progress, and timeouts show on their own
+// row and to moderators (seesTimeouts).
+func memberToProtoFor(m *models.Member, viewerID string, seesTimeouts bool) *v1.Member {
+	pm := memberToProto(m)
+	self := m.UserID == viewerID
+	if m.TimedOutUntil != nil && (self || seesTimeouts) {
 		pm.TimedOutUntil = timestamppb.New(*m.TimedOutUntil)
+	}
+	if !self {
+		return pm
 	}
 	if m.OnboardingCompletedAt != nil {
 		pm.OnboardingCompletedAt = timestamppb.New(*m.OnboardingCompletedAt)
@@ -1070,6 +1090,35 @@ func memberToProto(m *models.Member) *v1.Member {
 		pm.RulesAcknowledgedAt = timestamppb.New(*m.RulesAcknowledgedAt)
 	}
 	return pm
+}
+
+// publishTimeout sends a member's timeout to who may see it, the member and
+// whoever may time members out, as the MEMBER_UPDATE to the whole server
+// leaves it out. A lifted timeout goes as one that ended now, which their
+// clients can tell from one left out.
+func (s *chatService) publishTimeout(ctx context.Context, m *models.Member, ownerID string) {
+	recipients, err := s.roleStore.RoleHoldersOf(ctx, m.ServerID, permissions.TimeoutMembers)
+	if err != nil {
+		slog.Warn("listing moderators for timeout", "err", err, "server", m.ServerID)
+	}
+	pm := memberToProto(m)
+	pm.TimedOutUntil = timestamppb.Now()
+	if m.TimedOutUntil != nil {
+		pm.TimedOutUntil = timestamppb.New(*m.TimedOutUntil)
+	}
+	event := &v1.Event{
+		Id:        models.NewID(),
+		Type:      v1.EventType_EVENT_TYPE_MEMBER_UPDATE,
+		Timestamp: timestamppb.Now(),
+		Payload:   &v1.Event_MemberUpdate{MemberUpdate: pm},
+	}
+	recipients = append(recipients, m.UserID, ownerID)
+	slices.Sort(recipients)
+	subjectsTo := make([]string, 0, len(recipients))
+	for _, userID := range slices.Compact(recipients) {
+		subjectsTo = append(subjectsTo, subjects.UserSubscription(userID))
+	}
+	s.publishEvent(event, subjectsTo...)
 }
 
 // --- Stub handlers for new RPCs (to be implemented in later phases) ---
@@ -1172,6 +1221,7 @@ func (s *chatService) TimeoutMember(ctx context.Context, req *connect.Request[v1
 
 	// Publish PERMISSIONS_UPDATED signal (timeout affects permissions).
 	s.publishPermissionsUpdated(req.Msg.ServerId)
+	s.publishTimeout(ctx, member, srv.OwnerID)
 
 	// Emit system message (config-aware: channel routing, enable/disable, templates).
 	durationSeconds := int(time.Until(timedOutUntil).Seconds())
@@ -1186,7 +1236,7 @@ func (s *chatService) TimeoutMember(ctx context.Context, req *connect.Request[v1
 	)
 
 	return connect.NewResponse(&v1.TimeoutMemberResponse{
-		Member: memberProto,
+		Member: memberToProtoFor(member, userID, true),
 	}), nil
 }
 
@@ -1203,7 +1253,7 @@ func (s *chatService) RemoveTimeout(ctx context.Context, req *connect.Request[v1
 		return nil, err
 	}
 
-	callerPos, _, _, err := s.requirePermission(ctx, userID, req.Msg.ServerId, permissions.TimeoutMembers)
+	callerPos, _, srv, err := s.requirePermission(ctx, userID, req.Msg.ServerId, permissions.TimeoutMembers)
 	if err != nil {
 		return nil, err
 	}
@@ -1260,9 +1310,10 @@ func (s *chatService) RemoveTimeout(ctx context.Context, req *connect.Request[v1
 
 	// Publish PERMISSIONS_UPDATED signal (timeout removal affects permissions).
 	s.publishPermissionsUpdated(req.Msg.ServerId)
+	s.publishTimeout(ctx, member, srv.OwnerID)
 
 	return connect.NewResponse(&v1.RemoveTimeoutResponse{
-		Member: memberProto,
+		Member: memberToProtoFor(member, userID, true),
 	}), nil
 }
 

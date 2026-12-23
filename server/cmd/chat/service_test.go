@@ -946,6 +946,21 @@ func (s *mockRoleStore) GetMemberRoles(_ context.Context, userID, serverID strin
 	return roles, nil
 }
 
+func (s *mockRoleStore) RoleHoldersOf(_ context.Context, serverID string, perm int64) ([]string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []string
+	for userID, ids := range s.memberRoles[serverID] {
+		for _, id := range ids {
+			if r, ok := s.roles[id]; ok && r.Permissions&(perm|permissions.Administrator) != 0 {
+				out = append(out, userID)
+				break
+			}
+		}
+	}
+	return out, nil
+}
+
 func (s *mockRoleStore) ReorderRoles(_ context.Context, serverID string, roleIDs []string, _ int) ([]*models.Role, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

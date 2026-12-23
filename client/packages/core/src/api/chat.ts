@@ -1076,7 +1076,7 @@ export async function setMemberRoles(
   }
   // The key recipient guard reads roles from the store, so store the new ones
   // now rather than waiting for the gateway's update.
-  if (member) useMemberStore.getState().updateMember(member);
+  if (member) useMemberStore.getState().applyMemberBroadcast(member);
   // A role added can grant ViewChannel; whoever makes the change hands the
   // member the keys (docs/ENCRYPTION.md, Key Distribution Model).
   const added = roleIds.filter((id) => !before.includes(id));

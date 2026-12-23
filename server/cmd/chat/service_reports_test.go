@@ -435,13 +435,13 @@ func TestReportUser_HappyPath(t *testing.T) {
 	if resp.Msg.Report.Status != v1.ReportStatus_REPORT_STATUS_OPEN {
 		t.Errorf("status = %v", resp.Msg.Report.Status)
 	}
-	if resp.Msg.Report.TargetUserId != target {
-		t.Errorf("target = %q", resp.Msg.Report.TargetUserId)
-	}
 	// Verify it landed in the platform queue (no shared server context).
 	platform, _, _ := reportStore.ListPlatformReports(context.Background(), "", "", 10)
 	if len(platform) != 1 {
 		t.Fatalf("platform queue len = %d", len(platform))
+	}
+	if got := platform[0].TargetUserID; got == nil || *got != target {
+		t.Errorf("stored target = %v, want %q", got, target)
 	}
 }
 
