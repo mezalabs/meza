@@ -34,7 +34,8 @@ export interface SidebarSection {
 
 const VOICE = 2;
 
-function companionIds(
+/** Voice channels' text chats, which the sidebar shows as part of them. */
+export function companionIds(
   channels: readonly Pick<MovableChannel, 'voiceTextChannelId'>[],
 ): Set<string> {
   const ids = new Set<string>();

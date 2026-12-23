@@ -1,6 +1,7 @@
 import {
   type Channel,
   ChannelType,
+  companionIds,
   getSystemMessageConfig,
   listChannels,
   type ServerSystemMessageConfig,
@@ -140,18 +141,37 @@ function templateError(err: unknown): string | null {
 /**
  * The channels system messages can go to: every text channel you can see,
  * private ones too, since a staff-only mod log is usually what you want.
+ * Voice channels' text chats are left out: the sidebar shows them as part of
+ * their voice channel, not as text channels.
  */
 export function systemMessageChannels(channels: Channel[]): Channel[] {
-  return channels.filter((c) => c.type === ChannelType.TEXT);
+  const voiceChats = companionIds(channels);
+  return channels.filter(
+    (c) => c.type === ChannelType.TEXT && !voiceChats.has(c.id),
+  );
+}
+
+/**
+ * What to call a configured channel the picker doesn't list: a voice
+ * channel's text chat by its voice channel; otherwise, once your channels are
+ * in, one you can't see.
+ */
+export function unlistedLabel(
+  channelId: string,
+  channels: Channel[] | undefined,
+): string {
+  if (!channels) return 'A channel that didn’t load';
+  const voice = channels.find((c) => c.voiceTextChannelId === channelId);
+  if (voice) return `#${voice.name} (voice channel chat)`;
+  return 'A private channel you can’t see';
 }
 
 export function SystemMessagesSection({
   serverId,
 }: SystemMessagesSectionProps) {
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
-  const channels = useChannelStore(
-    (s) => s.byServer[serverId] ?? EMPTY_CHANNELS,
-  );
+  const loadedChannels = useChannelStore((s) => s.byServer[serverId]);
+  const channels = loadedChannels ?? EMPTY_CHANNELS;
 
   const [saved, setSaved] = useState<Partial<ServerSystemMessageConfig>>({});
   const [config, setConfig] = useState<Partial<ServerSystemMessageConfig>>({});
@@ -177,8 +197,9 @@ export function SystemMessagesSection({
 
   useEffect(() => {
     if (!isAuthenticated || !serverId) return;
-    listChannels(serverId).catch(() => {});
-    getSystemMessageConfig(serverId)
+    // Wait for the channels too: until they're in, every configured channel
+    // would look like one you can't see.
+    const configLoaded = getSystemMessageConfig(serverId)
       .then((cfg) => {
         if (cfg) {
           setSaved(cfg);
@@ -189,8 +210,10 @@ export function SystemMessagesSection({
         setLoadError(
           settingsErrorMessage(err, 'Couldn’t load system messages.'),
         ),
-      )
-      .finally(() => setLoading(false));
+      );
+    Promise.allSettled([listChannels(serverId), configLoaded]).then(() =>
+      setLoading(false),
+    );
   }, [serverId, isAuthenticated]);
 
   const handleSave = async () => {
@@ -251,6 +274,7 @@ export function SystemMessagesSection({
           setConfig((prev) => ({ ...prev, welcomeChannelId: id || undefined }))
         }
         textChannels={textChannels}
+        labelUnlisted={(id) => unlistedLabel(id, loadedChannels)}
         events={WELCOME_EVENTS}
         config={config}
         onConfigChange={setConfig}
@@ -265,6 +289,7 @@ export function SystemMessagesSection({
           setConfig((prev) => ({ ...prev, modLogChannelId: id || undefined }))
         }
         textChannels={textChannels}
+        labelUnlisted={(id) => unlistedLabel(id, loadedChannels)}
         events={MOD_LOG_EVENTS}
         config={config}
         onConfigChange={setConfig}
@@ -280,6 +305,7 @@ export function ChannelCard({
   channelId,
   onChannelChange,
   textChannels,
+  labelUnlisted,
   events,
   config,
   onConfigChange,
@@ -290,6 +316,8 @@ export function ChannelCard({
   channelId: string | undefined;
   onChannelChange: (id: string) => void;
   textChannels: Channel[];
+  /** Names a configured channel that textChannels leaves out. */
+  labelUnlisted: (channelId: string) => string;
   events: EventConfig[];
   config: Partial<ServerSystemMessageConfig>;
   onConfigChange: (
@@ -316,6 +344,11 @@ export function ChannelCard({
             className="w-full rounded-md border border-border bg-bg-surface px-3 py-1.5 text-sm text-text focus:border-accent focus:outline-none"
           >
             <option value="">{defaultLabel}</option>
+            {/* A configured channel the list leaves out still shows as set, so
+                "Not set" can clear it. */}
+            {channelId && !textChannels.some((ch) => ch.id === channelId) && (
+              <option value={channelId}>{labelUnlisted(channelId)}</option>
+            )}
             {textChannels.map((ch) => (
               <option key={ch.id} value={ch.id}>
                 #{ch.name}

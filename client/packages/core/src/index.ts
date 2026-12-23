@@ -698,6 +698,7 @@ export type {
   SidebarSection,
 } from './utils/channel-move.ts';
 export {
+  companionIds,
   dropTarget,
   groupForSidebar,
   isNoopMove,
