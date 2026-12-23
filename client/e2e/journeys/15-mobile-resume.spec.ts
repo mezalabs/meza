@@ -11,8 +11,8 @@ import type { Page } from '@playwright/test';
 import { expect, test } from '../fixtures';
 import { ChannelPage } from '../pages/ChannelPage';
 import { RED_PNG } from '../pages/FileDrop';
-import { channelItem, settingsButton } from '../pages/Shell';
-import { createContext } from './helpers';
+import { openOnPhone, settingsButton } from '../pages/Shell';
+import { createContext, PHONE } from './helpers';
 
 const SERVER = 'Test Server';
 
@@ -61,11 +61,7 @@ test('Journey 15: Back from another app, on a phone', async ({ browser }) => {
 
   // Bob reads it: alice's own session would show the picture saved with
   // her login, from before she set it.
-  const { context, page } = await createContext(browser, 'bob', {
-    viewport: { width: 390, height: 844 },
-    isMobile: true,
-    hasTouch: true,
-  });
+  const { context, page } = await createContext(browser, 'bob', PHONE);
   try {
     const avatars = page
       .getByTestId('message-list')
@@ -78,10 +74,7 @@ test('Journey 15: Back from another app, on a phone', async ({ browser }) => {
         route.abort('internetdisconnected'),
       );
       const tried = page.waitForRequest(/\/media\/\w+\/thumb/);
-      // A phone opens on the channel list, so not openApp, which waits for
-      // the channel list and the messages side by side.
-      await page.goto('/');
-      await channelItem(page, 'general').click();
+      await openOnPhone(page, 'general');
       await expect(page.getByTestId('message-list')).toContainText(
         'with a picture',
       );

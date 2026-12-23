@@ -102,9 +102,7 @@ export class ChannelPage {
     await this.waitForEncryption();
     await this.composer.fill(text);
     await this.composer.press('Enter');
-    // ProseMirror's empty state still has placeholder decoration in textContent,
-    // so check that the user's typed text is gone rather than checking for empty.
-    await expect(this.composer).not.toContainText(text);
+    await expect(this.composer).toHaveText('');
   }
 
   /**

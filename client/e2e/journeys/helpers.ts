@@ -126,6 +126,13 @@ export function reportFailures() {
 // Multi-user context management
 // ---------------------------------------------------------------------------
 
+/** A phone: what journeys that check the mobile layout pass createContext. */
+export const PHONE: BrowserContextOptions = {
+  viewport: { width: 390, height: 844 },
+  isMobile: true,
+  hasTouch: true,
+};
+
 /**
  * Open a browser context and page signed in as `name`, from the session the
  * actors setup project saved: `.auth/{name}.json` holds localStorage and the

@@ -5,7 +5,7 @@ import { baseKeymap } from 'prosemirror-commands';
 import { history, redo, undo } from 'prosemirror-history';
 import { keymap } from 'prosemirror-keymap';
 import { EditorState, Plugin, type Transaction } from 'prosemirror-state';
-import { Decoration, DecorationSet, EditorView } from 'prosemirror-view';
+import { EditorView } from 'prosemirror-view';
 import {
   forwardRef,
   useEffect,
@@ -24,6 +24,7 @@ import {
   createAutocompletePlugins,
   type TriggerName,
 } from './plugins/autocomplete.ts';
+import { placeholderPlugin } from './plugins/placeholder.ts';
 import {
   type ComposerEditorHandle,
   composerSchema,
@@ -61,40 +62,6 @@ function htmlText(html: string | undefined): string {
   return (
     new DOMParser().parseFromString(html, 'text/html').body.textContent ?? ''
   );
-}
-
-// ---------------------------------------------------------------------------
-// Placeholder decoration plugin
-// ---------------------------------------------------------------------------
-function placeholderPlugin(textRef: { current: string }): Plugin {
-  const emptyDoc = (state: EditorState) => {
-    const { doc } = state;
-    return (
-      doc.childCount === 1 &&
-      doc.firstChild?.isTextblock &&
-      doc.firstChild.content.size === 0
-    );
-  };
-
-  return new Plugin({
-    props: {
-      decorations(state: EditorState) {
-        if (emptyDoc(state)) {
-          return DecorationSet.create(state.doc, [
-            Decoration.widget(1, () => {
-              const span = document.createElement('span');
-              span.className =
-                'pointer-events-none text-text-subtle select-none';
-              span.textContent = textRef.current;
-              span.style.position = 'absolute';
-              return span;
-            }),
-          ]);
-        }
-        return DecorationSet.empty;
-      },
-    },
-  });
 }
 
 // ---------------------------------------------------------------------------
@@ -522,11 +489,12 @@ export const ComposerEditor = forwardRef<
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [channelId]); // Re-create view on channel switch
 
-  // Keep aria-label in sync with placeholder prop (e.g., reply mode)
+  // Keep aria-label and the shown placeholder in sync with the prop (e.g., reply mode)
   useEffect(() => {
     const view = viewRef.current;
     if (view && !view.isDestroyed) {
       view.dom.setAttribute('aria-label', placeholder);
+      view.updateState(view.state);
     }
   }, [placeholder]);
 
