@@ -22,7 +22,7 @@ export default defineConfig({
     cwd: '../..',
     // Any free port, so worktrees can run at once. Playwright sets
     // FIXTURE_PORT from what the server prints; colour codes would split it.
-    env: { NO_COLOR: '1', FORCE_COLOR: '0' },
+    env: { NO_COLOR: '1' },
     wait: { stdout: /127\.0\.0\.1:(?<fixture_port>\d+)/ },
   },
 });
