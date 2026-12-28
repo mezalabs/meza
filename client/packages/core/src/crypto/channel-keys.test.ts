@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { Code, ConnectError } from '@connectrpc/connect';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildContextAAD, buildKeyWrapAAD, PURPOSE_MESSAGE } from './aad.ts';
 import {
   decryptPayload,
@@ -57,6 +58,7 @@ const {
   initChannelKeys,
   lazyInitChannelKey,
   loadCachedChannelKeys,
+  provisionChannelKeyBatched,
   redistributeChannelKeys,
   rotateChannelKey,
   setKeyRecipientGuard,
@@ -294,6 +296,89 @@ describe('key recipient guard', () => {
     await redistributeChannelKeys([TEST_CH]);
     await distributeKeyToMember(TEST_CH, 'bob', bob.publicKey);
     expect(storeKeyEnvelopes).not.toHaveBeenCalled();
+  });
+});
+
+describe('distribution while the server is busy', () => {
+  const OTHER_CH = '01HZXK5M8E3J6Q9P2RVTYWN4AC';
+  const busy = () => new ConnectError('HTTP 429', Code.Unavailable);
+  const members = {
+    members: [{ userId: 'bob', signingPublicKey: bob.publicKey }],
+    nextCursor: '',
+  };
+  const list = vi.mocked(listMembersWithViewChannel);
+  const store = vi.mocked(storeKeyEnvelopes);
+
+  beforeEach(() => {
+    vi.spyOn(Math, 'random').mockReturnValue(0); // Wait 1 ms, not seconds.
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    store.mockReset().mockResolvedValue();
+    list.mockReset().mockResolvedValue(members);
+    createChannelKey(TEST_CH);
+  });
+  afterEach(() => {
+    vi.mocked(Math.random).mockRestore();
+    vi.mocked(console.error).mockRestore();
+    list.mockReset();
+    store.mockReset();
+  });
+
+  it('tries again until the key is stored', async () => {
+    list.mockRejectedValueOnce(busy());
+    store.mockRejectedValueOnce(busy()).mockRejectedValueOnce(busy());
+    await redistributeChannelKeys([TEST_CH]);
+    expect(list).toHaveBeenCalledTimes(2);
+    expect(store).toHaveBeenCalledTimes(3);
+    expect(console.error).not.toHaveBeenCalled();
+  });
+
+  it('does not repeat a refused call', async () => {
+    store.mockRejectedValue(new ConnectError('no', Code.PermissionDenied));
+    await redistributeChannelKeys([TEST_CH]);
+    expect(store).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not repeat storing a new channel's first key", async () => {
+    store.mockRejectedValue(busy());
+    await expect(provisionChannelKeyBatched(OTHER_CH)).rejects.toThrow('429');
+    expect(store).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops when the session ends during the wait', async () => {
+    store.mockImplementation(async () => {
+      clearChannelKeyCache();
+      throw busy();
+    });
+    await redistributeChannelKeys([TEST_CH]);
+    expect(store).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives up on the rest, which the next reconnect does in full', async () => {
+    createChannelKey(OTHER_CH);
+    await redistributeChannelKeys([TEST_CH, OTHER_CH]);
+    store.mockClear();
+    list.mockClear().mockRejectedValue(busy());
+    await redistributeChannelKeys([TEST_CH, OTHER_CH]);
+    expect(list.mock.calls.every(([id]) => id === TEST_CH)).toBe(true);
+
+    list.mockResolvedValue(members);
+    await redistributeChannelKeys([TEST_CH, OTHER_CH], {
+      onlyNewRecipients: true,
+    });
+    expect(store.mock.calls.map(([id]) => id)).toEqual([TEST_CH, OTHER_CH]);
+  });
+
+  it("a newer reconnect's pass takes over from a waiting one", async () => {
+    let second: Promise<void> | undefined;
+    list.mockImplementationOnce(async () => {
+      second = redistributeChannelKeys([TEST_CH], { onlyNewRecipients: true });
+      throw busy();
+    });
+    await redistributeChannelKeys([TEST_CH], { onlyNewRecipients: true });
+    await second;
+    expect(list).toHaveBeenCalledTimes(2);
+    expect(store).toHaveBeenCalledTimes(1);
+    expect(console.error).not.toHaveBeenCalled();
   });
 });
 

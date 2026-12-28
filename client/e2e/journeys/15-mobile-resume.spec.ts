@@ -12,7 +12,7 @@ import { expect, test } from '../fixtures';
 import { ChannelPage } from '../pages/ChannelPage';
 import { RED_PNG } from '../pages/FileDrop';
 import { openOnPhone, settingsButton } from '../pages/Shell';
-import { createContext, PHONE } from './helpers';
+import { coreUrl, createContext, PHONE } from './helpers';
 
 const SERVER = 'Test Server';
 
@@ -29,10 +29,34 @@ async function leaveAndComeBack(page: Page) {
   }
 }
 
+/** Give the page's current server a custom emoji; returns how text names it. */
+async function createEmoji(page: Page, name: string): Promise<string> {
+  const id = await page.evaluate(
+    async ({ u, name, server, png }) => {
+      const core = await import(/* @vite-ignore */ u);
+      const servers = Object.values(core.useServerStore.getState().servers) as {
+        id: string;
+        name: string;
+      }[];
+      const serverId = servers.find((s) => s.name === server)?.id;
+      const bytes = Uint8Array.from(atob(png), (c) => c.charCodeAt(0));
+      const file = new File([bytes], `${name}.png`, { type: 'image/png' });
+      const { attachmentId } = await core.uploadFile(
+        file,
+        core.UploadPurpose.SERVER_EMOJI,
+      );
+      const emoji = await core.createEmoji(name, attachmentId, serverId);
+      return emoji.id as string;
+    },
+    { u: await coreUrl(page), name, server: SERVER, png: RED_PNG },
+  );
+  return `<:${name}:${id}>`;
+}
+
 test('Journey 15: Back from another app, on a phone', async ({ browser }) => {
   test.setTimeout(120_000);
 
-  await test.step('alice has a profile picture', async () => {
+  await test.step('alice has a profile picture and a custom emoji', async () => {
     const { context, page } = await createContext(browser, 'alice');
     try {
       const alice = new ChannelPage(page);
@@ -53,7 +77,27 @@ test('Journey 15: Back from another app, on a phone', async ({ browser }) => {
       await unsaved.getByRole('button', { name: 'Save Changes' }).click();
       await expect(unsaved).toHaveCount(0);
       await alice.selectChannel('general');
-      await alice.sendMessage(`with a picture ${Date.now()}`);
+      const name = `resume${Date.now()}`;
+      const emoji = await createEmoji(page, name);
+      const text = `with a picture ${Date.now()}`;
+      await alice.sendMessage(`${text} ${emoji}`);
+      const message = alice.messageContainer(text);
+      const messageId = await message.getAttribute('data-message-id');
+      await page.evaluate(
+        async ({ u, messageId, emoji }) => {
+          const core = await import(/* @vite-ignore */ u);
+          const { byChannel } = core.useMessageStore.getState() as {
+            byChannel: Record<string, { id: string }[]>;
+          };
+          const channelId = Object.keys(byChannel).find((id) =>
+            byChannel[id].some((m) => m.id === messageId),
+          );
+          await core.addReaction(channelId, messageId, emoji);
+        },
+        { u: await coreUrl(page), messageId, emoji },
+      );
+      // The emoji shows in the text and in the reaction.
+      await expect(alice.emoji(`:${name}:`, message)).toHaveCount(2);
     } finally {
       await context.close();
     }
@@ -63,9 +107,16 @@ test('Journey 15: Back from another app, on a phone', async ({ browser }) => {
   // her login, from before she set it.
   const { context, page } = await createContext(browser, 'bob', PHONE);
   try {
-    const avatars = page
-      .getByTestId('message-list')
-      .locator('img[src*="/media/"]');
+    const list = page.getByTestId('message-list');
+    const media = 'img[src*="/media/"]';
+    const pictures = list.locator(media);
+    // Alice's picture, her emoji and its reaction.
+    const newest = list.locator('[data-message-id]').last().locator(media);
+    const loaded = () =>
+      newest.evaluateAll(
+        (imgs: HTMLImageElement[]) =>
+          imgs.filter((img) => img.complete && img.naturalWidth > 0).length,
+      );
 
     await test.step('the pictures are cut off while the app is away', async () => {
       // The system drops downloads in flight when the app leaves the front,
@@ -79,23 +130,14 @@ test('Journey 15: Back from another app, on a phone', async ({ browser }) => {
         'with a picture',
       );
       await tried;
-      // Failed: the initial shows, not a broken picture.
-      await expect(avatars).toHaveCount(0);
+      // Failed: the initial or the emoji's name shows, not a broken picture.
+      await expect(pictures).toHaveCount(0);
     });
 
     await test.step('back in front: they load', async () => {
       await page.unroute(/\/media\//);
       await leaveAndComeBack(page);
-      await expect(avatars.last()).toBeVisible();
-      await expect
-        .poll(() =>
-          avatars
-            .last()
-            .evaluate(
-              (img: HTMLImageElement) => img.complete && img.naturalWidth,
-            ),
-        )
-        .toBeGreaterThan(0);
+      await expect.poll(loaded).toBe(3);
     });
 
     await test.step('a picture that loaded stays when the app leaves again', async () => {
@@ -108,12 +150,7 @@ test('Journey 15: Back from another app, on a phone', async ({ browser }) => {
       );
       await leaveAndComeBack(page);
       await page.waitForTimeout(500);
-      await expect(avatars.last()).toBeVisible();
-      expect(
-        await avatars
-          .last()
-          .evaluate((img: HTMLImageElement) => img.naturalWidth),
-      ).toBeGreaterThan(0);
+      expect(await loaded()).toBe(3);
     });
   } finally {
     await context.close();

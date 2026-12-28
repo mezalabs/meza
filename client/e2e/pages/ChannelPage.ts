@@ -165,7 +165,7 @@ export class ChannelPage {
   /** Get the message container (div[data-message-id]) for a given text.
    *  Uses .first() to avoid strict mode violations when multiple containers
    *  match (e.g. a reply that references the original message text). */
-  private messageContainer(text: string): Locator {
+  messageContainer(text: string): Locator {
     return this.messageList
       .locator('[data-message-id]')
       .filter({ hasText: text })

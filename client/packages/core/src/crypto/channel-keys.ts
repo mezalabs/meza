@@ -9,6 +9,7 @@
  * Cache layers: memory Map → IndexedDB (blob-encrypted) → server fetch.
  */
 
+import { Code, ConnectError } from '@connectrpc/connect';
 import {
   getKeyEnvelopes,
   listMembersWithViewChannel,
@@ -16,6 +17,7 @@ import {
   storeKeyEnvelopes,
 } from '../api/keys.ts';
 import { repository } from '../store/auth.ts';
+import { retryWithBackoff } from '../utils/retry.ts';
 import { buildKeyWrapAAD } from './aad.ts';
 import { aesGcmDecrypt, aesGcmEncrypt } from './keys.ts';
 import type { IdentityKeypair } from './primitives.ts';
@@ -420,6 +422,38 @@ function guardCache() {
       throw new Error('Channel key session superseded');
   };
 }
+
+/** Rate limited (HTTP 429) or briefly away: Connect reports both the same. */
+function isBusy(err: unknown): boolean {
+  return err instanceof ConnectError && err.code === Code.Unavailable;
+}
+
+/**
+ * Make a key distribution call, waiting and trying again while the server is
+ * busy: calls for every channel in a row can run past the rate limit, and
+ * giving up would leave members without a key until a later reconnect.
+ *
+ * Only for a key version the server already has. Storing a new channel's
+ * first key late could replace one another member made in the meantime.
+ */
+function retryWhileBusy<T>(
+  check: () => void,
+  call: () => Promise<T>,
+): Promise<T> {
+  return retryWithBackoff(
+    () => {
+      check();
+      return call();
+    },
+    {
+      maxAttempts: 8,
+      initialDelayMs: 500,
+      maxDelayMs: 8_000,
+      shouldRetry: isBusy,
+    },
+  );
+}
+
 async function doFetchAndCache(channelId: string): Promise<void> {
   if (!identityKeypair) {
     throw new Error('Channel keys not initialized');
@@ -516,8 +550,9 @@ export async function distributeKeyToMember(
   if (!key) return;
   const aad = buildKeyWrapAAD(channelId, memberEdPub);
   const envelope = await wrapChannelKey(key, memberEdPub, aad);
-  check();
-  await storeKeyEnvelopes(channelId, version, [{ userId, envelope }]);
+  await retryWhileBusy(check, () =>
+    storeKeyEnvelopes(channelId, version, [{ userId, envelope }]),
+  );
 }
 
 /**
@@ -620,7 +655,14 @@ async function distributeKeyToAllMembers(
   channelId: string,
   key: Uint8Array,
   version: number,
-  onlyNewRecipients = false,
+  {
+    onlyNewRecipients = false,
+    call = (fn) => fn(),
+  }: {
+    onlyNewRecipients?: boolean;
+    /** Makes each server call, such as with retries. */
+    call?: <T>(fn: () => Promise<T>) => Promise<T>;
+  } = {},
 ): Promise<void> {
   const check = guardCache();
   const allow = await keyRecipientFilter(channelId);
@@ -634,7 +676,9 @@ async function distributeKeyToAllMembers(
   let cursor = '';
   do {
     check();
-    const page = await listMembersWithViewChannel(channelId, cursor);
+    const page = await call(() =>
+      listMembersWithViewChannel(channelId, cursor),
+    );
     const memberPubKeys = new Map<string, Uint8Array>();
     for (const m of page.members) {
       if (allow && !allow(m.userId)) {
@@ -656,7 +700,7 @@ async function distributeKeyToAllMembers(
     if (memberPubKeys.size > 0) {
       const envelopes = await wrapKeyForMembers(channelId, key, memberPubKeys);
       check();
-      await storeKeyEnvelopes(channelId, version, envelopes);
+      await call(() => storeKeyEnvelopes(channelId, version, envelopes));
       // The entry may have been replaced (a newer version, or forgotten)
       // while the call ran; record only into the one still current.
       if (distributedTo.get(channelId) === known) {
@@ -675,6 +719,9 @@ async function distributeKeyToAllMembers(
   }
 }
 
+/** Counts reconnects' redistributions: only the latest goes on. */
+let reconnectPass = 0;
+
 /**
  * Re-distribute existing cached keys to everyone with channel access.
  * Called after permission changes (role updates, override changes) that
@@ -691,25 +738,42 @@ export async function redistributeChannelKeys(
   channelIds: string[],
   { onlyNewRecipients = false }: { onlyNewRecipients?: boolean } = {},
 ): Promise<void> {
-  const check = guardCache();
-  for (const channelId of channelIds) {
-    check();
+  const checkSession = guardCache();
+  // A pass can wait long while the server is busy. The next reconnect's takes
+  // over, rather than both using up the same rate limit.
+  const pass = onlyNewRecipients ? ++reconnectPass : undefined;
+  const superseded = () => pass !== undefined && pass !== reconnectPass;
+  const check = () => {
+    checkSession();
+    if (superseded()) throw new Error('Newer redistribution running');
+  };
+  for (const [i, channelId] of channelIds.entries()) {
+    checkSession();
     const version = getLatestKeyVersion(channelId);
     if (version === null) continue;
     const key = channelKeyCache.get(channelId)?.get(version);
     if (!key) continue;
     try {
-      await distributeKeyToAllMembers(
-        channelId,
-        key,
-        version,
+      await distributeKeyToAllMembers(channelId, key, version, {
         onlyNewRecipients,
-      );
+        call: (fn) => retryWhileBusy(check, fn),
+      });
     } catch (err) {
+      if (superseded()) return;
       console.error(
         `[E2EE] redistributeChannelKeys failed for ${channelId}:`,
         err,
       );
+      // Still busy after its retries: the rest would wait as long for
+      // nothing, so leave them to the next reconnect.
+      const busy = isBusy(err);
+      if (!onlyNewRecipients) {
+        // Everyone was to get the key again, so that reconnect must not skip
+        // those who had it before.
+        const missed = busy ? channelIds.slice(i) : [channelId];
+        for (const id of missed) distributedTo.delete(id);
+      }
+      if (busy) return;
     }
   }
 }

@@ -1,13 +1,12 @@
-import { getMediaURL, useEmojiStore } from '@meza/core';
+import { useEmojiStore } from '@meza/core';
 import { useNodeViewContext } from '@prosemirror-adapter/react';
-import { memo, useCallback, useState } from 'react';
+import { memo } from 'react';
+import { CustomEmojiImg } from '../../../shared/CustomEmojiImg.tsx';
 import type { CustomEmojiAttrs } from '../schema';
 
 const CustomEmojiNodeView = memo(function CustomEmojiNodeView() {
   const { node } = useNodeViewContext();
   const { id, name } = node.attrs as CustomEmojiAttrs;
-
-  const [errored, setErrored] = useState(false);
 
   // Resolve the media attachment ID from the emoji store (entity ID != attachment ID)
   const imageUrl = useEmojiStore((s) => {
@@ -16,33 +15,17 @@ const CustomEmojiNodeView = memo(function CustomEmojiNodeView() {
       if (emoji) return emoji.imageUrl;
     }
     const personal = s.personal?.find((e) => e.id === id);
-    return personal?.imageUrl ?? null;
+    return personal?.imageUrl;
   });
 
-  const handleError = useCallback(() => {
-    setErrored(true);
-  }, []);
-
-  if (errored || !imageUrl) {
-    return (
-      <span
-        className="inline-block text-xs text-text-muted"
-        contentEditable={false}
-      >
-        :{name}:
-      </span>
-    );
-  }
-
-  const attachmentId = imageUrl.replace('/media/', '');
   return (
-    <img
-      src={getMediaURL(attachmentId)}
-      alt={`:${name}:`}
-      className="inline-block h-6 w-6 object-contain align-text-bottom"
+    <CustomEmojiImg
+      imageUrl={imageUrl}
+      name={name}
+      className="inline-block text-xs text-text-muted"
+      imgClassName="inline-block h-6 w-6 object-contain align-text-bottom"
       draggable={false}
       contentEditable={false}
-      onError={handleError}
     />
   );
 });
