@@ -460,6 +460,12 @@ jobs:
         if: steps.scope.outputs.run == 'true'
         run: pnpm --filter @meza/web... build
 
+      # Components in the runner's own Chrome, with no backend stack. In this
+      # job rather than Client Tests, whose parallel checks fill every core.
+      - name: Browser tests
+        if: steps.scope.outputs.run == 'true'
+        run: pnpm test:browser
+
       - name: Record the pass
         if: steps.scope.outputs.run == 'true'
         uses: actions/cache/save@v4

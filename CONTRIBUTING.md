@@ -116,6 +116,9 @@ task test:client
 # Quick unit tests (no integration)
 task test:quick
 
+# UI components in a real browser (no services needed)
+task test:browser
+
 # E2E smoke test (requires running services)
 task test:e2e:smoke
 

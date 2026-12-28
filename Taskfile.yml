@@ -262,6 +262,12 @@ tasks:
     cmds:
       - pnpm test
 
+  test:browser:
+    desc: Run UI component tests in a real browser (no stack needed)
+    dir: client
+    cmds:
+      - pnpm test:browser
+
   test:e2e:
     desc: Run all E2E journeys on a throwaway stack of their own (dev stacks untouched)
     cmds:
