@@ -59,7 +59,7 @@ updates:
       # Menus, dialogs and popovers share one @radix-ui/react-dismissable-layer,
       # which tracks what is open. With two copies, closing a dialog opened from
       # a menu leaves the page unclickable. Bump them all together, majors
-      # included, so the lockfile keeps one copy.
+      # included, or the radix-singletons policy check fails.
       radix:
         patterns:
           - "@radix-ui/*"

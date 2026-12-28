@@ -42,7 +42,11 @@ function lock(importers) {
     }
     out += '\n';
   }
-  return `${out}packages:\n\n  vite@6.4.6:\n    resolution: {integrity: sha512-x}\n`;
+  out += 'packages:\n\n';
+  for (const pkg of ["'@radix-ui/react-dismissable-layer@1.2.5'", "'@radix-ui/react-focus-scope@1.3.5'", 'vite@6.4.6']) {
+    out += `  ${pkg}:\n    resolution: {integrity: sha512-x}\n\n`;
+  }
+  return out;
 }
 
 const NPMRC = '# Seven days, in minutes.\nminimum-release-age=10080\nverify-deps-before-run=error\n';
@@ -345,6 +349,23 @@ describe('proto-connect-versions', () => {
       'client/pnpm-lock.yaml': files['client/pnpm-lock.yaml'].replace('version: 2.17.0(@bufbuild/protobuf@2.17.0)', 'version: 2.16.0(@bufbuild/protobuf@2.17.0)'),
     }));
     expectStatus(r, 'fail', /protoc-gen-es is 2.16.0 but @bufbuild\/protobuf is 2.17.0/);
+  });
+});
+
+describe('radix-singletons', () => {
+  const withLock = (edit) => fixture({ 'client/pnpm-lock.yaml': edit(goodFiles()['client/pnpm-lock.yaml']) });
+  test('two versions of react-dismissable-layer', async () => {
+    const r = await check('radix-singletons', withLock((l) =>
+      l.replace("  '@radix-ui/react-focus-scope@", "  '@radix-ui/react-dismissable-layer@1.2.4':\n    resolution: {integrity: sha512-x}\n\n$&")));
+    expectStatus(r, 'fail', /react-dismissable-layer resolves to more than one version: 1\.2\.5, 1\.2\.4/);
+  });
+  test('one version, listed again as a snapshot with its peers', async () => {
+    const r = await check('radix-singletons', withLock((l) => `${l}snapshots:\n\n  '@radix-ui/react-dismissable-layer@1.2.5(react@19.3.1)': {}\n`));
+    expectStatus(r, 'pass');
+  });
+  test('no Radix entries to read', async () => {
+    const r = await check('radix-singletons', withLock((l) => l.replaceAll('@radix-ui/', '@other/')));
+    expectStatus(r, 'fail', /reads the wrong entries/);
   });
 });
 
