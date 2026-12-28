@@ -109,6 +109,13 @@ test('Journey 17: Closing the image viewer with a mouse', async ({
       await expect(thumbnail).toBeFocused();
     });
 
+    await test.step('so does one below it, where the bottom bar lies', async () => {
+      await thumbnail.click();
+      await expect(viewer).toBeVisible();
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height + 20);
+      await expect(viewer).toBeHidden();
+    });
+
     await test.step('as Escape does', async () => {
       await thumbnail.click();
       await expect(viewer).toBeVisible();
@@ -163,6 +170,9 @@ test('Journey 17: Closing the image viewer on a phone', async ({ browser }) => {
       await touch('touchEnd', one);
       await touch('touchEnd');
       await cdp.detach();
+      // Chrome can swallow the click of a tap right after a pinch, and a late
+      // click from the pinch itself would show here.
+      await page.waitForTimeout(500);
       await expect(viewer).toBeVisible();
     });
 

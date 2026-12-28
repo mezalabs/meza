@@ -193,6 +193,28 @@ test('Journey 9: Spaces', async ({ browser }, testInfo) => {
     await openFolder(alicePage, 'uploads');
     await expect(spaceEntry(alicePage, keptName)).toBeVisible();
     await expect(spaceEntry(alicePage, droppedName)).toBeVisible();
+
+    // The viewer's ⋯ hands over to the entry's sheet. Focus stays off the
+    // tile behind it, where Enter would open the viewer again.
+    // By label: a role query can't see the tile while the sheet hides it.
+    const opener = spaceEntry(alicePage, keptName).getByLabel(
+      `Open ${keptName}`,
+    );
+    await opener.click();
+    const viewer = alicePage.getByRole('dialog', {
+      name: `Viewing ${keptName}`,
+    });
+    await viewer
+      .getByRole('button', { name: `More actions for ${keptName}` })
+      .click();
+    await expect(viewer).toBeHidden();
+    const sheet = entryMenu(alicePage, keptName);
+    await expect(sheet).toBeVisible();
+    await alicePage.keyboard.press('Enter');
+    await expect(opener).not.toBeFocused();
+    await expect(viewer).toBeHidden();
+    await alicePage.keyboard.press('Escape');
+    await expect(sheet).toHaveCount(0);
   });
 
   // ---- Chapter: File it ----

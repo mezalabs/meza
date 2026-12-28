@@ -580,14 +580,15 @@ export function ImageViewer() {
                 {currentIndex + 1} / {attachments.length}
               </div>
             )}
-            <div className="absolute inset-x-0 bottom-0 flex items-center gap-2 bg-gradient-to-t from-black/80 to-black/0 px-4 pt-6 pb-[max(0.75rem,env(safe-area-inset-bottom))] text-white">
+            {/* Only its name and buttons take clicks; the rest is backdrop. */}
+            <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center gap-2 bg-gradient-to-t from-black/80 to-black/0 px-4 pt-6 pb-[max(0.75rem,env(safe-area-inset-bottom))] text-white">
               <span className="min-w-0 flex-1 truncate text-sm text-white/90">
-                {current.filename}
+                <span className="pointer-events-auto">{current.filename}</span>
               </span>
               <button
                 type="button"
                 onClick={onDownload}
-                className="flex h-11 w-11 items-center justify-center rounded-full bg-black/50 text-white/80 hover:bg-black/70 hover:text-white"
+                className="pointer-events-auto flex h-11 w-11 items-center justify-center rounded-full bg-black/50 text-white/80 hover:bg-black/70 hover:text-white"
                 aria-label={`Download ${current.filename}`}
               >
                 <DownloadSimpleIcon size={20} aria-hidden="true" />
@@ -595,8 +596,13 @@ export function ImageViewer() {
               {actions?.onMore && (
                 <button
                   type="button"
-                  onClick={() => actions.onMore?.(currentIndex)}
-                  className="flex h-11 w-11 items-center justify-center rounded-full bg-black/50 text-white/80 hover:bg-black/70 hover:text-white"
+                  onClick={() => {
+                    // Its sheet takes over from the viewer: focus must not
+                    // go back to the opener, now behind that sheet.
+                    openerRef.current = null;
+                    actions.onMore?.(currentIndex);
+                  }}
+                  className="pointer-events-auto flex h-11 w-11 items-center justify-center rounded-full bg-black/50 text-white/80 hover:bg-black/70 hover:text-white"
                   aria-label={`More actions for ${current.filename}`}
                 >
                   <DotsThreeIcon size={20} weight="bold" aria-hidden="true" />
