@@ -11,7 +11,7 @@
     "test:browser": "playwright test -c browser"
   },
   "devDependencies": {
-    "@playwright/test": "^1.66.0",
+    "@playwright/test": "^1.66.1",
     "@types/pg": "^8.23.1",
     "hash-wasm": "^4.13.0",
     "pg": "^8.23.1",
