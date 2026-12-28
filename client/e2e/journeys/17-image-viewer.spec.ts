@@ -9,11 +9,11 @@
  * Depends on the actors setup project (bob is in Test Server).
  */
 
-import type { Locator, Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import { expect, test } from '../fixtures';
 import { ChannelPage } from '../pages/ChannelPage';
 import { openOnPhone } from '../pages/Shell';
-import { createContext, PHONE } from './helpers';
+import { boxOf, createContext, PHONE } from './helpers';
 
 /** A portrait PNG, larger than either viewport. */
 async function portraitPng(page: Page): Promise<Buffer> {
@@ -56,12 +56,6 @@ async function postPicture(
     timeout: 30_000,
   });
   return { name, thumbnail };
-}
-
-async function boxOf(locator: Locator) {
-  const box = await locator.boundingBox();
-  if (!box) throw new Error('Not on screen');
-  return box;
 }
 
 test('Journey 17: Closing the image viewer with a mouse', async ({

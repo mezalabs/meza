@@ -25,7 +25,13 @@ import {
   measureRemoteAudio,
   readMedia,
 } from '../pages/VoiceMedia';
-import { chapter, createContext, reportFailures, softStep } from './helpers';
+import {
+  boxOf,
+  chapter,
+  createContext,
+  reportFailures,
+  softStep,
+} from './helpers';
 
 const SERVER = 'Test Server';
 const ts = () => `${Date.now()}`;
@@ -445,11 +451,6 @@ test('Journey 4: Media & Voice', async ({ browser }, testInfo) => {
     const lobby = alicePage.getByTestId('voice-lobby');
     const hide = alicePage.getByLabel('Hide voice lobby');
     const show = alicePage.getByLabel('Show voice lobby');
-    const boxOf = async (target: Locator) => {
-      const box = await target.boundingBox();
-      if (!box) throw new Error('not laid out');
-      return box;
-    };
 
     try {
       for (const height of [720, 420]) {

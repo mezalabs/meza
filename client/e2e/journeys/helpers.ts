@@ -4,6 +4,7 @@ import {
   type Browser,
   type BrowserContext,
   type BrowserContextOptions,
+  type Locator,
   type Page,
   type TestInfo,
   test,
@@ -120,6 +121,13 @@ export function reportFailures() {
   const count = list.length;
   list.length = 0;
   throw new Error(`${count} step(s) failed:\n${summary}`);
+}
+
+/** Where an element is on screen; throws if it isn't laid out. */
+export async function boxOf(target: Locator) {
+  const box = await target.boundingBox();
+  if (!box) throw new Error('not laid out');
+  return box;
 }
 
 // ---------------------------------------------------------------------------

@@ -585,32 +585,28 @@ function MediaPreview({
   const src = loaded.value;
   if (plan.kind === 'svg') {
     return (
-      <div className="touch-none">
-        <img
-          src={src}
-          alt={attachment.filename}
-          draggable={false}
-          className={`${MEDIA_LIMITS_CLASS} select-none object-contain`}
-          style={CHECKERBOARD}
-        />
-      </div>
+      <img
+        src={src}
+        alt={attachment.filename}
+        draggable={false}
+        className={`${MEDIA_LIMITS_CLASS} touch-none select-none object-contain`}
+        style={CHECKERBOARD}
+      />
     );
   }
   if (plan.kind === 'video') {
     return (
-      <div>
-        <video
-          key={src}
-          src={src}
-          controls
-          playsInline
-          preload="metadata"
-          className={`${MEDIA_LIMITS_CLASS} bg-black`}
-          onError={() => setFailed(true)}
-        >
-          <track kind="captions" />
-        </video>
-      </div>
+      <video
+        key={src}
+        src={src}
+        controls
+        playsInline
+        preload="metadata"
+        className={`${MEDIA_LIMITS_CLASS} bg-black`}
+        onError={() => setFailed(true)}
+      >
+        <track kind="captions" />
+      </video>
     );
   }
   return (

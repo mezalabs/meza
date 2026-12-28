@@ -70,7 +70,7 @@ function Picture({ attachment, src }: { attachment: Attachment; src: string }) {
         ratio
           ? {
               aspectRatio: ratio,
-              width: `min(${width}px, 100vw - 6rem, (100vh - 6rem) * ${ratio})`,
+              width: `min(${width}px, (100vh - 6rem) * ${ratio})`,
             }
           : undefined
       }
@@ -403,7 +403,6 @@ export function ImageViewer() {
             onCloseAutoFocus={(e) => {
               e.preventDefault();
               focusFirstConnected([openerRef.current]);
-              openerRef.current = null;
             }}
             onKeyDown={(e) => {
               if (ownsHorizontalInput(e.target)) return;
