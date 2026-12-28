@@ -30,7 +30,7 @@ async function portraitPng(page: Page): Promise<Buffer> {
   return Buffer.from(url.split(',')[1], 'base64');
 }
 
-/** Post a picture in the open channel, and return its thumbnail button. */
+/** Post a picture in the open channel; returns where it shows. */
 async function postPicture(
   page: Page,
   channel: ChannelPage,
@@ -55,7 +55,8 @@ async function postPicture(
   await expect(thumbnail.locator('img').last()).toBeVisible({
     timeout: 30_000,
   });
-  return { name, thumbnail };
+  const viewer = page.getByRole('dialog', { name: `Viewing ${name}` });
+  return { thumbnail, viewer, photo: viewer.getByRole('img', { name }) };
 }
 
 test('Journey 17: Closing the image viewer with a mouse', async ({
@@ -66,11 +67,9 @@ test('Journey 17: Closing the image viewer with a mouse', async ({
   try {
     const bob = new ChannelPage(page);
     await bob.goto('Test Server', 'general');
-    const { name, thumbnail } = await postPicture(page, bob, () =>
+    const { thumbnail, viewer, photo } = await postPicture(page, bob, () =>
       bob.composer.press('Enter'),
     );
-    const viewer = page.getByRole('dialog', { name: `Viewing ${name}` });
-    const photo = viewer.getByRole('img', { name });
 
     await thumbnail.click();
     await expect(photo).toBeVisible();
@@ -135,11 +134,9 @@ test('Journey 17: Closing the image viewer on a phone', async ({ browser }) => {
     const bob = new ChannelPage(page);
     await openOnPhone(page, 'general');
     await bob.waitForEncryption();
-    const { name, thumbnail } = await postPicture(page, bob, () =>
+    const { thumbnail, viewer, photo } = await postPicture(page, bob, () =>
       bob.sendButton.tap(),
     );
-    const viewer = page.getByRole('dialog', { name: `Viewing ${name}` });
-    const photo = viewer.getByRole('img', { name });
 
     await thumbnail.tap();
     await expect(photo).toBeVisible();

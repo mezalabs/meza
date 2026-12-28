@@ -15,6 +15,7 @@ export type ViewerAttachment = Attachment & { altFilename?: string };
  */
 export interface ImageViewerActions {
   onDownload: (index: number) => void;
+  /** Takes over from the viewer: focus doesn't go back to what opened it. */
   onMore?: (index: number) => void;
 }
 

@@ -529,8 +529,7 @@ test('Journey 4: Media & Voice', async ({ browser }, testInfo) => {
       const hidden = () => expect(header).toHaveCSS('opacity', '0');
       const shown = () => expect(header).toHaveCSS('opacity', '1');
       const centerOf = async (target: Locator) => {
-        const box = await target.boundingBox();
-        if (!box) throw new Error('not laid out');
+        const box = await boxOf(target);
         return [box.x + box.width / 2, box.y + box.height / 2] as const;
       };
 
