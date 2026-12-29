@@ -146,34 +146,11 @@ function useDecryptedUrl(
 
 // --- Shared pieces --------------------------------------------------------------
 
-/**
- * Stops clicks inside the body from closing the viewer. Keys are left to
- * bubble, so the gallery's arrow keys work with focus in a toolbar.
- */
-function Body({
-  children,
-  className = '',
-}: {
-  children: ReactNode;
-  className?: string;
-}) {
-  return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: stopPropagation wrapper, not interactive
-    <div
-      className={className}
-      onClick={(e) => e.stopPropagation()}
-      role="presentation"
-    >
-      {children}
-    </div>
-  );
-}
-
 function Status({ children }: { children: ReactNode }) {
   return (
-    <Body className="text-sm text-white/70">
+    <div className="text-sm text-white/70">
       <span className="animate-pulse">{children}</span>
-    </Body>
+    </div>
   );
 }
 
@@ -188,7 +165,7 @@ export function NoPreview({
   onDownload: () => void;
 }) {
   return (
-    <Body className="flex w-[min(24rem,calc(100vw-2rem))] flex-col items-center gap-3 rounded-xl border border-border bg-bg-elevated px-6 py-8 text-center">
+    <div className="flex w-[min(24rem,calc(100vw-2rem))] flex-col items-center gap-3 rounded-xl border border-border bg-bg-elevated px-6 py-8 text-center">
       <FileIcon size={40} className="text-text-muted" aria-hidden="true" />
       <div className="min-w-0 max-w-full">
         <p className="truncate text-sm font-medium text-text">
@@ -207,7 +184,7 @@ export function NoPreview({
         <DownloadSimpleIcon size={16} aria-hidden="true" />
         Download
       </button>
-    </Body>
+    </div>
   );
 }
 
@@ -428,7 +405,7 @@ function TextPanel({
     (plan.mode === 'plain' ? 'Text' : 'Code');
 
   return (
-    <Body className="flex h-[calc(100dvh-13rem)] w-[min(64rem,calc(100vw-2rem))] flex-col overflow-hidden rounded-lg border border-border bg-bg-base text-left">
+    <div className="flex h-[calc(100dvh-13rem)] w-[min(64rem,calc(100vw-2rem))] flex-col overflow-hidden rounded-lg border border-border bg-bg-base text-left">
       <div className="flex flex-wrap items-center gap-2 border-b border-border bg-bg-elevated px-3 py-2">
         <span className="mr-auto text-xs font-medium text-text-muted">
           {label}
@@ -509,7 +486,7 @@ function TextPanel({
           <CodeText text={text} language={view.language} wrap={wrap} />
         )}
       </section>
-    </Body>
+    </div>
   );
 }
 
@@ -608,36 +585,32 @@ function MediaPreview({
   const src = loaded.value;
   if (plan.kind === 'svg') {
     return (
-      <Body className="touch-none">
-        <img
-          src={src}
-          alt={attachment.filename}
-          draggable={false}
-          className={`${MEDIA_LIMITS_CLASS} select-none object-contain`}
-          style={CHECKERBOARD}
-        />
-      </Body>
+      <img
+        src={src}
+        alt={attachment.filename}
+        draggable={false}
+        className={`${MEDIA_LIMITS_CLASS} touch-none select-none object-contain`}
+        style={CHECKERBOARD}
+      />
     );
   }
   if (plan.kind === 'video') {
     return (
-      <Body>
-        <video
-          key={src}
-          src={src}
-          controls
-          playsInline
-          preload="metadata"
-          className={`${MEDIA_LIMITS_CLASS} bg-black`}
-          onError={() => setFailed(true)}
-        >
-          <track kind="captions" />
-        </video>
-      </Body>
+      <video
+        key={src}
+        src={src}
+        controls
+        playsInline
+        preload="metadata"
+        className={`${MEDIA_LIMITS_CLASS} bg-black`}
+        onError={() => setFailed(true)}
+      >
+        <track kind="captions" />
+      </video>
     );
   }
   return (
-    <Body className="flex w-[min(28rem,calc(100vw-2rem))] flex-col items-center gap-4 rounded-xl border border-border bg-bg-elevated px-6 py-8">
+    <div className="flex w-[min(28rem,calc(100vw-2rem))] flex-col items-center gap-4 rounded-xl border border-border bg-bg-elevated px-6 py-8">
       <MusicNotesIcon
         size={40}
         className="text-text-muted"
@@ -655,7 +628,7 @@ function MediaPreview({
         className="w-full"
         onError={() => setFailed(true)}
       />
-    </Body>
+    </div>
   );
 }
 
@@ -703,7 +676,7 @@ function PdfPreview({
       />
     );
   return (
-    <Body className="flex h-[calc(100dvh-13rem)] w-[min(64rem,calc(100vw-2rem))] flex-col overflow-hidden rounded-lg border border-border bg-bg-base text-left">
+    <div className="flex h-[calc(100dvh-13rem)] w-[min(64rem,calc(100vw-2rem))] flex-col overflow-hidden rounded-lg border border-border bg-bg-base text-left">
       <Suspense
         fallback={
           <p className="m-auto animate-pulse text-sm text-text-muted">
@@ -713,7 +686,7 @@ function PdfPreview({
       >
         <PdfDocument data={loaded.value} onFail={onFail} />
       </Suspense>
-    </Body>
+    </div>
   );
 }
 

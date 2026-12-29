@@ -40,6 +40,7 @@ import {
   attachmentPreviewPlan,
   type PreviewPlan,
 } from '../../utils/filePreview.ts';
+import { focusFirstConnected } from './messageFocus.ts';
 import { type ViewerCache, ViewerCacheCtx } from './viewerCache.ts';
 
 const FilePreview = lazy(() => import('./FilePreview.tsx'));
@@ -53,33 +54,39 @@ function isEncrypted(attachment: Attachment): boolean {
   return attachment.encryptedKey.length > 0;
 }
 
+/**
+ * The picture at its own size, or as large as fits. Its box is the picture
+ * exactly, never letterboxed, so a click beside it lands on the backdrop.
+ */
+function Picture({ attachment, src }: { attachment: Attachment; src: string }) {
+  const { width, height } = attachment;
+  const ratio = width && height ? width / height : undefined;
+  return (
+    <img
+      src={src}
+      alt={attachment.filename}
+      className="max-h-[calc(100vh-6rem)] max-w-[calc(100vw-6rem)] object-contain select-none rounded-md touch-none"
+      style={
+        ratio
+          ? {
+              aspectRatio: ratio,
+              width: `min(${width}px, (100vh - 6rem) * ${ratio})`,
+            }
+          : undefined
+      }
+      draggable={false}
+    />
+  );
+}
+
 function ViewerImage({ attachment }: { attachment: Attachment }) {
   const [loaded, setLoaded] = useState(false);
   const thumbSrc = getMediaURL(attachment.id, attachment.hasThumbnail);
   const fullSrc = getMediaURL(attachment.id);
 
   return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: stopPropagation wrapper, not interactive
-    <div
-      className="relative flex items-center justify-center touch-none"
-      onClick={(e) => e.stopPropagation()}
-      onKeyDown={(e) => e.stopPropagation()}
-      role="presentation"
-    >
-      <img
-        src={loaded ? fullSrc : thumbSrc}
-        alt={attachment.filename}
-        className="max-h-[calc(100vh-6rem)] max-w-[calc(100vw-6rem)] object-contain select-none rounded-md"
-        style={{
-          aspectRatio:
-            attachment.width && attachment.height
-              ? `${attachment.width}/${attachment.height}`
-              : undefined,
-        }}
-        draggable={false}
-        width={attachment.width || undefined}
-        height={attachment.height || undefined}
-      />
+    <>
+      <Picture attachment={attachment} src={loaded ? fullSrc : thumbSrc} />
       {!loaded && (
         <img
           key={fullSrc}
@@ -89,7 +96,7 @@ function ViewerImage({ attachment }: { attachment: Attachment }) {
           onLoad={() => setLoaded(true)}
         />
       )}
-    </div>
+    </>
   );
 }
 
@@ -202,37 +209,11 @@ function EncryptedViewerImage({
 
   const displayUrl = fullUrl ?? thumbUrl;
 
-  return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: stopPropagation wrapper, not interactive
-    <div
-      className="relative flex items-center justify-center touch-none"
-      onClick={(e) => e.stopPropagation()}
-      onKeyDown={(e) => e.stopPropagation()}
-      role="presentation"
-    >
-      {displayUrl ? (
-        <img
-          src={displayUrl}
-          alt={attachment.filename}
-          className="max-h-[calc(100vh-6rem)] max-w-[calc(100vw-6rem)] object-contain select-none rounded-md"
-          style={{
-            aspectRatio:
-              attachment.width && attachment.height
-                ? `${attachment.width}/${attachment.height}`
-                : undefined,
-          }}
-          draggable={false}
-          width={attachment.width || undefined}
-          height={attachment.height || undefined}
-        />
-      ) : error ? (
-        <div className="text-text-muted text-sm">Decrypt failed</div>
-      ) : (
-        <div className="text-text-muted text-sm animate-pulse">
-          Decrypting...
-        </div>
-      )}
-    </div>
+  if (displayUrl) return <Picture attachment={attachment} src={displayUrl} />;
+  return error ? (
+    <div className="text-text-muted text-sm">Decrypt failed</div>
+  ) : (
+    <div className="text-text-muted text-sm animate-pulse">Decrypting...</div>
   );
 }
 
@@ -254,23 +235,15 @@ function ViewerSpoilerGate({
 
   if (attachment.isSpoiler && !revealed) {
     return (
-      // biome-ignore lint/a11y/noStaticElementInteractions: stopPropagation wrapper
-      <div
-        className="flex items-center justify-center"
-        onClick={(e) => e.stopPropagation()}
-        onKeyDown={(e) => e.stopPropagation()}
-        role="presentation"
+      <button
+        type="button"
+        onClick={() => reveal(attachment.id)}
+        className="flex flex-col items-center gap-3 rounded-xl bg-bg-elevated/80 px-8 py-6 text-text-muted hover:text-text transition-colors"
+        aria-label={`Reveal spoiler ${plan.kind === 'image' ? 'image' : 'file'}`}
       >
-        <button
-          type="button"
-          onClick={() => reveal(attachment.id)}
-          className="flex flex-col items-center gap-3 rounded-xl bg-bg-elevated/80 px-8 py-6 text-text-muted hover:text-text transition-colors"
-          aria-label={`Reveal spoiler ${plan.kind === 'image' ? 'image' : 'file'}`}
-        >
-          <EyeSlashIcon size={32} aria-hidden="true" />
-          <span className="text-sm font-medium">Spoiler — click to reveal</span>
-        </button>
-      </div>
+        <EyeSlashIcon size={32} aria-hidden="true" />
+        <span className="text-sm font-medium">Spoiler — click to reveal</span>
+      </button>
     );
   }
 
@@ -334,9 +307,15 @@ export function ImageViewer() {
     startY: 0,
     tracking: false,
     directionLocked: false,
-    swiped: false,
     animating: false,
   });
+
+  // Where the current press began, if it began on the backdrop
+  const backdropPressRef = useRef<{ x: number; y: number } | null>(null);
+
+  // What had focus when the viewer opened, to give it back on close. Radix
+  // only does so for a Dialog.Trigger, which this dialog doesn't have.
+  const openerRef = useRef<HTMLElement | null>(null);
 
   // Session-scoped cache for decrypted results
   const cacheRef = useRef<ViewerCache>({
@@ -369,7 +348,6 @@ export function ImageViewer() {
     (el: HTMLElement, direction: 'left' | 'right') => {
       const t = touchRef.current;
       t.animating = true;
-      t.swiped = true;
       el.style.transition = `transform ${SWIPE_ANIMATE_MS}ms ease-out`;
       el.style.transform = `translateX(${direction === 'left' ? '-100vw' : '100vw'})`;
 
@@ -419,7 +397,12 @@ export function ImageViewer() {
             className="fixed inset-0 z-50 flex items-center justify-center data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out touch-pan-y"
             onOpenAutoFocus={(e) => {
               e.preventDefault();
+              openerRef.current = document.activeElement as HTMLElement | null;
               (e.currentTarget as HTMLElement | null)?.focus();
+            }}
+            onCloseAutoFocus={(e) => {
+              e.preventDefault();
+              focusFirstConnected([openerRef.current]);
             }}
             onKeyDown={(e) => {
               if (ownsHorizontalInput(e.target)) return;
@@ -435,7 +418,6 @@ export function ImageViewer() {
             onTouchStart={(e) => {
               const t = touchRef.current;
               if (t.animating) return;
-              t.swiped = false;
               if (ownsHorizontalInput(e.target)) return;
               const touch = e.touches[0];
               if (!touch) return;
@@ -443,7 +425,6 @@ export function ImageViewer() {
               t.startY = touch.clientY;
               t.tracking = true;
               t.directionLocked = false;
-              t.swiped = false;
 
               const imageEl =
                 e.currentTarget.querySelector<HTMLElement>(
@@ -537,8 +518,26 @@ export function ImageViewer() {
             tabIndex={-1}
             aria-roledescription="file viewer"
             aria-describedby={undefined}
-            onClick={() => {
-              if (!touchRef.current.swiped) closeViewer();
+            onPointerDown={(e) => {
+              // A second finger makes it a pinch, not a press.
+              backdropPressRef.current =
+                e.isPrimary && e.target === e.currentTarget
+                  ? { x: e.clientX, y: e.clientY }
+                  : null;
+            }}
+            onClick={(e) => {
+              // Close on a click on the backdrop itself. A drag ends in a
+              // click there too when it crosses the content's edge, so the
+              // press must have begun on the backdrop and stayed put.
+              const press = backdropPressRef.current;
+              if (
+                press &&
+                e.target === e.currentTarget &&
+                Math.hypot(e.clientX - press.x, e.clientY - press.y) <=
+                  DIRECTION_LOCK_THRESHOLD
+              ) {
+                closeViewer();
+              }
             }}
           >
             <Dialog.Title className="sr-only">
@@ -547,10 +546,7 @@ export function ImageViewer() {
             {hasMultiple && hasPrev && (
               <button
                 type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setIndex(currentIndex - 1);
-                }}
+                onClick={() => setIndex(currentIndex - 1)}
                 className="absolute left-4 top-1/2 -translate-y-1/2 bg-black/50 hover:bg-black/70 text-white/80 hover:text-white rounded-full p-2"
                 aria-label="Previous file"
               >
@@ -572,10 +568,7 @@ export function ImageViewer() {
             {hasMultiple && hasNext && (
               <button
                 type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setIndex(currentIndex + 1);
-                }}
+                onClick={() => setIndex(currentIndex + 1)}
                 className="absolute right-4 top-1/2 -translate-y-1/2 bg-black/50 hover:bg-black/70 text-white/80 hover:text-white rounded-full p-2"
                 aria-label="Next file"
               >
@@ -583,40 +576,39 @@ export function ImageViewer() {
               </button>
             )}
             {hasMultiple && (
-              <div className="absolute left-1/2 -translate-x-1/2 bg-black/50 text-white/80 text-sm px-3 py-1 rounded-full bottom-[calc(4.5rem+env(safe-area-inset-bottom,0px))]">
+              <div className="pointer-events-none absolute left-1/2 -translate-x-1/2 bg-black/50 text-white/80 text-sm px-3 py-1 rounded-full bottom-[calc(4.5rem+env(safe-area-inset-bottom,0px))]">
                 {currentIndex + 1} / {attachments.length}
               </div>
             )}
-            {
-              // biome-ignore lint/a11y/noStaticElementInteractions: only stops taps on the bar from closing the viewer
-              // biome-ignore lint/a11y/useKeyWithClickEvents: as above; its buttons are keyboard reachable
-              <div
-                className="absolute inset-x-0 bottom-0 flex items-center gap-2 bg-gradient-to-t from-black/80 to-black/0 px-4 pt-6 pb-[max(0.75rem,env(safe-area-inset-bottom))] text-white"
-                onClick={(e) => e.stopPropagation()}
+            {/* Only its name and buttons take clicks; the rest is backdrop. */}
+            <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center gap-2 bg-gradient-to-t from-black/80 to-black/0 px-4 pt-6 pb-[max(0.75rem,env(safe-area-inset-bottom))] text-white">
+              <span className="min-w-0 flex-1 truncate text-sm text-white/90">
+                <span className="pointer-events-auto">{current.filename}</span>
+              </span>
+              <button
+                type="button"
+                onClick={onDownload}
+                className="pointer-events-auto flex h-11 w-11 items-center justify-center rounded-full bg-black/50 text-white/80 hover:bg-black/70 hover:text-white"
+                aria-label={`Download ${current.filename}`}
               >
-                <span className="min-w-0 flex-1 truncate text-sm text-white/90">
-                  {current.filename}
-                </span>
+                <DownloadSimpleIcon size={20} aria-hidden="true" />
+              </button>
+              {actions?.onMore && (
                 <button
                   type="button"
-                  onClick={onDownload}
-                  className="flex h-11 w-11 items-center justify-center rounded-full bg-black/50 text-white/80 hover:bg-black/70 hover:text-white"
-                  aria-label={`Download ${current.filename}`}
+                  onClick={() => {
+                    // Its sheet takes over from the viewer: focus must not
+                    // go back to the opener, now behind that sheet.
+                    openerRef.current = null;
+                    actions.onMore?.(currentIndex);
+                  }}
+                  className="pointer-events-auto flex h-11 w-11 items-center justify-center rounded-full bg-black/50 text-white/80 hover:bg-black/70 hover:text-white"
+                  aria-label={`More actions for ${current.filename}`}
                 >
-                  <DownloadSimpleIcon size={20} aria-hidden="true" />
+                  <DotsThreeIcon size={20} weight="bold" aria-hidden="true" />
                 </button>
-                {actions?.onMore && (
-                  <button
-                    type="button"
-                    onClick={() => actions.onMore?.(currentIndex)}
-                    className="flex h-11 w-11 items-center justify-center rounded-full bg-black/50 text-white/80 hover:bg-black/70 hover:text-white"
-                    aria-label={`More actions for ${current.filename}`}
-                  >
-                    <DotsThreeIcon size={20} weight="bold" aria-hidden="true" />
-                  </button>
-                )}
-              </div>
-            }
+              )}
+            </div>
             <Dialog.Close className="absolute right-4 top-[max(1rem,env(safe-area-inset-top,1rem))] bg-black/50 hover:bg-black/70 text-white/80 hover:text-white rounded-full p-2">
               <XIcon weight="regular" size={14} aria-hidden="true" />
             </Dialog.Close>
