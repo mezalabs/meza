@@ -30,6 +30,18 @@ import { chapter, createContext, reportFailures, softStep } from './helpers';
 const SERVER = 'Test Server';
 const ts = () => `${Date.now()}`;
 
+/** Wait until the page has painted what it was last told to show. */
+function nextPaint(page: Page) {
+  return page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        // The second callback runs once the first one's frame is done, its
+        // ResizeObservers included.
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+      }),
+  );
+}
+
 /**
  * Require that `page` decodes the other peer's audio through LiveKit's E2EE
  * decrypt transform. That transform drops every frame it cannot decrypt, so
@@ -455,6 +467,10 @@ test('Journey 4: Media & Voice', async ({ browser }, testInfo) => {
       for (const height of [720, 420]) {
         await alicePage.setViewportSize({ width: 1280, height });
         await expect(lobby).toBeVisible();
+        // The list scrolls back to its end once it is told of its new size,
+        // in the frame that paints it. Measuring sooner forces a layout in
+        // between, which nobody sees.
+        await nextPaint(alicePage);
         const targets = [
           alice.messageList,
           alice.messageList.getByText(last),

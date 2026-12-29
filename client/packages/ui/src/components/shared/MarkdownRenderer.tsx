@@ -1,11 +1,10 @@
-import { getMediaURL, useAuthStore, useEmojiStore } from '@meza/core';
+import { useAuthStore, useEmojiStore } from '@meza/core';
 import {
   Children,
   type ComponentPropsWithoutRef,
   isValidElement,
   memo,
   type ReactNode,
-  useCallback,
   useMemo,
   useState,
 } from 'react';
@@ -19,6 +18,7 @@ import { copyText } from '../../utils/clipboard.ts';
 import { ChannelBadge } from '../chat/ChannelBadge.tsx';
 import { EmojiMenu, InnerMenu, LinkMenu } from '../chat/ContentMenus.tsx';
 import { MentionBadge } from '../chat/MentionBadge.tsx';
+import { CustomEmojiImg } from './CustomEmojiImg.tsx';
 import { codeBlockText } from './codeBlockText.ts';
 import { EMOJI_BASE_SIZE_PX } from './emojiConstants.ts';
 import { markdownListComponents } from './markdownListComponents.tsx';
@@ -92,14 +92,6 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
   );
   const personalEmojis = useEmojiStore((s) => s.personal);
   const emojiScale = useAuthStore((s) => s.user?.emojiScale ?? 1);
-  const [emojiRetries, setEmojiRetries] = useState<Record<string, number>>({});
-
-  const handleEmojiError = useCallback((id: string) => {
-    setEmojiRetries((prev) => ({
-      ...prev,
-      [id]: (prev[id] ?? 0) + 1,
-    }));
-  }, []);
 
   const isDocument = variant === 'document';
 
@@ -264,25 +256,16 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
         const emoji =
           serverEmojis?.find((e) => e.id === emojiId) ??
           personalEmojis?.find((e) => e.id === emojiId);
-        const retryCount = emojiRetries[emojiId] ?? 0;
-        if (!emoji || retryCount >= 2) {
-          return <span>:{emojiName}:</span>;
-        }
-        const attachmentId = emoji.imageUrl.replace('/media/', '');
-        const url =
-          getMediaURL(attachmentId) +
-          (retryCount > 0 ? `&_r=${retryCount}` : '');
+        if (!emoji) return <span>:{emojiName}:</span>;
         const size = EMOJI_BASE_SIZE_PX * emojiScale;
         return (
           <InnerMenu body={EmojiMenu} props={{ emojiId, name: emojiName }}>
-            <img
-              src={url}
-              alt={`:${emojiName}:`}
+            <CustomEmojiImg
+              imageUrl={emoji.imageUrl}
+              name={emojiName}
               title={`:${emojiName}:`}
-              className="inline-block align-text-bottom"
-              style={{ width: size, height: size }}
-              loading="lazy"
-              onError={() => handleEmojiError(emojiId)}
+              imgClassName="inline-block align-text-bottom"
+              imgStyle={{ width: size, height: size }}
             />
           </InnerMenu>
         );
@@ -318,15 +301,7 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
       // Spoiler text — click to reveal/hide
       'meza-spoiler': SpoilerText,
     }),
-    [
-      serverEmojis,
-      personalEmojis,
-      emojiScale,
-      emojiRetries,
-      handleEmojiError,
-      serverId,
-      headings,
-    ],
+    [serverEmojis, personalEmojis, emojiScale, serverId, headings],
   );
 
   const disallowed = DISALLOWED_ELEMENTS[variant];

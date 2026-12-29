@@ -1,5 +1,6 @@
-import { getMediaURL, useEmojiStore } from '@meza/core';
+import { useEmojiStore } from '@meza/core';
 import { splitTokens } from '../../utils/mezaTokens.ts';
+import { CustomEmojiImg } from '../shared/CustomEmojiImg.tsx';
 import { TwemojiImg } from '../shared/TwemojiImg.tsx';
 
 interface EmojiDisplayProps {
@@ -48,19 +49,13 @@ export function EmojiDisplay({
   });
 
   if (match) {
-    const { name } = match;
-    if (custom) {
-      const attachmentId = custom.imageUrl.replace('/media/', '');
-      return (
-        <img
-          src={getMediaURL(attachmentId)}
-          alt={`:${name}:`}
-          className={imgClassName}
-          loading="lazy"
-        />
-      );
-    }
-    return <span>:{name}:</span>;
+    return (
+      <CustomEmojiImg
+        imageUrl={custom?.imageUrl}
+        name={match.name}
+        imgClassName={imgClassName}
+      />
+    );
   }
 
   return <TwemojiImg emoji={emoji} size={fontSize} />;
