@@ -21,8 +21,8 @@
     "emojibase": "^18.0.0",
     "emojibase-data": "^18.0.0",
     "hash-wasm": "^4.13.0",
-    "immer": "^11.2.15",
+    "immer": "^11.2.16",
     "nanoid": "^6.0.2",
-    "zustand": "^5.1.0"
+    "zustand": "^5.1.1"
   }
 }
