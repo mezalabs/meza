@@ -7,7 +7,7 @@ require (
 	firebase.google.com/go/v4 v4.23.0
 	github.com/SherClockHolmes/webpush-go v1.4.0
 	github.com/alicebob/miniredis/v2 v2.41.0
-	github.com/coder/websocket v1.8.16
+	github.com/coder/websocket v1.8.17
 	github.com/davidbyttow/govips/v2 v2.20.0
 	github.com/dyatlov/go-opengraph/opengraph v0.0.0-20220524092352-606d7b1e5f8a
 	github.com/gocql/gocql v1.7.0
