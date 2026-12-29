@@ -1,11 +1,11 @@
-import { getMediaURL } from '@meza/core';
 import { memo } from 'react';
 import { useMobile } from '../../hooks/useMobile.ts';
+import { CustomEmojiImg } from '../shared/CustomEmojiImg.tsx';
 import { TwemojiImg } from '../shared/TwemojiImg.tsx';
 
 export interface PreviewEmoji {
   type: 'custom' | 'unicode';
-  display: string; // native character or image URL attachment ID
+  display: string; // native character, or the custom emoji's image URL
   name: string;
   source: string; // "Personal", server name, or Unicode category label
   animated?: boolean;
@@ -27,10 +27,12 @@ export const EmojiPickerPreview = memo(function EmojiPickerPreview({
         <>
           <div className="flex-shrink-0 flex items-center justify-center w-7 h-7">
             {emoji.type === 'custom' ? (
-              <img
-                src={getMediaURL(emoji.display)}
-                alt={`:${emoji.name}:`}
-                className="h-7 w-7 object-contain"
+              <CustomEmojiImg
+                key={emoji.display}
+                imageUrl={emoji.display}
+                name={emoji.name}
+                nameBeside
+                imgClassName="h-7 w-7 shrink-0 object-contain"
               />
             ) : (
               <TwemojiImg emoji={emoji.display} size={28} />

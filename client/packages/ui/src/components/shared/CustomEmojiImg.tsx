@@ -6,10 +6,15 @@ import {
 } from 'react';
 import { useMediaImage } from '../../hooks/useMediaImage.ts';
 
+/** Before the second try: a picker full of emojis can overload a proxy. */
+const RETRY_DELAY_MS = 500;
+
 interface CustomEmojiImgProps extends ComponentPropsWithRef<'span'> {
   /** The emoji's stored `/media/<id>` URL; unknown shows the name. */
   imageUrl: string | undefined;
   name: string;
+  /** Its name shows beside it: a failed one leaves its space, not the name. */
+  nameBeside?: boolean;
   /** For the picture alone; `className` is for its name in text. */
   imgClassName?: string;
   imgStyle?: CSSProperties;
@@ -27,6 +32,7 @@ export function CustomEmojiImg({
   className,
   imgClassName,
   imgStyle,
+  nameBeside,
   ...rest
 }: CustomEmojiImgProps) {
   const [retried, setRetried] = useState(false);
@@ -34,6 +40,15 @@ export function CustomEmojiImg({
     imageUrl &&
       getMediaURL(imageUrl.replace('/media/', '')) + (retried ? '&_r=1' : ''),
   );
+  if (!image && nameBeside) {
+    return (
+      <span
+        {...rest}
+        className={`block ${imgClassName ?? ''}`}
+        style={imgStyle}
+      />
+    );
+  }
   if (!image) {
     return (
       <span {...rest} className={className}>
@@ -46,7 +61,10 @@ export function CustomEmojiImg({
       {...(rest as ComponentPropsWithRef<'img'>)}
       key={image.key}
       src={image.src}
-      onError={() => (retried ? image.onError() : setRetried(true))}
+      onError={() => {
+        if (retried) image.onError();
+        else setTimeout(() => setRetried(true), RETRY_DELAY_MS);
+      }}
       onLoad={image.onLoad}
       alt={`:${name}:`}
       loading="lazy"

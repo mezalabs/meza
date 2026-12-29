@@ -1,18 +1,20 @@
 import { useMediaCredential, useRetrySignal } from '@meza/core';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 
 /**
  * For an <img> of our own media, whose URL the component builds in render
  * with the session's media credential. Renders the component again when that
- * credential changes, so the URL is never one whose token has run out.
+ * credential changes, so a picture still to load never asks with a token that
+ * has run out. One that has loaded keeps its URL and element: asking again
+ * could only lose it.
  *
  * An <img> that failed never retries on its own, and one cut off while the
  * app was in the background would stay broken. So once `src` fails this
  * returns null (show the fallback: an initial) until the URL changes or the
  * app is back in front, online or reconnected, when a new element tries
- * again. Once a retry loads, that element stays.
+ * again.
  *
- * Give the <img> all four:
+ * Give the <img> these four:
  * `<img key={i.key} src={i.src} onError={i.onError} onLoad={i.onLoad} />`.
  */
 export function useMediaImage(src: string | undefined): {
@@ -20,34 +22,43 @@ export function useMediaImage(src: string | undefined): {
   src: string;
   onError: () => void;
   onLoad: () => void;
+  loaded: boolean;
 } | null {
   useMediaCredential();
-  const [failed, setFailed] = useState<{
+  // Which picture it is: the credential is in the query.
+  const id = src?.split('?')[0];
+  const [loaded, setLoaded] = useState<{
+    id: string;
     src: string;
-    tries: number;
-    /** The try whose element loaded: it keeps its key from then on. */
-    loadedAt?: number;
+    key: string;
   }>();
-  const retrying = !!src && failed?.src === src;
-  const loadedAt = retrying ? failed?.loadedAt : undefined;
+  const [failed, setFailed] = useState<{ src: string; tries: number }>();
+  const began = useRef<{ element: string; tries: number }>(undefined);
+  const kept = loaded?.id === id ? loaded : undefined;
+  const retrying = !kept && !!src && failed?.src === src;
   // Only an image still failing listens for the signal to try again.
-  const signal = useRetrySignal((s) =>
-    retrying && loadedAt === undefined ? s.tries : 0,
-  );
-  const tries = loadedAt ?? signal;
-  if (!src || (retrying && loadedAt === undefined && failed?.tries === tries)) {
-    return null;
+  const tries = useRetrySignal((s) => (retrying ? s.tries : 0));
+  if (!src || !id || (retrying && failed?.tries === tries)) return null;
+
+  // A new element for each try: the one that failed keeps its broken icon
+  // even when given the same URL again.
+  const shown = kept ?? { id, src, key: retrying ? `retry-${tries}` : 'first' };
+  // The signal's count when this element began, not when it fails: one cut
+  // off in the background may only report it once the app is back, after the
+  // signal (as useRetryAttempt).
+  const element = `${shown.key} ${shown.src}`;
+  if (began.current?.element !== element) {
+    began.current = { element, tries: useRetrySignal.getState().tries };
   }
+  const startedAt = began.current.tries;
   return {
-    // A new element for each try: the one that failed keeps its broken icon
-    // even when given the same URL again.
-    key: retrying ? `retry-${tries}` : 'first',
-    src,
-    onError: () => setFailed({ src, tries: useRetrySignal.getState().tries }),
-    onLoad: () => {
-      if (retrying && loadedAt === undefined) {
-        setFailed((f) => f && { ...f, loadedAt: tries });
-      }
+    key: shown.key,
+    src: shown.src,
+    onError: () => {
+      setLoaded(undefined);
+      setFailed({ src: shown.src, tries: startedAt });
     },
+    onLoad: () => setLoaded(shown),
+    loaded: !!kept,
   };
 }

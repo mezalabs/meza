@@ -52,7 +52,6 @@ import * as Dialog from '@radix-ui/react-dialog';
 import * as Popover from '@radix-ui/react-popover';
 import {
   Fragment,
-  lazy,
   memo,
   type RefObject,
   Suspense,
@@ -91,6 +90,7 @@ import { SpaceRefCards } from '../spaces/SpaceRefCard.tsx';
 import { useChatSpaceDrop } from '../spaces/spaceDrag.tsx';
 import { AttachmentRenderer, ImageGridLayout } from './AttachmentRenderer.tsx';
 import { ContentWarningInterstitial } from './ContentWarningInterstitial.tsx';
+import { ComposerEditor } from './composer/LazyComposerEditor.tsx';
 import type { ComposerEditorHandle } from './composer/schema.ts';
 import { DeleteMessageDialog } from './DeleteMessageDialog.tsx';
 import { EmojiPicker } from './EmojiPicker.tsx';
@@ -103,26 +103,19 @@ import { MobileEmojiPanel } from './MobileEmojiPanel.tsx';
 import { messageActions } from './messageActions.ts';
 import { type Focusable, neighborMessageRow } from './messageFocus.ts';
 import { messagePreviewMarkdown } from './messagePreview.ts';
-import { saveEdit } from './saveEdit.ts';
-import { UnsentMessages } from './UnsentMessages.tsx';
-import { UserMenu } from './UserMenu.tsx';
-import { useChatFileDrop } from './useChatFileDrop.tsx';
-import { useHistoryScroll } from './useHistoryScroll.ts';
-
-const ComposerEditor = lazy(() =>
-  import('./composer/ComposerEditor.tsx').then((m) => ({
-    default: m.ComposerEditor,
-  })),
-);
-
 import { PinnedMessagesPanel } from './PinnedMessagesPanel.tsx';
 import { ProgressiveImage } from './ProgressiveImage.tsx';
 import { QuickReactionBar } from './QuickReactionBar.tsx';
 import { ReactionBar } from './ReactionBar.tsx';
 import { ReactionsDialog } from './ReactionsDialog.tsx';
 import { GroupedJoinMessage, SystemMessage } from './SystemMessage.tsx';
+import { saveEdit } from './saveEdit.ts';
 import { TypingIndicator } from './TypingIndicator.tsx';
 import { useTopOverlay } from './topOverlay.ts';
+import { UnsentMessages } from './UnsentMessages.tsx';
+import { UserMenu } from './UserMenu.tsx';
+import { useChatFileDrop } from './useChatFileDrop.tsx';
+import { useHistoryScroll } from './useHistoryScroll.ts';
 import { WebhookMessage } from './WebhookMessage.tsx';
 import {
   continuesWebhookGroup,

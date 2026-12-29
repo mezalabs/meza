@@ -192,7 +192,7 @@ const ZOOMS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3];
 /** Horizontal padding of the scroller (p-4), kept out of the fit width */
 const PADDING = 32;
 
-export interface PdfDocumentProps {
+interface PdfDocumentProps {
   data: Uint8Array;
   onFail: (why: PdfFailure) => void;
 }
