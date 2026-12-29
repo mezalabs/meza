@@ -276,3 +276,23 @@ export async function coreUrl(page: Page): Promise<string> {
     return match[1];
   });
 }
+
+/** Create a text channel in `server` through the page's own client. */
+export async function createTextChannel(
+  page: Page,
+  server: string,
+  name: string,
+): Promise<{ serverId: string; channelId: string }> {
+  const url = await coreUrl(page);
+  return page.evaluate(
+    async ({ u, server, name }) => {
+      const core = await import(/* @vite-ignore */ u);
+      const s = Object.values(core.useServerStore.getState().servers).find(
+        (x) => (x as { name: string }).name === server,
+      ) as { id: string };
+      const channel = await core.createChannel(s.id, name);
+      return { serverId: s.id, channelId: channel.id as string };
+    },
+    { u: url, server, name },
+  );
+}

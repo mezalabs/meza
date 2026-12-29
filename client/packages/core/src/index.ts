@@ -314,7 +314,6 @@ export {
   clearVerification,
   computeFingerprint,
   computeSafetyNumber,
-  createChannelKey,
   createIdentity,
   createInviteKeyBundle,
   type DerivedKeys,

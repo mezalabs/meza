@@ -16,7 +16,6 @@ export {
 export {
   ChannelKeyUnavailableError,
   clearChannelKeyCache,
-  createChannelKey,
   distributeKeyToMember,
   fetchAndCacheChannelKeys,
   flushChannelKeys,
@@ -27,8 +26,10 @@ export {
   hasChannelKey,
   importChannelKeys,
   initChannelKeys,
+  isBusy,
   lazyInitChannelKey,
   loadCachedChannelKeys,
+  provisionChannelKey,
   provisionChannelKeyBatched,
   redistributeChannelKeys,
   rotateChannelKey,

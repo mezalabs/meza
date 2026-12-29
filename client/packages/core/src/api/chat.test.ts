@@ -89,7 +89,6 @@ vi.mock('./client.ts', () => ({
 
 vi.mock('./keys.ts', () => ({
   getPublicKeys: vi.fn(async () => ({})),
-  storeKeyEnvelopes: vi.fn(async () => {}),
   listMembersWithViewChannel: vi.fn(async () => ({
     members: [],
     nextCursor: '',
@@ -107,25 +106,23 @@ vi.mock('../crypto/channel-keys.ts', () => ({
 }));
 
 vi.mock('../crypto/index.ts', async () => ({
-  createChannelKey: vi.fn(() => ({
-    key: new Uint8Array(32),
-    version: 1,
-  })),
   distributeKeyToMember: vi.fn(async () => {}),
   getIdentity: vi.fn(() => null),
   hasChannelKey: vi.fn(() => false),
+  isBusy: (err: unknown) =>
+    err instanceof ConnectError && err.code === Code.Unavailable,
   isSessionReady: vi.fn(() => false),
   mayHoldPrivateChannelKey: (
     await vi.importActual<
       typeof import('../crypto/private-channel-recipients.ts')
     >('../crypto/private-channel-recipients.ts')
   ).mayHoldPrivateChannelKey,
+  provisionChannelKey: vi.fn(),
   provisionChannelKeyBatched: vi.fn(),
   setKeyRecipientGuard: vi.fn((g) => {
     registered.guard = g;
   }),
   redistributeChannelKeys: vi.fn(async () => {}),
-  wrapKeyForMembers: vi.fn(async () => []),
 }));
 
 beforeEach(() => {
@@ -1498,6 +1495,31 @@ describe('key distribution', () => {
     expect(mockClient.getEffectivePermissions).not.toHaveBeenCalledWith(
       expect.objectContaining({ channelId: 'nokey' }),
     );
+  });
+
+  it.each([
+    ['stops at a channel still busy after its retries', Code.Unavailable, 1],
+    ['goes on past a refused channel', Code.PermissionDenied, 2],
+  ])('handing over keys %s', async (_name, code, calls) => {
+    const { setMemberRoles } = await import('./chat.ts');
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    member(['s1']);
+    useChannelStore.setState({
+      byServer: { s1: channels(['first', ''], ['second', '']) },
+    } as never);
+    vi.mocked(crypto.hasChannelKey).mockReturnValue(true);
+    mockClient.setMemberRoles.mockResolvedValue({});
+    mockClient.getEffectivePermissions.mockResolvedValue({ permissions: VIEW });
+    vi.mocked(crypto.distributeKeyToMember).mockRejectedValueOnce(
+      new ConnectError('no', code),
+    );
+
+    await setMemberRoles('s1', 'u1', ['mods']);
+    await vi.waitFor(() => expect(error).toHaveBeenCalled());
+    await new Promise((r) => setTimeout(r, 0));
+
+    expect(crypto.distributeKeyToMember).toHaveBeenCalledTimes(calls);
+    error.mockRestore();
   });
 
   it('skips private channels unless an added role grants Administrator', async () => {
