@@ -113,6 +113,40 @@ const protoConnect = {
   },
 };
 
+// ─── One copy of Radix's layer tracking ─────────────────────────────────────
+
+// Each copy of these keeps its own module-level list of what is open. With two,
+// menus, dialogs and popovers don't know about each other: closing a dialog
+// opened from a menu leaves <body> with pointer-events: none.
+const RADIX_SINGLETONS = ['@radix-ui/react-dismissable-layer', '@radix-ui/react-focus-scope'];
+
+const radixSingletons = {
+  id: 'radix-singletons',
+  title: 'Radix menus, dialogs and popovers share one react-dismissable-layer and one react-focus-scope',
+  paths: [CLIENT_LOCK],
+  run(ctx) {
+    const lock = ctx.read(CLIENT_LOCK);
+    if (lock == null) return fail(`${CLIENT_LOCK} is missing.`);
+    const found = RADIX_SINGLETONS.map((name) => {
+      // Entries of `packages:` and `snapshots:`, such as '@radix-ui/x@1.2.5(react@19.3.1)':
+      const entries = lock.matchAll(new RegExp(`^  '${name}@([^'(]+)`, 'gm'));
+      return { name, versions: [...new Set([...entries].map((m) => m[1]))] };
+    });
+    const missing = found.filter((f) => f.versions.length === 0);
+    if (missing.length) {
+      return fail(`${CLIENT_LOCK} has no ${missing.map((f) => f.name).join(' or ')}; the check reads the wrong entries.`);
+    }
+    const split = found.filter((f) => f.versions.length > 1);
+    if (split.length) {
+      return fail(
+        ...split.map((f) => `${f.name} resolves to more than one version: ${f.versions.join(', ')}.`),
+        'Fix: bump every @radix-ui/* package in client/ together, to releases that depend on the same version.',
+      );
+    }
+    return pass(found.map((f) => `${f.name.replace('@radix-ui/', '')} ${f.versions[0]}`).join(', '));
+  },
+};
+
 // ─── Vite binding per importer ──────────────────────────────────────────────
 
 // Landing runs Astro, which needs Vite 8. Everything else (root, core, ui,
@@ -508,6 +542,7 @@ export const CHECKS = [
   trackedFiles,
   releaseAgeGuards,
   protoConnect,
+  radixSingletons,
   platformFloors,
   goVersion,
   vitestNodeOnly,

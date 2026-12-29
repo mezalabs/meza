@@ -283,7 +283,7 @@ Every job except **policy** starts with `.github/actions/ci-scope`, which skips 
 - **server-vuln** — `govulncheck` at the version pinned in `tools/go.mod`, advisory only: the job passes whatever the scan finds. Findings (exit 3) or a scan that didn't complete (no verdict, not a clean result) show as a warning annotation and in the job summary. On PRs, `vuln-comment.yml` posts them as a PR comment and updates that comment once the scan is clean.
 - **codegen** — the policy `codegen` check: runs `scripts/gen.sh` (`task gen`) in a scratch copy and fails if `server/gen`, `client/gen` or the generated client permission bits differ from what is committed
 - **client-test** — at once: `pnpm test`, `pnpm check:all` (TypeScript across root, e2e, desktop main/preload, landing and `scripts/seed`), `pnpm lint` (Biome, warnings fail) and the desktop main and preload bundles (no packaging)
-- **web-build** — `pnpm --filter @meza/web... build`, as `Dockerfile.client` runs it
+- **web-build** — `pnpm --filter @meza/web... build`, as `Dockerfile.client` runs it, then the browser tests (`pnpm test:browser`, [CLIENT.md § Browser tests](CLIENT.md#browser-tests)) in the runner's own Chrome
 - **android-build** — web build, `cap sync`, then `./gradlew assembleDebug` on JDK 21. iOS isn't built in CI.
 - **seed-db-test** — `scripts/seed` `pnpm test:db` against a `postgres:19-alpine` container started as a step, so a skipped run doesn't wait for it (keep it on the dev stack's major)
 

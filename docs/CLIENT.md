@@ -77,7 +77,7 @@ client/
 │   ├── desktop/                    # Electron shell
 │   ├── mobile/                     # Capacitor (Android/iOS), consumes ../web/dist
 │   └── landing/                    # Marketing site (Astro), separate toolchain
-├── e2e/                            # Playwright journeys (workspace package)
+├── e2e/                            # Playwright journeys and browser tests (workspace package)
 └── gen/                            # Generated protobuf TypeScript, `task gen` (do not edit)
 ```
 
@@ -188,6 +188,15 @@ target pure functions (for example `utils/*.test.ts`, `crypto/*.test.ts`).
 The one component-like test renders with `renderToStaticMarkup`. To cover
 component logic, extract it into a pure helper. Adding a DOM environment is a
 deliberate scope decision, not a default.
+
+### Browser tests
+
+`client/e2e/browser/` drives UI components in a real browser with no backend
+stack, for behaviour that node-only Vitest can't see, such as whether a click
+reaches the page. `task test:browser` builds the fixture page (a
+`*.fixture.tsx` in `packages/ui`, never imported by the app) and runs the
+specs; so does CI, which doesn't run the journeys. Install the browser as for
+the E2E tests below.
 
 ### E2E tests
 
