@@ -17,8 +17,6 @@ import {
 } from '@phosphor-icons/react';
 import { common, createLowlight } from 'lowlight';
 import {
-  type ComponentType,
-  lazy,
   type ReactNode,
   Suspense,
   useCallback,
@@ -27,6 +25,7 @@ import {
   useMemo,
   useState,
 } from 'react';
+import { useRetryAttempt } from '../../hooks/useRetryAttempt.ts';
 import type { ViewerAttachment } from '../../stores/imageViewer.ts';
 import { decryptAttachmentBytes } from '../../utils/attachmentFile.ts';
 import {
@@ -38,8 +37,9 @@ import {
   svgRasterSize,
   textView,
 } from '../../utils/filePreview.ts';
+import { lazyWithRetry } from '../shared/lazyWithRetry.tsx';
 import { MarkdownRenderer } from '../shared/MarkdownRenderer.tsx';
-import type { PdfDocumentProps, PdfFailure } from './PdfDocument.tsx';
+import type { PdfFailure } from './PdfDocument.tsx';
 import { ViewerCacheCtx } from './viewerCache.ts';
 
 type TextPlan = Extract<PreviewPlan, { kind: 'text' }>;
@@ -48,10 +48,11 @@ type MediaPlan = Extract<PreviewPlan, { kind: 'svg' | 'video' | 'audio' }>;
 const lowlight = createLowlight(common);
 
 // pdf.js is large: its own chunk, fetched the first time a PDF is opened. If
-// that fetch fails (offline, say), the viewer says so instead of breaking.
-const PdfDocument = lazy(
-  (): Promise<{ default: ComponentType<PdfDocumentProps> }> =>
-    import('./PdfDocument.tsx').catch(() => ({ default: PdfUnavailable })),
+// that fetch fails (offline, say), the viewer says so instead of breaking,
+// and opening a PDF again fetches it again.
+const PdfDocument = lazyWithRetry(
+  () => import('./PdfDocument.tsx'),
+  (_failure, { onFail }) => <PdfUnavailable onFail={onFail} />,
 );
 
 function PdfUnavailable({ onFail }: { onFail: (why: PdfFailure) => void }) {
@@ -78,6 +79,7 @@ type Loaded<T> =
  * `commit` make of its bytes in `store` (one of the viewer cache maps).
  * `commit` runs only for a result that is still wanted and not already
  * cached, so it can take a reference (a blob URL) the cache will release.
+ * One that failed is tried again when the app is back (useRetryAttempt).
  */
 function useDecrypted<R, T>(
   attachment: ViewerAttachment,
@@ -88,6 +90,7 @@ function useDecrypted<R, T>(
   commit: (prepared: R) => T,
 ): Loaded<T> {
   const sessionOk = useSessionReady();
+  const { attempt, begin } = useRetryAttempt();
   const [loaded, setLoaded] = useState<Loaded<T>>(() => {
     const cached = store.get(key);
     return cached === undefined
@@ -95,7 +98,9 @@ function useDecrypted<R, T>(
       : { state: 'ready', value: cached };
   });
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: attempt runs it again after a failure
   useEffect(() => {
+    const fail = begin();
     const cached = store.get(key);
     if (cached !== undefined) {
       setLoaded({ state: 'ready', value: cached });
@@ -118,13 +123,25 @@ function useDecrypted<R, T>(
         setLoaded({ state: 'ready', value });
       } catch (err) {
         console.error(`[E2EE] Preview failed for ${attachment.id}:`, err);
-        if (!cancelled) setLoaded({ state: 'error' });
+        if (cancelled) return;
+        setLoaded({ state: 'error' });
+        fail();
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [attachment, channelId, store, key, prepare, commit, sessionOk]);
+  }, [
+    attachment,
+    channelId,
+    store,
+    key,
+    prepare,
+    commit,
+    sessionOk,
+    attempt,
+    begin,
+  ]);
 
   return loaded;
 }

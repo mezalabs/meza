@@ -12,6 +12,7 @@ import {
   peekBlobURL,
   releaseBlobURL,
   unwrapFileKey,
+  useMediaCredential,
 } from '@meza/core';
 import {
   ArrowsOutSimpleIcon,
@@ -28,6 +29,7 @@ import {
   useState,
 } from 'react';
 import { useLoadPriority } from '../../hooks/useLoadPriority.ts';
+import { useRetryAttempt } from '../../hooks/useRetryAttempt.ts';
 import { useContentWarningStore } from '../../stores/contentWarnings.ts';
 import { useDangerousDownloadStore } from '../../stores/dangerousDownload.ts';
 import { useImageViewerStore } from '../../stores/imageViewer.ts';
@@ -60,7 +62,8 @@ function isEncrypted(attachment: Attachment): boolean {
 /**
  * Fetch and decrypt an attachment's thumbnail once `priority` is set (see
  * useLoadPriority), queued at that priority. Unmounting drops a request that
- * hasn't started and cancels one in flight.
+ * hasn't started and cancels one in flight. One that failed is tried again
+ * when the app is back (useRetryAttempt).
  */
 function useDecryptedThumbnail(
   attachment: Attachment,
@@ -75,7 +78,7 @@ function useDecryptedThumbnail(
   const [blobUrl, setBlobUrl] = useState<string | null>(() =>
     peekBlobURL(thumbKey),
   );
-  const [error, setError] = useState(false);
+  const { attempt, failed, begin } = useRetryAttempt();
   const [sessionOk, setSessionOk] = useState(isSessionReady);
   const mountedRef = useRef(true);
 
@@ -85,10 +88,11 @@ function useDecryptedThumbnail(
     return onSessionReady(() => setSessionOk(true));
   }, [sessionOk]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: attempt runs it again after a failure
   useEffect(() => {
     mountedRef.current = true;
     // Reset error on re-run (e.g., attachment updated with encryptedKey from gateway echo)
-    setError(false);
+    const fail = begin();
     // Release only what this run acquired: releasing a key another
     // component holds would revoke the image it is showing.
     let acquired = false;
@@ -155,7 +159,7 @@ function useDecryptedThumbnail(
           e.name ?? 'Error',
           e.message ?? String(err),
         );
-        if (mountedRef.current) setError(true);
+        if (mountedRef.current) fail();
       }
     })();
 
@@ -164,9 +168,9 @@ function useDecryptedThumbnail(
       mountedRef.current = false;
       release();
     };
-  }, [attachment, channelId, thumbKey, sessionOk, priority]);
+  }, [attachment, channelId, thumbKey, sessionOk, priority, attempt, begin]);
 
-  return { blobUrl, error };
+  return { blobUrl, error: failed };
 }
 
 // --- Images ---
@@ -233,6 +237,7 @@ function ImageTile({
 }
 
 function PlaintextImage(props: ImageProps) {
+  useMediaCredential();
   const { attachment } = props;
   return (
     <ImageTile

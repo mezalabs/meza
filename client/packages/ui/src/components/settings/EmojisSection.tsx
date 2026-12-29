@@ -1,7 +1,6 @@
 import {
   createEmoji,
   deleteEmoji,
-  getMediaURL,
   listEmojis,
   listUserEmojis,
   UploadPurpose,
@@ -12,6 +11,7 @@ import {
 } from '@meza/core';
 import { useEffect, useRef, useState } from 'react';
 import { openFileDialog } from '../../utils/uiTiming.ts';
+import { CustomEmojiImg } from '../shared/CustomEmojiImg.tsx';
 import { buttonStyles, SettingsPage } from './SettingsPrimitives.tsx';
 import { settingsErrorMessage } from './settingsErrors.ts';
 
@@ -181,107 +181,104 @@ export function EmojisSection({ serverId }: EmojisSectionProps) {
         )}
 
         <div className="flex flex-col gap-2">
-          {emojis.map((emoji) => {
-            const attachmentId = emoji.imageUrl.replace('/media/', '');
-            return (
-              <div
-                key={emoji.id}
-                className="flex items-center justify-between rounded-lg border border-border bg-bg-surface p-3"
-              >
-                <div className="flex items-center gap-3">
-                  <img
-                    src={getMediaURL(attachmentId)}
-                    alt={`:${emoji.name}:`}
-                    className="h-8 w-8 rounded object-contain"
-                    loading="lazy"
-                  />
-                  {editingId === emoji.id ? (
-                    <div className="flex items-center gap-2">
-                      <input
-                        type="text"
-                        value={editName}
-                        aria-label="New name"
-                        // biome-ignore lint/a11y/noAutofocus: focus the field the user just opened
-                        autoFocus
-                        onChange={(e) => setEditName(e.target.value)}
-                        className="w-40 rounded-md border border-border bg-bg-surface px-2 py-1 text-sm text-text focus:border-accent focus:outline-none"
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') handleRename(emoji.id);
-                          if (e.key === 'Escape') setEditingId(null);
-                        }}
-                      />
-                      <button
-                        type="button"
-                        onClick={() => handleRename(emoji.id)}
-                        className="rounded-md bg-accent px-2 py-1 text-xs font-medium text-black hover:bg-accent/80"
-                      >
-                        Save
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setEditingId(null)}
-                        className="rounded-md px-2 py-1 text-xs text-text-muted hover:text-text"
-                      >
-                        Cancel
-                      </button>
-                      {editError && (
-                        <span className="text-xs text-error">{editError}</span>
-                      )}
-                    </div>
-                  ) : (
-                    <span className="text-sm font-medium text-text">
-                      :{emoji.name}:
-                    </span>
-                  )}
-                </div>
-                <div className="flex items-center gap-1">
-                  {editingId !== emoji.id && (
-                    <button
-                      type="button"
-                      aria-label={`Rename :${emoji.name}:`}
-                      onClick={() => {
-                        setEditingId(emoji.id);
-                        setEditName(emoji.name);
-                        setEditError('');
+          {emojis.map((emoji) => (
+            <div
+              key={emoji.id}
+              className="flex items-center justify-between rounded-lg border border-border bg-bg-surface p-3"
+            >
+              <div className="flex items-center gap-3">
+                <CustomEmojiImg
+                  imageUrl={emoji.imageUrl}
+                  name={emoji.name}
+                  nameBeside
+                  imgClassName="h-8 w-8 shrink-0 rounded object-contain"
+                />
+                {editingId === emoji.id ? (
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={editName}
+                      aria-label="New name"
+                      // biome-ignore lint/a11y/noAutofocus: focus the field the user just opened
+                      autoFocus
+                      onChange={(e) => setEditName(e.target.value)}
+                      className="w-40 rounded-md border border-border bg-bg-surface px-2 py-1 text-sm text-text focus:border-accent focus:outline-none"
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') handleRename(emoji.id);
+                        if (e.key === 'Escape') setEditingId(null);
                       }}
-                      className="rounded-md px-2 py-1 text-sm text-text-muted hover:bg-bg-elevated hover:text-text"
-                    >
-                      Rename
-                    </button>
-                  )}
-                  {deleteConfirmId === emoji.id ? (
-                    <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        disabled={isDeleting}
-                        onClick={() => handleDelete(emoji.id)}
-                        className="rounded-md bg-error px-2 py-1 text-sm font-medium text-white hover:bg-error/80 disabled:opacity-50"
-                      >
-                        {isDeleting ? 'Deleting…' : 'Delete'}
-                      </button>
-                      <button
-                        type="button"
-                        disabled={isDeleting}
-                        onClick={() => setDeleteConfirmId(null)}
-                        className="rounded-md px-2 py-1 text-sm text-text-muted hover:text-text"
-                      >
-                        Cancel
-                      </button>
-                    </div>
-                  ) : (
+                    />
                     <button
                       type="button"
-                      aria-label={`Delete :${emoji.name}:`}
-                      onClick={() => setDeleteConfirmId(emoji.id)}
-                      className="rounded-md px-2 py-1 text-sm text-error hover:bg-error/10"
+                      onClick={() => handleRename(emoji.id)}
+                      className="rounded-md bg-accent px-2 py-1 text-xs font-medium text-black hover:bg-accent/80"
                     >
-                      Delete
+                      Save
                     </button>
-                  )}
-                </div>
+                    <button
+                      type="button"
+                      onClick={() => setEditingId(null)}
+                      className="rounded-md px-2 py-1 text-xs text-text-muted hover:text-text"
+                    >
+                      Cancel
+                    </button>
+                    {editError && (
+                      <span className="text-xs text-error">{editError}</span>
+                    )}
+                  </div>
+                ) : (
+                  <span className="text-sm font-medium text-text">
+                    :{emoji.name}:
+                  </span>
+                )}
               </div>
-            );
-          })}
+              <div className="flex items-center gap-1">
+                {editingId !== emoji.id && (
+                  <button
+                    type="button"
+                    aria-label={`Rename :${emoji.name}:`}
+                    onClick={() => {
+                      setEditingId(emoji.id);
+                      setEditName(emoji.name);
+                      setEditError('');
+                    }}
+                    className="rounded-md px-2 py-1 text-sm text-text-muted hover:bg-bg-elevated hover:text-text"
+                  >
+                    Rename
+                  </button>
+                )}
+                {deleteConfirmId === emoji.id ? (
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      disabled={isDeleting}
+                      onClick={() => handleDelete(emoji.id)}
+                      className="rounded-md bg-error px-2 py-1 text-sm font-medium text-white hover:bg-error/80 disabled:opacity-50"
+                    >
+                      {isDeleting ? 'Deleting…' : 'Delete'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isDeleting}
+                      onClick={() => setDeleteConfirmId(null)}
+                      className="rounded-md px-2 py-1 text-sm text-text-muted hover:text-text"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    aria-label={`Delete :${emoji.name}:`}
+                    onClick={() => setDeleteConfirmId(emoji.id)}
+                    className="rounded-md px-2 py-1 text-sm text-error hover:bg-error/10"
+                  >
+                    Delete
+                  </button>
+                )}
+              </div>
+            </div>
+          ))}
         </div>
       </div>
     </SettingsPage>

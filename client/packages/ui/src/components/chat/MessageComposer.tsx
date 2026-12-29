@@ -21,7 +21,6 @@ import {
 } from '@phosphor-icons/react';
 import { ProsemirrorAdapterProvider } from '@prosemirror-adapter/react';
 import {
-  lazy,
   Suspense,
   useCallback,
   useEffect,
@@ -56,6 +55,7 @@ import {
   type PendingFile,
 } from './composer/AttachmentTray.tsx';
 import type { AutocompleteState } from './composer/ComposerEditor.tsx';
+import { ComposerEditor } from './composer/LazyComposerEditor.tsx';
 import type { ComposerEditorHandle } from './composer/schema.ts';
 import {
   describeUploadError,
@@ -71,13 +71,6 @@ import { messagePreviewMarkdown } from './messagePreview.ts';
 import { SlashCommandAutocomplete } from './SlashCommandAutocomplete.tsx';
 import { SendQueue } from './sendQueue.ts';
 import { StagedStash, stagedIn } from './stagedAttachments.ts';
-
-// Lazy-load ProseMirror chunk (~50KB gzipped)
-const ComposerEditor = lazy(() =>
-  import('./composer/ComposerEditor.tsx').then((m) => ({
-    default: m.ComposerEditor,
-  })),
-);
 
 /** Inserts a picked emoji; a custom one (`<:name:id>`) gets a space after. */
 function insertEmoji(editor: ComposerEditorHandle, emoji: string) {

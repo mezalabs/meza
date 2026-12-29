@@ -1,6 +1,5 @@
 import {
   getAllUnicodeEmojis,
-  getMediaURL,
   getShortcodes,
   loadEmojiData,
   type SearchResult,
@@ -9,6 +8,7 @@ import {
   useEmojiStore,
 } from '@meza/core';
 import { useEffect, useMemo, useRef } from 'react';
+import { CustomEmojiImg } from '../shared/CustomEmojiImg.tsx';
 import { TwemojiImg } from '../shared/TwemojiImg.tsx';
 
 interface EmojiAutocompleteProps {
@@ -140,11 +140,11 @@ export function EmojiAutocomplete({
             }}
           >
             {item.type === 'custom' ? (
-              <img
-                src={getMediaURL(item.imageUrl.replace('/media/', ''))}
-                alt={`:${item.name}:`}
-                className="h-6 w-6 object-contain"
-                loading="lazy"
+              <CustomEmojiImg
+                imageUrl={item.imageUrl}
+                name={item.name}
+                nameBeside
+                imgClassName="h-6 w-6 shrink-0 object-contain"
               />
             ) : (
               <TwemojiImg emoji={item.emoji} size={24} />

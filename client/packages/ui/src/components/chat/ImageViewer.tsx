@@ -21,7 +21,6 @@ import {
 } from '@phosphor-icons/react';
 import * as Dialog from '@radix-ui/react-dialog';
 import {
-  lazy,
   Suspense,
   useCallback,
   useContext,
@@ -30,6 +29,8 @@ import {
   useRef,
   useState,
 } from 'react';
+import { useMediaImage } from '../../hooks/useMediaImage.ts';
+import { useRetryAttempt } from '../../hooks/useRetryAttempt.ts';
 import { useContentWarningStore } from '../../stores/contentWarnings.ts';
 import {
   useImageViewerStore,
@@ -40,10 +41,22 @@ import {
   attachmentPreviewPlan,
   type PreviewPlan,
 } from '../../utils/filePreview.ts';
+import { LoadFailed, lazyWithRetry } from '../shared/lazyWithRetry.tsx';
 import { focusFirstConnected } from './messageFocus.ts';
 import { type ViewerCache, ViewerCacheCtx } from './viewerCache.ts';
 
-const FilePreview = lazy(() => import('./FilePreview.tsx'));
+const FilePreview = lazyWithRetry(
+  () => import('./FilePreview.tsx'),
+  (failure) => (
+    <div className="text-sm text-white/70">
+      <LoadFailed
+        {...failure}
+        what="The viewer"
+        buttonClassName="text-white underline underline-offset-2"
+      />
+    </div>
+  ),
+);
 
 const SWIPE_THRESHOLD = 50;
 const DIRECTION_LOCK_THRESHOLD = 10;
@@ -58,12 +71,20 @@ function isEncrypted(attachment: Attachment): boolean {
  * The picture at its own size, or as large as fits. Its box is the picture
  * exactly, never letterboxed, so a click beside it lands on the backdrop.
  */
-function Picture({ attachment, src }: { attachment: Attachment; src: string }) {
+function Picture({
+  attachment,
+  ...img
+}: {
+  attachment: Attachment;
+  src: string;
+  onError?: () => void;
+  onLoad?: () => void;
+}) {
   const { width, height } = attachment;
   const ratio = width && height ? width / height : undefined;
   return (
     <img
-      src={src}
+      {...img}
       alt={attachment.filename}
       className="max-h-[calc(100vh-6rem)] max-w-[calc(100vw-6rem)] object-contain select-none rounded-md touch-none"
       style={
@@ -80,20 +101,37 @@ function Picture({ attachment, src }: { attachment: Attachment; src: string }) {
 }
 
 function ViewerImage({ attachment }: { attachment: Attachment }) {
-  const [loaded, setLoaded] = useState(false);
-  const thumbSrc = getMediaURL(attachment.id, attachment.hasThumbnail);
-  const fullSrc = getMediaURL(attachment.id);
+  const thumb = useMediaImage(
+    getMediaURL(attachment.id, attachment.hasThumbnail),
+  );
+  const full = useMediaImage(getMediaURL(attachment.id));
+  const shown = full?.loaded ? full : thumb;
 
   return (
     <>
-      <Picture attachment={attachment} src={loaded ? fullSrc : thumbSrc} />
-      {!loaded && (
+      {shown ? (
+        <Picture
+          key={shown.key}
+          attachment={attachment}
+          src={shown.src}
+          onError={shown.onError}
+          onLoad={shown.onLoad}
+        />
+      ) : (
+        !full && (
+          <div className="text-text-muted text-sm">
+            Couldn’t load this image
+          </div>
+        )
+      )}
+      {full && !full.loaded && (
         <img
-          key={fullSrc}
-          src={fullSrc}
+          key={`${full.key} ${full.src}`}
+          src={full.src}
+          onError={full.onError}
           alt=""
           className="hidden"
-          onLoad={() => setLoaded(true)}
+          onLoad={full.onLoad}
         />
       )}
     </>
@@ -121,9 +159,8 @@ function EncryptedViewerImage({
   const [fullUrl, setFullUrl] = useState<string | null>(() =>
     peekBlobURL(fullKey),
   );
-  const [error, setError] = useState(false);
+  const { attempt, failed, begin } = useRetryAttempt();
   const [sessionOk, setSessionOk] = useState(isSessionReady);
-  const mountedRef = useRef(true);
 
   // Wait for E2EE session to be ready before attempting decryption
   useEffect(() => {
@@ -131,8 +168,9 @@ function EncryptedViewerImage({
     return onSessionReady(() => setSessionOk(true));
   }, [sessionOk]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: attempt runs it again after a failure
   useEffect(() => {
-    mountedRef.current = true;
+    const fail = begin();
     let cancelled = false;
     // Release only what this run acquired: the keys are shared with the
     // message list and other viewer items.
@@ -140,7 +178,6 @@ function EncryptedViewerImage({
     let fullHeld = false;
     const cleanup = () => {
       cancelled = true;
-      mountedRef.current = false;
       if (thumbHeld) releaseBlobURL(thumbKey);
       if (fullHeld) releaseBlobURL(fullKey);
     };
@@ -176,7 +213,7 @@ function EncryptedViewerImage({
           });
           const url = acquireBlobURL(thumbKey, blob);
           thumbHeld = true;
-          if (mountedRef.current) setThumbUrl(url);
+          setThumbUrl(url);
         }
 
         // Then fetch + decrypt full resolution
@@ -194,23 +231,40 @@ function EncryptedViewerImage({
           acquireBlobURL(fullKey, blob);
           cache.set(fullKey, url);
         }
-        if (mountedRef.current) setFullUrl(url);
+        setFullUrl(url);
       } catch (err) {
         console.error(
           `[E2EE] Viewer decrypt failed for ${attachment.id}:`,
           err,
         );
-        if (mountedRef.current) setError(true);
+        if (!cancelled) fail();
       }
     })();
 
     return cleanup;
-  }, [attachment, channelId, thumbKey, fullKey, sessionOk, cache, mime]);
+  }, [
+    attachment,
+    channelId,
+    thumbKey,
+    fullKey,
+    sessionOk,
+    cache,
+    mime,
+    attempt,
+    begin,
+  ]);
+
+  // Held while shown, on its own: a retry of the full image lets go of what
+  // the last try acquired, which on mobile would drop the thumbnail.
+  useEffect(() => {
+    if (!thumbUrl || !acquireCachedBlobURL(thumbKey)) return;
+    return () => releaseBlobURL(thumbKey);
+  }, [thumbUrl, thumbKey]);
 
   const displayUrl = fullUrl ?? thumbUrl;
 
   if (displayUrl) return <Picture attachment={attachment} src={displayUrl} />;
-  return error ? (
+  return failed ? (
     <div className="text-text-muted text-sm">Decrypt failed</div>
   ) : (
     <div className="text-text-muted text-sm animate-pulse">Decrypting...</div>

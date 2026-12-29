@@ -2,7 +2,6 @@ import {
   applySkinTone,
   type EmojiGroup,
   type FrequentEmojiEntry,
-  getMediaURL,
   type SearchResult,
   type StoredEmoji,
   type UnicodeEmoji,
@@ -10,6 +9,7 @@ import {
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useMobile } from '../../hooks/useMobile.ts';
+import { CustomEmojiImg } from '../shared/CustomEmojiImg.tsx';
 import { TwemojiImg } from '../shared/TwemojiImg.tsx';
 import type { PreviewEmoji } from './EmojiPickerPreview.tsx';
 
@@ -625,15 +625,6 @@ const EmojiButton = memo(function EmojiButton({
 }) {
   const label =
     item.type === 'custom' ? `:${item.emoji.name}:` : item.emoji.label;
-  const [retries, setRetries] = useState(0);
-
-  const handleImgError = useCallback(() => {
-    // Retry once after a short delay to handle transient network failures
-    // (e.g. proxy dropping connections under load on mobile dev)
-    if (retries < 1) {
-      setTimeout(() => setRetries((r) => r + 1), 500);
-    }
-  }, [retries]);
 
   return (
     // biome-ignore lint/a11y/useSemanticElements: intentional ARIA grid pattern
@@ -652,15 +643,12 @@ const EmojiButton = memo(function EmojiButton({
       onMouseEnter={() => onHover(item)}
     >
       {item.type === 'custom' ? (
-        <img
-          src={
-            getMediaURL(item.emoji.imageUrl.replace('/media/', '')) +
-            (retries > 0 ? `&_r=${retries}` : '')
-          }
-          alt={label}
-          className="object-contain"
-          style={{ width: es, height: es }}
-          onError={handleImgError}
+        <CustomEmojiImg
+          imageUrl={item.emoji.imageUrl}
+          name={item.emoji.name}
+          className="w-full truncate text-[10px] text-text-muted"
+          imgClassName="object-contain"
+          imgStyle={{ width: es, height: es }}
         />
       ) : (
         <TwemojiImg emoji={applySkinTone(item.emoji, skinTone)} size={es} />
@@ -676,13 +664,12 @@ function itemToPreview(
   serverNames: Map<string, string>,
 ): PreviewEmoji {
   if (item.type === 'custom') {
-    const attachmentId = item.emoji.imageUrl.replace('/media/', '');
     const source = item.emoji.userId
       ? 'Personal'
       : (serverNames.get(item.emoji.serverId) ?? 'Server');
     return {
       type: 'custom',
-      display: attachmentId,
+      display: item.emoji.imageUrl,
       name: item.emoji.name,
       source,
       animated: item.emoji.animated,
