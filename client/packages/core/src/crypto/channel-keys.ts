@@ -99,8 +99,8 @@ const fetchInFlight = new Map<string, Promise<void>>();
 const lazyInitInFlight = new Map<string, Promise<boolean>>();
 
 /**
- * Bumped by forgetChannelKeys, so a fetch that was already running when the
- * channel was forgotten doesn't put its key back.
+ * Bumped by forgetChannelKeys, so a fetch or key creation that was already
+ * running when the channel was forgotten doesn't put its key back.
  */
 const forgetEpoch = new Map<string, number>();
 
@@ -116,9 +116,9 @@ const distributedTo = new Map<
   { version: number; recipients: Map<string, string> }
 >();
 
-function pubKeyId(pub: Uint8Array): string {
+function toHex(bytes: Uint8Array): string {
   let s = '';
-  for (const b of pub) s += b.toString(16).padStart(2, '0');
+  for (const b of bytes) s += b.toString(16).padStart(2, '0');
   return s;
 }
 
@@ -282,6 +282,9 @@ export async function loadCachedChannelKeys(): Promise<void> {
 
 const MAX_VERSIONS_PER_CHANNEL = 3;
 
+/** The key service's limit (maxEnvelopeBatch). */
+const MAX_ENVELOPES_PER_CALL = 1000;
+
 function setCachedKey(
   channelId: string,
   version: number,
@@ -364,8 +367,9 @@ export async function getChannelKey(
 }
 
 /**
- * Generate a new channel key (version 1) and cache it locally.
- * The caller is responsible for wrapping and uploading envelopes.
+ * Put a new version-1 key in the cache, as if the server had it. For test
+ * setup only: a cached key the server doesn't have can overwrite another
+ * member's on the next reconnect. New channels use provisionChannelKey.
  */
 export function createChannelKey(channelId: string): {
   key: Uint8Array;
@@ -424,7 +428,7 @@ function guardCache() {
 }
 
 /** Rate limited (HTTP 429) or briefly away: Connect reports both the same. */
-function isBusy(err: unknown): boolean {
+export function isBusy(err: unknown): boolean {
   return err instanceof ConnectError && err.code === Code.Unavailable;
 }
 
@@ -597,51 +601,120 @@ async function doLazyInit(channelId: string, userId: string): Promise<boolean> {
     );
   }
 
-  // No keys exist — create version 1 atomically
-  check();
-  const newKey = generateChannelKey();
-  const selfAad = buildKeyWrapAAD(channelId, identityKeypair.publicKey);
-  const selfEnvelope = await wrapChannelKey(
-    newKey,
-    identityKeypair.publicKey,
-    selfAad,
-  );
-
   try {
     check();
-    const newVersion = await rotateChannelKeyRpc(channelId, 0, [
-      { userId, envelope: selfEnvelope },
-    ]);
-    check();
-    setCachedKey(channelId, newVersion, newKey);
-    schedulePersist();
-
-    // Distribute to remaining members in background (non-blocking)
-    distributeKeyToAllMembers(channelId, newKey, newVersion).catch((err) =>
-      console.error(
-        `[E2EE] lazy init distribution failed for ${channelId}:`,
-        err,
-      ),
+    const created = await provisionChannelKey(
+      channelId,
+      new Map([[userId, identityKeypair.publicKey]]),
     );
+    if (created) {
+      // Distribute to remaining members in background (non-blocking)
+      distributeKeyToAllMembers(channelId, created.key, created.version, {
+        onlyNewRecipients: true,
+        call: (fn) => retryWhileBusy(check, fn),
+      }).catch((err) =>
+        console.error(
+          `[E2EE] lazy init distribution failed for ${channelId}:`,
+          err,
+        ),
+      );
+    }
     return true;
+  } catch {
+    // Logged there. Usually another member made the key and has yet to wrap
+    // it for us.
+    return false;
+  }
+}
+
+/**
+ * Create the key version after expectedVersion (0: the channel's first),
+ * wrapped for the given members. The server refuses it if the channel is at
+ * another version, and it is cached only once taken: redistribution hands out
+ * whatever is cached, so a key the server never took would overwrite the one
+ * another member made meanwhile.
+ */
+async function createKeyVersion(
+  channelId: string,
+  expectedVersion: number,
+  members: Map<string, Uint8Array>,
+  key = generateChannelKey(),
+): Promise<{ key: Uint8Array; version: number }> {
+  const check = guardCache();
+  const epoch = forgetEpoch.get(channelId);
+  const envelopes = await wrapKeyForMembers(channelId, key, members);
+  check();
+  const version = await rotateChannelKeyRpc(
+    channelId,
+    expectedVersion,
+    envelopes,
+  );
+  check();
+  if (forgetEpoch.get(channelId) !== epoch)
+    throw new Error(`Channel forgotten while creating its key: ${channelId}`);
+  setCachedKey(channelId, version, key);
+  schedulePersist();
+  distributedTo.set(channelId, {
+    version,
+    recipients: new Map(
+      [...members].map(([userId, pub]) => [userId, toHex(pub)]),
+    ),
+  });
+  return { key, version };
+}
+
+/**
+ * Create a channel's first key, wrapped for the given members (all of them,
+ * for a DM or a channel only its creator can see yet).
+ *
+ * @returns the key created, or null when the channel already had another,
+ *   which is now cached instead. Throws when there is neither.
+ */
+export async function provisionChannelKey(
+  channelId: string,
+  members: Map<string, Uint8Array>,
+): Promise<{ key: Uint8Array; version: number } | null> {
+  const check = guardCache();
+  const key = generateChannelKey();
+  try {
+    return await createKeyVersion(channelId, 0, members, key);
   } catch (err) {
-    // Version conflict — another client created the key first, re-fetch
+    check();
+    // Another client created the key first, or ours was taken but the answer
+    // was lost: either way the server has the key to use.
     console.warn(
-      `[E2EE] lazyInit creation conflict for ${channelId}, re-fetching:`,
+      `[E2EE] first key not created for ${channelId}, re-fetching:`,
       err,
     );
-    try {
-      check();
-      await fetchAndCacheChannelKeys(channelId);
-      return hasChannelKey(channelId);
-    } catch (fetchErr) {
-      console.error(
-        `[E2EE] lazyInit re-fetch failed for ${channelId}:`,
-        fetchErr,
+    await fetchAndCacheChannelKeys(channelId).catch((fetchErr) =>
+      console.warn(`[E2EE] re-fetch failed for ${channelId}:`, fetchErr),
+    );
+    check();
+    // Ours after all: say so, as the caller has yet to hand it out.
+    const first = channelKeyCache.get(channelId)?.get(1);
+    if (first && toHex(first) === toHex(key)) return { key, version: 1 };
+    if (hasChannelKey(channelId)) return null;
+    throw err;
+  }
+}
+
+/** The listed members to wrap a key for: allowed, with a public key. */
+function eligibleRecipients(
+  channelId: string,
+  listed: Array<{ userId: string; signingPublicKey: Uint8Array }>,
+  allow: ((userId: string) => boolean) | null,
+): Map<string, Uint8Array> {
+  const eligible = new Map<string, Uint8Array>();
+  for (const { userId, signingPublicKey } of listed) {
+    if (allow && !allow(userId)) {
+      console.warn(
+        `[E2EE] server listed ${userId} for ${channelId}, which they can't access; skipping`,
       );
-      return false;
+    } else if (signingPublicKey.length > 0) {
+      eligible.set(userId, signingPublicKey);
     }
   }
+  return eligible;
 }
 
 /**
@@ -679,23 +752,11 @@ async function distributeKeyToAllMembers(
     const page = await call(() =>
       listMembersWithViewChannel(channelId, cursor),
     );
-    const memberPubKeys = new Map<string, Uint8Array>();
-    for (const m of page.members) {
-      if (allow && !allow(m.userId)) {
-        console.warn(
-          `[E2EE] server listed ${m.userId} for ${channelId}, which they can't access; skipping`,
-        );
-        continue;
-      }
-      if (m.signingPublicKey.length === 0) continue;
-      listed.add(m.userId);
-      if (
-        onlyNewRecipients &&
-        recipients.get(m.userId) === pubKeyId(m.signingPublicKey)
-      ) {
-        continue;
-      }
-      memberPubKeys.set(m.userId, m.signingPublicKey);
+    const memberPubKeys = eligibleRecipients(channelId, page.members, allow);
+    for (const [userId, pub] of memberPubKeys) {
+      listed.add(userId);
+      if (onlyNewRecipients && recipients.get(userId) === toHex(pub))
+        memberPubKeys.delete(userId);
     }
     if (memberPubKeys.size > 0) {
       const envelopes = await wrapKeyForMembers(channelId, key, memberPubKeys);
@@ -705,7 +766,7 @@ async function distributeKeyToAllMembers(
       // while the call ran; record only into the one still current.
       if (distributedTo.get(channelId) === known) {
         for (const [userId, pub] of memberPubKeys) {
-          recipients.set(userId, pubKeyId(pub));
+          recipients.set(userId, toHex(pub));
         }
       }
     }
@@ -779,19 +840,40 @@ export async function redistributeChannelKeys(
 }
 
 /**
- * Provision a channel key for all members with ViewChannel permission.
- * Creates a new version-1 key and streams it to members page-by-page
- * to avoid accumulating the full member list in memory.
+ * Create a new channel's key for everyone with channel access. The first page
+ * of members gets it in the call that creates it, so a failure can't leave a
+ * key that only the creator holds and that stops the others making one. Any
+ * further pages follow one by one, to avoid accumulating the full member list
+ * in memory; if that fails the key is kept, as the server has it: the next
+ * reconnect redistributes it.
  *
  * @param channelId - Channel to provision
+ * @param userId - Current user's ID, whose envelope creates the key
  */
 export async function provisionChannelKeyBatched(
   channelId: string,
+  userId: string,
 ): Promise<void> {
   if (!identityKeypair) return;
 
-  const { key, version } = createChannelKey(channelId);
-  await distributeKeyToAllMembers(channelId, key, version);
+  const check = guardCache();
+  const self = identityKeypair.publicKey;
+  const allow = await keyRecipientFilter(channelId);
+  const page = await listMembersWithViewChannel(
+    channelId,
+    '',
+    MAX_ENVELOPES_PER_CALL - 1, // and the creator, who may be on a later page
+  );
+  check();
+  const members = eligibleRecipients(channelId, page.members, allow);
+  members.set(userId, self);
+
+  const created = await provisionChannelKey(channelId, members);
+  if (created && page.nextCursor)
+    await distributeKeyToAllMembers(channelId, created.key, created.version, {
+      onlyNewRecipients: true,
+      call: (fn) => retryWhileBusy(check, fn),
+    });
 }
 
 /**
@@ -809,25 +891,13 @@ export async function rotateChannelKey(
   const check = guardCache();
   for (let attempt = 0; attempt < 2; attempt++) {
     check();
-    const newKey = generateChannelKey();
-    const envelopes = await wrapKeyForMembers(
-      channelId,
-      newKey,
-      remainingMembers,
-    );
-
     try {
-      check();
-      const newVersion = await rotateChannelKeyRpc(
+      const { version } = await createKeyVersion(
         channelId,
         currentVersion,
-        envelopes,
+        remainingMembers,
       );
-
-      check();
-      setCachedKey(channelId, newVersion, newKey);
-      schedulePersist();
-      return newVersion;
+      return version;
     } catch (err) {
       if (attempt === 0) {
         // Version conflict — re-fetch keys and retry with updated version

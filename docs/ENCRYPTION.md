@@ -105,7 +105,7 @@ The server implements the rule once, in `ChannelPermissionStore` (`HasChannelAcc
 
 ### Key Lifecycle
 
-1. **Channel created** → creator generates a random 256-bit channel key (version 1) and distributes it to everyone with channel access (for a private channel, just the creator)
+1. **Channel created** → creator generates a random 256-bit channel key (version 1), stores it with `RotateChannelKey(expectedVersion=0)`, which only succeeds while the channel has no key, for everyone with channel access (for a private channel, just the creator). On a large server, members past the first page get theirs with `StoreKeyEnvelopes`
 2. **Key distributed** → key is ECIES-wrapped to each recipient's X25519 public key and uploaded as envelopes
 3. **Member joins server** → online member (elected by inviter assignment) distributes keys for all visible channels
 4. **Permission change grants access** → the admin who made the change redistributes keys for the server's channels, to everyone with channel access

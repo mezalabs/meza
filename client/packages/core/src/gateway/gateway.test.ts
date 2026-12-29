@@ -1,4 +1,5 @@
 import { create, fromBinary, toBinary } from '@bufbuild/protobuf';
+import { Code, ConnectError } from '@connectrpc/connect';
 import { EventSchema, TypingEventSchema } from '@meza/gen/meza/v1/chat_pb.ts';
 import {
   GatewayEnvelopeSchema,
@@ -713,6 +714,47 @@ describe('gateway', () => {
       join('me');
       await vi.advanceTimersByTimeAsync(0);
       expect(handoffs()).toBe(1);
+    });
+
+    it('stops handing a new member keys once the server stays busy', async () => {
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      session.ready = true;
+      useAuthStore.setState({ user: ME_USER });
+      const serverId = 's-busy';
+      useChannelStore.getState().setChannels(
+        serverId,
+        Array.from(
+          { length: 20 },
+          (_, i) => ({ id: `busy-${i}`, serverId, isPrivate: false }) as never,
+        ),
+      );
+      keyMocks.distributeKeyToMember.mockRejectedValue(
+        new ConnectError('HTTP 429', Code.Unavailable),
+      );
+      const sock = await connectAndOpen();
+      deliverEnvelope(
+        sock,
+        GatewayOpCode.GATEWAY_OP_EVENT,
+        toBinary(
+          EventSchema,
+          create(EventSchema, {
+            payload: {
+              case: 'memberJoin',
+              value: { userId: 'late', serverId, inviterUserId: 'me' } as never,
+            },
+          }),
+        ),
+      );
+      await vi.advanceTimersByTimeAsync(0);
+
+      // The five running at once, and none of the fifteen after them.
+      expect(
+        keyMocks.distributeKeyToMember.mock.calls.filter(
+          ([, userId]) => userId === 'late',
+        ),
+      ).toHaveLength(5);
+      keyMocks.distributeKeyToMember.mockResolvedValue(undefined);
+      error.mockRestore();
     });
 
     it('dispatches memberUpdate to the member store', async () => {

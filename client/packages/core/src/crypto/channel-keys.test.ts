@@ -58,6 +58,7 @@ const {
   initChannelKeys,
   lazyInitChannelKey,
   loadCachedChannelKeys,
+  provisionChannelKey,
   provisionChannelKeyBatched,
   redistributeChannelKeys,
   rotateChannelKey,
@@ -76,6 +77,23 @@ const { storeChannelKeys, loadChannelKeys } = await import('./storage.ts');
 
 const alice = generateIdentityKeypair();
 const bob = generateIdentityKeypair();
+const charlie = generateIdentityKeypair();
+
+/** A page of the server's member list. */
+const page = (...ids: string[]) => {
+  const keys: Record<string, Uint8Array> = {
+    alice: alice.publicKey,
+    bob: bob.publicKey,
+    charlie: charlie.publicKey,
+  };
+  return {
+    members: ids.map((userId) => ({
+      userId,
+      signingPublicKey: keys[userId],
+    })),
+    nextCursor: '',
+  };
+};
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -243,7 +261,6 @@ describe('distributeKeyToMember', () => {
 });
 
 describe('key recipient guard', () => {
-  const charlie = generateIdentityKeypair();
   const listed = {
     members: [
       { userId: 'alice', signingPublicKey: alice.publicKey },
@@ -339,9 +356,12 @@ describe('distribution while the server is busy', () => {
   });
 
   it("does not repeat storing a new channel's first key", async () => {
-    store.mockRejectedValue(busy());
-    await expect(provisionChannelKeyBatched(OTHER_CH)).rejects.toThrow('429');
-    expect(store).toHaveBeenCalledTimes(1);
+    const create = vi.mocked(rotateChannelKeyRpc).mockRejectedValue(busy());
+    vi.mocked(getKeyEnvelopes).mockResolvedValue([]);
+    await expect(provisionChannelKeyBatched(OTHER_CH, 'alice')).rejects.toThrow(
+      '429',
+    );
+    expect(create).toHaveBeenCalledTimes(1);
   });
 
   it('stops when the session ends during the wait', async () => {
@@ -383,21 +403,6 @@ describe('distribution while the server is busy', () => {
 });
 
 describe('redistribution on reconnect', () => {
-  const charlie = generateIdentityKeypair();
-  const page = (...ids: string[]) => {
-    const keys: Record<string, Uint8Array> = {
-      alice: alice.publicKey,
-      bob: bob.publicKey,
-      charlie: charlie.publicKey,
-    };
-    return {
-      members: ids.map((userId) => ({
-        userId,
-        signingPublicKey: keys[userId],
-      })),
-      nextCursor: '',
-    };
-  };
   const stored = () =>
     vi
       .mocked(storeKeyEnvelopes)
@@ -903,5 +908,164 @@ describe('lazyInitChannelKey', () => {
     expect(r1).toBe(true);
     expect(r2).toBe(true);
     expect(rotateChannelKeyRpc).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('provisioning a new channel', () => {
+  const provisioners: [string, () => Promise<unknown>][] = [
+    [
+      'provisionChannelKeyBatched',
+      () => provisionChannelKeyBatched(TEST_CH, 'alice'),
+    ],
+    [
+      'provisionChannelKey',
+      () =>
+        provisionChannelKey(
+          TEST_CH,
+          new Map([
+            ['alice', alice.publicKey],
+            ['bob', bob.publicKey],
+          ]),
+        ),
+    ],
+  ];
+
+  beforeEach(() => {
+    vi.mocked(getKeyEnvelopes).mockReset().mockResolvedValue([]);
+    vi.mocked(rotateChannelKeyRpc).mockReset().mockResolvedValue(1);
+    vi.mocked(storeKeyEnvelopes).mockReset().mockResolvedValue();
+    vi.mocked(listMembersWithViewChannel)
+      .mockReset()
+      .mockResolvedValue(page('alice', 'bob'));
+  });
+
+  describe.each(provisioners)('%s', (_name, provision) => {
+    it('keeps no key the server never took, so a reconnect stores none', async () => {
+      const limited = new Error('rate limited');
+      vi.mocked(rotateChannelKeyRpc).mockRejectedValue(limited);
+      vi.mocked(storeKeyEnvelopes).mockRejectedValue(limited);
+
+      await expect(provision()).rejects.toThrow('rate limited');
+      expect(hasChannelKey(TEST_CH)).toBe(false);
+
+      // Bob makes the key meanwhile; our reconnect must not replace it.
+      vi.mocked(storeKeyEnvelopes).mockReset().mockResolvedValue();
+      await redistributeChannelKeys(getCachedChannelIds(), {
+        onlyNewRecipients: true,
+      });
+      expect(storeKeyEnvelopes).not.toHaveBeenCalled();
+    });
+
+    it('has no key to hand out while the server has yet to take it', async () => {
+      let accept!: (version: number) => void;
+      vi.mocked(rotateChannelKeyRpc).mockReturnValue(
+        new Promise((resolve) => {
+          accept = resolve;
+        }),
+      );
+      const provisioning = provision();
+      await vi.waitFor(() => expect(rotateChannelKeyRpc).toHaveBeenCalled());
+      expect(hasChannelKey(TEST_CH)).toBe(false);
+
+      accept(1);
+      await provisioning;
+      expect(getLatestKeyVersion(TEST_CH)).toBe(1);
+    });
+
+    it("takes another member's key when they made it first", async () => {
+      const theirs = generateChannelKey();
+      vi.mocked(rotateChannelKeyRpc).mockRejectedValue(
+        new Error('version mismatch'),
+      );
+      vi.mocked(getKeyEnvelopes).mockResolvedValue([
+        {
+          keyVersion: 1,
+          envelope: await wrapChannelKey(
+            theirs,
+            alice.publicKey,
+            buildKeyWrapAAD(TEST_CH, alice.publicKey),
+          ),
+        },
+      ]);
+
+      await provision();
+      expect(await getChannelKey(TEST_CH, 1)).toEqual(theirs);
+      expect(storeKeyEnvelopes).not.toHaveBeenCalled();
+    });
+
+    it('keeps no key for a channel forgotten while it was being made', async () => {
+      vi.mocked(rotateChannelKeyRpc).mockImplementation(async () => {
+        forgetChannelKeys([TEST_CH]);
+        return 1;
+      });
+
+      await expect(provision()).rejects.toThrow('forgotten');
+      expect(hasChannelKey(TEST_CH)).toBe(false);
+      expect(storeKeyEnvelopes).not.toHaveBeenCalled();
+    });
+  });
+
+  it('hands out its key when the server took it but the answer was lost', async () => {
+    vi.mocked(rotateChannelKeyRpc).mockImplementation(
+      async (_channelId, _expected, envelopes) => {
+        vi.mocked(getKeyEnvelopes).mockResolvedValue([
+          { keyVersion: 1, envelope: envelopes[0].envelope },
+        ]);
+        throw new Error('network');
+      },
+    );
+
+    expect(await lazyInitChannelKey(TEST_CH, 'alice')).toBe(true);
+    await vi.waitFor(() => expect(storeKeyEnvelopes).toHaveBeenCalled());
+    const recipients = vi
+      .mocked(storeKeyEnvelopes)
+      .mock.calls.flatMap(([, , envelopes]) => envelopes.map((e) => e.userId));
+    expect(recipients).toContain('bob');
+  });
+
+  it('creates the key for the members too, not for the creator alone', async () => {
+    setKeyRecipientGuard(async () => (userId) => userId !== 'charlie');
+    vi.mocked(listMembersWithViewChannel).mockResolvedValue(
+      page('alice', 'bob', 'charlie'),
+    );
+
+    await provisionChannelKeyBatched(TEST_CH, 'alice');
+    const envelopes = vi.mocked(rotateChannelKeyRpc).mock.lastCall?.[2];
+    expect(envelopes?.map((e) => e.userId)).toEqual(['alice', 'bob']);
+    expect(storeKeyEnvelopes).not.toHaveBeenCalled();
+  });
+
+  it('creates no key when the members cannot be listed', async () => {
+    vi.mocked(listMembersWithViewChannel).mockRejectedValue(new Error('429'));
+    await expect(provisionChannelKeyBatched(TEST_CH, 'alice')).rejects.toThrow(
+      '429',
+    );
+    expect(rotateChannelKeyRpc).not.toHaveBeenCalled();
+    expect(hasChannelKey(TEST_CH)).toBe(false);
+  });
+
+  it('keeps the created key when handing it to a later page fails, for a reconnect to finish', async () => {
+    vi.mocked(listMembersWithViewChannel).mockImplementation(
+      async (_channelId, cursor) =>
+        cursor ? page('bob') : { ...page('alice'), nextCursor: 'alice' },
+    );
+    vi.mocked(storeKeyEnvelopes).mockRejectedValueOnce(new Error('503'));
+    await expect(provisionChannelKeyBatched(TEST_CH, 'alice')).rejects.toThrow(
+      '503',
+    );
+    const key = await getChannelKey(TEST_CH, 1);
+
+    await redistributeChannelKeys([TEST_CH], { onlyNewRecipients: true });
+    const envelope = vi
+      .mocked(storeKeyEnvelopes)
+      .mock.lastCall?.[2].find((e) => e.userId === 'bob')?.envelope;
+    if (!envelope) throw new Error('bob got no envelope');
+    expect(
+      await unwrapChannelKey(
+        envelope,
+        bob.secretKey,
+        buildKeyWrapAAD(TEST_CH, bob.publicKey),
+      ),
+    ).toEqual(key);
   });
 });

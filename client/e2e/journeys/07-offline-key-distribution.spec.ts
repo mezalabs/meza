@@ -24,7 +24,13 @@ import {
   joinServer,
   openApp,
 } from '../pages/Shell';
-import { chapter, createContext, reportFailures } from './helpers';
+import {
+  chapter,
+  coreUrl,
+  createContext,
+  createTextChannel,
+  reportFailures,
+} from './helpers';
 
 const ts = () => `${Date.now()}`;
 
@@ -132,4 +138,88 @@ test('Journey 7: Offline Key Distribution', async ({ browser }, testInfo) => {
 
   // [E2EE] console errors fail the test through the e2eeConsole fixture.
   reportFailures();
+});
+
+test("Journey 7: A first key the server never took does not replace another member's", async ({
+  browser,
+  e2eeConsole,
+}) => {
+  test.setTimeout(120_000);
+  e2eeConsole.allow(/Failed to provision key for new channel/);
+  const { context: aliceCtx, page: alicePage } = await createContext(
+    browser,
+    'alice',
+  );
+  const { context: bobCtx, page: bobPage } = await createContext(
+    browser,
+    'bob',
+  );
+  const server = `First key ${ts()}`;
+  const channel = 'limited';
+  const message = `Sent with bob's key ${ts()}`;
+
+  await openApp(alicePage);
+  await createServer(alicePage, server);
+  const invite = await createInvite(alicePage);
+  await openApp(bobPage);
+  await joinServer(bobPage, invite, server);
+
+  const ids =
+    await test.step("alice's channel is made, its key is refused", async () => {
+      const storing =
+        /\/meza\.v1\.KeyService\/(StoreKeyEnvelopes|RotateChannelKey)$/;
+      let refused = 0;
+      await alicePage.route(storing, (route) => {
+        refused++;
+        return route.fulfill({ status: 429 });
+      });
+      // Not through the dialog, which opens the channel: that tries again.
+      const made = await createTextChannel(alicePage, server, channel);
+      expect(refused).toBeGreaterThan(0);
+      await alicePage.unroute(storing);
+      return made;
+    });
+
+  await test.step('bob makes the key and writes', async () => {
+    // The channel can come too soon after joining to reach him live.
+    await bobPage.evaluate(
+      async ({ u, id }) => {
+        await (await import(/* @vite-ignore */ u)).listChannels(id);
+      },
+      { u: await coreUrl(bobPage), id: ids.serverId },
+    );
+    const bob = new ChannelPage(bobPage);
+    await bob.selectServer(server);
+    await bob.selectChannel(channel);
+    await bob.sendMessage(message);
+    await bob.expectMessage(message);
+  });
+
+  await test.step('alice reconnects and reads it', async () => {
+    // What a reconnect does for each channel whose key she holds. Really
+    // reconnecting does it for all, and can run into the rate limit first.
+    await alicePage.evaluate(
+      async ({ u, id }) => {
+        const core = await import(/* @vite-ignore */ u);
+        await core.redistributeChannelKeys([id], { onlyNewRecipients: true });
+      },
+      { u: await coreUrl(alicePage), id: ids.channelId },
+    );
+    const alice = new ChannelPage(alicePage);
+    await alice.selectServer(server);
+    await alice.selectChannel(channel);
+    await alice.expectMessage(message);
+  });
+
+  await test.step('bob reads it on a device that has to fetch the key', async () => {
+    const { context, page } = await createContext(browser, 'bob');
+    await openApp(page);
+    const bob = new ChannelPage(page);
+    await bob.selectServer(server);
+    await bob.selectChannel(channel);
+    await bob.expectMessage(message);
+    await context.close();
+  });
+
+  await Promise.all([aliceCtx.close(), bobCtx.close()]);
 });

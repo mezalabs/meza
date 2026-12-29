@@ -34,6 +34,7 @@ import {
   forgetKeyRecipient,
   getCachedChannelIds,
   hasChannelKey,
+  isBusy,
   prefetchChannelKeys,
   redistributeChannelKeys,
 } from '../crypto/channel-keys.ts';
@@ -1001,6 +1002,9 @@ function dispatch(op: GatewayOpCode, payload: Uint8Array) {
                         `[E2EE] key distribution to ${newUserId} for ${ch.id}:`,
                         err,
                       );
+                      // Still busy after its retries: the rest would wait as
+                      // long, so leave them to the next reconnect.
+                      if (isBusy(err)) queue.length = 0;
                     }
                   }
                 }

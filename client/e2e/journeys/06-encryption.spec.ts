@@ -13,31 +13,17 @@ import type { Locator, Page, WebSocketRoute } from '@playwright/test';
 import { expect, test } from '../fixtures';
 import { ChannelPage } from '../pages/ChannelPage';
 import { channelItem, reloadApp } from '../pages/Shell';
-import { chapter, coreUrl, createContext, reportFailures } from './helpers';
+import {
+  chapter,
+  coreUrl,
+  createContext,
+  createTextChannel,
+  reportFailures,
+} from './helpers';
 
 const SERVER = 'Test Server';
 const CHANNEL = 'general';
 const ts = () => `${Date.now()}`;
-
-/** Create a text channel in `server` through the page's own client. */
-async function createTextChannel(
-  page: Page,
-  server: string,
-  name: string,
-): Promise<string> {
-  const url = await coreUrl(page);
-  return page.evaluate(
-    async ({ u, server, name }) => {
-      const core = await import(/* @vite-ignore */ u);
-      const s = Object.values(core.useServerStore.getState().servers).find(
-        (x) => (x as { name: string }).name === server,
-      ) as { id: string };
-      const channel = await core.createChannel(s.id, name);
-      return channel.id as string;
-    },
-    { u: url, server, name },
-  );
-}
 
 /**
  * Post `${prefix} 000` ... encrypted, as the composer would, but without
@@ -302,7 +288,7 @@ test('Journey 6: Encryption', async ({ browser }, testInfo) => {
     async () => {
       const name = `history-${ts()}`;
       const tag = `Hist${ts()}`;
-      const channelId = await createTextChannel(alicePage, SERVER, name);
+      const { channelId } = await createTextChannel(alicePage, SERVER, name);
       await alice.selectChannel(name);
       await postNumbered(alicePage, channelId, tag, 0, 110);
       expect(await rotateKey(alicePage, SERVER, channelId)).toBeGreaterThan(1);
@@ -368,7 +354,7 @@ test('Journey 6: Encryption', async ({ browser }, testInfo) => {
 
       const name = `gap-${ts()}`;
       const tag = `Gap${ts()}`;
-      const channelId = await createTextChannel(alicePage, SERVER, name);
+      const { channelId } = await createTextChannel(alicePage, SERVER, name);
       // Listed for Bob, so he gets its messages live.
       await expect(channelItem(bobPage, name)).toBeVisible();
       await postNumbered(alicePage, channelId, tag, 0, 20);

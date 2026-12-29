@@ -16,18 +16,18 @@ import {
   MessageSchema,
 } from '@meza/gen/meza/v1/models_pb.ts';
 import {
-  createChannelKey,
   createInviteKeyBundle,
   distributeKeyToMember,
   getIdentity,
   hasChannelKey,
   importInviteKeyBundle,
+  isBusy,
   isSessionReady,
   mayHoldPrivateChannelKey,
+  provisionChannelKey,
   provisionChannelKeyBatched,
   redistributeChannelKeys,
   setKeyRecipientGuard,
-  wrapKeyForMembers,
 } from '../crypto/index.ts';
 import {
   CACHE_KEY,
@@ -60,16 +60,16 @@ import type { MessageMentions } from '../utils/mentions.ts';
 import { getAppOrigin } from '../utils/platform.ts';
 import { publicUserToStored } from './auth.ts';
 import { transport } from './client.ts';
-import { getPublicKeys, storeKeyEnvelopes } from './keys.ts';
+import { getPublicKeys } from './keys.ts';
 import { REFUSED } from './refused.ts';
 
 const chatClient = createClient(ChatService, transport);
 
 /**
  * Provision the initial encryption key for a newly created encrypted channel.
- * Generates a channel key, wraps it for the specified members, and uploads envelopes.
+ * Looks up the specified members' public keys and creates the key for them.
  */
-async function provisionChannelKey(
+async function provisionKeyForUsers(
   channelId: string,
   memberUserIds: string[],
 ): Promise<void> {
@@ -77,17 +77,17 @@ async function provisionChannelKey(
   const identity = getIdentity();
   if (!identity) return;
 
-  const { key, version } = createChannelKey(channelId);
   const pubKeys = await getPublicKeys(memberUserIds);
   const memberPubKeys = new Map<string, Uint8Array>();
   for (const userId of memberUserIds) {
     const pk = pubKeys[userId];
     if (pk) memberPubKeys.set(userId, pk);
   }
-  if (memberPubKeys.size === 0) return;
+  // Not a silent return: an invite's key bundle must not count this channel.
+  if (memberPubKeys.size === 0)
+    throw new Error(`No public keys to wrap a key for: ${channelId}`);
 
-  const envelopes = await wrapKeyForMembers(channelId, key, memberPubKeys);
-  await storeKeyEnvelopes(channelId, version, envelopes);
+  await provisionChannelKey(channelId, memberPubKeys);
 }
 
 /**
@@ -227,15 +227,15 @@ export async function createChannel(
       store.addChannel(res.channel);
       // Provision encryption key for all new channels (universal E2EE)
       try {
-        if (isPrivate) {
-          // Private channels: only the creator initially has access
-          const userId = useAuthStore.getState().user?.id;
-          if (userId) {
-            await provisionChannelKey(res.channel.id, [userId]);
+        const userId = useAuthStore.getState().user?.id;
+        if (userId) {
+          if (isPrivate) {
+            // Private channels: only the creator initially has access
+            await provisionKeyForUsers(res.channel.id, [userId]);
+          } else {
+            // Public channels: distribute to all members with ViewChannel
+            await provisionChannelKeyBatched(res.channel.id, userId);
           }
-        } else {
-          // Public channels: distribute to all members with ViewChannel
-          await provisionChannelKeyBatched(res.channel.id);
         }
       } catch (err) {
         console.error('[E2EE] Failed to provision key for new channel:', err);
@@ -1336,7 +1336,7 @@ export async function createServerFromTemplate(params: {
     const provisionFailed = new Set<string>();
     if (userId) {
       const results = await Promise.allSettled(
-        res.channels.map((ch) => provisionChannelKey(ch.id, [userId])),
+        res.channels.map((ch) => provisionKeyForUsers(ch.id, [userId])),
       );
       results.forEach((r, i) => {
         if (r.status === 'rejected') {
@@ -1529,7 +1529,7 @@ export async function createOrGetDMChannel(recipientId: string) {
               ? [userId] // self-DM: single member
               : [userId, recipientId];
           try {
-            await provisionChannelKey(res.dmChannel.channel.id, members);
+            await provisionKeyForUsers(res.dmChannel.channel.id, members);
           } catch (err) {
             console.error('[E2EE] Failed to provision key for new DM:', err);
           }
@@ -1564,7 +1564,7 @@ export async function createGroupDMChannel(
         const userId = useAuthStore.getState().user?.id;
         if (userId) {
           try {
-            await provisionChannelKey(res.dmChannel.channel.id, [
+            await provisionKeyForUsers(res.dmChannel.channel.id, [
               userId,
               ...participantIds,
             ]);
@@ -2142,7 +2142,11 @@ function distributeKeysToMember(
   (async () => {
     const pk = (await getPublicKeys([userId]))[userId];
     if (!pk) return;
+    let busy = false;
     for (const channelId of channelIds) {
+      // Still busy after its retries: the rest would wait as long, so leave
+      // them to the next reconnect.
+      if (busy) break;
       try {
         const res = await chatClient.getEffectivePermissions({
           serverId,
@@ -2150,7 +2154,10 @@ function distributeKeysToMember(
           userId,
         });
         if (!hasPermission(res.permissions, Permissions.VIEW_CHANNEL)) continue;
-        await distributeKeyToMember(channelId, userId, pk);
+        await distributeKeyToMember(channelId, userId, pk).catch((err) => {
+          busy = isBusy(err);
+          throw err;
+        });
       } catch (err) {
         console.error(
           `[E2EE] distributeKeysToMember failed for ${channelId}:`,
