@@ -590,6 +590,9 @@ describe('the updating box', () => {
   });
 
   it('on macOS, says the install failed when the app does not quit', async () => {
+    const { app } = await import('electron');
+    vi.mocked(app.relaunch).mockClear();
+    vi.mocked(app.exit).mockClear();
     await start('darwin');
     const { autoUpdater: squirrel } = await import('electron');
     finds('0.4.18');
@@ -601,10 +604,16 @@ describe('the updating box', () => {
     await vi.advanceTimersByTimeAsync(30_000);
     expect(box.state).toMatchObject({ step: 'failed', during: 'install' });
     expect(isQuitting()).toBe(false);
+    expect(win.visible).toBe(true);
+    expect(relaunch.pending).toBeNull();
+    expect(app.exit).not.toHaveBeenCalled();
+    expect(app.relaunch).not.toHaveBeenCalled();
   });
 
-  it('on macOS, starts again when the install stalls after closing the windows', async () => {
+  it('on macOS, exits without relaunching when the install stalls after closing the windows', async () => {
     const { app } = await import('electron');
+    vi.mocked(app.relaunch).mockClear();
+    vi.mocked(app.exit).mockClear();
     await start('darwin');
     const { autoUpdater: squirrel } = await import('electron');
     finds('0.4.18');
@@ -613,11 +622,16 @@ describe('the updating box', () => {
     squirrel.emit('update-downloaded');
     await install();
     win.destroyed = true; // Squirrel closed it
-    await vi.advanceTimersByTimeAsync(30_000);
-    expect(app.relaunch).toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(29_999);
+    expect(app.exit).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    // Exiting lets ShipIt swap the bundle and reopen it; starting the old
+    // bundle ourselves would race that.
     expect(app.exit).toHaveBeenCalledWith(0);
-    // The relaunch says the install failed.
+    expect(app.relaunch).not.toHaveBeenCalled();
+    // Still set, so a launch of the old version says the install failed.
     expect(relaunch.pending).toMatchObject({ version: '0.4.18' });
+    expect(box.state).toMatchObject({ step: 'installing' });
   });
 
   it('shows "Starting…" after an update until the window shows', async () => {

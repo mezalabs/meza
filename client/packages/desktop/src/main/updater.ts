@@ -38,7 +38,7 @@ const TICK_MS = 5 * 60 * 1000;
 const INSTALL_CHECK_TIMEOUT_MS = 5_000;
 
 // macOS: how long the app may still be running after handing the update to
-// Squirrel before the box says the install failed. Windows and Linux have
+// Squirrel before it gives up waiting (see installNow). Windows and Linux have
 // started the installer by then, which closes the app itself.
 const MAC_INSTALL_TIMEOUT_MS = 30_000;
 
@@ -213,9 +213,13 @@ export function initAutoUpdater(
         );
         if (win.isDestroyed()) {
           // Squirrel closed the windows, so there is no app to go back to.
-          // Start again: the relaunch marker makes that launch say the
-          // install failed.
-          app.relaunch();
+          // Exit, and never relaunch: Squirrel's ShipIt waits for this
+          // process to exit, then swaps the bundle and reopens the app
+          // itself, and starting the old bundle now would race that swap. If
+          // ShipIt isn't waiting, the app is simply closed, and the next
+          // launch says the install failed: the relaunch marker saved above
+          // stays set, as only cancelInstall clears it.
+          log.error('The windows are closed: exiting for Squirrel to install');
           app.exit(0);
           return;
         }
