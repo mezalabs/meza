@@ -4,13 +4,16 @@
 //   --host-resolver-rules="MAP github.com 127.0.0.1:<port>" --ignore-certificate-errors
 // finds, downloads and installs it with its own, unmodified update config.
 //
-// usage: fake-github.mjs <dir with latest*.yml and the files> <tag> <port> <cert.pem> <key.pem>
+// usage: fake-github.mjs <dir with latest*.yml and the files> <tag> <port> <cert.pem> <key.pem> [<slow-flag>]
 // Logs each request on stdout, so a test can see what the app fetched.
-import { createReadStream, readFileSync, statSync } from 'node:fs';
+// While the file <slow-flag> exists, update checks are answered 3s late, so a
+// test can watch the "updating" box through the check "Restart to update"
+// makes (the app waits 5s for it).
+import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
 import { createServer } from 'node:https';
 import path from 'node:path';
 
-const [dir, tag, port, cert, key] = process.argv.slice(2);
+const [dir, tag, port, cert, key, slowFlag] = process.argv.slice(2);
 if (!key) {
   console.error('usage: fake-github.mjs <dir> <tag> <port> <cert.pem> <key.pem>');
   process.exit(2);
@@ -32,9 +35,12 @@ const atom = `<?xml version="1.0" encoding="UTF-8"?>
 </feed>
 `;
 
-createServer({ cert: readFileSync(cert), key: readFileSync(key) }, (req, res) => {
+createServer({ cert: readFileSync(cert), key: readFileSync(key) }, async (req, res) => {
   const url = new URL(req.url ?? '/', 'https://github.com');
   console.log(`${req.method} ${url.pathname}`);
+  if (slowFlag && existsSync(slowFlag) && !url.pathname.includes('/download/')) {
+    await new Promise((r) => setTimeout(r, 3000));
+  }
   if (url.pathname === `${base}.atom`) {
     res.writeHead(200, { 'content-type': 'application/atom+xml' }).end(atom);
     return;

@@ -6,8 +6,9 @@
 #   scripts/release/content-key.sh desktop|mobile
 set -euo pipefail
 case "${1:-}" in
-  # Desktop's release gate also runs its update test.
-  desktop) other=client/packages/mobile/ gate=(.github/workflows/desktop-update-e2e.yml) ;;
+  # Desktop's release also runs its build and its update test, workflows of
+  # their own.
+  desktop) other=client/packages/mobile/ gate=(.github/workflows/desktop-build.yml .github/workflows/desktop-update-e2e.yml) ;;
   mobile) other=client/packages/desktop/ gate=() ;;
   *) echo "usage: $0 desktop|mobile" >&2; exit 2 ;;
 esac
