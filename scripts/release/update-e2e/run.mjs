@@ -19,7 +19,7 @@
 // The app runs unmodified: Chromium flags point github.com at the fake
 // server, so the installed app-update.yml, provider and channel are the ones
 // users have.
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { appendFileSync, existsSync, openSync, readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 
@@ -74,18 +74,25 @@ async function until(what, ms, probe) {
 }
 
 // ── DevTools protocol, to call the page's electronAPI ──────────────────
+async function pages() {
+  try {
+    const res = await fetch(`http://127.0.0.1:${cdpPort}/json/list`);
+    return (await res.json()).filter((t) => t.type === 'page');
+  } catch {
+    return [];
+  }
+}
+
 async function connect() {
-  const target = await until('the app window', 90_000, async () => {
-    try {
-      const res = await fetch(`http://127.0.0.1:${cdpPort}/json/list`);
-      // The main window, not the "updating" box (a data: page).
-      return (await res.json()).find(
-        (t) => t.type === 'page' && !t.url.startsWith('data:'),
-      );
-    } catch {
-      return undefined;
-    }
-  });
+  // The main window, not the "updating" box (a data: page).
+  const target = await until('the app window', 90_000, async () =>
+    (await pages()).find((t) => !t.url.startsWith('data:')),
+  );
+  return open(target);
+}
+
+// An evaluate function for one page.
+async function open(target) {
   const ws = new WebSocket(target.webSocketDebuggerUrl);
   await new Promise((resolve, reject) => {
     ws.onopen = resolve;
@@ -128,8 +135,10 @@ console.log(`starting ${exe} ${args.join(' ')}`);
 const out = openSync(opts['app-output'], 'a');
 const app = spawn(exe, args, { detached: true, stdio: ['ignore', out, out] });
 let exited = false;
+let exitCode;
 app.on('exit', (code, signal) => {
   exited = true;
+  exitCode = code ?? signal;
   console.log(`app exited (${code ?? signal})`);
 });
 app.unref();
@@ -170,7 +179,13 @@ if (mode === 'detect') {
 if (mode === 'quit') {
   console.log('quitting with the update ready');
   if (process.platform === 'darwin') {
-    process.kill(app.pid, 'SIGTERM');
+    // The quit Apple Event the Dock's Quit sends: app.quit(), before-quit.
+    execFileSync('osascript', [
+      '-l',
+      'JavaScript',
+      '-e',
+      `ObjC.import('AppKit'); const a = $.NSRunningApplication.runningApplicationWithProcessIdentifier(${app.pid}); a.terminate`,
+    ]);
   } else {
     // The window's close button, with close-to-tray off: the last window
     // closing quits the app (window-all-closed).
@@ -178,28 +193,39 @@ if (mode === 'quit') {
     evaluate('window.electronAPI.window.close()', false).catch(() => {});
   }
   await until('the app to quit', 2 * 60_000, () => exited);
+  if (exitCode !== 0) fail(`the app did not quit cleanly: ${exitCode}`);
   console.log(newLog());
   console.log('PASS: quit with the update ready');
   process.exit(0);
 }
 
-// The "updating" box, by its window title, until the app closes. Its page is
-// a data: URL, apart from the main window. The relaunched app has no
+// What the "updating" box says, by its heading, until the app closes. Its
+// page is a data: URL, apart from the main window. The relaunched app has no
 // DevTools port; its "Starting…" box is told by the updater log.
 const seen = [];
 let watching = true;
 const watchBox = (async () => {
+  let box;
   while (watching) {
     try {
-      const res = await fetch(`http://127.0.0.1:${cdpPort}/json/list`);
-      for (const t of await res.json()) {
-        if (t.type === 'page' && t.url.startsWith('data:') && seen.at(-1) !== t.title) {
-          seen.push(t.title);
-          console.log(`box: ${t.title}`);
-        }
+      if (!box) {
+        const target = (await pages()).find((t) => t.url.startsWith('data:'));
+        if (target) box = await open(target);
       }
-    } catch {}
-    await sleep(100);
+      const title = box
+        ? await Promise.race([
+            box(`document.getElementById('title')?.textContent`),
+            sleep(500).then(() => undefined),
+          ])
+        : undefined;
+      if (title && seen.at(-1) !== title) {
+        seen.push(title);
+        console.log(`box: ${title}`);
+      }
+    } catch {
+      box = undefined;
+    }
+    await sleep(50);
   }
 })();
 
