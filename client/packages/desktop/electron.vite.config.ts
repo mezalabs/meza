@@ -23,6 +23,7 @@ export default defineConfig({
       rollupOptions: {
         input: {
           index: resolve(__dirname, 'src/preload/index.ts'),
+          updateBox: resolve(__dirname, 'src/preload/updateBox.ts'),
         },
         external: electronExternal,
         output: { format: 'cjs', entryFileNames: '[name].js' },

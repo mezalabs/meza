@@ -23,15 +23,22 @@ import { installLinkGuard } from './linkGuard.js';
 import { createLinkPolicy } from './linkPolicy.js';
 import { restoreMonitorVolume } from './linuxMonitorVolume.js';
 import { registerLinuxShareAudio } from './linuxShareAudioIpc.js';
+import { isQuitting, setQuitting } from './quitting.js';
 import {
   type CapturableSource,
   type ListedSource,
   ScreenSources,
 } from './screenSources.js';
-import { getSavedWindowState, store, trackWindowState } from './store.js';
+import {
+  getSavedWindowState,
+  relaunchMarker,
+  store,
+  trackWindowState,
+} from './store.js';
 import { createTray, destroyTray } from './tray.js';
 import { registerUiTiming } from './uiTiming.js';
 import { initAutoUpdater } from './updater.js';
+import { createUpdateBox } from './updateWindow.js';
 import { registerVoiceHotkeys } from './voiceHotkeysIpc.js';
 
 // Single-instance lock, first thing in this module. ES imports are evaluated
@@ -64,6 +71,9 @@ protocol.registerSchemesAsPrivileged([
 ]);
 
 let mainWindow: BrowserWindow | null = null;
+// Brings forward the "updating" box while an update runs, in place of the
+// main window, which is hidden until the app reopens. False otherwise.
+let focusUpdate = () => false;
 
 // The page the main window loads, and so the app's own origin.
 // Dev: this worktree's Vite dev server (MEZA_WEB_ORIGIN, see devWebOrigin)
@@ -146,9 +156,7 @@ function createWindow(): BrowserWindow {
 
   // Close-to-tray behavior
   win.on('close', (event) => {
-    const isQuitting =
-      (globalThis as Record<string, unknown>).__mezaIsQuitting === true;
-    if (store.get('settings.minimizeToTray') && !isQuitting) {
+    if (store.get('settings.minimizeToTray') && !isQuitting()) {
       event.preventDefault();
       win.hide();
     }
@@ -159,9 +167,7 @@ function createWindow(): BrowserWindow {
   return win;
 }
 
-app.on('before-quit', () => {
-  (globalThis as Record<string, unknown>).__mezaIsQuitting = true;
-});
+app.on('before-quit', () => setQuitting(true));
 
 app.whenReady().then(() => {
   // Links open in the system browser; only the app's own origin loads in a
@@ -447,7 +453,11 @@ app.whenReady().then(() => {
   setupDeepLinks(mainWindow);
 
   if (app.isPackaged) {
-    initAutoUpdater(mainWindow);
+    focusUpdate = initAutoUpdater(
+      mainWindow,
+      createUpdateBox(),
+      relaunchMarker,
+    );
   }
 });
 
@@ -457,7 +467,7 @@ app.on('second-instance', (_event, commandLine) => {
   const deepLink = extractDeepLinkFromArgs(commandLine);
   if (deepLink) {
     handleDeepLink(mainWindow, deepLink);
-  } else {
+  } else if (!focusUpdate()) {
     if (mainWindow.isMinimized()) mainWindow.restore();
     mainWindow.show();
     mainWindow.focus();
@@ -466,6 +476,7 @@ app.on('second-instance', (_event, commandLine) => {
 
 // macOS: re-create window on dock click
 app.on('activate', () => {
+  if (focusUpdate()) return;
   if (mainWindow) {
     mainWindow.show();
   }

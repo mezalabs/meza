@@ -83,3 +83,34 @@ describe('how long a result lasts', () => {
     expect(store().userCheck).toBe('none');
   });
 });
+
+describe('installsInApp', () => {
+  const available = (manual?: boolean): UpdateStatus => ({
+    state: 'available',
+    version: '0.4.18',
+    urgency: 'major',
+    releaseUrl: 'https://github.com/mezalabs/meza/releases',
+    ...(manual === undefined ? {} : { manual }),
+  });
+
+  it('follows what the desktop app says it can install', () => {
+    expect(store().installsInApp).toBe(true); // tests run without Linux
+    store().setStatus(available(true));
+    expect(store().installsInApp).toBe(false);
+    store().setStatus({ state: 'idle' });
+    expect(store().installsInApp).toBe(false);
+    store().setStatus(available(false));
+    expect(store().installsInApp).toBe(true);
+  });
+
+  it('counts a download as installing in-app', () => {
+    store().setStatus(available(true));
+    store().setStatus(downloading);
+    expect(store().installsInApp).toBe(true);
+  });
+
+  it('assumes an older desktop app installs everywhere but Linux', () => {
+    store().setStatus(available());
+    expect(store().installsInApp).toBe(true);
+  });
+});

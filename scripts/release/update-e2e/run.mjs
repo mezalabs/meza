@@ -73,7 +73,10 @@ async function connect() {
   const target = await until('the app window', 90_000, async () => {
     try {
       const res = await fetch(`http://127.0.0.1:${cdpPort}/json/list`);
-      return (await res.json()).find((t) => t.type === 'page');
+      // The main window, not the "updating" box (a data: page).
+      return (await res.json()).find(
+        (t) => t.type === 'page' && !t.url.startsWith('data:'),
+      );
     } catch {
       return undefined;
     }

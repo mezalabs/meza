@@ -13,6 +13,11 @@ export type UserCheck = 'none' | 'pending' | UpdateCheckResult | 'unknown';
 
 interface UpdateState {
   status: UpdateStatus;
+  /**
+   * The app downloads and installs updates itself. False where it can only
+   * link to the release page (Linux).
+   */
+  installsInApp: boolean;
   lastMajorVersion: string | null;
   userCheck: UserCheck;
   /** The About page is open. It shows the update, so the banner doesn't. */
@@ -24,6 +29,18 @@ interface UpdateActions {
   /** Look for an update because the user asked. Never rejects. */
   checkForUpdates: () => Promise<void>;
   setAboutOpen: (open: boolean) => void;
+}
+
+// Desktop versions before `manual` installed in-app everywhere but Linux.
+const IS_LINUX =
+  typeof window !== 'undefined' &&
+  window.electronAPI?.app.getPlatform() === 'linux';
+
+/** Whether a status shows the app installing updates itself. */
+function installsFrom(status: UpdateStatus, before: boolean): boolean {
+  if (status.state === 'available') return !(status.manual ?? IS_LINUX);
+  if (status.state === 'downloading' || status.state === 'ready') return true;
+  return before;
 }
 
 /** The result of a check by a desktop version that doesn't report one. */
@@ -42,6 +59,7 @@ function guessResult(status: UpdateStatus): UserCheck {
 export const useUpdateStore = create<UpdateState & UpdateActions>(
   (set, get) => ({
     status: { state: 'idle' },
+    installsInApp: !IS_LINUX,
     lastMajorVersion: null,
     userCheck: 'none',
     aboutOpen: false,
@@ -65,6 +83,7 @@ export const useUpdateStore = create<UpdateState & UpdateActions>(
         status.state === 'checking' && get().userCheck !== 'pending';
       set({
         status,
+        installsInApp: installsFrom(status, get().installsInApp),
         lastMajorVersion,
         userCheck: stale ? 'none' : get().userCheck,
       });

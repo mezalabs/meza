@@ -1,5 +1,6 @@
 import { type BrowserWindow, screen } from 'electron';
 import Store from 'electron-store';
+import type { PendingRelaunch, RelaunchMarker } from './updateBox.js';
 
 export interface WindowState {
   x: number | undefined;
@@ -18,6 +19,8 @@ export interface AppSettings {
 interface StoreSchema {
   windowState: WindowState;
   settings: AppSettings;
+  /** The update the app last quit to install (see updateBox.ts). */
+  updateRelaunch: PendingRelaunch | null;
 }
 
 export const store = new Store<StoreSchema>({
@@ -35,6 +38,7 @@ export const store = new Store<StoreSchema>({
       autoLaunch: false,
       serverUrl: '',
     },
+    updateRelaunch: null,
   },
 });
 
@@ -95,3 +99,13 @@ export function trackWindowState(win: BrowserWindow): void {
   win.on('unmaximize', saveState);
   win.on('close', saveState);
 }
+
+/** The update the app quit to install, for the next launch (updater.ts). */
+export const relaunchMarker: RelaunchMarker = {
+  save: (pending) => store.set('updateRelaunch', pending),
+  take() {
+    const pending = store.get('updateRelaunch');
+    if (pending) store.set('updateRelaunch', null);
+    return pending;
+  },
+};

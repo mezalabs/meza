@@ -1,29 +1,8 @@
 import { contextBridge, ipcRenderer } from 'electron';
 
-// Update status discriminated union.
 // @see canonical definition: client/packages/core/src/types/electron.d.ts
-type UpdateUrgency = 'patch' | 'minor' | 'major';
-type UpdateStatus =
-  | { state: 'idle' }
-  | { state: 'checking' }
-  | {
-      state: 'available';
-      version: string;
-      urgency: UpdateUrgency;
-      releaseUrl: string;
-    }
-  | {
-      state: 'downloading';
-      version: string;
-      urgency: UpdateUrgency;
-      percent: number;
-    }
-  | {
-      state: 'ready';
-      version: string;
-      urgency: UpdateUrgency;
-    }
-  | { state: 'error'; message: string; during?: 'check' };
+// A type-only import: nothing from main is bundled into the preload.
+import type { UpdateStatus } from '../main/updateFlow.js';
 
 // Inject the API base URL so Connect-RPC requests target the server.
 // In dev mode (empty serverUrl), leave it empty so the web app uses same-origin

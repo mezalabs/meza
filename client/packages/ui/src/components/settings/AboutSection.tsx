@@ -1,7 +1,7 @@
 import { isElectron } from '@meza/core';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { useAppVersion } from '../../hooks/useAppVersion.ts';
-import { useUpdateStore } from '../../stores/updates.ts';
+import { installUpdate, useUpdateStore } from '../../stores/updates.ts';
 import { copyText } from '../../utils/clipboard.ts';
 import {
   PRIVACY_URL,
@@ -150,6 +150,7 @@ function VersionButton({ version }: { version: string }) {
 function UpdateStatusText() {
   const status = useUpdateStore((s) => s.status);
   const userCheck = useUpdateStore((s) => s.userCheck);
+  const installsInApp = useUpdateStore((s) => s.installsInApp);
   const checkForUpdates = useUpdateStore((s) => s.checkForUpdates);
   const setAboutOpen = useUpdateStore((s) => s.setAboutOpen);
 
@@ -160,13 +161,9 @@ function UpdateStatusText() {
 
   return (
     <UpdateLine
-      view={updateView(
-        status,
-        userCheck,
-        window.electronAPI?.app.getPlatform() === 'linux',
-      )}
+      view={updateView(status, userCheck, !installsInApp)}
       onCheck={checkForUpdates}
-      onInstall={() => window.electronAPI?.updates.install()}
+      onInstall={installUpdate}
     />
   );
 }

@@ -8,6 +8,11 @@ export type UpdateStatus =
       version: string;
       urgency: UpdateUrgency;
       releaseUrl: string;
+      /**
+       * The app can't install it (Linux): link to the release page. Absent
+       * from desktop versions before this field, which only knew Linux.
+       */
+      manual?: boolean;
     }
   | {
       state: 'downloading';

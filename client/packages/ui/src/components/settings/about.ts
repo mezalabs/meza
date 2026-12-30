@@ -35,7 +35,7 @@ export type UpdateView =
   /** `percent` is null until the download reports progress. */
   | { kind: 'downloading'; version: string; percent: number | null }
   | { kind: 'ready'; version: string }
-  /** Linux: the app can't install it, so link to it. */
+  /** The app can't install it (Linux), so link to it. */
   | { kind: 'available'; version: string; releaseUrl: string }
   /**
    * `manual`: offer a download by hand. Trying again may not help when the
@@ -46,7 +46,8 @@ export type UpdateView =
 export function updateView(
   status: UpdateStatus,
   userCheck: UserCheck,
-  isLinux: boolean,
+  /** The app only links to updates (see UpdateState.installsInApp). */
+  manual: boolean,
 ): UpdateView {
   // An update on offer says more than how the last check went.
   switch (status.state) {
@@ -59,7 +60,7 @@ export function updateView(
         percent: Math.min(Math.round(status.percent), 100),
       };
     case 'available':
-      return isLinux
+      return manual
         ? {
             kind: 'available',
             version: status.version,
@@ -82,8 +83,8 @@ export function updateView(
       return { kind: 'none-found' };
     case 'available':
       // The update was found but is gone again: its download lost the network,
-      // which the updater reports as idle. Linux never downloads.
-      return isLinux
+      // which the updater reports as idle. A manual update never downloads.
+      return manual
         ? { kind: 'idle' }
         : { kind: 'failed', during: 'update', manual: true };
     case 'none':

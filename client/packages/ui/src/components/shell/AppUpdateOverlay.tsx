@@ -1,17 +1,13 @@
 import type { UpdateStatus } from '@meza/core';
 import { installUpdate, useUpdateStore } from '../../stores/updates.ts';
 
-const PLATFORM =
-  typeof window !== 'undefined'
-    ? window.electronAPI?.app.getPlatform()
-    : undefined;
-
 export function AppUpdateOverlay() {
   const status = useUpdateStore((s) => s.status);
   const lastMajorVersion = useUpdateStore((s) => s.lastMajorVersion);
+  const installsInApp = useUpdateStore((s) => s.installsInApp);
 
-  // Only show for major urgency on non-Linux platforms
-  if (PLATFORM === 'linux') return null;
+  // Only where the app installs updates; elsewhere the banner links to it.
+  if (!installsInApp) return null;
   if (!shouldShowOverlay(status, lastMajorVersion)) return null;
 
   return (
@@ -80,7 +76,7 @@ function overlayContent(status: UpdateStatus): React.ReactNode {
         className="w-full rounded-lg bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent/90 transition-colors"
         onClick={installUpdate}
       >
-        {PLATFORM === 'win32' ? 'Install update' : 'Restart to update'}
+        Restart to update
       </button>
     );
   }
