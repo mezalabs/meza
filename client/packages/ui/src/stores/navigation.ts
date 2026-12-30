@@ -12,6 +12,12 @@ export interface NavigationState {
   mobileOverlay: 'members' | 'pins' | 'settings' | 'space' | null;
   /** Mobile: whether the full-screen voice view is open */
   mobileVoiceFullscreen: boolean;
+  /**
+   * Mobile: the voice channel the full-screen view shows, the user's call or
+   * one they are only previewing. Kept on close, so the view doesn't change
+   * while it slides away.
+   */
+  mobileVoiceChannelId: string | null;
 }
 
 export interface NavigationActions {
@@ -24,7 +30,8 @@ export interface NavigationActions {
     overlay: NonNullable<NavigationState['mobileOverlay']>,
   ) => void;
   closeMobileOverlay: () => void;
-  openMobileVoice: () => void;
+  /** Open the full-screen voice view on a voice channel. */
+  openMobileVoice: (channelId: string) => void;
   closeMobileVoice: () => void;
   reset: () => void;
 }
@@ -36,6 +43,7 @@ export const useNavigationStore = create<NavigationState & NavigationActions>()(
     mobileActiveChannel: null,
     mobileOverlay: null,
     mobileVoiceFullscreen: false,
+    mobileVoiceChannelId: null,
 
     selectServer: (serverId) => {
       set((state) => {
@@ -77,9 +85,10 @@ export const useNavigationStore = create<NavigationState & NavigationActions>()(
       });
     },
 
-    openMobileVoice: () => {
+    openMobileVoice: (channelId) => {
       set((state) => {
         state.mobileVoiceFullscreen = true;
+        state.mobileVoiceChannelId = channelId;
       });
     },
 
@@ -96,6 +105,7 @@ export const useNavigationStore = create<NavigationState & NavigationActions>()(
         state.mobileActiveChannel = null;
         state.mobileOverlay = null;
         state.mobileVoiceFullscreen = false;
+        state.mobileVoiceChannelId = null;
       });
     },
   })),

@@ -51,9 +51,21 @@ describe('openChannelLink', () => {
 describe('openMobileChannel', () => {
   it("closes a call's full-screen view, which would cover it", () => {
     const nav = useNavigationStore.getState();
-    nav.openMobileVoice();
+    nav.openMobileVoice('v');
     nav.openMobileChannel({ type: 'channel', channelId: 't' });
     expect(useNavigationStore.getState().mobileVoiceFullscreen).toBe(false);
     nav.reset();
+  });
+});
+
+describe('openMobileVoice', () => {
+  it('shows the channel it is given, and keeps it while closing', () => {
+    const nav = useNavigationStore.getState();
+    nav.openMobileVoice('v');
+    expect(useNavigationStore.getState().mobileVoiceChannelId).toBe('v');
+    nav.closeMobileVoice();
+    expect(useNavigationStore.getState().mobileVoiceChannelId).toBe('v');
+    nav.reset();
+    expect(useNavigationStore.getState().mobileVoiceChannelId).toBeNull();
   });
 });

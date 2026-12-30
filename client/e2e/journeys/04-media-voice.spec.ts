@@ -281,16 +281,16 @@ test('Journey 4: Media & Voice', async ({ browser }, testInfo) => {
   });
 
   // ---- Chapter: Voice Channel ----
-  // Clicking a voice channel in the sidebar auto-connects (see
-  // SidebarChannelItem). The panel's "Encrypted" badge appears once the join
-  // RPC returns a token, before LiveKit even dials, so it is only the first
-  // check: the chapter then requires both peers in the LiveKit room, both
+  // Clicking a voice channel in the sidebar only opens it; the panel's Join
+  // Voice button joins (see ChannelPage.joinVoice). The panel's "Encrypted"
+  // badge appears once the join RPC returns a token, before LiveKit even
+  // dials, so it is only the first check: the chapter then requires both peers in the LiveKit room, both
   // publishing with E2EE, and each decoding the other's decrypted audio.
   await chapter(alicePage, testInfo, 'Voice Channel', async () => {
     await alice.selectServer(SERVER);
-    await alice.selectChannel('voice');
+    await alice.joinVoice('voice');
     await bob.goto(SERVER, 'general');
-    await bob.selectChannel('voice');
+    await bob.joinVoice('voice');
 
     for (const [who, page, peer] of [
       ['alice', alicePage, 'e2e_bob'],
@@ -370,10 +370,7 @@ test('Journey 4: Media & Voice', async ({ browser }, testInfo) => {
         .toBeGreaterThan(0);
     }
 
-    await Promise.all([
-      alice.selectChannel('voice'),
-      bob.selectChannel('voice'),
-    ]);
+    await Promise.all([alice.joinVoice('voice'), bob.joinVoice('voice')]);
     const pages = [
       ['alice', alicePage, 'e2e_bob'],
       ['bob', bobPage, 'e2e_alice'],
@@ -422,14 +419,14 @@ test('Journey 4: Media & Voice', async ({ browser }, testInfo) => {
       await holdVoiceStatePolls(bobPage),
     ];
     for (const p of blocked) await p.deliverStale();
-    await alice.selectChannel('voice');
+    await alice.joinVoice('voice');
     await expect
       .poll(async () => (await readMedia(alicePage)).outboundAudioPacketsSent, {
         message: 'alice: publishing in the room',
         timeout: 30_000,
       })
       .toBeGreaterThan(0);
-    await bob.selectChannel('voice');
+    await bob.joinVoice('voice');
     await expect(
       bobPage.locator('main').getByText('e2e_alice', { exact: true }),
       'bob: e2e_alice in the room',
@@ -454,7 +451,7 @@ test('Journey 4: Media & Voice', async ({ browser }, testInfo) => {
   // otherwise.
   await chapter(alicePage, testInfo, 'Voice Lobby', async () => {
     const viewport = alicePage.viewportSize();
-    await alice.selectChannel('Hangout');
+    await alice.joinVoice('Hangout');
     await expect(alice.channelComposer('Hangout')).toBeVisible();
     const first = `lobby first ${ts()}`;
     const last = `lobby last ${ts()}`;
@@ -528,8 +525,8 @@ test('Journey 4: Media & Voice', async ({ browser }, testInfo) => {
       await installMediaProbe(page);
       const viewer = new ChannelPage(page);
       await viewer.goto(SERVER, 'general');
-      await viewer.selectChannel('voice');
-      await alice.selectChannel('voice');
+      await viewer.joinVoice('voice');
+      await alice.joinVoice('voice');
       await expect(
         alicePage.locator('main').getByText('e2e_bob', { exact: true }),
       ).toBeVisible({ timeout: 30_000 });

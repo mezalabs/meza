@@ -12,10 +12,10 @@ import { LockSimpleIcon, SpeakerHighIcon } from '@phosphor-icons/react';
 import { type ReactNode, useMemo } from 'react';
 import { useDisplayColor } from '../../hooks/useDisplayColor.ts';
 import { useMediaImage } from '../../hooks/useMediaImage.ts';
-import { voiceConnect } from '../../hooks/useVoiceConnection.ts';
+import { openAndJoinVoice } from '../../hooks/useVoiceConnection.ts';
 import { ObjectMenu } from '../../menus/ObjectMenu.tsx';
 import { useNavigationStore } from '../../stores/navigation.ts';
-import { openProfilePane, useTilingStore } from '../../stores/tiling.ts';
+import { openProfilePane } from '../../stores/tiling.ts';
 import { roleColorHex } from '../../utils/color.ts';
 import { plural } from '../../utils/plural.ts';
 import { RoleMenu } from '../chat/ContentMenus.tsx';
@@ -393,9 +393,7 @@ export function VoiceActivityList({
   const join = (va: VoiceActivity) => {
     onLeave();
     useNavigationStore.getState().selectServer(va.serverId);
-    const { focusedPaneId, setPaneContent } = useTilingStore.getState();
-    setPaneContent(focusedPaneId, { type: 'voice', channelId: va.channelId });
-    voiceConnect(va.channelId, va.channelName);
+    openAndJoinVoice(va.channelId, va.channelName);
   };
   return (
     <LinkList title="In voice">

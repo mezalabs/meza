@@ -85,6 +85,8 @@ export function muteMs(id: string): number | null {
 
 export interface ChannelMenuFacts {
   unread: boolean;
+  /** A voice channel whose call the user is not in. */
+  canJoinVoice?: boolean;
   /** Notifications apply to server channels; absent elsewhere. */
   notifications?: NotificationFacts;
   canInvite: boolean;
@@ -104,6 +106,14 @@ export interface ChannelMenuFacts {
 
 export function channelMenu(f: ChannelMenuFacts): MenuEntry[] {
   const out: MenuEntry[] = [];
+  if (f.canJoinVoice) {
+    out.push({
+      kind: 'action',
+      id: 'join-voice',
+      label: 'Join Voice',
+      group: 'primary',
+    });
+  }
   if (f.unread) {
     out.push({
       kind: 'action',

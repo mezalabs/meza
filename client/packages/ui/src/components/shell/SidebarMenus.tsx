@@ -16,10 +16,15 @@ import {
   useReadStateStore,
   useServerStore,
   useToastStore,
+  useVoiceStore,
 } from '@meza/core';
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useViewerStanding } from '../../hooks/useViewerStanding.ts';
+import {
+  isInVoiceCall,
+  openAndJoinVoice,
+} from '../../hooks/useVoiceConnection.ts';
 import { copyText } from '../../menus/layout.ts';
 import {
   itemClass,
@@ -144,6 +149,7 @@ export function ChannelMenu({ channelId, serverId }: ChannelMenuProps) {
   const groups = useChannelGroupStore((s) => s.byServer[serverId] ?? EMPTY);
   const federated = useFederationStore((s) => !!s.serverIndex[serverId]);
   const standing = useViewerStanding(serverId);
+  const inCallHere = useVoiceStore((s) => isInVoiceCall(s, channelId));
   const devMode = useDeveloperMode((s) => s.enabled);
   const simpleMode = useSimpleMode();
   const { surface } = useMenuSurface();
@@ -167,6 +173,7 @@ export function ChannelMenu({ channelId, serverId }: ChannelMenuProps) {
 
   const entries = channelMenu({
     unread,
+    canJoinVoice: isVoice && !inCallHere,
     notifications: notifications.facts,
     canInvite: !federated && can(standing, Permissions.CREATE_INVITE),
     canOpenSettings: true,
@@ -197,6 +204,8 @@ export function ChannelMenu({ channelId, serverId }: ChannelMenuProps) {
       return;
     }
     switch (id) {
+      case 'join-voice':
+        return openAndJoinVoice(channelId, channel?.name ?? '');
       case 'mark-read':
         return markChannelRead(readId);
       case 'invite':
