@@ -3,7 +3,7 @@
 //
 //   run.mjs --exe <app executable> --log <updater.log> --to <version>
 //           --mode install|quit|detect --github-port <n> --app-output <file>
-//           [--cdp-port 9339] [-- <extra app args>]
+//           [--cdp-port 9339] [--slow-flag <file>] [-- <extra app args>]
 //
 // install: the update must download and verify ("ready"), then
 //   updates.install(), the "Restart to update" button's call, must close the
@@ -20,7 +20,7 @@
 // server, so the installed app-update.yml, provider and channel are the ones
 // users have.
 import { execFileSync, spawn } from 'node:child_process';
-import { appendFileSync, existsSync, openSync, readFileSync } from 'node:fs';
+import { appendFileSync, existsSync, openSync, readFileSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 
 const { values: opts, positionals: extra } = parseArgs({
@@ -32,6 +32,9 @@ const { values: opts, positionals: extra } = parseArgs({
     'github-port': { type: 'string' },
     'cdp-port': { type: 'string', default: '9339' },
     'app-output': { type: 'string' },
+    // fake-github.mjs's: created before "Restart to update", so the box
+    // stays up through its check long enough to be seen.
+    'slow-flag': { type: 'string' },
   },
   allowPositionals: true,
 });
@@ -222,7 +225,8 @@ const watchBox = (async () => {
         seen.push(title);
         console.log(`box: ${title}`);
       }
-    } catch {
+    } catch (err) {
+      console.log(`box probe: ${err.message}`);
       box = undefined;
     }
     await sleep(50);
@@ -230,6 +234,7 @@ const watchBox = (async () => {
 })();
 
 // "Restart to update". The page goes away mid-call, so don't wait on it.
+if (opts['slow-flag']) writeFileSync(opts['slow-flag'], '');
 console.log('installing');
 evaluate('window.electronAPI.updates.install()', false).catch(() => {});
 await until('the app to close for the update', 3 * 60_000, () => exited);

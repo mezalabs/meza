@@ -34,7 +34,7 @@ port=47443
 # MSYS_NO_PATHCONV: Git Bash on Windows would rewrite "/CN=..." as a path.
 MSYS_NO_PATHCONV=1 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=github.com" \
   -addext "subjectAltName=DNS:github.com" -keyout key.pem -out cert.pem
-node "$here/fake-github.mjs" "$staged" "desktop-v$to" "$port" cert.pem key.pem > github.log 2>&1 &
+node "$here/fake-github.mjs" "$staged" "desktop-v$to" "$port" cert.pem key.pem "$work/slow" > github.log 2>&1 &
 server=$!
 trap 'rc=$?; kill $server 2>/dev/null || true; echo "--- requests"; cat "$work/github.log"; exit $rc' EXIT
 
@@ -135,7 +135,8 @@ got=$(installed_version)
 echo "Meza $from installed at $exe; updating to $to ($mode)"
 before=$(launches)
 run=(node "$here/run.mjs" --exe "$exe" --log "$log" --to "$to" --mode "$mode"
-  --github-port "$port" --app-output "$work/app-output.log" -- ${extra[@]+"${extra[@]}"})
+  --github-port "$port" --app-output "$work/app-output.log" --slow-flag "$work/slow"
+  -- ${extra[@]+"${extra[@]}"})
 ${wrap[@]+"${wrap[@]}"} "${run[@]}"
 
 if [ "$mode" = quit ]; then
