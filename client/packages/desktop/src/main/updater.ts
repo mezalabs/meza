@@ -1,4 +1,3 @@
-import { existsSync } from 'node:fs';
 import path from 'node:path';
 import {
   app,
@@ -71,11 +70,9 @@ export function initAutoUpdater(
   log.info(
     `Meza ${app.getVersion()} on ${process.platform} ${process.arch}, OS ${process.getSystemVersion()}`,
   );
-  // Linux installs in-app only as an AppImage, which electron-updater replaces
-  // in place. A .deb would need root and a feed entry it doesn't have, so
-  // there the user is sent to the release page.
-  const canInstall = process.platform !== 'linux' || isAppImage();
-  if (!canInstall) log.info('Not an AppImage: updates are only announced');
+  // Linux can't install in-app, so it only tells the user, who downloads the
+  // update from the release page.
+  const canInstall = process.platform !== 'linux';
 
   // Security configuration
   autoUpdater.autoDownload = false;
@@ -499,13 +496,6 @@ export function initAutoUpdater(
 }
 
 // ── Utilities ─────────────────────────────────────────────────────────
-
-/** An AppImage, as opposed to the .deb (which records its package type). */
-function isAppImage(): boolean {
-  if (!process.env.APPIMAGE) return false;
-  const resources = process.resourcesPath;
-  return !resources || !existsSync(path.join(resources, 'package-type'));
-}
 
 function isNetworkError(err: Error): boolean {
   const msg = err.message ?? '';

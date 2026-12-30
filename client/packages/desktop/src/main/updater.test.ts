@@ -224,7 +224,7 @@ describe('a check the user starts', () => {
     expect(sent.at(-1)).toMatchObject({ state: 'ready' });
   });
 
-  it('only announces the update on Linux, unless it is an AppImage', async () => {
+  it('only announces the update on Linux', async () => {
     await start('linux');
     finds('0.4.18');
     expect(await userCheck()).toBe('available');
@@ -232,17 +232,28 @@ describe('a check the user starts', () => {
       state: 'available',
       releaseUrl:
         'https://github.com/mezalabs/meza/releases/tag/desktop-v0.4.18',
+      manual: true,
     });
     expect(updater.downloadUpdate).not.toHaveBeenCalled();
   });
 
-  it('downloads and installs in place as an AppImage', async () => {
+  it('never replaces a running AppImage', async () => {
     process.env.APPIMAGE = '/home/u/Meza-0.4.17-linux-x86_64.AppImage';
     await start('linux');
-    await ready('0.4.18');
-    expect(sent.at(-1)).toMatchObject({ state: 'ready', version: '0.4.18' });
+    finds('0.4.18');
+    await userCheck();
     await install();
-    expect(updater.quitAndInstall).toHaveBeenCalledWith(true, true);
+    expect(updater.downloadUpdate).not.toHaveBeenCalled();
+    expect(updater.quitAndInstall).not.toHaveBeenCalled();
+    expect(box.state).toBeNull();
+  });
+
+  it('says it installs in-app on macOS and Windows', async () => {
+    finds('0.4.18');
+    await userCheck();
+    expect(sent).toContainEqual(
+      expect.objectContaining({ state: 'available', manual: false }),
+    );
   });
 });
 

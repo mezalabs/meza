@@ -15,7 +15,7 @@ interface UpdateState {
   status: UpdateStatus;
   /**
    * The app downloads and installs updates itself. False where it can only
-   * link to the release page (a Linux .deb).
+   * link to the release page (Linux).
    */
   installsInApp: boolean;
   lastMajorVersion: string | null;

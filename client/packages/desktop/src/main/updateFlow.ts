@@ -14,8 +14,8 @@ export type UpdateStatus =
       urgency: UpdateUrgency;
       releaseUrl: string;
       /**
-       * The app can't install it (Linux other than the AppImage): link to the
-       * release page. Absent from desktop versions that only knew Linux.
+       * The app can't install it (Linux): link to the release page. Absent
+       * from desktop versions before this field, which only knew Linux.
        */
       manual?: boolean;
     }

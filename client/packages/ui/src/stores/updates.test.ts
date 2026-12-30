@@ -103,7 +103,7 @@ describe('installsInApp', () => {
     expect(store().installsInApp).toBe(true);
   });
 
-  it('counts a download as installing in-app, such as a Linux AppImage', () => {
+  it('counts a download as installing in-app', () => {
     store().setStatus(available(true));
     store().setStatus(downloading);
     expect(store().installsInApp).toBe(true);

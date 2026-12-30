@@ -35,7 +35,7 @@ export type UpdateView =
   /** `percent` is null until the download reports progress. */
   | { kind: 'downloading'; version: string; percent: number | null }
   | { kind: 'ready'; version: string }
-  /** The app can't install it (a Linux .deb), so link to it. */
+  /** The app can't install it (Linux), so link to it. */
   | { kind: 'available'; version: string; releaseUrl: string }
   /**
    * `manual`: offer a download by hand. Trying again may not help when the
