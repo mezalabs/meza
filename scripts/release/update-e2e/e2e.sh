@@ -2,7 +2,7 @@
 # Installs a published desktop release on this runner and updates it to a
 # staged one, the way a user's app would. Fails unless the update is offered,
 # downloaded, verified, installed and reopened at the new version (Linux: only
-# offered, since the app there only tells the user).
+# offered; the AppImage's in-place install isn't driven on the runner).
 #
 #   scripts/release/update-e2e/e2e.sh <from-version> <staged-dir> <to-version> [allusers]
 #

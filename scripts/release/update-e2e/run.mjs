@@ -9,7 +9,10 @@
 //   updates.install(), the "Restart to update" button's call, must close the
 //   app, install, and reopen it at <version>. The reopened app's first log
 //   line ("Meza <version> on ...") is the proof.
-// detect: the update must be offered ("available"). Linux only tells users.
+// detect: the update must be offered ("available"). Linux used to only tell
+//   users; an AppImage now downloads it too, so "downloading" and "ready"
+//   count. Its in-place install isn't driven here: the reopened
+//   AppImage would need --no-sandbox on the runner.
 //
 // The app runs unmodified: Chromium flags point github.com at the fake
 // server, so the installed app-update.yml, provider and channel are the ones
@@ -73,7 +76,10 @@ async function connect() {
   const target = await until('the app window', 90_000, async () => {
     try {
       const res = await fetch(`http://127.0.0.1:${cdpPort}/json/list`);
-      return (await res.json()).find((t) => t.type === 'page');
+      // The main window, not the "updating" box (a data: page).
+      return (await res.json()).find(
+        (t) => t.type === 'page' && !t.url.startsWith('data:'),
+      );
     } catch {
       return undefined;
     }
@@ -127,17 +133,18 @@ app.on('exit', (code, signal) => {
 app.unref();
 
 const evaluate = await connect();
-const want = mode === 'install' ? 'ready' : 'available';
+const want =
+  mode === 'install' ? ['ready'] : ['available', 'downloading', 'ready'];
 // Statuses before the page subscribed are replayed by newer preloads; older
 // ones may miss them, so ask for a check too. A check while one is pending is
 // shared, and a ready update is kept.
 // null until the preload has run, which can be after the page target exists.
-const status = await until(`the update to reach "${want}"`, 6 * 60_000, () =>
+const status = await until(`the update to reach "${want.join('" or "')}"`, 6 * 60_000, () =>
   evaluate(`new Promise((resolve) => {
     const api = window.electronAPI?.updates;
     if (!api) return resolve(null);
     const done = (s) => {
-      if (s && (s.state === ${JSON.stringify(want)} || s.state === 'error')) resolve(s);
+      if (s && (${JSON.stringify(want)}.includes(s.state) || s.state === 'error')) resolve(s);
     };
     api.onStatus(done);
     api.check?.();

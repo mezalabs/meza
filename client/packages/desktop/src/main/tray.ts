@@ -1,14 +1,8 @@
-import path from 'node:path';
 import { app, type BrowserWindow, Menu, nativeImage, Tray } from 'electron';
+import { setQuitting } from './quitting.js';
+import { resourcePath } from './resources.js';
 
 let tray: Tray | null = null;
-
-function resourcePath(filename: string): string {
-  if (app.isPackaged) {
-    return path.join(process.resourcesPath, filename);
-  }
-  return path.join(__dirname, '../../build', filename);
-}
 
 export function createTray(win: BrowserWindow): Tray {
   let icon: Electron.NativeImage;
@@ -44,8 +38,11 @@ export function createTray(win: BrowserWindow): Tray {
     {
       label: 'Quit',
       click: () => {
-        (globalThis as Record<string, unknown>).__mezaIsQuitting = true;
+        setQuitting(true);
         win.destroy();
+        // Also closes any other window, such as the update box, which would
+        // otherwise keep the app running.
+        app.quit();
       },
     },
   ]);
