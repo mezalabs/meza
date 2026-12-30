@@ -54,6 +54,7 @@ import {
   MicrophoneIcon,
   MicrophoneSlashIcon,
   MonitorIcon,
+  PhoneIcon,
   PlusIcon,
   ScrollIcon,
   SpeakerHighIcon,
@@ -80,7 +81,10 @@ import { useLocalSpeaking } from '../../hooks/useLocalSpeaking.ts';
 import { useMediaImage } from '../../hooks/useMediaImage.ts';
 import { useMobile } from '../../hooks/useMobile.ts';
 import { useVoiceChannelParticipants } from '../../hooks/useVoiceChannelParticipants.ts';
-import { useVoiceConnection } from '../../hooks/useVoiceConnection.ts';
+import {
+  isInVoiceCall,
+  openAndJoinVoice,
+} from '../../hooks/useVoiceConnection.ts';
 import { MenuDialogHost } from '../../menus/menuDialogs.tsx';
 import { ObjectMenu } from '../../menus/ObjectMenu.tsx';
 import { useNavigationStore } from '../../stores/navigation.ts';
@@ -1583,7 +1587,6 @@ function SidebarChannelItem({
   const hasUnread = useVisibleUnread(unreadChannelId, place) > 0;
   const mentions = useMentionSum([unreadChannelId]);
 
-  const { connect: voiceConnect } = useVoiceConnection();
   const isVoice = channelType === ChannelType.VOICE;
   const content: PaneContent = isVoice
     ? { type: 'voice', channelId }
@@ -1615,6 +1618,7 @@ function SidebarChannelItem({
   const voiceParticipants = isVoice && participants ? participants : EMPTY_ARR;
   const currentVoiceChannelId = useVoiceStore((s) => s.channelId);
   const isInSameChannel = currentVoiceChannelId === channelId;
+  const inCallHere = useVoiceStore((s) => isInVoiceCall(s, channelId));
   const isMobile = useMobile();
   const currentUserId = useAuthStore((s) => s.user?.id);
   const showStreamPreview = !isMobile;
@@ -1668,11 +1672,14 @@ function SidebarChannelItem({
       ? 'text-success'
       : 'text-text-subtle';
   const TypeGlyph = isVoice ? SpeakerHighIcon : HashIcon;
-  const open = () => {
-    setPaneContent(focusedPaneId, content);
-    if (isVoice && useVoiceStore.getState().channelId !== channelId)
-      voiceConnect(channelId, channelName);
-  };
+  // Selecting a voice channel shows it without joining the call (or leaving
+  // the one the user is in); joining is a double-click, the row's join
+  // button or Join Voice in its menu.
+  const open = () => setPaneContent(focusedPaneId, content);
+  // A phone has no double-click, nor hover: a tap opens the preview, which
+  // has the Join Voice button.
+  const canJoin = isVoice && !inCallHere && !isMobile;
+  const join = () => openAndJoinVoice(channelId, channelName);
 
   return (
     <div className="relative">
@@ -1700,6 +1707,7 @@ function SidebarChannelItem({
             isDragging ? 'opacity-40' : ownMuted && !active ? MUTED : ''
           }`}
           onClick={open}
+          onDoubleClick={canJoin ? join : undefined}
           onKeyDown={(e) => {
             if (
               canMove &&
@@ -1747,6 +1755,20 @@ function SidebarChannelItem({
               <RowIndicator icon={BellSimpleSlashIcon} label="Muted" />
             )}
             <UnreadMark unread={hasUnread} mentions={mentions} />
+            {canJoin && (
+              <HoverReveal pinned={active}>
+                <SidebarIconButton
+                  icon={PhoneIcon}
+                  label="Join Voice"
+                  tabIndex={-1}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    join();
+                  }}
+                  onDoubleClick={(e) => e.stopPropagation()}
+                />
+              </HoverReveal>
+            )}
             {serverId && (
               <HoverReveal pinned={active}>
                 <SidebarIconButton

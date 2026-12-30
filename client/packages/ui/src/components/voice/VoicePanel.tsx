@@ -14,11 +14,14 @@ import {
   paneCount,
   playSound,
   useAudioSettingsStore,
+  useAuthStore,
   useChannelStore,
   useLayoutPreferencesStore,
   useUsersStore,
   useVoiceParticipantsStore,
   useVoiceStore,
+  type VoiceChannelParticipant,
+  type VoiceState,
 } from '@meza/core';
 import {
   CaretDownIcon,
@@ -84,11 +87,10 @@ export function VoicePanel({ channelId, paneId }: VoicePanelProps) {
   const voiceStatus = useVoiceStore((s) => s.status);
   const voiceChannelId = useVoiceStore((s) => s.channelId);
   const error = useVoiceStore((s) => s.error);
-  const isConnectedHere =
-    voiceStatus === 'connected' && voiceChannelId === channelId;
-  const isConnectedElsewhere =
-    voiceStatus === 'connected' && voiceChannelId !== channelId;
-  const isConnecting = voiceStatus === 'connecting';
+  const isHere = voiceChannelId === channelId;
+  const join = joinState(voiceStatus, isHere);
+  const isConnectedHere = join === 'here';
+  const callLabel = CALL_LABEL[join];
 
   // Resolve channel name, serverId, and companion text channel from store
   const channelsByServer = useChannelStore((s) => s.byServer);
@@ -127,7 +129,6 @@ export function VoicePanel({ channelId, paneId }: VoicePanelProps) {
   // Above a chat the open lobby floats over the messages, which stay put.
   const [lobbyEl, setLobbyEl] = useState<HTMLDivElement | null>(null);
 
-  const showBadge = isConnectedHere || isConnecting;
   const errorBox = error && (
     <div className="rounded-md bg-error/10 px-3 py-2 text-sm text-error">
       {error}
@@ -178,8 +179,7 @@ export function VoicePanel({ channelId, paneId }: VoicePanelProps) {
         <CompactDisconnectedStrip
           channelId={channelId}
           channelName={channelName}
-          isConnecting={isConnecting}
-          isConnectedElsewhere={isConnectedElsewhere}
+          join={join}
         />
       )}
       {/* The lobby's controls, shrunk here so they need no size prop */}
@@ -216,7 +216,7 @@ export function VoicePanel({ channelId, paneId }: VoicePanelProps) {
           data-testid="voice-lobby"
           className={`flex min-h-0 flex-col ${chatId ? 'absolute inset-x-0 top-0 z-20 max-h-[min(60%,var(--overlay-max-h,60%))] overflow-hidden rounded-b-lg border-b border-border-hover bg-bg-base shadow-xl [--share-max-h:28cqh]' : 'flex-1 [--share-max-h:45cqh]'}`}
         >
-          {showBadge && (
+          {callLabel && (
             <div className="flex shrink-0 justify-center px-2 pt-2">
               <span
                 className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium ${
@@ -228,7 +228,7 @@ export function VoicePanel({ channelId, paneId }: VoicePanelProps) {
                 {isConnectedHere && (
                   <LockKey size={12} weight="fill" aria-hidden="true" />
                 )}
-                {isConnectedHere ? 'Encrypted' : 'Connecting...'}
+                {callLabel}
               </span>
             </div>
           )}
@@ -242,8 +242,8 @@ export function VoicePanel({ channelId, paneId }: VoicePanelProps) {
               <DisconnectedView
                 channelId={channelId}
                 channelName={channelName}
-                isConnecting={isConnecting}
-                isConnectedElsewhere={isConnectedElsewhere}
+                serverId={serverId}
+                join={join}
               />
             )}
           </div>
@@ -375,13 +375,11 @@ function CompactParticipant({
 function CompactDisconnectedStrip({
   channelId,
   channelName,
-  isConnecting,
-  isConnectedElsewhere,
+  join,
 }: {
   channelId: string;
   channelName: string;
-  isConnecting: boolean;
-  isConnectedElsewhere: boolean;
+  join: JoinState;
 }) {
   const { connect } = useVoiceConnection();
   const count = useVoiceParticipantsStore(
@@ -396,62 +394,125 @@ function CompactDisconnectedStrip({
         aria-hidden="true"
       />
       <span className="min-w-0 flex-1 truncate text-sm text-text-muted">
-        {isConnecting
-          ? 'Connecting...'
-          : count > 0
-            ? `${count} in voice`
-            : 'No one in voice'}
+        {CALL_LABEL[join] ??
+          (count > 0 ? `${count} in voice` : 'No one in voice')}
       </span>
       <button
         type="button"
-        disabled={isConnecting}
+        disabled={!canJoin(join)}
         onClick={() => connect(channelId, channelName)}
+        title={
+          join === 'elsewhere'
+            ? 'Leave your current call and join this one'
+            : undefined
+        }
         className="shrink-0 rounded-md bg-accent px-3 py-1 text-xs font-medium text-black transition-colors hover:bg-accent-hover disabled:opacity-50"
       >
-        {isConnectedElsewhere ? 'Switch Channel' : 'Join Voice'}
+        Join Voice
       </button>
     </>
   );
 }
 
+const EMPTY_PARTICIPANTS: VoiceChannelParticipant[] = [];
+
+/**
+ * Where the user's call stands, seen from a voice channel's view: in this
+ * channel's call (here), joining it, reconnecting to it, joining another
+ * channel (busy), connected to another, or none of those.
+ */
+type JoinState =
+  'idle' | 'here' | 'elsewhere' | 'busy' | 'connecting' | 'reconnecting';
+
+function joinState(status: VoiceState['status'], isHere: boolean): JoinState {
+  if (status === 'connecting') return isHere ? 'connecting' : 'busy';
+  if (status === 'reconnecting') return isHere ? 'reconnecting' : 'elsewhere';
+  if (status === 'connected') return isHere ? 'here' : 'elsewhere';
+  return 'idle';
+}
+
+/** The badge for this channel's own call. */
+const CALL_LABEL: Partial<Record<JoinState, string>> = {
+  here: 'Encrypted',
+  connecting: 'Connecting...',
+  reconnecting: 'Reconnecting...',
+};
+
+/** Join waits while a join, here or to another channel, is under way. */
+function canJoin(join: JoinState): boolean {
+  return join !== 'connecting' && join !== 'busy';
+}
+
+/**
+ * The view of a voice channel the user is not in: who is connected, as the
+ * participant polls report them, and the button that joins. Showing it never
+ * joins the call, nor leaves the one the user is in.
+ */
 function DisconnectedView({
   channelId,
   channelName,
-  isConnecting,
-  isConnectedElsewhere,
+  serverId,
+  join,
 }: {
   channelId: string;
   channelName: string;
-  isConnecting: boolean;
-  isConnectedElsewhere: boolean;
+  serverId?: string;
+  join: JoinState;
 }) {
   const { connect } = useVoiceConnection();
+  const participants = useVoiceParticipantsStore(
+    (s) => s.byChannel[channelId] ?? EMPTY_PARTICIPANTS,
+  );
+  const inCallName = useVoiceStore((s) => s.channelName);
+  const userId = useAuthStore((s) => s.user?.id);
 
   return (
     <>
-      <div className="flex h-12 w-12 items-center justify-center rounded-full bg-bg-surface">
-        <SpeakerHighIcon
-          size={24}
-          className="text-text-subtle"
-          aria-hidden="true"
-        />
-      </div>
-      <p className="text-sm text-text-muted">
-        {isConnectedElsewhere
-          ? 'You are connected to another voice channel.'
-          : 'No one is here yet. Join to start talking.'}
+      {participants.length > 0 ? (
+        <div className="flex w-full max-w-md flex-col gap-1">
+          <p className="px-2 text-xs font-medium text-text-subtle">
+            {participants.length} in voice
+          </p>
+          {participants.map((p) => (
+            // useDisplayName fetches a missing profile for each row.
+            <ParticipantRowBody
+              key={p.userId}
+              userId={p.userId}
+              serverId={serverId}
+              channelId={channelId}
+              channelName={channelName}
+              isLocal={p.userId === userId}
+              isMuted={p.isMuted}
+              isDeafened={p.isDeafened}
+              isScreenSharing={p.isStreamingVideo}
+            />
+          ))}
+        </div>
+      ) : (
+        <div className="flex h-12 w-12 items-center justify-center rounded-full bg-bg-surface">
+          <SpeakerHighIcon
+            size={24}
+            className="text-text-subtle"
+            aria-hidden="true"
+          />
+        </div>
+      )}
+      <p className="text-center text-sm text-text-muted">
+        {join === 'elsewhere'
+          ? `You're in ${inCallName ?? 'another voice channel'}. Joining moves you here.`
+          : join === 'reconnecting'
+            ? 'Reconnecting to the call. Join again if it does not come back.'
+            : participants.length > 0
+              ? 'You are not in this call.'
+              : 'No one is here yet. Join to start talking.'}
       </p>
       <button
         type="button"
-        disabled={isConnecting}
+        disabled={!canJoin(join)}
         onClick={() => connect(channelId, channelName)}
         className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-black transition-colors hover:bg-accent-hover disabled:opacity-50"
       >
-        {isConnecting
-          ? 'Connecting...'
-          : isConnectedElsewhere
-            ? 'Switch Channel'
-            : 'Join Voice'}
+        {join === 'connecting' ? 'Connecting...' : 'Join Voice'}
       </button>
     </>
   );
@@ -545,8 +606,6 @@ function ParticipantRow({
 }) {
   const livekitSpeaking = useIsSpeaking(participant);
   const isSpeaking = isLocal ? localSpeaking : livekitSpeaking;
-  const isMuted = !participant.isMicrophoneEnabled;
-  const isScreenSharing = participant.isScreenShareEnabled;
   const [showVolume, setShowVolume] = useState(false);
   const userId = participant.identity;
   const isDeafened = useVoiceParticipantsStore(
@@ -558,151 +617,214 @@ function ParticipantRow({
   // From LiveKit, like the row itself. It reports peers already in the room
   // as soon as we connect, before any store row could exist for them.
   const isEncrypted = useIsEncrypted(participant);
-  const displayName = useDisplayName(userId, serverId);
-  const avatarUrl = useUsersStore((s) => s.profiles[userId]?.avatarUrl);
-  const perUserVolume = useAudioSettingsStore(
-    (s) => s.perUserVolumes[userId] ?? 1.0,
-  );
-  const mutedForMe = useAudioSettingsStore((s) => !!s.locallyMuted[userId]);
 
   return (
     <div>
-      <ObjectMenu
-        body={UserMenu}
-        props={{
-          userId,
-          serverId,
-          voice: { channelId, streaming: isScreenSharing },
-        }}
+      <ParticipantRowBody
+        userId={userId}
+        serverId={serverId}
+        channelId={channelId}
+        isLocal={isLocal}
+        isSpeaking={isSpeaking}
+        isEncrypted={isEncrypted}
+        isMuted={!participant.isMicrophoneEnabled}
+        isDeafened={isDeafened}
+        isScreenSharing={participant.isScreenShareEnabled}
       >
-        <div
-          className={`flex items-center gap-2 rounded-md px-2 py-1.5 transition-colors ${
-            isSpeaking ? 'bg-bg-surface' : ''
-          }`}
-        >
-          {/* Avatar with speaking ring + presence dot */}
-          <ProfilePopoverCard userId={userId} serverId={serverId}>
-            <button type="button" className="relative cursor-pointer">
-              <div
-                className={`rounded-full transition-shadow ${
-                  isSpeaking
-                    ? 'ring-[2.5px] ring-success shadow-[0_0_6px_rgba(0,196,118,0.4)]'
-                    : ''
-                }`}
-              >
-                <Avatar
-                  avatarUrl={avatarUrl}
-                  displayName={displayName}
-                  size="lg"
-                />
-              </div>
-              <PresenceDot
-                userId={userId}
-                size="sm"
-                className="absolute -bottom-0.5 -right-0.5 ring-2 ring-bg-base"
-              />
-            </button>
-          </ProfilePopoverCard>
-
-          {/* Name */}
-          <span
-            className={`flex-1 truncate text-sm ${isMuted || isDeafened ? 'text-text-muted' : 'text-text'}`}
+        {/* Per-user volume button (remote participants only) */}
+        {!isLocal && (
+          <button
+            type="button"
+            onClick={() => setShowVolume(!showVolume)}
+            className="rounded-sm p-0.5 text-text-subtle hover:text-text transition-colors"
+            title="Adjust volume"
           >
-            {displayName}
-            {isLocal && <span className="ml-1 text-text-subtle">(you)</span>}
-          </span>
+            <SpeakerHighIcon size={14} aria-hidden="true" />
+          </button>
+        )}
+      </ParticipantRowBody>
 
-          {/* Encryption indicator */}
-          {isEncrypted && (
-            <span className="text-success" title="End-to-end encrypted">
-              <LockKey size={12} weight="fill" aria-hidden="true" />
-            </span>
-          )}
+      {showVolume && !isLocal && (
+        <VolumeSlider userId={userId} serverId={serverId} />
+      )}
+    </div>
+  );
+}
 
-          {/* Screen share indicator */}
-          {isScreenSharing && (
-            <span className="text-success" title="Sharing screen">
-              <MonitorIcon size={14} aria-hidden="true" />
-            </span>
-          )}
+/** A remote participant's own volume, shown from their row's button. */
+function VolumeSlider({
+  userId,
+  serverId,
+}: {
+  userId: string;
+  serverId?: string;
+}) {
+  const displayName = useDisplayName(userId, serverId);
+  const perUserVolume = useAudioSettingsStore(
+    (s) => s.perUserVolumes[userId] ?? 1.0,
+  );
+  return (
+    <div className="ml-10 flex items-center gap-2 rounded-md bg-bg-surface px-2 py-1">
+      <SpeakerHighIcon
+        size={12}
+        className="text-text-subtle"
+        aria-hidden="true"
+      />
+      <input
+        type="range"
+        min={0}
+        max={200}
+        step={1}
+        value={Math.round(perUserVolume * 100)}
+        onChange={(e) =>
+          // PersistentVoiceConnection applies it to the participant.
+          useAudioSettingsStore
+            .getState()
+            .setPerUserVolume(userId, Number(e.target.value) / 100)
+        }
+        className="flex-1 accent-accent [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-accent"
+        aria-label={`Volume for ${displayName}`}
+        aria-valuemin={0}
+        aria-valuemax={200}
+        aria-valuenow={Math.round(perUserVolume * 100)}
+      />
+      <span className="w-10 text-right text-xs tabular-nums text-text-muted">
+        {Math.round(perUserVolume * 100)}%
+      </span>
+    </div>
+  );
+}
 
-          {/* Deafened indicator (implies muted, so hide mute icon) */}
-          {isDeafened ? (
-            <span title="Deafened">
-              <HeadphonesSlashIcon
-                size={14}
-                className="text-error"
-                aria-hidden="true"
+/**
+ * One person in a voice channel: their menu, avatar, name and call state.
+ * The call's own rows feed it from the LiveKit room, a preview of a call the
+ * user is not in from the participant polls.
+ */
+function ParticipantRowBody({
+  userId,
+  serverId,
+  channelId,
+  channelName,
+  isLocal,
+  isSpeaking = false,
+  isEncrypted = false,
+  isMuted,
+  isDeafened,
+  isScreenSharing,
+  children,
+}: {
+  userId: string;
+  serverId?: string;
+  channelId: string;
+  /** Names the call that Watch stream in the person's menu joins. */
+  channelName?: string;
+  isLocal: boolean;
+  isSpeaking?: boolean;
+  isEncrypted?: boolean;
+  isMuted: boolean;
+  isDeafened: boolean;
+  isScreenSharing: boolean;
+  /** Controls at the end of the row. */
+  children?: ReactNode;
+}) {
+  const displayName = useDisplayName(userId, serverId);
+  const avatarUrl = useUsersStore((s) => s.profiles[userId]?.avatarUrl);
+  const mutedForMe = useAudioSettingsStore((s) => !!s.locallyMuted[userId]);
+
+  return (
+    <ObjectMenu
+      body={UserMenu}
+      props={{
+        userId,
+        serverId,
+        voice: { channelId, channelName, streaming: isScreenSharing },
+      }}
+    >
+      <div
+        className={`flex items-center gap-2 rounded-md px-2 py-1.5 transition-colors ${
+          isSpeaking ? 'bg-bg-surface' : ''
+        }`}
+      >
+        {/* Avatar with speaking ring + presence dot */}
+        <ProfilePopoverCard userId={userId} serverId={serverId}>
+          <button type="button" className="relative cursor-pointer">
+            <div
+              className={`rounded-full transition-shadow ${
+                isSpeaking
+                  ? 'ring-[2.5px] ring-success shadow-[0_0_6px_rgba(0,196,118,0.4)]'
+                  : ''
+              }`}
+            >
+              <Avatar
+                avatarUrl={avatarUrl}
+                displayName={displayName}
+                size="lg"
               />
-            </span>
-          ) : (
-            isMuted && (
-              <span title="Muted">
-                <MicrophoneSlashIcon
-                  size={14}
-                  className="text-text-subtle"
-                  aria-hidden="true"
-                />
-              </span>
-            )
-          )}
+            </div>
+            <PresenceDot
+              userId={userId}
+              size="sm"
+              className="absolute -bottom-0.5 -right-0.5 ring-2 ring-bg-base"
+            />
+          </button>
+        </ProfilePopoverCard>
 
-          {mutedForMe && (
-            <span title="Muted for you">
-              <SpeakerSlashIcon
+        {/* Name */}
+        <span
+          className={`flex-1 truncate text-sm ${isMuted || isDeafened ? 'text-text-muted' : 'text-text'}`}
+        >
+          {displayName}
+          {isLocal && <span className="ml-1 text-text-subtle">(you)</span>}
+        </span>
+
+        {/* Encryption indicator */}
+        {isEncrypted && (
+          <span className="text-success" title="End-to-end encrypted">
+            <LockKey size={12} weight="fill" aria-hidden="true" />
+          </span>
+        )}
+
+        {/* Screen share indicator */}
+        {isScreenSharing && (
+          <span className="text-success" title="Sharing screen">
+            <MonitorIcon size={14} aria-hidden="true" />
+          </span>
+        )}
+
+        {/* Deafened indicator (implies muted, so hide mute icon) */}
+        {isDeafened ? (
+          <span title="Deafened">
+            <HeadphonesSlashIcon
+              size={14}
+              className="text-error"
+              aria-hidden="true"
+            />
+          </span>
+        ) : (
+          isMuted && (
+            <span title="Muted">
+              <MicrophoneSlashIcon
                 size={14}
                 className="text-text-subtle"
                 aria-hidden="true"
               />
             </span>
-          )}
+          )
+        )}
 
-          {/* Per-user volume button (remote participants only) */}
-          {!isLocal && (
-            <button
-              type="button"
-              onClick={() => setShowVolume(!showVolume)}
-              className="rounded-sm p-0.5 text-text-subtle hover:text-text transition-colors"
-              title="Adjust volume"
-            >
-              <SpeakerHighIcon size={14} aria-hidden="true" />
-            </button>
-          )}
-        </div>
-      </ObjectMenu>
-
-      {/* Per-user volume slider */}
-      {showVolume && !isLocal && (
-        <div className="ml-10 flex items-center gap-2 rounded-md bg-bg-surface px-2 py-1">
-          <SpeakerHighIcon
-            size={12}
-            className="text-text-subtle"
-            aria-hidden="true"
-          />
-          <input
-            type="range"
-            min={0}
-            max={200}
-            step={1}
-            value={Math.round(perUserVolume * 100)}
-            onChange={(e) =>
-              // PersistentVoiceConnection applies it to the participant.
-              useAudioSettingsStore
-                .getState()
-                .setPerUserVolume(userId, Number(e.target.value) / 100)
-            }
-            className="flex-1 accent-accent [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-accent"
-            aria-label={`Volume for ${displayName}`}
-            aria-valuemin={0}
-            aria-valuemax={200}
-            aria-valuenow={Math.round(perUserVolume * 100)}
-          />
-          <span className="w-10 text-right text-xs tabular-nums text-text-muted">
-            {Math.round(perUserVolume * 100)}%
+        {mutedForMe && (
+          <span title="Muted for you">
+            <SpeakerSlashIcon
+              size={14}
+              className="text-text-subtle"
+              aria-hidden="true"
+            />
           </span>
-        </div>
-      )}
-    </div>
+        )}
+
+        {children}
+      </div>
+    </ObjectMenu>
   );
 }
 

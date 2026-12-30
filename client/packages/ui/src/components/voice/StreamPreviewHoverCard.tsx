@@ -24,7 +24,10 @@ import {
   type PreviewStatus,
   useStreamPreview,
 } from '../../hooks/useStreamPreview.ts';
-import { useVoiceConnection } from '../../hooks/useVoiceConnection.ts';
+import {
+  isInVoiceCall,
+  useVoiceConnection,
+} from '../../hooks/useVoiceConnection.ts';
 import { openScreenSharePane } from '../../stores/tiling.ts';
 import { mayOfferStreamPreview } from '../../utils/streamPreviewAccess.ts';
 
@@ -137,10 +140,7 @@ export function useWatchStream(channelId: string, channelName: string) {
 
   return useCallback(
     async (participantId: string) => {
-      const inCall = () => {
-        const voice = useVoiceStore.getState();
-        return voice.channelId === channelId && voice.status === 'connected';
-      };
+      const inCall = () => isInVoiceCall(useVoiceStore.getState(), channelId);
       if (!inCall()) {
         await voiceConnect(channelId, channelName);
         // A join already under way makes voiceConnect return at once

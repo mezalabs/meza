@@ -65,7 +65,7 @@ export class ChannelPage {
    * Open a channel from the sidebar and wait until it shows: for a text
    * channel, its own composer with the key ready (not just any composer,
    * which would pass while the previous channel is still shown); for a voice
-   * channel, which connects on click, the voice panel.
+   * channel, which opens without joining, the voice panel.
    */
   async selectChannel(channelName: string) {
     const item = channelItem(this.page, channelName);
@@ -80,6 +80,24 @@ export class ChannelPage {
     } else {
       await expect(this.channelComposer(channelName)).toBeVisible();
     }
+  }
+
+  /**
+   * Open a voice channel and join its call with the panel's Join Voice
+   * button, then wait until the join is through: the panel then lists the
+   * LiveKit room, not the preview's polled participants, so a peer found in
+   * it afterwards is in the room.
+   */
+  async joinVoice(channelName: string) {
+    await this.selectChannel(channelName);
+    const main = this.page.locator('main');
+    await main
+      .getByRole('button', { name: 'Join Voice', exact: true })
+      .first()
+      .click();
+    await expect(main.getByText('Encrypted', { exact: true })).toBeVisible({
+      timeout: 30_000,
+    });
   }
 
   /** Load the app, open a server's channel and wait until it can encrypt. */

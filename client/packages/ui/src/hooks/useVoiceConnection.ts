@@ -14,6 +14,7 @@ import {
   useVoiceParticipantsStore,
   useVoiceStore,
   type VoiceRestore,
+  type VoiceState,
 } from '@meza/core';
 import { isE2EESupported } from 'livekit-client';
 import {
@@ -29,6 +30,17 @@ function isWebRTCAvailable(): boolean {
     typeof navigator.mediaDevices !== 'undefined' &&
     typeof navigator.mediaDevices.getUserMedia !== 'undefined'
   );
+}
+
+/**
+ * The user is in this channel's call. Joining, or reconnecting to, it does not
+ * count: a call stuck reconnecting can be joined afresh.
+ */
+export function isInVoiceCall(
+  voice: Pick<VoiceState, 'channelId' | 'status'>,
+  channelId: string,
+): boolean {
+  return voice.channelId === channelId && voice.status === 'connected';
 }
 
 export async function voiceConnect(channelId: string, channelName: string) {
@@ -51,8 +63,9 @@ export async function voiceConnect(channelId: string, channelName: string) {
     return;
   }
 
-  // Prevent double-join
-  if (useVoiceStore.getState().status === 'connecting') return;
+  // Prevent double-join, and rejoining the call the user is already in.
+  const voice = useVoiceStore.getState();
+  if (voice.status === 'connecting' || isInVoiceCall(voice, channelId)) return;
 
   // Joining by hand replaces whatever call the app meant to put back.
   forgetVoiceRejoin();
@@ -61,6 +74,17 @@ export async function voiceConnect(channelId: string, channelName: string) {
   } catch (err) {
     useVoiceStore.getState().setError(mapVoiceError(err));
   }
+}
+
+/**
+ * Show a voice channel in the focused pane and join its call, moving the user
+ * out of any other. Selecting a voice channel only shows it; this is the
+ * sidebar's one-step join (double-click, or Join Voice in its menu).
+ */
+export function openAndJoinVoice(channelId: string, channelName: string) {
+  const tiling = useTilingStore.getState();
+  tiling.setPaneContent(tiling.focusedPaneId, { type: 'voice', channelId });
+  void voiceConnect(channelId, channelName);
 }
 
 /**

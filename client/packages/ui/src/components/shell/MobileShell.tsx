@@ -73,13 +73,17 @@ export function MobileShell() {
     hideKeyboard();
   }, []);
 
-  // Auto-close voice fullscreen when user disconnects
-  const voiceStatus = useVoiceStore((s) => s.status);
-  useEffect(() => {
-    if (voiceStatus === 'idle' && mobileVoiceFullscreen) {
-      closeMobileVoice();
-    }
-  }, [voiceStatus, mobileVoiceFullscreen, closeMobileVoice]);
+  // Hanging up closes the voice view of that call. A preview of a channel the
+  // user never joined stays open, and so does a failed join, to show its error.
+  useEffect(
+    () =>
+      useVoiceStore.subscribe((state, prev) => {
+        if (!prev.channelId || state.channelId || state.error) return;
+        const nav = useNavigationStore.getState();
+        if (nav.mobileVoiceChannelId === prev.channelId) nav.closeMobileVoice();
+      }),
+    [],
+  );
 
   // Pins toggle state for channel view
   const [showPins, setShowPins] = useState(false);
@@ -94,7 +98,8 @@ export function MobileShell() {
 
       // Route to appropriate mobile UI based on content type
       if (content.type === 'voice') {
-        openMobileVoice();
+        // Opens the channel's preview; joining is its own button.
+        openMobileVoice(content.channelId);
       } else {
         openMobileChannel(content);
       }
@@ -326,21 +331,8 @@ function MobileChannelContent({
 // ── Voice fullscreen ──
 
 function MobileVoiceFullscreen({ onClose }: { onClose: () => void }) {
-  // Primary source: the voice store knows which channel we're actually connected to
-  const voiceStoreChannelId = useVoiceStore((s) => s.channelId);
-  const channelId = useNavigationStore((s) => {
-    const content = s.mobileActiveChannel;
-    if (content?.type === 'voice') return content.channelId;
-    return null;
-  });
-  const voiceChannelId = useTilingStore((s) => {
-    for (const content of Object.values(s.panes)) {
-      if (content.type === 'voice') return content.channelId;
-    }
-    return null;
-  });
-
-  const activeChannelId = voiceStoreChannelId || channelId || voiceChannelId;
+  // The user's call, or a channel they are only previewing.
+  const activeChannelId = useNavigationStore((s) => s.mobileVoiceChannelId);
 
   return (
     <div className="flex flex-1 min-h-0 flex-col">
@@ -358,13 +350,7 @@ function MobileVoiceFullscreen({ onClose }: { onClose: () => void }) {
         </h2>
       </header>
       <div className="flex flex-1 min-h-0 min-w-0 flex-col">
-        {activeChannelId ? (
-          <VoicePanel channelId={activeChannelId} />
-        ) : (
-          <div className="flex flex-1 items-center justify-center text-text-muted">
-            Not connected to voice
-          </div>
-        )}
+        {activeChannelId && <VoicePanel channelId={activeChannelId} />}
       </div>
     </div>
   );

@@ -109,6 +109,13 @@ describe('channelMenu', () => {
     ]);
   });
 
+  it('a voice channel the user is not in: Join Voice first', () => {
+    expect(ids(channelMenu({ ...base, canJoinVoice: true }))[0]).toBe(
+      'join-voice',
+    );
+    expect(ids(channelMenu(base))).not.toContain('join-voice');
+  });
+
   it('a channel outside a server: nothing to manage', () => {
     expect(ids(channelMenu({ ...base, canOpenSettings: false }))).toEqual([]);
   });
