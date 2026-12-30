@@ -156,6 +156,10 @@ jobs:
           # Windows code signing
           WIN_CSC_LINK: ${{ matrix.platform == 'win' && secrets.WIN_CSC_LINK || '' }}
           WIN_CSC_KEY_PASSWORD: ${{ matrix.platform == 'win' && secrets.WIN_CSC_KEY_PASSWORD || '' }}
+          # electron-builder skips signing in a pull request's run, but the
+          # branch update test runs there and needs builds signed like a
+          # release (Squirrel.Mac only installs an update signed like the app).
+          CSC_FOR_PULL_REQUEST: 'true'
 
       # The installed app's app-update.yml pins publisherName, and
       # electron-updater refuses any update whose Authenticode signature
