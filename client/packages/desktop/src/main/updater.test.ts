@@ -370,13 +370,12 @@ describe('background checks', () => {
 });
 
 describe('installing', () => {
-  it('downloads, then installs and reopens on "Restart to update"', async () => {
+  it('downloads, then installs silently and reopens on "Restart to update"', async () => {
     const { app } = await import('electron');
     await ready('0.4.18');
     expect(states()).toEqual(['checking', 'available', 'ready']);
     await install();
-    // Windows shows the one-click installer's progress while the app is closed.
-    expect(updater.quitAndInstall).toHaveBeenCalledWith(false, true);
+    expect(updater.quitAndInstall).toHaveBeenCalledWith(true, true);
     expect(app.releaseSingleInstanceLock).toHaveBeenCalled();
     expect(isQuitting()).toBe(true);
   });
@@ -414,7 +413,7 @@ describe('installing', () => {
     const installing = install();
     await vi.advanceTimersByTimeAsync(5_000);
     await installing;
-    expect(updater.quitAndInstall).toHaveBeenCalledWith(false, true);
+    expect(updater.quitAndInstall).toHaveBeenCalledWith(true, true);
   });
 
   it('ignores a request from another page', async () => {

@@ -223,10 +223,9 @@ export function initAutoUpdater(
       }, MAC_INSTALL_TIMEOUT_MS);
     }
     try {
-      // Reopen the app afterwards. Windows runs the one-click installer
-      // visibly: its small progress window covers the time the app is closed.
-      // macOS ignores both arguments.
-      autoUpdater.quitAndInstall(process.platform !== 'win32', true);
+      // Install silently, then reopen the app: Windows' installer shows no
+      // window of its own. macOS ignores both arguments.
+      autoUpdater.quitAndInstall(true, true);
     } catch (err) {
       log.error(`quitAndInstall threw: ${describeError(err)}`);
       fail(err as Error, 'Update failed.');
