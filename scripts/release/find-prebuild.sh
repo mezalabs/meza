@@ -8,8 +8,8 @@
 # hit, concluded with success. Every building run uploads a
 # prebuild-<product>-<key> marker as it starts; the marker alone proves
 # nothing, the run's own record does. The run must also have run this very
-# workflow file, its update test (desktop) and scripts/release (same blobs as
-# HEAD here): those compute
+# workflow file, its build and update test (desktop) and scripts/release (same
+# blobs as HEAD here): those compute
 # the key from the tree they build and check it in every build job, so a run
 # of an edited workflow on some branch can't pass off its artifacts under a
 # key it didn't build. A run whose record can't be read is skipped, so an
@@ -19,10 +19,13 @@ set -euo pipefail
 product=$1 key=$2
 repo=$GITHUB_REPOSITORY
 workflow=.github/workflows/$product-release.yml
-# Desktop's release gate also runs its update test, a workflow of its own.
-gate=; [ "$product" = desktop ] && gate=.github/workflows/desktop-update-e2e.yml
+# Desktop's release also runs its build and its update test, workflows of
+# their own.
+gate=()
+[ "$product" = desktop ] && gate=(.github/workflows/desktop-build.yml .github/workflows/desktop-update-e2e.yml)
 blob() { git rev-parse "HEAD:$1"; }
-want="$(blob "$workflow") $(git rev-parse HEAD:scripts/release)${gate:+ $(blob "$gate")}"
+want="$(blob "$workflow") $(git rev-parse HEAD:scripts/release)"
+for g in ${gate[@]+"${gate[@]}"}; do want="$want $(blob "$g")"; done
 pending=
 for run in $(gh api "repos/$repo/actions/artifacts?name=prebuild-$product-$key&per_page=100" \
   -q '.artifacts[] | select(.expired | not) | .workflow_run.id' | sort -u); do
@@ -34,9 +37,11 @@ for run in $(gh api "repos/$repo/actions/artifacts?name=prebuild-$product-$key&p
   [ "$head" = "$repo" ] || continue
   got="$(gh api "repos/$repo/contents/$workflow?ref=$sha" -q .sha) $(gh api "repos/$repo/contents/scripts?ref=$sha" \
     -q '.[] | select(.path == "scripts/release") | .sha')" || continue
-  if [ -n "$gate" ]; then
-    got="$got $(gh api "repos/$repo/contents/$gate?ref=$sha" -q .sha)" || continue
-  fi
+  ok=true
+  for g in ${gate[@]+"${gate[@]}"}; do
+    got="$got $(gh api "repos/$repo/contents/$g?ref=$sha" -q .sha)" || { ok=false; break; }
+  done
+  $ok || continue
   [ "$got" = "$want" ] || continue
   if [ "$status" = completed ]; then
     [ "$conclusion" = success ] && { echo "hit $run"; exit 0; }

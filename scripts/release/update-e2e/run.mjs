@@ -2,20 +2,25 @@
 // Drives one installed Meza through a real update, against fake-github.mjs.
 //
 //   run.mjs --exe <app executable> --log <updater.log> --to <version>
-//           --mode install|detect --github-port <n> --app-output <file> [--cdp-port 9339]
-//           [-- <extra app args>]
+//           --mode install|quit|detect --github-port <n> --app-output <file>
+//           [--cdp-port 9339] [-- <extra app args>]
 //
 // install: the update must download and verify ("ready"), then
 //   updates.install(), the "Restart to update" button's call, must close the
 //   app, install, and reopen it at <version>. The reopened app's first log
-//   line ("Meza <version> on ...") is the proof.
+//   line ("Meza <version> on ...") is the proof. What the "updating" box
+//   showed meanwhile is reported (GitHub step summary), not required.
+// quit: the update must reach "ready", then the app quits the way a user
+//   quits it (macOS: SIGTERM, which Electron handles as app.quit(); Windows:
+//   closing the window with close-to-tray off), and must exit. The caller
+//   checks that the update installed and nothing reopened the app.
 // detect: the update must be offered ("available"). Linux only tells users.
 //
 // The app runs unmodified: Chromium flags point github.com at the fake
 // server, so the installed app-update.yml, provider and channel are the ones
 // users have.
 import { spawn } from 'node:child_process';
-import { existsSync, openSync, readFileSync } from 'node:fs';
+import { appendFileSync, existsSync, openSync, readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 
 const { values: opts, positionals: extra } = parseArgs({
@@ -37,10 +42,10 @@ if (
   !to ||
   !opts['github-port'] ||
   !opts['app-output'] ||
-  !['install', 'detect'].includes(mode)
+  !['install', 'quit', 'detect'].includes(mode)
 ) {
   console.error(
-    'usage: run.mjs --exe <path> --log <path> --to <version> --mode install|detect --github-port <n> --app-output <file>',
+    'usage: run.mjs --exe <path> --log <path> --to <version> --mode install|quit|detect --github-port <n> --app-output <file>',
   );
   process.exit(2);
 }
@@ -130,7 +135,7 @@ app.on('exit', (code, signal) => {
 app.unref();
 
 const evaluate = await connect();
-const want = mode === 'install' ? 'ready' : 'available';
+const want = mode === 'detect' ? 'available' : 'ready';
 // Statuses before the page subscribed are replayed by newer preloads; older
 // ones may miss them, so ask for a check too. A check while one is pending is
 // shared, and a ready update is kept.
@@ -162,13 +167,71 @@ if (mode === 'detect') {
   process.exit(0);
 }
 
+if (mode === 'quit') {
+  console.log('quitting with the update ready');
+  if (process.platform === 'darwin') {
+    process.kill(app.pid, 'SIGTERM');
+  } else {
+    // The window's close button, with close-to-tray off: the last window
+    // closing quits the app (window-all-closed).
+    await evaluate('window.electronAPI.settings.setMinimizeToTray(false)');
+    evaluate('window.electronAPI.window.close()', false).catch(() => {});
+  }
+  await until('the app to quit', 2 * 60_000, () => exited);
+  console.log(newLog());
+  console.log('PASS: quit with the update ready');
+  process.exit(0);
+}
+
+// The "updating" box, by its window title, until the app closes. Its page is
+// a data: URL, apart from the main window. The relaunched app has no
+// DevTools port; its "Starting…" box is told by the updater log.
+const seen = [];
+let watching = true;
+const watchBox = (async () => {
+  while (watching) {
+    try {
+      const res = await fetch(`http://127.0.0.1:${cdpPort}/json/list`);
+      for (const t of await res.json()) {
+        if (t.type === 'page' && t.url.startsWith('data:') && seen.at(-1) !== t.title) {
+          seen.push(t.title);
+          console.log(`box: ${t.title}`);
+        }
+      }
+    } catch {}
+    await sleep(100);
+  }
+})();
+
 // "Restart to update". The page goes away mid-call, so don't wait on it.
 console.log('installing');
 evaluate('window.electronAPI.updates.install()', false).catch(() => {});
 await until('the app to close for the update', 3 * 60_000, () => exited);
+watching = false;
+await watchBox;
 const relaunched = new RegExp(`\\] Meza ${to.replaceAll('.', '\\.')} on `);
 await until(`Meza ${to} to start after the install`, 5 * 60_000, () =>
   relaunched.test(newLog()),
 );
-console.log(newLog());
+// "Starting…" shows once the reopened app has read the update it quit for.
+await sleep(5000);
+const log2 = newLog();
+console.log(log2);
+const checks = [
+  [`"Installing update…" box shown`, seen.includes('Installing update…')],
+  [`log: Installing ${to}`, log2.includes(`Installing ${to}`)],
+  [
+    `reopened app showed "Starting…" (log: Started after updating to ${to})`,
+    log2.includes(`Started after updating to ${to}`),
+  ],
+];
+const summary = [
+  `#### ${process.platform}: Restart to update -> ${to}`,
+  `Box titles seen before the app closed: ${seen.map((t) => `"${t}"`).join(' → ') || 'none'}`,
+  ...checks.map(([what, ok]) => `- ${ok ? '✅' : '⚠️'} ${what}`),
+  '',
+].join('\n');
+console.log(summary);
+if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${summary}\n`);
+for (const [what, ok] of checks) if (!ok) console.log(`::warning::not seen: ${what}`);
 console.log(`PASS: installed and reopened at ${to}`);

@@ -1,0 +1,188 @@
+name: Desktop Update E2E (branch)
+
+# Updates a branch's desktop app to itself, through its own updater, on macOS,
+# Windows and Linux. Desktop Update E2E installs a published release, so it
+# tests the published updater; a change to the updater only runs when users
+# update away from it, which that test reaches a release too late. This one
+# builds the branch twice, at 99.0.0 and 99.0.1 (above any real release, and
+# not prereleases, which the updater skips), signed as Desktop Release signs
+# (desktop-build.yml), installs 99.0.0, serves 99.0.1 on a fake github.com
+# and checks two paths:
+#   restart: "Restart to update" installs it and reopens the app at 99.0.1.
+#   quit:    quitting with the update ready installs it, and nothing reopens.
+# Linux only tells users of an update: its check is that 99.0.1 is offered.
+#
+# Builds stay artifacts of this run. Nothing is released, tagged or uploaded
+# to the update feed.
+on:
+  pull_request:
+    paths:
+      - .github/workflows/desktop-update-e2e-branch.yml
+      - .github/workflows/desktop-build.yml
+      - scripts/release/update-e2e/**
+      - client/packages/desktop/electron-builder.yml
+      - client/packages/desktop/build/installer.nsh
+      - client/packages/desktop/package.json
+      - client/packages/desktop/src/main/updat*.ts
+      - client/packages/desktop/src/main/quitting.ts
+      - client/packages/desktop/src/main/index.ts
+      - client/packages/desktop/src/preload/updateBox.ts
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch, tag or commit whose app to build and update
+        required: true
+
+concurrency:
+  group: desktop-update-e2e-branch-${{ github.event.pull_request.number || inputs.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  FROM: '99.0.0'
+  TO: '99.0.1'
+
+jobs:
+  plan:
+    name: Plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      from: ${{ env.FROM }}
+      to: ${{ env.TO }}
+      from-key: ${{ steps.keys.outputs.from }}
+      to-key: ${{ steps.keys.outputs.to }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+
+      # The content key of the tree at each version, which each build checks
+      # (apply-plan.sh), as Desktop Release's plan does.
+      - id: keys
+        run: |
+          set -euo pipefail
+          for v in from:$FROM to:$TO; do
+            node scripts/release/bump-versions.mjs --desktop "${v#*:}" >/dev/null
+            echo "${v%%:*}=$(scripts/release/content-key.sh desktop)" >> "$GITHUB_OUTPUT"
+            git checkout -- client/packages/desktop/package.json
+          done
+          echo "Building $(git rev-parse HEAD) at $FROM and $TO" | tee -a "$GITHUB_STEP_SUMMARY"
+          cat "$GITHUB_OUTPUT"
+
+  # Only what the test installs: the macOS runners are arm64, and no DMGs,
+  # which the updater doesn't use (and so nothing to notarize).
+  build-from:
+    name: Build ${{ needs.plan.outputs.from }}
+    needs: plan
+    uses: ./.github/workflows/desktop-build.yml
+    secrets: inherit
+    with:
+      ref: ${{ inputs.ref }}
+      bump: ${{ needs.plan.outputs.from }}
+      key: ${{ needs.plan.outputs.from-key }}
+      artifact-suffix: -${{ needs.plan.outputs.from }}
+      matrix: >-
+        [{"os": "macos-latest", "platform": "mac", "arch": "arm64", "targets": "--mac zip --arm64"},
+         {"os": "ubuntu-latest", "platform": "linux", "targets": "--linux AppImage"},
+         {"os": "windows-latest", "platform": "win", "targets": "--win"}]
+
+  build-to:
+    name: Build ${{ needs.plan.outputs.to }}
+    needs: plan
+    uses: ./.github/workflows/desktop-build.yml
+    secrets: inherit
+    with:
+      ref: ${{ inputs.ref }}
+      bump: ${{ needs.plan.outputs.to }}
+      key: ${{ needs.plan.outputs.to-key }}
+      artifact-suffix: -${{ needs.plan.outputs.to }}
+      matrix: >-
+        [{"os": "macos-latest", "platform": "mac", "arch": "arm64", "targets": "--mac zip --arm64"},
+         {"os": "ubuntu-latest", "platform": "linux", "targets": "--linux AppImage"},
+         {"os": "windows-latest", "platform": "win", "targets": "--win"}]
+
+  update:
+    name: ${{ matrix.os }} ${{ matrix.path }}${{ matrix.scope == 'allusers' && ' (all users)' || '' }}
+    needs: [plan, build-from, build-to]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-latest, platform: mac-arm64, path: restart, scope: user }
+          - { os: macos-latest, platform: mac-arm64, path: quit, scope: user }
+          - { os: windows-latest, platform: win, path: restart, scope: user }
+          - { os: windows-latest, platform: win, path: quit, scope: user }
+          # An all-users install (the last wizard's) that the build upgraded.
+          - { os: windows-latest, platform: win, path: restart, scope: allusers }
+          - { os: windows-latest, platform: win, path: quit, scope: allusers }
+          - { os: ubuntu-latest, platform: linux, path: offered, scope: user }
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      FROM: ${{ needs.plan.outputs.from }}
+      TO: ${{ needs.plan.outputs.to }}
+      SCOPE: ${{ matrix.scope }}
+      UPDATE_PATH: ${{ matrix.path == 'quit' && 'quit' || 'restart' }}
+    steps:
+      # The test from this workflow's commit; the app from the ref.
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/release
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: actions/download-artifact@v4
+        timeout-minutes: 10
+        with:
+          name: desktop-${{ matrix.platform }}-${{ needs.plan.outputs.from }}
+          path: dl/from
+
+      - uses: actions/download-artifact@v4
+        timeout-minutes: 10
+        with:
+          name: desktop-${{ matrix.platform }}-${{ needs.plan.outputs.to }}
+          path: dl/to
+
+      - if: runner.os == 'macOS'
+        uses: actions/download-artifact@v4
+        timeout-minutes: 10
+        with:
+          name: mac-feed-arm64-${{ needs.plan.outputs.to }}
+          path: dl/to
+
+      - name: Stage the builds
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p from staged
+          find dl/from -type f -exec cp {} from/ \;
+          find dl/to -type f -exec cp {} staged/ \;
+          ls -l from staged
+          cat staged/latest*.yml
+
+      - name: Linux display
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -yq xvfb libnss3 libgtk-3-0 libxss1 libasound2t64 libsecret-1-0
+
+      - name: Update ${{ needs.plan.outputs.from }} to ${{ needs.plan.outputs.to }} (${{ matrix.path }})
+        shell: bash
+        run: |
+          FROM_DIR=from scripts/release/update-e2e/e2e.sh "$FROM" staged "$TO" $SCOPE
+          test -f "$RUNNER_TEMP/update-e2e-$FROM/passed"
+
+      - name: Logs
+        if: always()
+        shell: bash
+        run: |
+          for f in "$RUNNER_TEMP"/update-e2e-*/app-output.log; do echo "--- $f"; tail -100 "$f"; done || true
+          for f in "$HOME/Library/Logs/@meza/desktop/updater.log" "$APPDATA/@meza/desktop/logs/updater.log" \
+            "$HOME/.config/@meza/desktop/logs/updater.log"; do
+            [ -f "$f" ] && { echo "--- $f"; cat "$f"; }
+          done || true
