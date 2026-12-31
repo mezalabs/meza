@@ -1984,9 +1984,7 @@ func (s *chatService) DeleteChannel(ctx context.Context, req *connect.Request[v1
 
 	return connect.NewResponse(&v1.DeleteChannelResponse{}), nil
 }
-func (s *chatService) GetChannel(context.Context, *connect.Request[v1.GetChannelRequest]) (*connect.Response[v1.GetChannelResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("not implemented"))
-}
+
 func (s *chatService) GetServer(ctx context.Context, req *connect.Request[v1.GetServerRequest]) (*connect.Response[v1.GetServerResponse], error) {
 	userID, ok := auth.UserIDFromContext(ctx)
 	if !ok {
@@ -2709,10 +2707,6 @@ func (s *chatService) GetEffectivePermissions(ctx context.Context, req *connect.
 	}
 
 	return connect.NewResponse(resp), nil
-}
-
-func (s *chatService) StreamEvents(context.Context, *connect.Request[v1.StreamEventsRequest], *connect.ServerStream[v1.Event]) error {
-	return connect.NewError(connect.CodeUnimplemented, errors.New("not implemented"))
 }
 
 // Proto conversion helpers.

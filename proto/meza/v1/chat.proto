@@ -15,7 +15,6 @@ service ChatService {
   rpc UpdateChannel(UpdateChannelRequest) returns (UpdateChannelResponse);
   rpc MoveChannel(MoveChannelRequest) returns (MoveChannelResponse);
   rpc DeleteChannel(DeleteChannelRequest) returns (DeleteChannelResponse);
-  rpc GetChannel(GetChannelRequest) returns (GetChannelResponse);
   rpc ListChannels(ListChannelsRequest) returns (ListChannelsResponse);
   rpc CreateServer(CreateServerRequest) returns (CreateServerResponse);
   rpc UpdateServer(UpdateServerRequest) returns (UpdateServerResponse);
@@ -95,7 +94,6 @@ service ChatService {
   rpc ListFriends(ListFriendsRequest) returns (ListFriendsResponse);
   rpc ListFriendRequests(ListFriendRequestsRequest) returns (ListFriendRequestsResponse);
   rpc CreateServerFromTemplate(CreateServerFromTemplateRequest) returns (CreateServerFromTemplateResponse);
-  rpc StreamEvents(StreamEventsRequest) returns (stream Event);
   rpc GetMutualServers(GetMutualServersRequest) returns (GetMutualServersResponse);
   rpc GetMutualFriends(GetMutualFriendsRequest) returns (GetMutualFriendsResponse);
   rpc GetSystemMessageConfig(GetSystemMessageConfigRequest) returns (GetSystemMessageConfigResponse);
@@ -249,14 +247,6 @@ message DeleteChannelRequest {
 }
 
 message DeleteChannelResponse {}
-
-message GetChannelRequest {
-  string channel_id = 1;
-}
-
-message GetChannelResponse {
-  Channel channel = 1;
-}
 
 message ListChannelsRequest {
   string server_id = 1;
@@ -479,11 +469,7 @@ message ListChannelMembersResponse {
   repeated Member members = 1;
 }
 
-// Event streaming
-
-message StreamEventsRequest {
-  string last_event_id = 1;
-}
+// Gateway events, sent over the WebSocket at /ws
 
 message Event {
   string id = 1;
