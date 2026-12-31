@@ -114,7 +114,7 @@ cmd_check() {
     echo "note: $image isn't pulled yet, so $volume wasn't checked" >&2
     return 0
   fi
-  inspect_volume "${pull[@]}"
+  inspect_volume ${pull[@]+"${pull[@]}"}
   if [[ -z "$current" && "$old_count" -gt 0 ]]; then
     print_stale_help
     return 2
@@ -131,7 +131,7 @@ confirm() { # confirm PROMPT — y/N on the terminal
 
 offer_backup_removal() {
   local b dir
-  for b in "${backups[@]}"; do
+  for b in ${backups[@]+"${backups[@]}"}; do
     dir="${b%% *}"
     if confirm "Remove the pre-upgrade backup $dir $(printf '%s' "${b#* }") from $volume?"; then
       in_volume "rm -rf -- '/v/$dir'"
@@ -181,7 +181,7 @@ cmd_upgrade() {
 
   # Globals, not locals: the EXIT trap reads them.
   backup="pre-upgrade-pg$old_major"
-  for b in "${backups[@]}"; do
+  for b in ${backups[@]+"${backups[@]}"}; do
     [[ "${b%% *}" == "$backup" ]] && die "$volume already has a $backup directory; remove or rename it first"
   done
 
