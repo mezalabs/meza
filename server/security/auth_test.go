@@ -98,10 +98,9 @@ func TestRevokedDeviceTokenStillValid(t *testing.T) {
 	}
 }
 
-// A real Redis outage is a separate disruptive, manual check.
-func TestAccountRecoveryFailsOpenWithoutRedis(t *testing.T) {
-	t.Skip(`MANUAL on a disposable owned stack: verify the recovery rate limit while Redis is healthy. Stop only that stack's Redis, check RecoverAccount returns Unavailable rather than proceeding, then restore Redis.`)
-}
+// Recovery failing closed without Redis is checked in
+// server/cmd/auth/recovery_outage_test.go (TestAccountRecoveryFailsClosedWithoutRedis),
+// against a Redis that test owns and stops, never a shared stack's. It runs in CI.
 
 // TestArgon2idParametersBelowOWASP is a regression test confirming the Argon2id
 // time parameter meets OWASP recommendations.

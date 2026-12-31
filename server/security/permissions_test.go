@@ -60,9 +60,9 @@ func TestPermissionCacheStaleWindow(t *testing.T) {
 	requireRPCCode(t, "SendMessage after kick", err, connect.CodePermissionDenied)
 }
 
-func TestVoiceChannelOverrideBypass(t *testing.T) {
-	t.Skip("MANUAL: verify an ordinary member can connect to a voice channel, then deny Connect for their role on that channel and verify joining is denied")
-}
+// A role denied Connect on a voice channel being refused by JoinVoiceChannel
+// is checked in server/cmd/voice/connect_override_pg_test.go
+// (TestJoinRefusedWhenRoleDeniedConnect), on the real stores. It runs in CI.
 
 // SetMemberRoles is the administrative RPC, not the onboarding selector.
 func TestMemberCannotAdministerRoles(t *testing.T) {
