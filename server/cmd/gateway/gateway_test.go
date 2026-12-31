@@ -312,6 +312,21 @@ type mockMessageStoreGW struct {
 }
 
 func (m *mockMessageStoreGW) InsertMessage(_ context.Context, _ *models.Message) error { return nil }
+func (m *mockMessageStoreGW) ClaimSendNonce(_ context.Context, c *models.SendNonce) (*models.SendNonce, bool, error) {
+	return c, true, nil
+}
+func (m *mockMessageStoreGW) GetSendNonce(_ context.Context, _, _ string) (*models.SendNonce, error) {
+	return nil, nil
+}
+func (m *mockMessageStoreGW) MarkSendNonceStored(_ context.Context, _ *models.SendNonce, _ time.Time) error {
+	return nil
+}
+func (m *mockMessageStoreGW) TakeOverSendNonce(_ context.Context, _ *models.SendNonce, _ time.Time) (bool, error) {
+	return true, nil
+}
+func (m *mockMessageStoreGW) ReleaseSendNonce(_ context.Context, _ *models.SendNonce) error {
+	return nil
+}
 func (m *mockMessageStoreGW) GetMessage(_ context.Context, _, _ string) (*models.Message, error) {
 	return nil, fmt.Errorf("not found")
 }

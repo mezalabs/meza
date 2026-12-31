@@ -516,12 +516,75 @@ func (m *mockChatStore) DeleteChannelGroupWithSnapshot(_ context.Context, _ stri
 // mockMessageStore implements models.MessageStorer for testing.
 type mockMessageStore struct {
 	mu       sync.Mutex
-	messages map[string][]*models.Message // channelID -> messages
+	messages map[string][]*models.Message   // channelID -> messages
+	nonces   map[[2]string]models.SendNonce // {authorID, nonce} -> claim
+	// failInsert, when set, is what InsertMessage reports after storing the
+	// message anyway, as a write that timed out may have been.
+	failInsert error
+}
+
+func nonceKey(n *models.SendNonce) [2]string { return [2]string{n.AuthorID, n.Nonce} }
+
+// The send nonce claims are atomic under mu, as the conditional writes are in
+// ScyllaDB.
+func (m *mockMessageStore) ClaimSendNonce(_ context.Context, claim *models.SendNonce) (*models.SendNonce, bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	key := nonceKey(claim)
+	if held, ok := m.nonces[key]; ok {
+		return &held, false, nil
+	}
+	m.nonces[key] = *claim
+	return claim, true, nil
+}
+
+func (m *mockMessageStore) GetSendNonce(_ context.Context, authorID, nonce string) (*models.SendNonce, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if held, ok := m.nonces[[2]string{authorID, nonce}]; ok {
+		return &held, nil
+	}
+	return nil, nil
+}
+
+func (m *mockMessageStore) MarkSendNonceStored(_ context.Context, claim *models.SendNonce, createdAt time.Time) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	key := nonceKey(claim)
+	if cur, ok := m.nonces[key]; ok {
+		cur.CreatedAt = createdAt
+		m.nonces[key] = cur
+	}
+	return nil
+}
+
+func (m *mockMessageStore) TakeOverSendNonce(_ context.Context, held *models.SendNonce, claimedAt time.Time) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	key := nonceKey(held)
+	if cur, ok := m.nonces[key]; !ok || !cur.ClaimedAt.Equal(held.ClaimedAt) {
+		return false, nil
+	}
+	taken := *held
+	taken.ClaimedAt = claimedAt
+	m.nonces[key] = taken
+	return true, nil
+}
+
+func (m *mockMessageStore) ReleaseSendNonce(_ context.Context, claim *models.SendNonce) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	key := nonceKey(claim)
+	if cur, ok := m.nonces[key]; ok && cur.ClaimedAt.Equal(claim.ClaimedAt) {
+		delete(m.nonces, key)
+	}
+	return nil
 }
 
 func newMockMessageStore() *mockMessageStore {
 	return &mockMessageStore{
 		messages: make(map[string][]*models.Message),
+		nonces:   map[[2]string]models.SendNonce{},
 	}
 }
 
@@ -529,8 +592,15 @@ func (m *mockMessageStore) InsertMessage(_ context.Context, msg *models.Message)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	// An upsert by message ID, as in ScyllaDB.
+	for i, old := range m.messages[msg.ChannelID] {
+		if old.MessageID == msg.MessageID {
+			m.messages[msg.ChannelID][i] = msg
+			return m.failInsert
+		}
+	}
 	m.messages[msg.ChannelID] = append(m.messages[msg.ChannelID], msg)
-	return nil
+	return m.failInsert
 }
 
 func (m *mockMessageStore) GetMessage(_ context.Context, channelID, messageID string) (*models.Message, error) {

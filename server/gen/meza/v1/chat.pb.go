@@ -662,13 +662,17 @@ type SendMessageRequest struct {
 	state            protoimpl.MessageState `protogen:"open.v1"`
 	ChannelId        string                 `protobuf:"bytes,1,opt,name=channel_id,json=channelId,proto3" json:"channel_id,omitempty"`
 	EncryptedContent []byte                 `protobuf:"bytes,2,opt,name=encrypted_content,json=encryptedContent,proto3" json:"encrypted_content,omitempty"`
-	Nonce            string                 `protobuf:"bytes,4,opt,name=nonce,proto3" json:"nonce,omitempty"`
-	AttachmentIds    []string               `protobuf:"bytes,5,rep,name=attachment_ids,json=attachmentIds,proto3" json:"attachment_ids,omitempty"`
-	ReplyToId        *string                `protobuf:"bytes,6,opt,name=reply_to_id,json=replyToId,proto3,oneof" json:"reply_to_id,omitempty"`
-	MentionedUserIds []string               `protobuf:"bytes,7,rep,name=mentioned_user_ids,json=mentionedUserIds,proto3" json:"mentioned_user_ids,omitempty"` // Client-supplied for E2EE channels
-	MentionEveryone  bool                   `protobuf:"varint,8,opt,name=mention_everyone,json=mentionEveryone,proto3" json:"mention_everyone,omitempty"`
-	MentionedRoleIds []string               `protobuf:"bytes,9,rep,name=mentioned_role_ids,json=mentionedRoleIds,proto3" json:"mentioned_role_ids,omitempty"`
-	KeyVersion       uint32                 `protobuf:"varint,10,opt,name=key_version,json=keyVersion,proto3" json:"key_version,omitempty"` // Static channel key version used for encryption
+	// Chosen by the client, the same for every attempt at one send. A send
+	// repeated with a nonce its sender already used returns the message the
+	// first created rather than posting another (see
+	// SendMessageResponse.idempotent). Empty for none. At most 64 bytes.
+	Nonce            string   `protobuf:"bytes,4,opt,name=nonce,proto3" json:"nonce,omitempty"`
+	AttachmentIds    []string `protobuf:"bytes,5,rep,name=attachment_ids,json=attachmentIds,proto3" json:"attachment_ids,omitempty"`
+	ReplyToId        *string  `protobuf:"bytes,6,opt,name=reply_to_id,json=replyToId,proto3,oneof" json:"reply_to_id,omitempty"`
+	MentionedUserIds []string `protobuf:"bytes,7,rep,name=mentioned_user_ids,json=mentionedUserIds,proto3" json:"mentioned_user_ids,omitempty"` // Client-supplied for E2EE channels
+	MentionEveryone  bool     `protobuf:"varint,8,opt,name=mention_everyone,json=mentionEveryone,proto3" json:"mention_everyone,omitempty"`
+	MentionedRoleIds []string `protobuf:"bytes,9,rep,name=mentioned_role_ids,json=mentionedRoleIds,proto3" json:"mentioned_role_ids,omitempty"`
+	KeyVersion       uint32   `protobuf:"varint,10,opt,name=key_version,json=keyVersion,proto3" json:"key_version,omitempty"` // Static channel key version used for encryption
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
 }
@@ -767,9 +771,13 @@ func (x *SendMessageRequest) GetKeyVersion() uint32 {
 }
 
 type SendMessageResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	MessageId     string                 `protobuf:"bytes,1,opt,name=message_id,json=messageId,proto3" json:"message_id,omitempty"`
-	CreatedAt     *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	MessageId string                 `protobuf:"bytes,1,opt,name=message_id,json=messageId,proto3" json:"message_id,omitempty"`
+	CreatedAt *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	// The server deduplicated this send by its nonce: sending it again with the
+	// same nonce returns this message. False from a server that ignores nonces,
+	// and for a send without one.
+	Idempotent    bool `protobuf:"varint,3,opt,name=idempotent,proto3" json:"idempotent,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -816,6 +824,13 @@ func (x *SendMessageResponse) GetCreatedAt() *timestamppb.Timestamp {
 		return x.CreatedAt
 	}
 	return nil
+}
+
+func (x *SendMessageResponse) GetIdempotent() bool {
+	if x != nil {
+		return x.Idempotent
+	}
+	return false
 }
 
 type EditMessageRequest struct {
@@ -15746,12 +15761,15 @@ const file_meza_v1_chat_proto_rawDesc = "" +
 	"\vkey_version\x18\n" +
 	" \x01(\rR\n" +
 	"keyVersionB\x0e\n" +
-	"\f_reply_to_idJ\x04\b\x03\x10\x04R\x0eratchet_header\"o\n" +
+	"\f_reply_to_idJ\x04\b\x03\x10\x04R\x0eratchet_header\"\x8f\x01\n" +
 	"\x13SendMessageResponse\x12\x1d\n" +
 	"\n" +
 	"message_id\x18\x01 \x01(\tR\tmessageId\x129\n" +
 	"\n" +
-	"created_at\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\"\xbd\x02\n" +
+	"created_at\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x12\x1e\n" +
+	"\n" +
+	"idempotent\x18\x03 \x01(\bR\n" +
+	"idempotent\"\xbd\x02\n" +
 	"\x12EditMessageRequest\x12\x1d\n" +
 	"\n" +
 	"channel_id\x18\x01 \x01(\tR\tchannelId\x12\x1d\n" +

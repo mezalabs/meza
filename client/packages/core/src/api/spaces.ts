@@ -377,7 +377,6 @@ export async function shareSpaceEntries(
     channelId,
     encryptedContent: encrypted.data,
     keyVersion: encrypted.keyVersion,
-    nonce: '',
     plaintext,
   });
 }
