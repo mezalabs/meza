@@ -6,7 +6,7 @@
  * memory, so returning to a channel or opening the viewer shows the image
  * without downloading and decrypting it again. Unheld entries are evicted
  * oldest first once their total size passes the retain limit, and revoked
- * then. Everything is dropped on session teardown.
+ * then. One too large to be worth keeping is revoked on release. Everything is dropped on session teardown.
  *
  * Plaintext stays in memory. Browsers can page blob storage to disk when it
  * outgrows their in-memory budget; on Android Chromium that budget is about
@@ -20,7 +20,7 @@
  *   releaseBlobURL(key); // once per successful acquire
  */
 
-import { isCapacitor } from '../utils/platform.ts';
+import { isMemoryConstrained } from '../utils/os-detection.ts';
 
 interface BlobEntry {
   url: string;
@@ -32,11 +32,15 @@ interface BlobEntry {
 const DESKTOP_RETAIN_BYTES = 64 * 1024 * 1024;
 
 function defaultRetainLimit(): number {
-  if (isCapacitor()) return 0;
-  const ua = typeof navigator === 'undefined' ? '' : navigator.userAgent;
-  if (/Android|iPhone|iPad|iPod|Mobile/i.test(ua)) return 0;
-  return DESKTOP_RETAIN_BYTES;
+  return isMemoryConstrained() ? 0 : DESKTOP_RETAIN_BYTES;
 }
+
+/**
+ * A blob larger than this isn't kept once nobody holds it: a few whole
+ * animated GIFs would otherwise push out the many small thumbnails the
+ * retain limit is for, and a large file is the cheaper one to get again.
+ */
+export const MAX_RETAINED_BLOB_BYTES = 8 * 1024 * 1024;
 
 /** Insertion order is recency order: touching an entry re-inserts it. */
 const blobMap = new Map<string, BlobEntry>();
@@ -99,7 +103,8 @@ export function peekBlobURL(key: string): string | null {
 
 /**
  * Release one reference. When none are left the blob is retained for reuse
- * (or revoked right away when the retain limit is 0 or exceeded).
+ * (or revoked right away when the retain limit is 0 or exceeded, or the
+ * blob is too large to keep: see MAX_RETAINED_BLOB_BYTES).
  * Releasing more often than acquiring is ignored rather than revoking a
  * URL someone else still shows.
  */
@@ -107,10 +112,14 @@ export function releaseBlobURL(key: string): void {
   const entry = blobMap.get(key);
   if (!entry || entry.refCount === 0) return;
   entry.refCount--;
-  if (entry.refCount === 0) {
-    unheldBytes += entry.size;
-    evict();
+  if (entry.refCount > 0) return;
+  if (entry.size > MAX_RETAINED_BLOB_BYTES) {
+    URL.revokeObjectURL(entry.url);
+    blobMap.delete(key);
+    return;
   }
+  unheldBytes += entry.size;
+  evict();
 }
 
 /**

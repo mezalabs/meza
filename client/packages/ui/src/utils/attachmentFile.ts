@@ -3,6 +3,7 @@ import {
   fetchEncryptedMedia,
   getMediaURL,
   isCapacitor,
+  type MediaTaskOptions,
   unwrapFileKey,
   useToastStore,
 } from '@meza/core';
@@ -11,13 +12,23 @@ import type { ViewerAttachment } from '../stores/imageViewer.ts';
 import { isDangerousFile } from './dangerousFiles.ts';
 import { saveFile } from './saveFile.ts';
 
+/**
+ * Blob cache keys for an attachment's decrypted thumbnail and whole file,
+ * shared by the message list and the viewer so each shows what the other
+ * already decrypted.
+ */
+export const thumbBlobKey = (attachmentId: string) => `thumb-${attachmentId}`;
+export const fullBlobKey = (attachmentId: string) =>
+  `viewer-full-${attachmentId}`;
+
 /** Fetch, unwrap and decrypt an attachment, on this device. */
 export async function decryptAttachmentBytes(
   channelId: string,
   attachment: Pick<ViewerAttachment, 'id' | 'encryptedKey'>,
+  opts: MediaTaskOptions = {},
 ): Promise<Uint8Array> {
   const fileKey = await unwrapFileKey(channelId, attachment.encryptedKey);
-  const encrypted = await fetchEncryptedMedia(attachment.id);
+  const encrypted = await fetchEncryptedMedia(attachment.id, false, opts);
   return decryptFile(fileKey, encrypted);
 }
 

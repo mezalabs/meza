@@ -211,7 +211,11 @@ export {
   uploadEncryptedFile,
   uploadFile,
 } from './api/media.ts';
-export { MediaPriority, type MediaTaskOptions } from './api/media-queue.ts';
+export {
+  MediaPriority,
+  type MediaTaskOptions,
+  makeMediaQueue,
+} from './api/media-queue.ts';
 export {
   prefetchMediaToken,
   useMediaTokenStore,
@@ -689,6 +693,7 @@ export type {
   UpdateStatus,
   UpdateUrgency,
 } from './types/electron.d.ts';
+export { isAnimatedImageBytes } from './utils/animated-image.ts';
 export { base64UrlToBytes, bytesToBase64Url } from './utils/base64url.ts';
 export type {
   DropOver,
@@ -740,7 +745,11 @@ export {
   type ScrollAnchor,
 } from './utils/message-paging.ts';
 export type { DetectedOS } from './utils/os-detection.ts';
-export { detectOS, isMobileOS } from './utils/os-detection.ts';
+export {
+  detectOS,
+  isMemoryConstrained,
+  isMobileOS,
+} from './utils/os-detection.ts';
 export type { PendingPushNav } from './utils/pending-channel.ts';
 export {
   clearPendingPushNav,

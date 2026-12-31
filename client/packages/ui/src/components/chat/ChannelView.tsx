@@ -1347,14 +1347,14 @@ const MessageItem = memo(function MessageItem({
   // Historical messages are decrypted in the fetch effect above.
   // keyVersion > 0 means still encrypted; 0 means plaintext.
   const isStillEncrypted = needsEncryption && msg.keyVersion > 0;
-  const { text, spaceRefs } = useMemo(() => {
+  const { text, spaceRefs, attachmentMeta } = useMemo(() => {
     // Always parse through safeParseMessageText to handle V1 JSON format.
     // This prevents raw JSON like {"t":"hello","a":{}} from leaking to the UI
     // when decryptInBackground updates the store after the first render.
     if (msg.encryptedContent.length > 0 && !isStillEncrypted) {
       return parseRenderableContent(msg.encryptedContent);
     }
-    return { text: '', spaceRefs: undefined };
+    return { text: '', spaceRefs: undefined, attachmentMeta: undefined };
   }, [msg.encryptedContent, isStillEncrypted]);
   // With files to show, a message still stands without its text.
   const clearable = msg.attachments.length > 0 || !!spaceRefs;
@@ -1704,6 +1704,7 @@ const MessageItem = memo(function MessageItem({
                 <AttachmentRenderer
                   attachments={msg.attachments}
                   channelId={channelId}
+                  attachmentMeta={attachmentMeta}
                 />
               )}
               {spaceRefs && (

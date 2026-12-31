@@ -613,6 +613,7 @@ export function MessageComposer({
                     microThumb: r.microThumbnail,
                     filename: r.filename,
                     contentType: r.contentType,
+                    animated: r.animated,
                   },
                 ]),
               )

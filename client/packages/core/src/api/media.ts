@@ -9,6 +9,7 @@ import {
   generateImageThumbnail,
   generateVideoThumbnail,
 } from '../crypto/thumbnails.ts';
+import { isAnimatedImageBytes } from '../utils/animated-image.ts';
 import { originMediaQuery } from '../utils/media-url.ts';
 import { getBaseUrl, isCapacitor } from '../utils/platform.ts';
 import { transport } from './client.ts';
@@ -239,6 +240,11 @@ export interface EncryptedUploadResult {
   filename: string;
   contentType: string;
   sizeBytes: number;
+  /**
+   * Images the browser can show: whether it has more than one frame (GIF,
+   * APNG, WebP). Undefined for anything else.
+   */
+  animated?: boolean;
 }
 
 /**
@@ -273,6 +279,7 @@ export async function uploadEncryptedFile(
   let width = 0;
   let height = 0;
   let contentType = file.type;
+  let animated: boolean | undefined;
 
   if (file.type.startsWith('image/')) {
     // An image the browser can't decode (HEIC, say) still uploads, labelled
@@ -286,6 +293,9 @@ export async function uploadEncryptedFile(
       microBlob = result.micro;
       width = result.width;
       height = result.height;
+      // The whole file, read for upload anyway: a GIF's second frame comes
+      // after all of the first frame's data.
+      animated = isAnimatedImageBytes(fileBytes, file.type);
     } else {
       contentType = 'application/octet-stream';
     }
@@ -371,6 +381,7 @@ export async function uploadEncryptedFile(
     filename: file.name,
     contentType,
     sizeBytes: file.size,
+    animated,
   };
 }
 

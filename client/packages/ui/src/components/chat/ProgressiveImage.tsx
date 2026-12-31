@@ -52,6 +52,7 @@ export function ProgressiveImage({
   cover,
   failed,
   lazy,
+  concealed,
 }: {
   /** null while the image is still being fetched or decrypted */
   src: string | null;
@@ -63,6 +64,11 @@ export function ProgressiveImage({
   failed?: boolean;
   /** Let the browser defer loading src until it's near the viewport */
   lazy?: boolean;
+  /**
+   * Something drawn over it covers it (an animation playing): hide the
+   * image, kept loaded, so it doesn't show through transparent parts.
+   */
+  concealed?: boolean;
 }) {
   const image = useMediaImage(src ?? undefined);
   const url = image?.src ?? null;
@@ -120,7 +126,7 @@ export function ProgressiveImage({
             instant ? '' : 'transition-opacity duration-200'
           } ${
             cover ? 'object-cover' : 'object-contain'
-          } ${shown ? 'opacity-100' : 'opacity-0'}`}
+          } ${shown ? 'opacity-100' : 'opacity-0'}${concealed ? ' invisible' : ''}`}
           onError={image.onError}
           onLoad={(e) => {
             image.onLoad();

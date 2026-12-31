@@ -1,3 +1,5 @@
+import { isAnimatedImageBytes } from '@meza/core';
+
 /** Accepted image MIME types */
 export const ACCEPTED_IMAGE_TYPES = new Set([
   'image/jpeg',
@@ -39,64 +41,16 @@ export async function validateImageFile(file: File): Promise<void> {
 }
 
 /**
- * Check if a file is an animated GIF/APNG/WebP by reading magic bytes.
- * Reads only first 4KB — O(1) regardless of file size.
+ * Check if a file is an animated GIF/APNG/WebP from its first 32 KB, enough
+ * for a WebP's or PNG's header and for most small GIFs' second frame.
  */
 export async function isAnimatedImage(file: File): Promise<boolean> {
   if (file.type === 'image/jpeg') return false;
-
-  const chunkSize = Math.min(file.size, 32768);
-  const buffer = await file.slice(0, chunkSize).arrayBuffer();
-  const bytes = new Uint8Array(buffer);
-
-  if (file.type === 'image/gif') {
-    // Look for Graphic Control Extension (0x21 0xF9) which precedes each frame.
-    // More than one occurrence means animated. This avoids false positives from
-    // 0x2C appearing inside LZW data or extension blocks.
-    let gceCount = 0;
-    for (let i = 0; i < bytes.length - 1; i++) {
-      if (bytes[i] === 0x21 && bytes[i + 1] === 0xf9) {
-        gceCount++;
-        if (gceCount > 1) return true;
-      }
-    }
-    return false;
-  }
-
-  if (file.type === 'image/png') {
-    // Look for acTL chunk which signals an animated PNG
-    // Chunk layout: 4-byte length, 4-byte type, data, 4-byte CRC
-    // The acTL chunk type is [0x61, 0x63, 0x54, 0x4C]
-    for (let i = 0; i < bytes.length - 3; i++) {
-      if (
-        bytes[i] === 0x61 &&
-        bytes[i + 1] === 0x63 &&
-        bytes[i + 2] === 0x54 &&
-        bytes[i + 3] === 0x4c
-      ) {
-        return true;
-      }
-    }
-    return false;
-  }
-
-  if (file.type === 'image/webp') {
-    // Look for ANIM chunk which signals an animated WebP
-    // The ANIM chunk FourCC is [0x41, 0x4E, 0x49, 0x4D]
-    for (let i = 0; i < bytes.length - 3; i++) {
-      if (
-        bytes[i] === 0x41 &&
-        bytes[i + 1] === 0x4e &&
-        bytes[i + 2] === 0x49 &&
-        bytes[i + 3] === 0x4d
-      ) {
-        return true;
-      }
-    }
-    return false;
-  }
-
-  return false;
+  const chunk = file.slice(0, Math.min(file.size, 32768));
+  return isAnimatedImageBytes(
+    new Uint8Array(await chunk.arrayBuffer()),
+    file.type,
+  );
 }
 
 /**

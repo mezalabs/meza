@@ -42,6 +42,11 @@ export interface AttachmentMeta {
   fn: string;
   /** Original content type (MIME) */
   ct: string;
+  /**
+   * 1 for an animated image, 0 for a still one. Absent for anything else,
+   * and for images sent before clients wrote it.
+   */
+  an?: 0 | 1;
 }
 
 /** A share of a kept Space file, by stable entry ID (same channel only). */
@@ -76,7 +81,13 @@ export function buildMessageContent(
   text: string,
   attachments?: Map<
     string,
-    { microThumb: Uint8Array; filename: string; contentType: string }
+    {
+      microThumb: Uint8Array;
+      filename: string;
+      contentType: string;
+      /** Images only: whether it animates. */
+      animated?: boolean;
+    }
   >,
   spaceRefs?: { entryId: string; name: string }[],
 ): Uint8Array {
@@ -99,6 +110,7 @@ export function buildMessageContent(
         mt: uint8ToBase64(meta.microThumb),
         fn: meta.filename,
         ct: meta.contentType,
+        ...(meta.animated === undefined ? {} : { an: meta.animated ? 1 : 0 }),
       };
     }
     json.a = a;
@@ -206,6 +218,8 @@ export interface AttachmentInfo {
   filename?: string;
   contentType?: string;
   microThumbnail?: Uint8Array;
+  /** Whether the image animates; undefined when the sender didn't say. */
+  animated?: boolean;
 }
 
 export interface ParsedMessageContent {
@@ -262,13 +276,14 @@ function parseAttachmentMeta(
   const out = new Map<string, AttachmentInfo>();
   for (const [id, meta] of Object.entries(raw)) {
     if (!meta || typeof meta !== 'object') continue;
-    const { fn, ct, mt } = meta as Record<string, unknown>;
+    const { fn, ct, mt, an } = meta as Record<string, unknown>;
     out.set(id, {
       // The sender picked the name: strip what could disguise it (a
       // right-to-left override hiding ".exe") before anything shows it.
       filename: typeof fn === 'string' && fn ? sanitizeFilename(fn) : undefined,
       contentType: typeof ct === 'string' && ct ? ct : undefined,
       microThumbnail: decodeMicroThumb(mt),
+      animated: an === 1 ? true : an === 0 ? false : undefined,
     });
   }
   return out.size > 0 ? out : undefined;

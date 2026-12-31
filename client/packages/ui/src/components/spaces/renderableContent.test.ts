@@ -24,7 +24,31 @@ describe('parseRenderableContent', () => {
 
   it('passes ordinary messages through', () => {
     const out = parseRenderableContent(buildMessageContent('hello'));
-    expect(out).toEqual({ text: 'hello', spaceRefs: undefined });
+    expect(out).toEqual({
+      text: 'hello',
+      spaceRefs: undefined,
+      attachmentMeta: undefined,
+    });
+  });
+
+  it('passes on what the sender said of each attachment', () => {
+    const out = parseRenderableContent(
+      buildMessageContent(
+        '',
+        new Map([
+          [
+            'gif',
+            {
+              microThumb: new Uint8Array([1]),
+              filename: 'a.gif',
+              contentType: 'image/gif',
+              animated: true,
+            },
+          ],
+        ]),
+      ),
+    );
+    expect(out.attachmentMeta?.get('gif')?.animated).toBe(true);
   });
 
   it('treats legacy raw text as text', () => {

@@ -1,3 +1,5 @@
+import { isCapacitor } from './platform.ts';
+
 export type DetectedOS =
   'macos' | 'windows' | 'linux' | 'ios' | 'android' | 'unknown';
 
@@ -21,7 +23,11 @@ export function detectOS(): DetectedOS {
   // macOS / iPad detection
   if (/Macintosh|Mac OS X/.test(ua)) {
     // iPadOS 13+ reports as macOS — detect via touch capabilities
-    if ('ontouchend' in document && navigator.maxTouchPoints > 1) {
+    if (
+      typeof document !== 'undefined' &&
+      'ontouchend' in document &&
+      navigator.maxTouchPoints > 1
+    ) {
       return 'ios';
     }
     return 'macos';
@@ -37,4 +43,12 @@ export function detectOS(): DetectedOS {
 export function isMobileOS(os?: DetectedOS): boolean {
   const detected = os ?? detectOS();
   return detected === 'ios' || detected === 'android';
+}
+
+/**
+ * Phones, tablets and the mobile apps: where memory is tight enough that
+ * decrypted media isn't kept around and less of it plays at once.
+ */
+export function isMemoryConstrained(): boolean {
+  return isCapacitor() || isMobileOS();
 }
