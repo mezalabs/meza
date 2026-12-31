@@ -53,8 +53,6 @@ const (
 	// ChatServiceDeleteChannelProcedure is the fully-qualified name of the ChatService's DeleteChannel
 	// RPC.
 	ChatServiceDeleteChannelProcedure = "/meza.v1.ChatService/DeleteChannel"
-	// ChatServiceGetChannelProcedure is the fully-qualified name of the ChatService's GetChannel RPC.
-	ChatServiceGetChannelProcedure = "/meza.v1.ChatService/GetChannel"
 	// ChatServiceListChannelsProcedure is the fully-qualified name of the ChatService's ListChannels
 	// RPC.
 	ChatServiceListChannelsProcedure = "/meza.v1.ChatService/ListChannels"
@@ -263,9 +261,6 @@ const (
 	// ChatServiceCreateServerFromTemplateProcedure is the fully-qualified name of the ChatService's
 	// CreateServerFromTemplate RPC.
 	ChatServiceCreateServerFromTemplateProcedure = "/meza.v1.ChatService/CreateServerFromTemplate"
-	// ChatServiceStreamEventsProcedure is the fully-qualified name of the ChatService's StreamEvents
-	// RPC.
-	ChatServiceStreamEventsProcedure = "/meza.v1.ChatService/StreamEvents"
 	// ChatServiceGetMutualServersProcedure is the fully-qualified name of the ChatService's
 	// GetMutualServers RPC.
 	ChatServiceGetMutualServersProcedure = "/meza.v1.ChatService/GetMutualServers"
@@ -360,7 +355,6 @@ type ChatServiceClient interface {
 	UpdateChannel(context.Context, *connect.Request[v1.UpdateChannelRequest]) (*connect.Response[v1.UpdateChannelResponse], error)
 	MoveChannel(context.Context, *connect.Request[v1.MoveChannelRequest]) (*connect.Response[v1.MoveChannelResponse], error)
 	DeleteChannel(context.Context, *connect.Request[v1.DeleteChannelRequest]) (*connect.Response[v1.DeleteChannelResponse], error)
-	GetChannel(context.Context, *connect.Request[v1.GetChannelRequest]) (*connect.Response[v1.GetChannelResponse], error)
 	ListChannels(context.Context, *connect.Request[v1.ListChannelsRequest]) (*connect.Response[v1.ListChannelsResponse], error)
 	CreateServer(context.Context, *connect.Request[v1.CreateServerRequest]) (*connect.Response[v1.CreateServerResponse], error)
 	UpdateServer(context.Context, *connect.Request[v1.UpdateServerRequest]) (*connect.Response[v1.UpdateServerResponse], error)
@@ -440,7 +434,6 @@ type ChatServiceClient interface {
 	ListFriends(context.Context, *connect.Request[v1.ListFriendsRequest]) (*connect.Response[v1.ListFriendsResponse], error)
 	ListFriendRequests(context.Context, *connect.Request[v1.ListFriendRequestsRequest]) (*connect.Response[v1.ListFriendRequestsResponse], error)
 	CreateServerFromTemplate(context.Context, *connect.Request[v1.CreateServerFromTemplateRequest]) (*connect.Response[v1.CreateServerFromTemplateResponse], error)
-	StreamEvents(context.Context, *connect.Request[v1.StreamEventsRequest]) (*connect.ServerStreamForClient[v1.Event], error)
 	GetMutualServers(context.Context, *connect.Request[v1.GetMutualServersRequest]) (*connect.Response[v1.GetMutualServersResponse], error)
 	GetMutualFriends(context.Context, *connect.Request[v1.GetMutualFriendsRequest]) (*connect.Response[v1.GetMutualFriendsResponse], error)
 	GetSystemMessageConfig(context.Context, *connect.Request[v1.GetSystemMessageConfigRequest]) (*connect.Response[v1.GetSystemMessageConfigResponse], error)
@@ -533,12 +526,6 @@ func NewChatServiceClient(httpClient connect.HTTPClient, baseURL string, opts ..
 			httpClient,
 			baseURL+ChatServiceDeleteChannelProcedure,
 			connect.WithSchema(chatServiceMethods.ByName("DeleteChannel")),
-			connect.WithClientOptions(opts...),
-		),
-		getChannel: connect.NewClient[v1.GetChannelRequest, v1.GetChannelResponse](
-			httpClient,
-			baseURL+ChatServiceGetChannelProcedure,
-			connect.WithSchema(chatServiceMethods.ByName("GetChannel")),
 			connect.WithClientOptions(opts...),
 		),
 		listChannels: connect.NewClient[v1.ListChannelsRequest, v1.ListChannelsResponse](
@@ -1015,12 +1002,6 @@ func NewChatServiceClient(httpClient connect.HTTPClient, baseURL string, opts ..
 			connect.WithSchema(chatServiceMethods.ByName("CreateServerFromTemplate")),
 			connect.WithClientOptions(opts...),
 		),
-		streamEvents: connect.NewClient[v1.StreamEventsRequest, v1.Event](
-			httpClient,
-			baseURL+ChatServiceStreamEventsProcedure,
-			connect.WithSchema(chatServiceMethods.ByName("StreamEvents")),
-			connect.WithClientOptions(opts...),
-		),
 		getMutualServers: connect.NewClient[v1.GetMutualServersRequest, v1.GetMutualServersResponse](
 			httpClient,
 			baseURL+ChatServiceGetMutualServersProcedure,
@@ -1208,7 +1189,6 @@ type chatServiceClient struct {
 	updateChannel             *connect.Client[v1.UpdateChannelRequest, v1.UpdateChannelResponse]
 	moveChannel               *connect.Client[v1.MoveChannelRequest, v1.MoveChannelResponse]
 	deleteChannel             *connect.Client[v1.DeleteChannelRequest, v1.DeleteChannelResponse]
-	getChannel                *connect.Client[v1.GetChannelRequest, v1.GetChannelResponse]
 	listChannels              *connect.Client[v1.ListChannelsRequest, v1.ListChannelsResponse]
 	createServer              *connect.Client[v1.CreateServerRequest, v1.CreateServerResponse]
 	updateServer              *connect.Client[v1.UpdateServerRequest, v1.UpdateServerResponse]
@@ -1288,7 +1268,6 @@ type chatServiceClient struct {
 	listFriends               *connect.Client[v1.ListFriendsRequest, v1.ListFriendsResponse]
 	listFriendRequests        *connect.Client[v1.ListFriendRequestsRequest, v1.ListFriendRequestsResponse]
 	createServerFromTemplate  *connect.Client[v1.CreateServerFromTemplateRequest, v1.CreateServerFromTemplateResponse]
-	streamEvents              *connect.Client[v1.StreamEventsRequest, v1.Event]
 	getMutualServers          *connect.Client[v1.GetMutualServersRequest, v1.GetMutualServersResponse]
 	getMutualFriends          *connect.Client[v1.GetMutualFriendsRequest, v1.GetMutualFriendsResponse]
 	getSystemMessageConfig    *connect.Client[v1.GetSystemMessageConfigRequest, v1.GetSystemMessageConfigResponse]
@@ -1358,11 +1337,6 @@ func (c *chatServiceClient) MoveChannel(ctx context.Context, req *connect.Reques
 // DeleteChannel calls meza.v1.ChatService.DeleteChannel.
 func (c *chatServiceClient) DeleteChannel(ctx context.Context, req *connect.Request[v1.DeleteChannelRequest]) (*connect.Response[v1.DeleteChannelResponse], error) {
 	return c.deleteChannel.CallUnary(ctx, req)
-}
-
-// GetChannel calls meza.v1.ChatService.GetChannel.
-func (c *chatServiceClient) GetChannel(ctx context.Context, req *connect.Request[v1.GetChannelRequest]) (*connect.Response[v1.GetChannelResponse], error) {
-	return c.getChannel.CallUnary(ctx, req)
 }
 
 // ListChannels calls meza.v1.ChatService.ListChannels.
@@ -1760,11 +1734,6 @@ func (c *chatServiceClient) CreateServerFromTemplate(ctx context.Context, req *c
 	return c.createServerFromTemplate.CallUnary(ctx, req)
 }
 
-// StreamEvents calls meza.v1.ChatService.StreamEvents.
-func (c *chatServiceClient) StreamEvents(ctx context.Context, req *connect.Request[v1.StreamEventsRequest]) (*connect.ServerStreamForClient[v1.Event], error) {
-	return c.streamEvents.CallServerStream(ctx, req)
-}
-
 // GetMutualServers calls meza.v1.ChatService.GetMutualServers.
 func (c *chatServiceClient) GetMutualServers(ctx context.Context, req *connect.Request[v1.GetMutualServersRequest]) (*connect.Response[v1.GetMutualServersResponse], error) {
 	return c.getMutualServers.CallUnary(ctx, req)
@@ -1920,7 +1889,6 @@ type ChatServiceHandler interface {
 	UpdateChannel(context.Context, *connect.Request[v1.UpdateChannelRequest]) (*connect.Response[v1.UpdateChannelResponse], error)
 	MoveChannel(context.Context, *connect.Request[v1.MoveChannelRequest]) (*connect.Response[v1.MoveChannelResponse], error)
 	DeleteChannel(context.Context, *connect.Request[v1.DeleteChannelRequest]) (*connect.Response[v1.DeleteChannelResponse], error)
-	GetChannel(context.Context, *connect.Request[v1.GetChannelRequest]) (*connect.Response[v1.GetChannelResponse], error)
 	ListChannels(context.Context, *connect.Request[v1.ListChannelsRequest]) (*connect.Response[v1.ListChannelsResponse], error)
 	CreateServer(context.Context, *connect.Request[v1.CreateServerRequest]) (*connect.Response[v1.CreateServerResponse], error)
 	UpdateServer(context.Context, *connect.Request[v1.UpdateServerRequest]) (*connect.Response[v1.UpdateServerResponse], error)
@@ -2000,7 +1968,6 @@ type ChatServiceHandler interface {
 	ListFriends(context.Context, *connect.Request[v1.ListFriendsRequest]) (*connect.Response[v1.ListFriendsResponse], error)
 	ListFriendRequests(context.Context, *connect.Request[v1.ListFriendRequestsRequest]) (*connect.Response[v1.ListFriendRequestsResponse], error)
 	CreateServerFromTemplate(context.Context, *connect.Request[v1.CreateServerFromTemplateRequest]) (*connect.Response[v1.CreateServerFromTemplateResponse], error)
-	StreamEvents(context.Context, *connect.Request[v1.StreamEventsRequest], *connect.ServerStream[v1.Event]) error
 	GetMutualServers(context.Context, *connect.Request[v1.GetMutualServersRequest]) (*connect.Response[v1.GetMutualServersResponse], error)
 	GetMutualFriends(context.Context, *connect.Request[v1.GetMutualFriendsRequest]) (*connect.Response[v1.GetMutualFriendsResponse], error)
 	GetSystemMessageConfig(context.Context, *connect.Request[v1.GetSystemMessageConfigRequest]) (*connect.Response[v1.GetSystemMessageConfigResponse], error)
@@ -2089,12 +2056,6 @@ func NewChatServiceHandler(svc ChatServiceHandler, opts ...connect.HandlerOption
 		ChatServiceDeleteChannelProcedure,
 		svc.DeleteChannel,
 		connect.WithSchema(chatServiceMethods.ByName("DeleteChannel")),
-		connect.WithHandlerOptions(opts...),
-	)
-	chatServiceGetChannelHandler := connect.NewUnaryHandler(
-		ChatServiceGetChannelProcedure,
-		svc.GetChannel,
-		connect.WithSchema(chatServiceMethods.ByName("GetChannel")),
 		connect.WithHandlerOptions(opts...),
 	)
 	chatServiceListChannelsHandler := connect.NewUnaryHandler(
@@ -2571,12 +2532,6 @@ func NewChatServiceHandler(svc ChatServiceHandler, opts ...connect.HandlerOption
 		connect.WithSchema(chatServiceMethods.ByName("CreateServerFromTemplate")),
 		connect.WithHandlerOptions(opts...),
 	)
-	chatServiceStreamEventsHandler := connect.NewServerStreamHandler(
-		ChatServiceStreamEventsProcedure,
-		svc.StreamEvents,
-		connect.WithSchema(chatServiceMethods.ByName("StreamEvents")),
-		connect.WithHandlerOptions(opts...),
-	)
 	chatServiceGetMutualServersHandler := connect.NewUnaryHandler(
 		ChatServiceGetMutualServersProcedure,
 		svc.GetMutualServers,
@@ -2769,8 +2724,6 @@ func NewChatServiceHandler(svc ChatServiceHandler, opts ...connect.HandlerOption
 			chatServiceMoveChannelHandler.ServeHTTP(w, r)
 		case ChatServiceDeleteChannelProcedure:
 			chatServiceDeleteChannelHandler.ServeHTTP(w, r)
-		case ChatServiceGetChannelProcedure:
-			chatServiceGetChannelHandler.ServeHTTP(w, r)
 		case ChatServiceListChannelsProcedure:
 			chatServiceListChannelsHandler.ServeHTTP(w, r)
 		case ChatServiceCreateServerProcedure:
@@ -2929,8 +2882,6 @@ func NewChatServiceHandler(svc ChatServiceHandler, opts ...connect.HandlerOption
 			chatServiceListFriendRequestsHandler.ServeHTTP(w, r)
 		case ChatServiceCreateServerFromTemplateProcedure:
 			chatServiceCreateServerFromTemplateHandler.ServeHTTP(w, r)
-		case ChatServiceStreamEventsProcedure:
-			chatServiceStreamEventsHandler.ServeHTTP(w, r)
 		case ChatServiceGetMutualServersProcedure:
 			chatServiceGetMutualServersHandler.ServeHTTP(w, r)
 		case ChatServiceGetMutualFriendsProcedure:
@@ -3028,10 +2979,6 @@ func (UnimplementedChatServiceHandler) MoveChannel(context.Context, *connect.Req
 
 func (UnimplementedChatServiceHandler) DeleteChannel(context.Context, *connect.Request[v1.DeleteChannelRequest]) (*connect.Response[v1.DeleteChannelResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("meza.v1.ChatService.DeleteChannel is not implemented"))
-}
-
-func (UnimplementedChatServiceHandler) GetChannel(context.Context, *connect.Request[v1.GetChannelRequest]) (*connect.Response[v1.GetChannelResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("meza.v1.ChatService.GetChannel is not implemented"))
 }
 
 func (UnimplementedChatServiceHandler) ListChannels(context.Context, *connect.Request[v1.ListChannelsRequest]) (*connect.Response[v1.ListChannelsResponse], error) {
@@ -3348,10 +3295,6 @@ func (UnimplementedChatServiceHandler) ListFriendRequests(context.Context, *conn
 
 func (UnimplementedChatServiceHandler) CreateServerFromTemplate(context.Context, *connect.Request[v1.CreateServerFromTemplateRequest]) (*connect.Response[v1.CreateServerFromTemplateResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("meza.v1.ChatService.CreateServerFromTemplate is not implemented"))
-}
-
-func (UnimplementedChatServiceHandler) StreamEvents(context.Context, *connect.Request[v1.StreamEventsRequest], *connect.ServerStream[v1.Event]) error {
-	return connect.NewError(connect.CodeUnimplemented, errors.New("meza.v1.ChatService.StreamEvents is not implemented"))
 }
 
 func (UnimplementedChatServiceHandler) GetMutualServers(context.Context, *connect.Request[v1.GetMutualServersRequest]) (*connect.Response[v1.GetMutualServersResponse], error) {
