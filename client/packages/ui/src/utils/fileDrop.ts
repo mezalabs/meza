@@ -178,15 +178,29 @@ export function chatDropLabel(target: {
 /** The part of a clipboard DataTransfer a paste reads. */
 export interface PasteDataLike extends DropDataLike {
   types: ArrayLike<string>;
+  getData?(format: string): string;
 }
 
 /**
- * Files a paste should attach: a screenshot, or files copied in a file
- * manager. Empty when the paste is text: rich text (anything with HTML)
- * from an office app or a browser often carries a picture of itself too,
- * and that paste means its text.
+ * Files a paste should attach: a screenshot, files copied in a file
+ * manager, or an image copied from a web page or an app. Empty when the
+ * paste is text: rich text (HTML with words in it) from an office app or a
+ * browser often carries a picture of itself too, and that paste means its
+ * text.
+ *
+ * An image copied in a browser comes as HTML too, a bare `<img>` with no
+ * words (Chromium: text/html and the image as a PNG, no text/plain; others
+ * may add the image's URL as text/plain), so it is the HTML's words that decide,
+ * not its presence. `htmlText` reads them; it must parse inert.
  */
-export function pastedFiles(data: PasteDataLike | null | undefined): File[] {
-  if (!data || Array.from(data.types).includes('text/html')) return [];
+export function pastedFiles(
+  data: PasteDataLike | null | undefined,
+  htmlText: (html: string) => string,
+): File[] {
+  if (!data) return [];
+  if (Array.from(data.types).includes('text/html')) {
+    const html = data.getData?.('text/html') ?? '';
+    if (htmlText(html).trim() !== '') return [];
+  }
   return extractDroppedFiles(data).files;
 }

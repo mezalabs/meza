@@ -36,6 +36,12 @@ const (
 
 const maxSoundboardFileSize = 2 * 1024 * 1024 // 2 MB
 
+// encryptedOverhead is what client-side encryption may add to a chat
+// attachment: AES-GCM's 12-byte nonce and 16-byte tag, with room to spare.
+// The limit is on the file the user picked, so its ciphertext may be over
+// maxFileSize by this much.
+const encryptedOverhead = 1024
+
 // imageProcessingSem limits concurrent image processing to prevent OOM from
 // govips C memory allocations that bypass Go's GC.
 var imageProcessingSem = make(chan struct{}, 4)
@@ -192,6 +198,9 @@ func (s *mediaService) CreateUpload(ctx context.Context, req *connect.Request[v1
 	sizeLimit := int64(maxFileSize)
 	if isSoundboard {
 		sizeLimit = maxSoundboardFileSize
+	} else if isChatAttachment {
+		// size_bytes is the ciphertext's, a little over the file's.
+		sizeLimit += encryptedOverhead
 	}
 	if r.SizeBytes <= 0 || r.SizeBytes > sizeLimit {
 		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("size_bytes must be between 1 and %d", sizeLimit))
@@ -305,7 +314,7 @@ func (s *mediaService) CompleteUpload(ctx context.Context, req *connect.Request[
 			_ = s.store.DeleteAttachment(ctx, attachment.ID)
 			return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("file not found in storage"))
 		}
-		if objectSize > maxFileSize+1024 { // Allow small overhead for AES-GCM nonce + tag
+		if objectSize > maxFileSize+encryptedOverhead {
 			slog.Warn("encrypted upload exceeds max size", "size", objectSize, "max", maxFileSize, "upload", attachment.ID)
 			_ = s.s3.DeleteObject(ctx, attachment.ObjectKey)
 			_ = s.store.DeleteAttachment(ctx, attachment.ID)
