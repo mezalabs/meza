@@ -425,6 +425,40 @@ func (m *mockChatStore) ListMemberUserIDs(_ context.Context, serverID string) ([
 	}
 	return nil, nil
 }
+func (m *mockChatStore) DeleteServer(_ context.Context, serverID, ownerID string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	srv, ok := m.servers[serverID]
+	if !ok || srv.OwnerID != ownerID {
+		return store.ErrOwnershipChanged
+	}
+	delete(m.servers, serverID)
+	delete(m.members, serverID)
+	for id, ch := range m.channels {
+		if ch.ServerID == serverID {
+			delete(m.channels, id)
+		}
+	}
+	return nil
+}
+
+// TransferServerOwnership does not know who is federated: the service checks
+// that before calling it.
+func (m *mockChatStore) TransferServerOwnership(_ context.Context, serverID, fromOwnerID, newOwnerID string) (*models.Server, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	srv, ok := m.servers[serverID]
+	if !ok || srv.OwnerID != fromOwnerID || !m.members[serverID][newOwnerID] {
+		return nil, store.ErrOwnershipChanged
+	}
+	updated := *srv
+	updated.OwnerID = newOwnerID
+	m.servers[serverID] = &updated
+	return &updated, nil
+}
+
 func (m *mockChatStore) UpdateServer(_ context.Context, serverID string, name, iconURL, welcomeMessage, rules *string, onboardingEnabled, rulesRequired, defaultChannelPrivacy *bool, bannerURL *string) (*models.Server, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

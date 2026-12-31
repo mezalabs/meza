@@ -5,6 +5,7 @@ import {
   inviteState,
   inviteUses,
   matchesMember,
+  memberIdentity,
   relativeTime,
   sortInvites,
   sortOtherDevices,
@@ -114,5 +115,29 @@ describe('devices', () => {
       'old',
       'never',
     ]);
+  });
+});
+
+describe('memberIdentity', () => {
+  it('prefers the nickname, then the display name, then the username', () => {
+    const profile = { displayName: 'Ann', username: 'ann', avatarUrl: 'a.png' };
+    expect(memberIdentity({ userId: 'u', nickname: 'Annie' }, profile)).toEqual(
+      {
+        userId: 'u',
+        displayName: 'Annie',
+        username: 'ann',
+        avatarUrl: 'a.png',
+      },
+    );
+    expect(memberIdentity({ userId: 'u' }, profile).displayName).toBe('Ann');
+    expect(
+      memberIdentity({ userId: 'u' }, { username: 'ann' }).displayName,
+    ).toBe('ann');
+    expect(memberIdentity({ userId: 'u' }, undefined)).toEqual({
+      userId: 'u',
+      displayName: 'Unknown',
+      username: '',
+      avatarUrl: undefined,
+    });
   });
 });

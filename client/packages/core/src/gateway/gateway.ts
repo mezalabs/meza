@@ -1379,6 +1379,10 @@ function dispatch(op: GatewayOpCode, payload: Uint8Array) {
           }, jitterMs);
         }
       }
+      // The server was deleted: drop it, closing whatever showed it.
+      if (event.payload.case === 'serverDelete' && event.payload.value) {
+        forgetServer(event.payload.value.serverId);
+      }
       // Server metadata update events.
       if (event.payload.case === 'serverUpdate' && event.payload.value) {
         const { server } = event.payload.value;

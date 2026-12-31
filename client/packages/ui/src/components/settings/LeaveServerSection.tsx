@@ -5,12 +5,46 @@ import {
   ConfirmDialog,
   SettingsPage,
 } from './SettingsPrimitives.tsx';
+import { useSettingsNavigate } from './SettingsShell.tsx';
 
-export function LeaveServerSection({ serverId }: { serverId: string }) {
+export function LeaveServerSection({
+  serverId,
+  isOwner,
+}: {
+  serverId: string;
+  isOwner: boolean;
+}) {
   const name = useServerStore(
     (s) => s.servers[serverId]?.name ?? 'this server',
   );
+  const navigate = useSettingsNavigate();
   const [confirming, setConfirming] = useState(false);
+
+  if (isOwner) {
+    return (
+      <SettingsPage
+        title="Leave Server"
+        description={`You own ${name}, so you can’t leave it. Transfer ownership to another member first, then leave; or delete the server.`}
+      >
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => navigate('transfer')}
+            className={buttonStyles.secondary}
+          >
+            Transfer ownership
+          </button>
+          <button
+            type="button"
+            onClick={() => navigate('delete')}
+            className={buttonStyles.dangerGhost}
+          >
+            Delete server
+          </button>
+        </div>
+      </SettingsPage>
+    );
+  }
 
   return (
     <SettingsPage

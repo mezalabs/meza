@@ -140,6 +140,18 @@ The chat service processes messages: validates permissions, persists to ScyllaDB
 
 The chat service also runs NATS queue group consumers for background processing (messages routed from gateway).
 
+### Server Ownership
+
+Only a server's owner may delete it (`DeleteServer`) or hand it to another member (`TransferServerOwnership`). Both need the owner's password, sent as the `auth_key` derived for Login and checked like ChangePassword's, as well as their session: deleting can't be undone, and the new owner of a transferred server could delete it. Attempts are limited to 5 per user per 5 minutes. A delete also needs the server's name. The new owner must be a member with an account on this instance, so not a federated shadow user, who has no password here. The owner can't leave until they have done one or the other.
+
+`ChatStore.DeleteServer` works in one transaction. It releases the channels' Spaces as `ReleaseChannel` does, and claims the server's icon, banner, emoji and sound files for media cleanup, unless something outside the server still links to them (another server's icon, banner, emoji or sound, a user's avatar or banner, another server's webhook avatar) or a report holds them as evidence. It also deletes members' notification settings for the server, its categories and its channels, then deletes the server row. Everything else goes by cascade: the channel release trigger claims chat attachments, and reports keep their evidence because `server_id` is `SET NULL`. Messages stay in ScyllaDB as orphaned ciphertext, as after `DeleteChannel`.
+
+The server's audit log goes with it, so the record of a deletion is the chat service's structured log line `server deleted`, at info level, with `server`, `server_name`, `owner` and `deleted_at`. A transfer is recorded in the server's audit log as `server.ownership_transfer` (see [AUDIT_LOG.md](AUDIT_LOG.md)).
+
+Then `SERVER_DELETE` goes out on `meza.server.meta.{server_id}`. Every connection in the server, federated members' included, receives it, and the gateway then drops the server from those connections in memory, without a reload. A reload that read the server before the delete can't bring it back. The delete also publishes on `meza.server.access.{server_id}`, which starts the voice service's sweep: it closes the rooms of channels that no longer exist. A transfer publishes `SERVER_UPDATE` with the new `owner_id`, and `PERMISSIONS_UPDATED`.
+
+A federated member's server list lives only in their client. READY's `server_ids` lists the servers the user is in, so a client that was away when it was removed, or when the server was deleted, finds out on reconnecting.
+
 ---
 
 ## Auth Service

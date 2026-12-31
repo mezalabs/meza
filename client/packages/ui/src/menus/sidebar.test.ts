@@ -218,7 +218,6 @@ describe('serverMenu', () => {
     notifications: { ...notif, noun: 'server' },
     canInvite: false,
     canOpenSettings: false,
-    isOwner: false,
     devMode: false,
   };
 
@@ -231,16 +230,11 @@ describe('serverMenu', () => {
     ]);
   });
 
-  it('the owner cannot leave', () => {
+  // The owner is offered Leave too: it explains they must transfer or delete
+  // first (SidebarMenus opens that settings page for them).
+  it('an admin gets settings and invites, and Leave last', () => {
     expect(
-      ids(
-        serverMenu({
-          ...s,
-          isOwner: true,
-          canInvite: true,
-          canOpenSettings: true,
-        }),
-      ),
+      ids(serverMenu({ ...s, canInvite: true, canOpenSettings: true })),
     ).toEqual([
       'invite',
       '—',
@@ -248,6 +242,8 @@ describe('serverMenu', () => {
       'notification-settings',
       '—',
       'settings',
+      '—',
+      'leave',
     ]);
   });
 

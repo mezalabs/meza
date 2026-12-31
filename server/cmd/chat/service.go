@@ -2127,33 +2127,11 @@ func (s *chatService) UpdateServer(ctx context.Context, req *connect.Request[v1.
 
 	updatedProto := serverToProto(updated)
 
-	// Broadcast server update to all members.
-	event := &v1.Event{
-		Id:        models.NewID(),
-		Type:      v1.EventType_EVENT_TYPE_SERVER_UPDATE,
-		Timestamp: timestamppb.New(time.Now()),
-		Payload: &v1.Event_ServerUpdate{
-			ServerUpdate: &v1.ServerUpdateEvent{
-				Server: updatedProto,
-			},
-		},
-	}
-	eventData, err := proto.Marshal(event)
-	if err != nil {
-		slog.Error("marshaling server update event", "err", err)
-	} else {
-		if err := s.nc.Publish(subjects.ServerMeta(req.Msg.ServerId), eventData); err != nil {
-			slog.Warn("nats publish failed", "subject", subjects.ServerMeta(req.Msg.ServerId), "err", err)
-		}
-	}
+	s.publishServerUpdate(updatedProto)
 
 	return connect.NewResponse(&v1.UpdateServerResponse{
 		Server: updatedProto,
 	}), nil
-}
-
-func (s *chatService) DeleteServer(context.Context, *connect.Request[v1.DeleteServerRequest]) (*connect.Response[v1.DeleteServerResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("not implemented"))
 }
 
 func (s *chatService) AcknowledgeRules(ctx context.Context, req *connect.Request[v1.AcknowledgeRulesRequest]) (*connect.Response[v1.AcknowledgeRulesResponse], error) {
@@ -2333,7 +2311,7 @@ func (s *chatService) LeaveServer(ctx context.Context, req *connect.Request[v1.L
 	}
 
 	if srv.OwnerID == userID {
-		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("server owner cannot leave"))
+		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("the server owner can't leave: transfer ownership or delete the server first"))
 	}
 
 	isMember, err := s.chatStore.IsMember(ctx, userID, req.Msg.ServerId)
@@ -2434,6 +2412,16 @@ func (s *chatService) publishEvent(event *v1.Event, to ...string) {
 			slog.Warn("nats publish failed", "subject", subject, "err", err)
 		}
 	}
+}
+
+// publishServerUpdate tells the server's members it changed.
+func (s *chatService) publishServerUpdate(srv *v1.Server) {
+	s.publishEvent(&v1.Event{
+		Id:        models.NewID(),
+		Type:      v1.EventType_EVENT_TYPE_SERVER_UPDATE,
+		Timestamp: timestamppb.New(time.Now()),
+		Payload:   &v1.Event_ServerUpdate{ServerUpdate: &v1.ServerUpdateEvent{Server: srv}},
+	}, subjects.ServerMeta(srv.Id))
 }
 
 // currentMember returns userID if they're still a member of serverID, else "".

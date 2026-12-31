@@ -138,6 +138,10 @@ func (m *mockChatStoreGW) ListServers(_ context.Context, userID string) ([]*mode
 	}
 	return out, nil
 }
+func (m *mockChatStoreGW) DeleteServer(context.Context, string, string) error { return nil }
+func (m *mockChatStoreGW) TransferServerOwnership(context.Context, string, string, string) (*models.Server, error) {
+	return nil, nil
+}
 func (m *mockChatStoreGW) ListAllServers(_ context.Context) ([]*models.Server, error) {
 	return nil, nil
 }

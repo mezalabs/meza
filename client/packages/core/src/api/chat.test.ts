@@ -33,6 +33,9 @@ const { mockClient } = vi.hoisted(() => {
     resolveInvite: fn(),
     joinServer: fn(),
     leaveServer: fn(),
+    deleteServer: fn(),
+    transferServerOwnership: fn(),
+    getSalt: fn(),
     listInvites: fn(),
     listMembers: fn(),
     editMessage: fn(),
@@ -107,6 +110,10 @@ vi.mock('../crypto/channel-keys.ts', () => ({
 }));
 
 vi.mock('../crypto/index.ts', async () => ({
+  deriveKeys: vi.fn(async (password: string) => ({
+    authKey: new TextEncoder().encode(`auth:${password}`),
+    masterKey: new Uint8Array([1, 2, 3]),
+  })),
   distributeKeyToMember: vi.fn(async () => {}),
   getIdentity: vi.fn(() => null),
   hasChannelKey: vi.fn(() => false),
@@ -613,6 +620,108 @@ describe('leaveServer', () => {
 
     await expect(leaveServer('s1')).rejects.toThrow('You do not have access');
     expect(useServerStore.getState().servers.s1).toBeDefined();
+  });
+});
+
+describe('owner actions', () => {
+  beforeEach(() => {
+    useAuthStore.setState({ user: storedUser({ id: 'me', username: 'me' }) });
+    mockClient.getSalt.mockResolvedValue({ salt: new Uint8Array([9]) });
+  });
+
+  it('deleteServer sends the password as its auth key, and forgets the server', async () => {
+    const { deleteServer } = await import('./chat.ts');
+    let sent: Uint8Array | undefined;
+    mockClient.deleteServer.mockImplementation(async (req) => {
+      sent = new Uint8Array(req.authKey); // it is zeroed after the call
+      return {};
+    });
+    useServerStore.setState({
+      servers: { s1: { id: 's1', name: 'Club' } as never },
+    });
+
+    await deleteServer('s1', { confirmName: 'Club', password: 'pw' });
+
+    expect(mockClient.getSalt).toHaveBeenCalledWith({ identifier: 'me' });
+    expect(new TextDecoder().decode(sent)).toBe('auth:pw');
+    expect(mockClient.deleteServer).toHaveBeenCalledWith(
+      expect.objectContaining({ serverId: 's1', confirmName: 'Club' }),
+    );
+    expect(useServerStore.getState().servers.s1).toBeUndefined();
+  });
+
+  it('deleteServer says when the password is wrong, and keeps the server', async () => {
+    const { deleteServer } = await import('./chat.ts');
+    mockClient.deleteServer.mockRejectedValue(
+      new ConnectError('incorrect password', Code.PermissionDenied),
+    );
+    useServerStore.setState({
+      servers: { s1: { id: 's1', name: 'Club' } as never },
+    });
+
+    await expect(
+      deleteServer('s1', { confirmName: 'Club', password: 'nope' }),
+    ).rejects.toThrow('Incorrect password.');
+    expect(useServerStore.getState().servers.s1).toBeDefined();
+  });
+
+  it('transferServerOwnership takes the new owner from the reply', async () => {
+    const { transferServerOwnership } = await import('./chat.ts');
+    mockClient.transferServerOwnership.mockResolvedValue({
+      server: { id: 's1', name: 'Club', ownerId: 'u2' },
+    });
+    useServerStore.setState({
+      servers: { s1: { id: 's1', name: 'Club', ownerId: 'me' } as never },
+    });
+
+    await transferServerOwnership('s1', 'u2', 'pw');
+
+    expect(mockClient.transferServerOwnership).toHaveBeenCalledWith(
+      expect.objectContaining({ serverId: 's1', newOwnerId: 'u2' }),
+    );
+    expect(useServerStore.getState().servers.s1?.ownerId).toBe('u2');
+  });
+
+  it('transferServerOwnership passes on why the server refused', async () => {
+    const { transferServerOwnership } = await import('./chat.ts');
+    mockClient.transferServerOwnership.mockRejectedValue(
+      new ConnectError(
+        'the new owner must be a member of the server',
+        Code.FailedPrecondition,
+      ),
+    );
+
+    await expect(transferServerOwnership('s1', 'u2', 'pw')).rejects.toThrow(
+      'The new owner must be a member of the server.',
+    );
+  });
+});
+
+describe('listServers after being away', () => {
+  it('forgets a server it no longer lists, but not a federated one', async () => {
+    const { listServers } = await import('./chat.ts');
+    const { useFederationStore } = await import('../store/federation.ts');
+    useFederationStore.setState({ serverIndex: { remote: 'https://x' } });
+    useServerStore.setState({
+      servers: {
+        kept: { id: 'kept' } as never,
+        gone: { id: 'gone' } as never,
+        remote: { id: 'remote' } as never,
+      },
+    });
+    useChannelStore.setState({
+      byServer: { gone: [{ id: 'c1', serverId: 'gone' } as never] },
+    });
+    mockClient.listServers.mockResolvedValue({ servers: [{ id: 'kept' }] });
+
+    await listServers();
+
+    expect(Object.keys(useServerStore.getState().servers).sort()).toEqual([
+      'kept',
+      'remote',
+    ]);
+    expect(useChannelStore.getState().byServer.gone).toBeUndefined();
+    useFederationStore.setState({ serverIndex: {} });
   });
 });
 
@@ -1636,5 +1745,29 @@ describe('key distribution', () => {
     await moveChannel('s1', 'b', { groupId: 'g1', beforeChannelId: 'a' });
 
     expect(crypto.redistributeChannelKeys).not.toHaveBeenCalled();
+  });
+});
+
+describe('listEveryMember', () => {
+  it('pages until a short page, leaving the member store as it is', async () => {
+    const { listEveryMember } = await import('./chat.ts');
+    const page = (from: number, n: number) =>
+      Array.from({ length: n }, (_, i) => ({
+        userId: `u${String(from + i).padStart(4, '0')}`,
+        serverId: 's1',
+      }));
+    mockClient.listMembers
+      .mockResolvedValueOnce({ members: page(0, 200), users: [] })
+      .mockResolvedValueOnce({ members: page(200, 5), users: [] });
+    useMemberStore.setState({ byServer: { s1: [] } });
+
+    const all = await listEveryMember('s1');
+
+    expect(all).toHaveLength(205);
+    expect(mockClient.listMembers).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ after: 'u0199' }),
+    );
+    expect(useMemberStore.getState().byServer.s1).toEqual([]);
   });
 });

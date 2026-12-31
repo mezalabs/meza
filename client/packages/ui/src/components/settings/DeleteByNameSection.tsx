@@ -1,11 +1,13 @@
 import { useState } from 'react';
+import { PasswordField } from './PasswordField.tsx';
 import { buttonStyles, SettingsPage } from './SettingsPrimitives.tsx';
 import { settingsErrorMessage } from './settingsErrors.ts';
 import { namesMatch } from './settingsForms.ts';
 
 /**
  * A delete page that asks the user to type the name first. Used for
- * channels and categories, where a slip loses a lot.
+ * channels, categories and servers, where a slip loses a lot. With
+ * `requirePassword` it asks for the user's password too, and passes it on.
  */
 export function DeleteByNameSection({
   title,
@@ -14,6 +16,7 @@ export function DeleteByNameSection({
   inputId,
   buttonLabel,
   blockedReason,
+  requirePassword = false,
   onDelete,
   errorFallback,
 }: {
@@ -24,20 +27,22 @@ export function DeleteByNameSection({
   buttonLabel: string;
   /** When set, deleting isn't possible and this explains why. */
   blockedReason?: string;
+  requirePassword?: boolean;
   /** Resolve when deleted. A failure shows `settingsErrorMessage(err, errorFallback)`. */
-  onDelete: () => Promise<void>;
+  onDelete: (password: string) => Promise<void>;
   errorFallback: string;
 }) {
   const [typed, setTyped] = useState('');
+  const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const canDelete = namesMatch(typed, name);
+  const canDelete = namesMatch(typed, name) && (!requirePassword || !!password);
 
   async function handleDelete() {
     setBusy(true);
     setError('');
     try {
-      await onDelete();
+      await onDelete(password);
     } catch (err) {
       setError(settingsErrorMessage(err, errorFallback));
       setBusy(false);
@@ -71,6 +76,13 @@ export function DeleteByNameSection({
               placeholder={name}
             />
           </div>
+          {requirePassword && (
+            <PasswordField
+              id={`${inputId}-password`}
+              value={password}
+              onChange={setPassword}
+            />
+          )}
           {error && (
             <p className="text-sm text-error" role="alert">
               {error}

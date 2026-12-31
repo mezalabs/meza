@@ -209,7 +209,8 @@ export async function logOut(page: Page): Promise<void> {
  */
 export async function createServer(page: Page, name: string): Promise<void> {
   await page.getByLabel('Create server').click();
-  await page.getByRole('button', { name: /Friends/ }).click();
+  // By its description: the DM home's Friends row is a button too.
+  await page.getByRole('button', { name: /hanging out with friends/ }).click();
   await page.getByLabel('Server name').fill(name);
   await page.getByRole('button', { name: 'Next' }).click();
   await page.getByRole('button', { name: 'Next' }).click(); // default channels

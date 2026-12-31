@@ -1,6 +1,7 @@
 import {
   listMembers,
   listRoles,
+  MEMBER_PAGE_SIZE,
   useAuthStore,
   useMemberStore,
   useRoleStore,
@@ -15,11 +16,10 @@ import { UserMenu } from '../chat/UserMenu.tsx';
 import { Avatar } from '../shared/Avatar.tsx';
 import { SettingsPage } from './SettingsPrimitives.tsx';
 import { settingsErrorMessage } from './settingsErrors.ts';
-import { matchesMember } from './settingsLists.ts';
+import { matchesMember, memberIdentity } from './settingsLists.ts';
 
 const EMPTY: never[] = [];
 /** listMembers' first page. */
-const MEMBER_PAGE_SIZE = 200;
 
 export function MembersSection({ serverId }: { serverId: string }) {
   const members = useMemberStore((s) => s.byServer[serverId] ?? EMPTY);
@@ -43,21 +43,12 @@ export function MembersSection({ serverId }: { serverId: string }) {
   const allRows = useMemo(() => {
     return members
       .map((m) => {
-        const profile = profiles[m.userId];
-        const displayName =
-          m.nickname || profile?.displayName || profile?.username || 'Unknown';
         const memberRoles = m.roleIds
           .filter((id) => id !== serverId)
           .map((id) => roleById.get(id))
           .filter((r) => r !== undefined)
           .sort((a, b) => b.position - a.position);
-        return {
-          userId: m.userId,
-          displayName,
-          username: profile?.username ?? '',
-          avatarUrl: profile?.avatarUrl,
-          roles: memberRoles,
-        };
+        return { ...memberIdentity(m, profiles[m.userId]), roles: memberRoles };
       })
       .sort((a, b) => a.displayName.localeCompare(b.displayName));
   }, [members, profiles, roleById, serverId]);

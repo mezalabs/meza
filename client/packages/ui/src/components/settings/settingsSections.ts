@@ -17,8 +17,8 @@ export interface SettingsSectionDef<Id extends string = string> {
   requiresAll?: bigint;
   /** Only for text channels (channel settings). */
   textOnly?: boolean;
-  /** Only for members who don't own the server (Leave server). */
-  nonOwnerOnly?: boolean;
+  /** Only for the server's owner (Transfer ownership, Delete server). */
+  ownerOnly?: boolean;
   /** Rendered in the danger color, below a divider. */
   danger?: boolean;
   /** Not listed on touch devices (keyboard shortcuts). */
@@ -42,7 +42,7 @@ export function visibleSections<T extends SettingsSectionDef>(
 ): T[] {
   return sections.filter((s) => {
     if (s.desktopOnly && access.isMobile) return false;
-    if (s.nonOwnerOnly) return !access.isOwner;
+    if (s.ownerOnly) return access.isOwner;
     if (s.textOnly && access.isTextChannel === false) return false;
     if (access.isOwner) return true;
     if (
@@ -328,10 +328,24 @@ export const SERVER_SECTIONS = [
     keywords: ['sounds', 'upload'],
     requires: Permissions.MANAGE_SOUNDBOARD,
   },
+  // Everyone sees Leave: an owner is told there to transfer or delete first.
   {
     id: 'leave',
     label: 'Leave Server',
-    nonOwnerOnly: true,
+    danger: true,
+  },
+  {
+    id: 'transfer',
+    label: 'Transfer Ownership',
+    keywords: ['owner', 'hand over', 'give'],
+    ownerOnly: true,
+    danger: true,
+  },
+  {
+    id: 'delete',
+    label: 'Delete Server',
+    keywords: ['remove', 'destroy'],
+    ownerOnly: true,
     danger: true,
   },
 ] as const satisfies readonly SettingsSectionDef[];

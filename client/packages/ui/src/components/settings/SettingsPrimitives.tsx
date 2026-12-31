@@ -428,6 +428,7 @@ export function ConfirmDialog({
   onConfirm,
   children,
   errorFallback,
+  confirmDisabled = false,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -448,6 +449,8 @@ export function ConfirmDialog({
    * so callers can pass the raw API call.
    */
   errorFallback?: string;
+  /** Hold the confirm button until `children` are filled in. */
+  confirmDisabled?: boolean;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -521,7 +524,7 @@ export function ConfirmDialog({
             </Dialog.Close>
             <button
               type="button"
-              disabled={busy}
+              disabled={busy || confirmDisabled}
               onClick={handleConfirm}
               className={
                 tone === 'danger' ? buttonStyles.danger : buttonStyles.primary

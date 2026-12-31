@@ -355,3 +355,31 @@ func TestRefresher(t *testing.T) {
 		t.Errorf("ran after stop (%d runs)", n)
 	}
 }
+
+// READY lists the servers the user is in, so a federated client can tell one
+// it was removed from, or that was deleted, while it was away; and an empty
+// list from none, which an older gateway (no list) is not.
+func TestReadyListsServers(t *testing.T) {
+	userID, serverID := models.NewID(), models.NewID()
+	srv, _, _, mock := setupGatewayTest(t, userID, nil)
+	serverIDs := func() []string {
+		t.Helper()
+		var payload struct {
+			ServerIDs []string `json:"server_ids"`
+		}
+		if err := json.Unmarshal(readEnvelope(t, dialWS(t, srv, userID)).Payload, &payload); err != nil {
+			t.Fatal(err)
+		}
+		if payload.ServerIDs == nil {
+			t.Fatal("server_ids missing")
+		}
+		return payload.ServerIDs
+	}
+	if got := serverIDs(); len(got) != 0 {
+		t.Errorf("server_ids = %v, want none", got)
+	}
+	mock.set(func() { mock.userServers[userID] = []string{serverID} })
+	if got := serverIDs(); !slices.Equal(got, []string{serverID}) {
+		t.Errorf("server_ids = %v, want %v", got, []string{serverID})
+	}
+}

@@ -922,6 +922,35 @@ describe('gateway', () => {
       expect(useRoleStore.getState().byServer.s1).toBeUndefined();
     });
 
+    it('serverDelete forgets the server for every member', async () => {
+      useAuthStore.setState({ user: ME_USER });
+      useServerStore
+        .getState()
+        .addServer({ id: 's1', name: 'Test', ownerId: 'other' } as never);
+      useServerStore
+        .getState()
+        .addServer({ id: 's2', name: 'Other', ownerId: 'other' } as never);
+      useChannelStore.getState().addChannel({
+        id: 'ch1',
+        serverId: 's1',
+        name: 'gen',
+        position: 0,
+      } as never);
+
+      const sock = await connectAndOpen();
+      const event = create(EventSchema, {
+        payload: { case: 'serverDelete', value: { serverId: 's1' } as never },
+      });
+      deliverEnvelope(
+        sock,
+        GatewayOpCode.GATEWAY_OP_EVENT,
+        toBinary(EventSchema, event),
+      );
+
+      expect(Object.keys(useServerStore.getState().servers)).toEqual(['s2']);
+      expect(useChannelStore.getState().byServer.s1).toBeUndefined();
+    });
+
     it('dispatches roleCreate to the role store', async () => {
       const sock = await connectAndOpen();
 

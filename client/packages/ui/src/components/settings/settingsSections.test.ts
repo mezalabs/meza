@@ -30,21 +30,22 @@ describe('visibleSections (server)', () => {
     expect(ids(v)).toEqual(['leave']);
   });
 
-  it('shows the owner everything but Leave', () => {
+  it('shows the owner everything, Leave included to explain why they cannot', () => {
     const v = visibleSections(SERVER_SECTIONS, {
       permissions: 0n,
       isOwner: true,
     });
-    expect(ids(v)).not.toContain('leave');
-    expect(v).toHaveLength(SERVER_SECTIONS.length - 1);
+    expect(ids(v)).toEqual(ids(SERVER_SECTIONS));
   });
 
-  it('treats Administrator as every permission', () => {
+  it('treats Administrator as every permission, but not as the owner', () => {
     const v = visibleSections(SERVER_SECTIONS, {
       permissions: Permissions.ADMINISTRATOR,
       isOwner: false,
     });
-    expect(ids(v)).toEqual(ids(SERVER_SECTIONS));
+    expect(ids(v)).toEqual(
+      ids(SERVER_SECTIONS).filter((id) => id !== 'transfer' && id !== 'delete'),
+    );
   });
 
   it('maps each permission to its pages', () => {
