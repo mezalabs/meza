@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"reflect"
+	"sync"
 	"testing"
 	"time"
 
@@ -158,5 +159,98 @@ func TestScyllaLatestMessageID(t *testing.T) {
 	}
 	if got, err := s.LatestMessageID(ctx, channelID); err != nil || got != "03" {
 		t.Errorf("LatestMessageID = %q, %v, want 03", got, err)
+	}
+}
+
+// Concurrent claims on one nonce agree on a single winner, whose claim every
+// loser is handed back; a takeover and a release only act on the current claim.
+func TestScyllaSendNonceClaims(t *testing.T) {
+	s := newScyllaMessageStore(t)
+	ctx := context.Background()
+	author, nonce, channelID := models.NewID(), models.NewID(), models.NewID()
+	fresh := func() *models.SendNonce {
+		return &models.SendNonce{
+			AuthorID: author, Nonce: nonce, ChannelID: channelID,
+			MessageID: models.NewID(), ClaimedAt: time.Now(),
+		}
+	}
+
+	const claimants = 8
+	results := make([]struct {
+		id      string
+		held    *models.SendNonce
+		claimed bool
+		err     error
+	}, claimants)
+	var wg sync.WaitGroup
+	for i := range results {
+		r := &results[i]
+		claim := fresh()
+		r.id = claim.MessageID
+		wg.Go(func() { r.held, r.claimed, r.err = s.ClaimSendNonce(ctx, claim) })
+	}
+	wg.Wait()
+
+	winner, wins := "", 0
+	var held *models.SendNonce
+	for i, r := range results {
+		if r.err != nil {
+			t.Fatalf("claim %d: %v", i, r.err)
+		}
+		if r.claimed {
+			winner, wins = r.id, wins+1
+		} else {
+			held = r.held
+		}
+	}
+	if wins != 1 {
+		t.Fatalf("%d claims won, want 1", wins)
+	}
+	for i, r := range results {
+		if !r.claimed && (r.held.MessageID != winner || r.held.ChannelID != channelID) {
+			t.Errorf("loser %d was handed %+v, want message %s", i, r.held, winner)
+		}
+	}
+
+	// A takeover from a claim that no longer holds fails; from the current one
+	// it keeps the message ID.
+	stale := *held
+	stale.ClaimedAt = held.ClaimedAt.Add(-time.Hour)
+	if ok, err := s.TakeOverSendNonce(ctx, &stale, time.Now()); err != nil || ok {
+		t.Fatalf("take over from an outdated claim: ok=%v err=%v, want false", ok, err)
+	}
+	later := time.Now().Add(time.Second).Truncate(time.Millisecond)
+	if ok, err := s.TakeOverSendNonce(ctx, held, later); err != nil || !ok {
+		t.Fatalf("take over: ok=%v err=%v, want true", ok, err)
+	}
+
+	// The superseded claim's release leaves the takeover in place.
+	if err := s.ReleaseSendNonce(ctx, held); err != nil {
+		t.Fatalf("release: %v", err)
+	}
+	again, claimed, err := s.ClaimSendNonce(ctx, fresh())
+	if err != nil || claimed || again.MessageID != winner || !again.ClaimedAt.Equal(later) {
+		t.Fatalf("after a stale release: %+v claimed=%v err=%v, want the takeover on %s", again, claimed, err, winner)
+	}
+
+	// Marked stored, a claim says so, with when its message was created.
+	created := time.Now().Truncate(time.Millisecond)
+	if err := s.MarkSendNonceStored(ctx, again, created); err != nil {
+		t.Fatalf("mark stored: %v", err)
+	}
+	marked, err := s.GetSendNonce(ctx, author, nonce)
+	if err != nil || marked == nil || !marked.CreatedAt.Equal(created) || marked.MessageID != winner {
+		t.Fatalf("after marking: %+v err=%v, want %s stored at %v", marked, err, winner, created)
+	}
+
+	// Its own release frees the nonce.
+	if err := s.ReleaseSendNonce(ctx, again); err != nil {
+		t.Fatalf("release: %v", err)
+	}
+	if gone, err := s.GetSendNonce(ctx, author, nonce); err != nil || gone != nil {
+		t.Fatalf("read after release: %+v err=%v, want none", gone, err)
+	}
+	if _, claimed, err := s.ClaimSendNonce(ctx, fresh()); err != nil || !claimed {
+		t.Fatalf("claim after release: claimed=%v err=%v, want true", claimed, err)
 	}
 }

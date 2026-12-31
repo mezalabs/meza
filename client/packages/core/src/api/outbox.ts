@@ -7,10 +7,13 @@
  * again or copied.
  *
  * An attempt can fail without saying whether the server stored the message (a
- * timeout, a dropped connection, a server error). Those keep their ciphertext,
- * which is unique: if a message with it turns up in the channel, over the
- * gateway or in a fetched page, the message was sent and leaves the outbox.
- * Retry looks for it on the server before sending again.
+ * timeout, a dropped connection, a server error). Every attempt carries the
+ * message's nonce, so a server that deduplicates sends answers a repeat with
+ * the message it stored: Retry just sends again. An older server would post
+ * it twice, so against one Retry first looks for it among the channel's
+ * messages. Either way, unanswered attempts keep their ciphertext, which is
+ * unique: if a message with it turns up over the gateway or in a fetched
+ * page, the message was sent and leaves the outbox.
  */
 
 import { Code, ConnectError, createClient } from '@connectrpc/connect';
@@ -134,7 +137,10 @@ async function attempt(id: string, signal: AbortSignal): Promise<void> {
   const { patch } = useOutboxStore.getState();
   const plaintext = buildMessageContent(text);
 
-  if (message.unanswered.length > 0) {
+  if (message.unanswered.length === 0) {
+    const loaded = useMessageStore.getState().byChannel[channelId] ?? [];
+    patch(id, { after: newestMessageId(loaded) });
+  } else if (!useOutboxStore.getState().serverDedupes) {
     const stored = await findStored(message, signal);
     if (stored) {
       useMessageStore.getState().addMessage(channelId, {
@@ -144,9 +150,6 @@ async function attempt(id: string, signal: AbortSignal): Promise<void> {
       });
       return;
     }
-  } else {
-    const loaded = useMessageStore.getState().byChannel[channelId] ?? [];
-    patch(id, { after: newestMessageId(loaded) });
   }
 
   let encrypted: Awaited<ReturnType<typeof encryptMessage>>;
@@ -163,18 +166,21 @@ async function attempt(id: string, signal: AbortSignal): Promise<void> {
   const before = entry(id)?.unanswered ?? [];
   patch(id, { unanswered: [...before, encrypted.data] });
   try {
-    await postMessage(
+    const res = await postMessage(
       {
         channelId,
         encryptedContent: encrypted.data,
         keyVersion: encrypted.keyVersion,
-        nonce: '',
+        nonce: id,
         plaintext,
         replyToId: replyTo?.id,
         ...mentions,
       },
       signal,
     );
+    if (res.idempotent && !useOutboxStore.getState().serverDedupes) {
+      useOutboxStore.setState({ serverDedupes: true });
+    }
   } catch (err) {
     if (err instanceof ConnectError && REFUSED.has(err.code)) {
       patch(id, { unanswered: before });
@@ -184,9 +190,10 @@ async function attempt(id: string, signal: AbortSignal): Promise<void> {
 }
 
 /**
- * Look on the server for an earlier attempt that did get through. Someone who
- * may not read the history can't look, so for them there is none: they still
- * get live messages, which would have cleared a stored one.
+ * Look on a server that doesn't deduplicate sends for an earlier attempt that
+ * did get through. Someone who may not read the history can't look, so for
+ * them there is none: they still get live messages, which would have cleared
+ * a stored one.
  */
 async function findStored(
   message: OutgoingMessage,

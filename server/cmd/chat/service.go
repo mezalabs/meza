@@ -919,6 +919,9 @@ func (s *chatService) SendMessage(ctx context.Context, req *connect.Request[v1.S
 	if len(req.Msg.EncryptedContent) > maxEncryptedContentSize {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("message content too large"))
 	}
+	if len(req.Msg.Nonce) > maxNonceLen {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("nonce is too long"))
+	}
 
 	ch, err := s.openChannel(ctx, userID, req.Msg.ChannelId, permissions.SendMessages)
 	if err != nil {
@@ -963,6 +966,42 @@ func (s *chatService) SendMessage(ctx context.Context, req *connect.Request[v1.S
 		}
 	}
 
+	now := time.Now()
+	msgID := models.NewID()
+
+	// A send repeated with its nonce, as a retry after a lost response, is
+	// answered with the message the first created. This comes before the
+	// checks below, which the first send's success can fail: its uploads are
+	// linked now, and its reply may since have been deleted.
+	var claim *models.SendNonce
+	releasable := false // the claim is ours to give up if the send fails
+	defer func() {
+		if releasable {
+			s.releaseNonce(ctx, claim)
+		}
+	}()
+	if req.Msg.Nonce != "" {
+		held, tookOver, err := s.claimNonce(ctx, &models.SendNonce{
+			AuthorID: userID, Nonce: req.Msg.Nonce, ChannelID: req.Msg.ChannelId,
+			MessageID: msgID, ClaimedAt: now,
+		})
+		if err != nil {
+			return nil, err
+		}
+		if !held.CreatedAt.IsZero() {
+			return connect.NewResponse(&v1.SendMessageResponse{
+				MessageId:  held.MessageID,
+				CreatedAt:  timestamppb.New(held.CreatedAt),
+				Idempotent: true,
+			}), nil
+		}
+		claim = held
+		// A claim taken over may belong to a send that stored its message
+		// after all: it is never released, and stores under the same ID.
+		releasable = !tookOver
+		msgID = claim.MessageID
+	}
+
 	// Validate and hydrate attachments.
 	var protoAttachments []*v1.Attachment
 	if len(req.Msg.AttachmentIds) > 0 {
@@ -986,9 +1025,9 @@ func (s *chatService) SendMessage(ctx context.Context, req *connect.Request[v1.S
 			}
 			// Each upload belongs to one message, which deleting releases.
 			// Space-tracked attachments are shared through their own
-			// references. A retry after a lost response lands here: clients
-			// count AlreadyExists as sent when they retried the same send, so
-			// only say so for this channel.
+			// references. A repeat of the send that posted them is answered
+			// by its nonce above; anything else sending them again in this
+			// channel hears they were already sent there.
 			if a.LinkedAt != nil && !a.SpaceTracked {
 				if a.ChannelID != nil && *a.ChannelID == req.Msg.ChannelId {
 					return nil, connect.NewError(connect.CodeAlreadyExists, errors.New("attachment already sent"))
@@ -1037,9 +1076,6 @@ func (s *chatService) SendMessage(ctx context.Context, req *connect.Request[v1.S
 		return nil, err
 	}
 
-	now := time.Now()
-	msgID := models.NewID()
-
 	msg := &models.Message{
 		ChannelID:        req.Msg.ChannelId,
 		MessageID:        msgID,
@@ -1070,6 +1106,10 @@ func (s *chatService) SendMessage(ctx context.Context, req *connect.Request[v1.S
 		spaceCaptured = captured
 	}
 
+	// From here the message may be stored even if the insert reports failure
+	// (a write timeout), so the claim stays: a repeat takes it over once
+	// stale, under the same message ID.
+	releasable = false
 	if err := s.messageStore.InsertMessage(ctx, msg); err != nil {
 		slog.Error("inserting message", "err", err, "user", userID, "channel", req.Msg.ChannelId)
 		if spaceCaptured {
@@ -1090,6 +1130,16 @@ func (s *chatService) SendMessage(ctx context.Context, req *connect.Request[v1.S
 			}
 		}
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
+	}
+	if claim != nil {
+		// Nothing waits on this but repeats. Unmarked, a repeat waits and
+		// then takes the claim over, storing the same row again: no second
+		// message, but a second event.
+		go func(ctx context.Context) {
+			if err := s.messageStore.MarkSendNonceStored(ctx, claim, now); err != nil {
+				slog.Error("marking send nonce stored", "err", err, "message", claim.MessageID)
+			}
+		}(context.WithoutCancel(ctx))
 	}
 
 	// Mark attachments as linked so unlinked-attachment cleanup skips them.
@@ -1151,8 +1201,9 @@ func (s *chatService) SendMessage(ctx context.Context, req *connect.Request[v1.S
 	// and content inspection are removed.
 
 	return connect.NewResponse(&v1.SendMessageResponse{
-		MessageId: msgID,
-		CreatedAt: timestamppb.New(now),
+		MessageId:  msgID,
+		CreatedAt:  timestamppb.New(now),
+		Idempotent: req.Msg.Nonce != "",
 	}), nil
 }
 

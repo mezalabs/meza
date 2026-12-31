@@ -30,6 +30,11 @@ export interface OutgoingMessage {
 export interface OutboxState {
   /** In the order they were entered, across channels. */
   messages: OutgoingMessage[];
+  /**
+   * The server said it deduplicates sends by nonce: an attempt sent again is
+   * answered with the message an earlier one stored, if any.
+   */
+  serverDedupes: boolean;
 }
 
 export interface OutboxActions {
@@ -47,6 +52,7 @@ export interface OutboxActions {
  */
 export const useOutboxStore = create<OutboxState & OutboxActions>()((set) => ({
   messages: [],
+  serverDedupes: false,
 
   add: (message) => set((s) => ({ messages: [...s.messages, message] })),
 
@@ -68,5 +74,5 @@ export const useOutboxStore = create<OutboxState & OutboxActions>()((set) => ({
         : s,
     ),
 
-  reset: () => set({ messages: [] }),
+  reset: () => set({ messages: [], serverDedupes: false }),
 }));

@@ -15,6 +15,14 @@ import {
   type Member,
   MessageSchema,
 } from '@meza/gen/meza/v1/models_pb.ts';
+import { hmac } from '@noble/hashes/hmac.js';
+import { sha256 } from '@noble/hashes/sha2.js';
+import {
+  bytesToHex,
+  concatBytes,
+  randomBytes,
+  utf8ToBytes,
+} from '@noble/hashes/utils.js';
 import {
   createInviteKeyBundle,
   distributeKeyToMember,
@@ -61,7 +69,6 @@ import { getAppOrigin } from '../utils/platform.ts';
 import { publicUserToStored } from './auth.ts';
 import { transport } from './client.ts';
 import { getPublicKeys } from './keys.ts';
-import { REFUSED } from './refused.ts';
 
 const chatClient = createClient(ChatService, transport);
 
@@ -571,54 +578,39 @@ type OutgoingContent = {
   replyToId?: string;
 } & Partial<MessageMentions>;
 
+/** Shown when the server says these uploads are in a message already. */
 const ALREADY_SENT =
   'These files were already sent. Check the channel before sending them again.';
 
+/** Keys this session's upload nonces. It never leaves this device. */
+const nonceKey = randomBytes(32);
+
 /**
- * Text of upload sends that failed without a refusal, by channel, uploads and
- * reply: an AlreadyExists retry with the same text was posted. null when
- * attempts with different text failed, since any of them may be the one the
- * server posted. A stopgap until the server deduplicates sends by nonce.
+ * The nonce of a send. One with uploads is sent again by sending the same
+ * uploads, caption and reply once more, so its nonce comes from those, and
+ * the server answers the repeat with the message it already has. Keyed, so it
+ * says nothing about the caption. Changing any of them makes another send,
+ * which the server refuses as ALREADY_SENT if the first got through. Without
+ * uploads, sending the same again is meant, so there is no nonce.
  */
-const failedSends = new Map<string, Uint8Array | null>();
-
-function uploadsKey(p: OutgoingContent): string | undefined {
-  if (!p.uploadedFiles?.length) return undefined;
+function nonceFor(p: Omit<OutgoingContent, 'nonce'>): string {
+  if (!p.uploadedFiles?.length) return '';
   const ids = p.uploadedFiles.map((f) => f.attachmentId).join(',');
-  return `${p.channelId}|${ids}|${p.replyToId ?? ''}`;
+  const data = concatBytes(
+    utf8ToBytes(`${p.channelId}|${ids}|${p.replyToId ?? ''}|`),
+    p.plaintext ?? new Uint8Array(),
+  );
+  return bytesToHex(hmac(sha256, nonceKey, data));
 }
-
-const sameBytes = (a: Uint8Array, b: Uint8Array) =>
-  a.length === b.length && a.every((x, i) => x === b[i]);
 
 /**
  * Send a message, showing a failure on the channel. Text goes through the
  * outbox instead (queueText), which keeps what failed.
  */
-export async function sendMessage(params: OutgoingContent) {
-  const key = uploadsKey(params);
+export async function sendMessage(params: Omit<OutgoingContent, 'nonce'>) {
   try {
-    const res = await postMessage(params);
-    if (key) failedSends.delete(key);
-    return res;
+    return await postMessage({ ...params, nonce: nonceFor(params) });
   } catch (err) {
-    const code = err instanceof ConnectError ? err.code : undefined;
-    const text = params.plaintext ?? new Uint8Array();
-    const failed = key ? failedSends.get(key) : undefined;
-    if (
-      key &&
-      code === Code.AlreadyExists &&
-      failed &&
-      sameBytes(failed, text)
-    ) {
-      failedSends.delete(key); // the earlier attempt was posted
-      return;
-    }
-    if (key && code !== Code.AlreadyExists && !(code && REFUSED.has(code))) {
-      const ambiguous =
-        failedSends.has(key) && !(failed && sameBytes(failed, text));
-      failedSends.set(key, ambiguous ? null : text);
-    }
     useMessageStore
       .getState()
       .setError(params.channelId, mapChatError(err, ALREADY_SENT));
