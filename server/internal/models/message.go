@@ -30,3 +30,16 @@ type ReplyEntry struct {
 	AuthorID  string
 	CreatedAt time.Time
 }
+
+// SendNonce is a sender's claim on a send nonce: every send by AuthorID with
+// Nonce is the message MessageID in ChannelID.
+type SendNonce struct {
+	AuthorID  string
+	Nonce     string
+	ChannelID string
+	MessageID string
+	// ClaimedAt identifies the claim: whoever holds it, and since when.
+	ClaimedAt time.Time
+	// CreatedAt is set once the message is stored: when it was created.
+	CreatedAt time.Time
+}

@@ -170,6 +170,7 @@ describe('sending text', () => {
   });
 });
 
+// A server that ignores nonces answers {} here, so these look first.
 describe('retryText', () => {
   it('sends the same text, reply and mentions to the same channel', async () => {
     postMessage.mockRejectedValueOnce(
@@ -276,6 +277,45 @@ describe('retryText', () => {
     expect(postMessage).toHaveBeenCalledTimes(2);
     expect(outbox()[0].status).toBe('failed');
     expect(outbox()[0].error).toMatch(/can’t send messages here/);
+  });
+});
+
+describe('a server that deduplicates sends', () => {
+  it('gets every attempt at a message with the same nonce', async () => {
+    postMessage.mockRejectedValueOnce(offline());
+    postMessage.mockResolvedValueOnce({});
+    const id = queue('same');
+    await deliverText(id);
+    await retryText(id);
+    const sent = postMessage.mock.calls.map((c) => c[0].nonce);
+    expect(sent).toEqual([id, id]);
+    // Different ciphertexts: the nonce, not the content, makes them one send.
+    expect(sentData(1)).not.toEqual(sentData(0));
+  });
+
+  it('is sent again without looking for the message first', async () => {
+    postMessage.mockResolvedValueOnce({ idempotent: true });
+    await deliverText(queue('learns'));
+    postMessage.mockRejectedValueOnce(offline());
+    postMessage.mockResolvedValueOnce({ idempotent: true });
+    await deliverText(queue('retried'));
+
+    await retryText(outbox()[0].id);
+
+    expect(mockClient.getMessages).not.toHaveBeenCalled();
+    expect(postMessage).toHaveBeenCalledTimes(3);
+    expect(postMessage.mock.calls[2][0].nonce).toBe(
+      postMessage.mock.calls[1][0].nonce,
+    );
+    expect(outbox()).toEqual([]);
+  });
+
+  it('is forgotten at sign-out', async () => {
+    postMessage.mockResolvedValueOnce({ idempotent: true });
+    await deliverText(queue('learns'));
+    expect(useOutboxStore.getState().serverDedupes).toBe(true);
+    useOutboxStore.getState().reset();
+    expect(useOutboxStore.getState().serverDedupes).toBe(false);
   });
 });
 

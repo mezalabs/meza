@@ -15,7 +15,6 @@ service ChatService {
   rpc UpdateChannel(UpdateChannelRequest) returns (UpdateChannelResponse);
   rpc MoveChannel(MoveChannelRequest) returns (MoveChannelResponse);
   rpc DeleteChannel(DeleteChannelRequest) returns (DeleteChannelResponse);
-  rpc GetChannel(GetChannelRequest) returns (GetChannelResponse);
   rpc ListChannels(ListChannelsRequest) returns (ListChannelsResponse);
   rpc CreateServer(CreateServerRequest) returns (CreateServerResponse);
   rpc UpdateServer(UpdateServerRequest) returns (UpdateServerResponse);
@@ -95,7 +94,6 @@ service ChatService {
   rpc ListFriends(ListFriendsRequest) returns (ListFriendsResponse);
   rpc ListFriendRequests(ListFriendRequestsRequest) returns (ListFriendRequestsResponse);
   rpc CreateServerFromTemplate(CreateServerFromTemplateRequest) returns (CreateServerFromTemplateResponse);
-  rpc StreamEvents(StreamEventsRequest) returns (stream Event);
   rpc GetMutualServers(GetMutualServersRequest) returns (GetMutualServersResponse);
   rpc GetMutualFriends(GetMutualFriendsRequest) returns (GetMutualFriendsResponse);
   rpc GetSystemMessageConfig(GetSystemMessageConfigRequest) returns (GetSystemMessageConfigResponse);
@@ -138,6 +136,10 @@ message SendMessageRequest {
   bytes encrypted_content = 2;
   reserved 3;                // was ratchet_header, removed 2026-02-23
   reserved "ratchet_header";
+  // Chosen by the client, the same for every attempt at one send. A send
+  // repeated with a nonce its sender already used returns the message the
+  // first created rather than posting another (see
+  // SendMessageResponse.idempotent). Empty for none. At most 64 bytes.
   string nonce = 4;
   repeated string attachment_ids = 5;
   optional string reply_to_id = 6;
@@ -150,6 +152,10 @@ message SendMessageRequest {
 message SendMessageResponse {
   string message_id = 1;
   google.protobuf.Timestamp created_at = 2;
+  // The server deduplicated this send by its nonce: sending it again with the
+  // same nonce returns this message. False from a server that ignores nonces,
+  // and for a send without one.
+  bool idempotent = 3;
 }
 
 message EditMessageRequest {
@@ -241,14 +247,6 @@ message DeleteChannelRequest {
 }
 
 message DeleteChannelResponse {}
-
-message GetChannelRequest {
-  string channel_id = 1;
-}
-
-message GetChannelResponse {
-  Channel channel = 1;
-}
 
 message ListChannelsRequest {
   string server_id = 1;
@@ -471,11 +469,7 @@ message ListChannelMembersResponse {
   repeated Member members = 1;
 }
 
-// Event streaming
-
-message StreamEventsRequest {
-  string last_event_id = 1;
-}
+// Gateway events, sent over the WebSocket at /ws
 
 message Event {
   string id = 1;

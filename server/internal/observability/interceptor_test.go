@@ -33,10 +33,6 @@ func (fakeChat) GetServer(ctx context.Context, req *connect.Request[v1.GetServer
 	return connect.NewResponse(&v1.GetServerResponse{}), nil
 }
 
-func (fakeChat) StreamEvents(_ context.Context, _ *connect.Request[v1.StreamEventsRequest], stream *connect.ServerStream[v1.Event]) error {
-	return stream.Send(&v1.Event{})
-}
-
 // rejectAnonymous stands in for the auth interceptors, which are unary-only.
 func rejectAnonymous(next connect.UnaryFunc) connect.UnaryFunc {
 	return func(ctx context.Context, req connect.AnyRequest) (connect.AnyResponse, error) {
@@ -169,20 +165,45 @@ func TestInterceptorCountsRecoveredPanicOnce(t *testing.T) {
 	})
 }
 
+// streamProcedure is a server-streaming procedure built by hand: no service
+// in the proto streams, but the interceptor must still handle one.
+const streamProcedure = "/meza.v1.TestService/Stream"
+
 func TestInterceptorStreamCountedButNotTimed(t *testing.T) {
-	client, reg := setupMetricsTest(t)
-	stream, err := client.StreamEvents(context.Background(), connect.NewRequest(&v1.StreamEventsRequest{}))
+	reg := prometheus.NewRegistry()
+	handler := connect.NewServerStreamHandler(
+		streamProcedure,
+		func(_ context.Context, _ *connect.Request[v1.GetServerRequest], stream *connect.ServerStream[v1.Event]) error {
+			return stream.Send(&v1.Event{})
+		},
+		connect.WithInterceptors(
+			newMetrics(reg, "chat").Interceptor(),
+			connect.UnaryInterceptorFunc(rejectAnonymous),
+		),
+	)
+	mux := http.NewServeMux()
+	mux.Handle(streamProcedure, handler)
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+
+	client := connect.NewClient[v1.GetServerRequest, v1.Event](srv.Client(), srv.URL+streamProcedure)
+	stream, err := client.CallServerStream(context.Background(), connect.NewRequest(&v1.GetServerRequest{}))
 	if err != nil {
-		t.Fatalf("StreamEvents: %v", err)
+		t.Fatalf("CallServerStream: %v", err)
 	}
+	var got int
 	for stream.Receive() {
+		got++
 	}
 	if err := stream.Err(); err != nil {
 		t.Fatalf("stream: %v", err)
 	}
 	stream.Close()
+	if got != 1 {
+		t.Fatalf("received %d messages, want 1", got)
+	}
 	assertSamples(t, reg, map[sample]float64{
-		{counter, "chat", "/meza.v1.ChatService/StreamEvents", "ok"}: 1,
+		{counter, "chat", streamProcedure, "ok"}: 1,
 	})
 }
 

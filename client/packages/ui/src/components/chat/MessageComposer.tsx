@@ -636,7 +636,6 @@ export function MessageComposer({
           channelId,
           encryptedContent,
           keyVersion,
-          nonce: '',
           plaintext,
           uploadedFiles: uploadedFiles.length > 0 ? uploadedFiles : undefined,
           replyToId: replyTo?.id,

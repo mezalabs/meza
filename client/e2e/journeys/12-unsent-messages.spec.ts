@@ -4,7 +4,9 @@
  * A text message that fails stays above the composer, with its reply and
  * mention, until it is sent again or discarded, and never replaces what was
  * typed since. One the server stored without its answer arriving is not
- * posted twice, also for someone who may not read the message history.
+ * posted twice: the server deduplicates the retry by its nonce. One whose
+ * echo arrives clears itself, also for someone who may not read the message
+ * history.
  *
  * Depends on the actors setup project (alice and bob share Test Server).
  */
@@ -101,19 +103,41 @@ test('Journey 12: Messages that do not send', async ({ browser }) => {
     }
   });
 
+  // The server deduplicates sends by nonce: the retry is the same send to it,
+  // answered with the message it stored, and the client doesn't look first.
   await test.step('Retry does not post a stored message twice', async () => {
     muted = true;
+    const nonces: string[] = [];
+    const answers: { messageId: string; idempotent?: boolean }[] = [];
+    // The first answer is lost on the way back; the retry's arrives.
+    let lose = true;
     await page.route(SEND, async (r) => {
-      await r.fetch();
-      await r.abort('connectionreset');
+      nonces.push(r.request().postDataJSON().nonce);
+      const response = await r.fetch();
+      answers.push(await response.json());
+      if (lose) await r.abort('connectionreset');
+      else await r.fulfill({ response });
     });
     await alice.sendMessage(`${tag} stored`);
     await expect(unsent).toHaveCount(1);
     await bob.expectMessage(`${tag} stored`);
-    await page.unroute(SEND);
 
+    lose = false;
+    let lookups = 0;
+    const lookup = (req: { url(): string }) => {
+      if (req.url().includes('/GetMessages')) lookups++;
+    };
+    page.on('request', lookup);
     await retry(`${tag} stored`);
     await expect(unsent).toHaveCount(0);
+    page.off('request', lookup);
+    await page.unroute(SEND);
+    expect(nonces).toHaveLength(2);
+    expect(nonces[0]).toBeTruthy();
+    expect(nonces[1]).toBe(nonces[0]);
+    expect(answers[1].messageId).toBe(answers[0].messageId);
+    expect(answers[1].idempotent).toBe(true);
+    expect(lookups).toBe(0);
     await alice.expectMessage(`${tag} stored`);
     await alice.sendMessage(`${tag} last`);
     await bob.expectMessage(`${tag} last`);
@@ -122,8 +146,9 @@ test('Journey 12: Messages that do not send', async ({ browser }) => {
     }
   });
 
-  // The server refuses bob the check Retry makes, so it sends. He still gets
-  // live messages, so one that was stored clears itself.
+  // Retry needs no look at the history, which bob may not read: it sends
+  // again, and the server deduplicates. He still gets live messages, so one
+  // that was stored clears itself.
   await test.step('Retry works without Read Message History', async () => {
     muted = false;
     const bobUnsent = bobPage.getByTestId('unsent-message');
@@ -171,11 +196,7 @@ test('Journey 12: Messages that do not send', async ({ browser }) => {
     await bob.sendMessage(`${tag} never stored`);
     await expect(bobUnsent).toHaveCount(1);
     await bobPage.unroute(SEND);
-    const refused = bobPage.waitForResponse(
-      (res) => res.url().includes('/GetMessages') && res.status() === 403,
-    );
     await bobUnsent.getByRole('button', { name: 'Retry' }).click();
-    await refused;
     await expect(bobUnsent).toHaveCount(0);
     await alice.expectMessage(`${tag} never stored`);
     for (const user of [alice, bob]) {

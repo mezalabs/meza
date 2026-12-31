@@ -47,6 +47,86 @@ func (s *MessageStore) InsertMessage(_ context.Context, msg *models.Message) err
 	).Consistency(gocql.One).Exec()
 }
 
+// Every write to message_nonces is a lightweight transaction at SERIAL, so
+// claims hold across datacenters, and none races a plain write's timestamp.
+// Each commits at QUORUM, which GetSendNonce reads at. Rows expire with the
+// table's default TTL; see its migration.
+
+func (s *MessageStore) ClaimSendNonce(_ context.Context, claim *models.SendNonce) (*models.SendNonce, bool, error) {
+	held := map[string]any{}
+	applied, err := s.session.Query(
+		`INSERT INTO message_nonces (author_id, nonce, channel_id, message_id, claimed_at)
+		 VALUES (?, ?, ?, ?, ?) IF NOT EXISTS`,
+		claim.AuthorID, claim.Nonce, claim.ChannelID, claim.MessageID, claim.ClaimedAt,
+	).Consistency(gocql.Quorum).SerialConsistency(gocql.Serial).MapScanCAS(held)
+	if err != nil {
+		return nil, false, fmt.Errorf("claim send nonce: %w", err)
+	}
+	if applied {
+		return claim, true, nil
+	}
+	found := &models.SendNonce{AuthorID: claim.AuthorID, Nonce: claim.Nonce}
+	found.ChannelID, _ = held["channel_id"].(string)
+	found.MessageID, _ = held["message_id"].(string)
+	found.ClaimedAt, _ = held["claimed_at"].(time.Time)
+	found.CreatedAt, _ = held["created_at"].(time.Time)
+	return found, false, nil
+}
+
+func (s *MessageStore) GetSendNonce(_ context.Context, authorID, nonce string) (*models.SendNonce, error) {
+	found := &models.SendNonce{AuthorID: authorID, Nonce: nonce}
+	// At QUORUM, which sees every committed transaction on the row.
+	err := s.session.Query(
+		`SELECT channel_id, message_id, claimed_at, created_at FROM message_nonces
+		 WHERE author_id = ? AND nonce = ?`,
+		authorID, nonce,
+	).Consistency(gocql.Quorum).Scan(&found.ChannelID, &found.MessageID, &found.ClaimedAt, &found.CreatedAt)
+	if errors.Is(err, gocql.ErrNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("get send nonce: %w", err)
+	}
+	return found, nil
+}
+
+func (s *MessageStore) MarkSendNonceStored(_ context.Context, claim *models.SendNonce, createdAt time.Time) error {
+	_, err := s.session.Query(
+		`UPDATE message_nonces SET created_at = ?
+		 WHERE author_id = ? AND nonce = ? IF message_id = ?`,
+		createdAt, claim.AuthorID, claim.Nonce, claim.MessageID,
+	).Consistency(gocql.Quorum).SerialConsistency(gocql.Serial).MapScanCAS(map[string]any{})
+	if err != nil {
+		return fmt.Errorf("mark send nonce stored: %w", err)
+	}
+	return nil
+}
+
+func (s *MessageStore) TakeOverSendNonce(_ context.Context, held *models.SendNonce, claimedAt time.Time) (bool, error) {
+	// The claim's columns are written again, so none outlives the others.
+	applied, err := s.session.Query(
+		`UPDATE message_nonces SET channel_id = ?, message_id = ?, claimed_at = ?
+		 WHERE author_id = ? AND nonce = ? IF claimed_at = ?`,
+		held.ChannelID, held.MessageID, claimedAt,
+		held.AuthorID, held.Nonce, held.ClaimedAt,
+	).Consistency(gocql.Quorum).SerialConsistency(gocql.Serial).MapScanCAS(map[string]any{})
+	if err != nil {
+		return false, fmt.Errorf("take over send nonce: %w", err)
+	}
+	return applied, nil
+}
+
+func (s *MessageStore) ReleaseSendNonce(_ context.Context, claim *models.SendNonce) error {
+	_, err := s.session.Query(
+		`DELETE FROM message_nonces WHERE author_id = ? AND nonce = ? IF claimed_at = ?`,
+		claim.AuthorID, claim.Nonce, claim.ClaimedAt,
+	).Consistency(gocql.Quorum).SerialConsistency(gocql.Serial).MapScanCAS(map[string]any{})
+	if err != nil {
+		return fmt.Errorf("release send nonce: %w", err)
+	}
+	return nil
+}
+
 func (s *MessageStore) GetMessage(_ context.Context, channelID, messageID string) (*models.Message, error) {
 	var msg models.Message
 	err := s.session.Query(

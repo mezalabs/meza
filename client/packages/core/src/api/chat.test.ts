@@ -393,7 +393,6 @@ describe('sendMessage', () => {
     await sendMessage({
       channelId: 'c1',
       encryptedContent: new Uint8Array(),
-      nonce: 'n1',
     });
 
     expect(useMessageStore.getState().byChannel.c1).toHaveLength(1);
@@ -409,7 +408,6 @@ describe('sendMessage', () => {
       sendMessage({
         channelId: 'c1',
         encryptedContent: new Uint8Array(),
-        nonce: 'n1',
       }),
     ).rejects.toThrow();
     expect(useMessageStore.getState().error.c1).toBe(
@@ -417,102 +415,73 @@ describe('sendMessage', () => {
     );
   });
 
-  describe('retry after a lost response', () => {
-    const lost = new ConnectError('network', Code.Unavailable);
-    const posted = new ConnectError(
-      'attachment already sent',
-      Code.AlreadyExists,
-    );
-    // Failed sends are remembered per channel: each test gets its own.
-    let channel = '';
-    let n = 0;
-    beforeEach(() => {
-      channel = `retry-${++n}`;
-    });
-    const send = (text: string, ids = ['a1']) => ({
-      channelId: channel,
+  describe('nonce', () => {
+    const send = (text: string, ids = ['a1'], replyToId?: string) => ({
+      channelId: 'c1',
       encryptedContent: new Uint8Array(),
-      nonce: '',
       plaintext: new TextEncoder().encode(text),
+      replyToId,
       uploadedFiles: ids.map(
         (attachmentId) => ({ attachmentId, sizeBytes: 1 }) as UploadedFile,
       ),
     });
+    const lost = new ConnectError('network', Code.Unavailable);
+    /** The nonce of each call to the server so far. */
+    const nonces = (): string[] =>
+      mockClient.sendMessage.mock.calls.map((c) => c[0].nonce);
 
-    it('counts the same send as sent', async () => {
-      const { sendMessage } = await import('./chat.ts');
-      mockClient.sendMessage.mockRejectedValueOnce(lost);
-      await expect(sendMessage(send('hi'))).rejects.toThrow();
+    beforeEach(() => mockClient.sendMessage.mockReset());
 
-      mockClient.sendMessage.mockRejectedValueOnce(posted);
-      await expect(sendMessage(send('hi'))).resolves.toBeUndefined();
-    });
-
-    it.each([
-      ['an edited caption', () => send('hi, edited')],
-      ['an added file', () => send('hi', ['a1', 'a2'])],
-    ])('keeps %s as an error, not sent', async (_, retry) => {
-      const { sendMessage } = await import('./chat.ts');
-      mockClient.sendMessage.mockRejectedValueOnce(lost);
-      await expect(sendMessage(send('hi'))).rejects.toThrow();
-
-      mockClient.sendMessage.mockRejectedValueOnce(posted);
-      await expect(sendMessage(retry())).rejects.toThrow();
-      expect(useMessageStore.getState().error[channel]).toMatch(/already sent/);
-    });
-
-    it('keeps an edit as an error after two lost responses', async () => {
-      const { sendMessage } = await import('./chat.ts');
-      mockClient.sendMessage.mockRejectedValueOnce(lost);
-      await expect(sendMessage(send('hi'))).rejects.toThrow();
-      mockClient.sendMessage.mockRejectedValueOnce(lost);
-      await expect(sendMessage(send('hi, edited'))).rejects.toThrow();
-
-      mockClient.sendMessage.mockRejectedValueOnce(posted);
-      await expect(sendMessage(send('hi, edited'))).rejects.toThrow();
-      expect(useMessageStore.getState().error[channel]).toMatch(/already sent/);
-    });
-
-    it('counts an unedited retry as sent after two lost responses', async () => {
-      const { sendMessage } = await import('./chat.ts');
-      mockClient.sendMessage.mockRejectedValueOnce(lost);
-      await expect(sendMessage(send('hi'))).rejects.toThrow();
-      mockClient.sendMessage.mockRejectedValueOnce(lost);
-      await expect(sendMessage(send('hi'))).rejects.toThrow();
-
-      mockClient.sendMessage.mockRejectedValueOnce(posted);
-      await expect(sendMessage(send('hi'))).resolves.toBeUndefined();
-    });
-
-    it('still counts a retry as sent after another send succeeds', async () => {
+    it('is the same when the same uploads are sent again', async () => {
       const { sendMessage } = await import('./chat.ts');
       mockClient.sendMessage.mockRejectedValueOnce(lost);
       await expect(sendMessage(send('hi'))).rejects.toThrow();
       mockClient.sendMessage.mockResolvedValueOnce({
-        messageId: 'm2',
+        messageId: 'm1',
+        createdAt: {},
+        idempotent: true,
+      });
+      await sendMessage(send('hi'));
+
+      const [first, again] = nonces();
+      expect(first).toMatch(/^[0-9a-f]{64}$/);
+      expect(again).toBe(first);
+    });
+
+    it.each([
+      ['an edited caption', send('hi, edited')],
+      ['an added file', send('hi', ['a1', 'a2'])],
+      ['another reply', send('hi', ['a1'], 'parent')],
+    ])('differs for %s', async (_, other) => {
+      const { sendMessage } = await import('./chat.ts');
+      mockClient.sendMessage
+        .mockRejectedValueOnce(lost)
+        .mockRejectedValueOnce(lost);
+      await expect(sendMessage(send('hi'))).rejects.toThrow();
+      await expect(sendMessage(other)).rejects.toThrow();
+      const [first, second] = nonces();
+      expect(second).not.toBe(first);
+    });
+
+    it('is empty for a send without uploads', async () => {
+      const { sendMessage } = await import('./chat.ts');
+      mockClient.sendMessage.mockResolvedValue({
+        messageId: 'm',
         createdAt: {},
       });
-      await sendMessage(send('a gif', ['g1']));
-
-      mockClient.sendMessage.mockRejectedValueOnce(posted);
-      await expect(sendMessage(send('hi'))).resolves.toBeUndefined();
+      await sendMessage(send('shared', []));
+      // Sending the same again is meant, so the server must not fold them.
+      expect(nonces()).toEqual(['']);
     });
 
-    it('is an error after a refused send', async () => {
+    it('says the files were already sent when the server has them', async () => {
       const { sendMessage } = await import('./chat.ts');
+      // A server that ignores nonces, or a send changed since it got through.
       mockClient.sendMessage.mockRejectedValueOnce(
-        new ConnectError('bad', Code.InvalidArgument),
+        new ConnectError('attachment already sent', Code.AlreadyExists),
       );
       await expect(sendMessage(send('hi'))).rejects.toThrow();
-
-      mockClient.sendMessage.mockRejectedValueOnce(posted);
-      await expect(sendMessage(send('hi'))).rejects.toThrow();
-    });
-
-    it('is an error with no failed send before it', async () => {
-      const { sendMessage } = await import('./chat.ts');
-      mockClient.sendMessage.mockRejectedValueOnce(posted);
-      await expect(sendMessage(send('hi'))).rejects.toThrow();
+      expect(useMessageStore.getState().error.c1).toMatch(/already sent/);
     });
   });
 });

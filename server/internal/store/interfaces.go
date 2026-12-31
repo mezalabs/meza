@@ -375,6 +375,22 @@ type MessageStorer interface {
 	InsertReplyIndex(ctx context.Context, channelID, replyToID, messageID, authorID string, createdAt time.Time) error
 	DeleteReplyIndex(ctx context.Context, channelID, replyToID, messageID string) error
 	GetReplies(ctx context.Context, channelID, messageID string, limit int) ([]*models.ReplyEntry, int, error)
+
+	// ClaimSendNonce claims a send nonce for its sender, atomically: of any
+	// number of concurrent claims, one wins. When an earlier claim holds the
+	// nonce it is returned instead, with claimed false.
+	ClaimSendNonce(ctx context.Context, claim *models.SendNonce) (held *models.SendNonce, claimed bool, err error)
+	// GetSendNonce reads the claim on a nonce, nil for none. Unlike a claim it
+	// takes no transaction, for a repeat waiting on another send.
+	GetSendNonce(ctx context.Context, authorID, nonce string) (*models.SendNonce, error)
+	// MarkSendNonceStored records that the claim's message is stored, and
+	// when it was created, for repeats to be answered with.
+	MarkSendNonceStored(ctx context.Context, claim *models.SendNonce, createdAt time.Time) error
+	// TakeOverSendNonce makes held the caller's claim from claimedAt, keeping
+	// its message ID, if held is still the claim on its nonce.
+	TakeOverSendNonce(ctx context.Context, held *models.SendNonce, claimedAt time.Time) (bool, error)
+	// ReleaseSendNonce drops claim, if it is still the claim on its nonce.
+	ReleaseSendNonce(ctx context.Context, claim *models.SendNonce) error
 }
 
 // ReadStateStorer provides access to channel read state data in Postgres.
