@@ -74,6 +74,11 @@ func (s *chatService) CreateEmoji(ctx context.Context, req *connect.Request[v1.C
 	if created == nil {
 		return nil, connect.NewError(connect.CodeResourceExhausted, errors.New("emoji limit reached or attachment not valid"))
 	}
+	// Personal emojis have no server and aren't audited.
+	s.audit(ctx, auditEntry{
+		ServerID: created.ServerID, ActorID: userID, Action: auditEmojiCreate,
+		TargetType: auditTargetEmoji, TargetID: created.ID, TargetName: created.Name,
+	})
 
 	// Broadcast event for server emojis only.
 	if isServerEmoji {
@@ -135,6 +140,10 @@ func (s *chatService) DeleteEmoji(ctx context.Context, req *connect.Request[v1.D
 		slog.Error("deleting emoji", "err", err, "user", userID, "emoji", req.Msg.EmojiId)
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
+	s.audit(ctx, auditEntry{
+		ServerID: emoji.ServerID, ActorID: userID, Action: auditEmojiDelete,
+		TargetType: auditTargetEmoji, TargetID: emoji.ID, TargetName: emoji.Name,
+	})
 
 	// Broadcast event for server emojis only.
 	if emoji.ServerID != "" {
@@ -206,6 +215,12 @@ func (s *chatService) UpdateEmoji(ctx context.Context, req *connect.Request[v1.U
 		slog.Error("updating emoji", "err", err, "user", userID, "emoji", req.Msg.EmojiId)
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
+	var emojiChanges auditChanges
+	diffValue(&emojiChanges, "name", emoji.Name, updated.Name)
+	s.auditIfChanged(ctx, auditEntry{
+		ServerID: emoji.ServerID, ActorID: userID, Action: auditEmojiUpdate,
+		TargetType: auditTargetEmoji, TargetID: emoji.ID, TargetName: updated.Name, Changes: emojiChanges,
+	})
 
 	// Broadcast event for server emojis only.
 	if emoji.ServerID != "" {

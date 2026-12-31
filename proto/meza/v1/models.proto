@@ -242,14 +242,16 @@ message SoundboardSound {
 
 // Audit Log
 
+// One thing an admin or moderator did. See docs/AUDIT_LOG.md for the actions
+// and the metadata each carries. Never holds message content.
 message AuditLogEntry {
   string id = 1;
   string server_id = 2;
-  string action = 3;
-  string actor_id = 4;
+  string action = 3;      // e.g. "member.ban", "role.update"
+  string actor_id = 4;    // empty once the moderator's account is deleted
   string target_id = 5;
-  string target_type = 6;
-  string metadata = 7; // JSON string
+  string target_type = 6; // "user", "role", "channel", ...
+  string metadata = 7;    // JSON: {"target_name"?, "changes"?: [{key, old, new}], "options"?: {...}}
   google.protobuf.Timestamp created_at = 8;
 }
 

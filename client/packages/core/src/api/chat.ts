@@ -771,6 +771,31 @@ export async function listBans(serverId: string) {
   }
 }
 
+/**
+ * A page of a server's audit log, newest first. Pass the last entry's ID as
+ * `cursor` for the next page; `action` and `actorId` filter it.
+ */
+export async function listAuditLog(args: {
+  serverId: string;
+  cursor?: string;
+  limit?: number;
+  action?: string;
+  actorId?: string;
+}) {
+  try {
+    const res = await chatClient.listAuditLog({
+      serverId: args.serverId,
+      cursor: args.cursor ?? '',
+      limit: args.limit ?? 50,
+      action: args.action ?? '',
+      actorId: args.actorId ?? '',
+    });
+    return { entries: res.entries, hasMore: res.hasMore };
+  } catch (err) {
+    throw new Error(mapChatError(err), { cause: err });
+  }
+}
+
 // --- Role API ---
 
 export async function listRoles(

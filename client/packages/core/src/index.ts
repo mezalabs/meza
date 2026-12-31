@@ -17,6 +17,7 @@ export {
 export { UploadPurpose } from '@meza/gen/meza/v1/media_pb.ts';
 export type {
   Attachment,
+  AuditLogEntry,
   Channel,
   ChannelGroup,
   CustomEmoji,
@@ -109,6 +110,7 @@ export {
   joinServer,
   kickMember,
   leaveServer,
+  listAuditLog,
   listBans,
   listBlocks,
   listChannelGroups,

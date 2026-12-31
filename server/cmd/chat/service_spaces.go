@@ -278,6 +278,7 @@ func (s *chatService) EnableSpace(ctx context.Context, req *connect.Request[v1.E
 	}
 	if changed {
 		s.publishSpaceUpdate(c.ch.ID, nil, true, sp.Revision)
+		s.auditSpaceToggle(ctx, c, true)
 	}
 	return connect.NewResponse(&v1.EnableSpaceResponse{Space: spaceToProto(sp)}), nil
 }
@@ -296,6 +297,7 @@ func (s *chatService) DisableSpace(ctx context.Context, req *connect.Request[v1.
 	}
 	if changed {
 		s.publishSpaceUpdate(c.ch.ID, nil, true, sp.Revision)
+		s.auditSpaceToggle(ctx, c, false)
 	}
 	return connect.NewResponse(&v1.DisableSpaceResponse{Space: spaceToProto(sp)}), nil
 }
@@ -628,4 +630,11 @@ func (s *chatService) settleSpaceDeletion(ctx context.Context, channelID, messag
 		}
 	}
 	return s.spaceStore.CompleteSourceDeletion(ctx, channelID, messageID)
+}
+
+// auditSpaceToggle records a channel's Space turned on or off.
+func (s *chatService) auditSpaceToggle(ctx context.Context, c *spaceCaller, enabled bool) {
+	e := channelAuditEntry(c.ch, c.userID, auditChannelUpdate)
+	e.Changes = auditChanges{{Key: "space_enabled", Old: !enabled, New: enabled}}
+	s.audit(ctx, e)
 }

@@ -742,7 +742,7 @@ func TestChannelAccessQueries(t *testing.T) {
 		{"GetMessages", "private", private, "admin", 4, 1},
 		{"GetMessages", "DM", dm, "member", 1, 1},
 		{"EditMessage", "public", public, "member", 4, 1},
-		{"DeleteMessage(other's)", "public", public, "admin", 6, 3},
+		{"DeleteMessage(other's)", "public", public, "admin", 7, 4}, // one is the audit log entry
 		{"GetReactions", "public", public, "member", 5, 2},
 		{"GetReactions", "private", private, "member", 5, 2},
 		{"AckMessage", "public", public, "member", 6, 3},

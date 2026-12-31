@@ -50,6 +50,10 @@ func (s *chatService) CreateChannelGroup(ctx context.Context, req *connect.Reque
 		slog.Error("creating channel group", "err", err, "user", userID, "server", req.Msg.ServerId)
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
+	s.audit(ctx, auditEntry{
+		ServerID: req.Msg.ServerId, ActorID: userID, Action: auditCategoryCreate,
+		TargetType: auditTargetCategory, TargetID: created.ID, TargetName: created.Name,
+	})
 
 	event := &v1.Event{
 		Id:        models.NewID(),
@@ -113,6 +117,13 @@ func (s *chatService) UpdateChannelGroup(ctx context.Context, req *connect.Reque
 		slog.Error("updating channel group", "err", err, "user", userID, "group", req.Msg.ChannelGroupId)
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
+	// Position is left out: reordering isn't a moderation change.
+	var c auditChanges
+	diffValue(&c, "name", group.Name, updated.Name)
+	s.auditIfChanged(ctx, auditEntry{
+		ServerID: group.ServerID, ActorID: userID, Action: auditCategoryUpdate,
+		TargetType: auditTargetCategory, TargetID: group.ID, TargetName: updated.Name, Changes: c,
+	})
 
 	event := &v1.Event{
 		Id:        models.NewID(),
@@ -164,6 +175,10 @@ func (s *chatService) DeleteChannelGroup(ctx context.Context, req *connect.Reque
 		slog.Error("deleting channel group", "err", err, "user", userID, "group", req.Msg.ChannelGroupId)
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
+	s.audit(ctx, auditEntry{
+		ServerID: group.ServerID, ActorID: userID, Action: auditCategoryDelete,
+		TargetType: auditTargetCategory, TargetID: group.ID, TargetName: group.Name,
+	})
 
 	event := &v1.Event{
 		Id:        models.NewID(),

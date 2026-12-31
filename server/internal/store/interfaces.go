@@ -388,10 +388,18 @@ type ReadStateStorer interface {
 	MarkServerAsRead(ctx context.Context, userID string, channelIDs []string, messageIDs []string) error
 }
 
+// AuditLogFilter narrows ListEntries. Empty fields don't filter.
+type AuditLogFilter struct {
+	Before  string // only entries with an ID below this (the paging cursor)
+	Action  string // only this action
+	ActorID string // only this moderator's entries
+}
+
 // AuditLogStorer provides access to audit log data in Postgres.
 type AuditLogStorer interface {
 	CreateEntry(ctx context.Context, entry *models.AuditLogEntry) error
-	ListEntries(ctx context.Context, serverID string, before time.Time, limit int) ([]*models.AuditLogEntry, error)
+	ListEntries(ctx context.Context, serverID string, filter AuditLogFilter, limit int) ([]*models.AuditLogEntry, error)
+	DeleteEntriesBefore(ctx context.Context, cutoff time.Time, limit int) (int64, error)
 }
 
 // DeviceStorer provides access to device/push-token data in Postgres.

@@ -42,7 +42,7 @@ The canonical schema lives in `server/migrations/`. Key tables:
 | `link_previews` | Cached OpenGraph link preview data |
 | `server_emojis` | Custom emoji per server |
 | `soundboard_sounds` | Personal and server sound effects |
-| `audit_log` | Server moderation audit trail |
+| `audit_log` | What admins and moderators changed in a server, kept 90 days; paged by ULID `id`. `actor_id` is set to NULL when the moderator's account is deleted. Never holds message content. See [AUDIT_LOG.md](AUDIT_LOG.md) |
 | `user_blocks` | User block list |
 | `friendships` | Friend requests and accepted friendships |
 | `notification_preferences` | Per-scope (global/server/category/channel) notification level, mute with optional end time, and the server-only suppress @everyone / role mentions and mobile push flags |
