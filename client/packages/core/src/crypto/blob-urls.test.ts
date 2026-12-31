@@ -2,11 +2,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   acquireBlobURL,
   acquireCachedBlobURL,
+  MAX_RETAINED_BLOB_BYTES,
   peekBlobURL,
   releaseAllBlobURLs,
   releaseBlobURL,
   setBlobRetainLimit,
 } from './blob-urls.ts';
+
+/** A blob one byte past what is kept unheld (its size, not its bytes). */
+const tooLarge = () =>
+  Object.defineProperty(new Blob(['x']), 'size', {
+    value: MAX_RETAINED_BLOB_BYTES + 1,
+  });
 
 // Spy on URL.createObjectURL and URL.revokeObjectURL
 const createSpy = vi.spyOn(URL, 'createObjectURL');
@@ -125,6 +132,26 @@ describe('retaining released blobs', () => {
     expect(peekBlobURL('k')).toBe(url);
     expect(acquireCachedBlobURL('k')).toBe(url);
     expect(createSpy).toHaveBeenCalledOnce();
+  });
+
+  it('drops a released blob too large to keep, sparing the others', () => {
+    setBlobRetainLimit(64 * 1024 * 1024);
+    const kept = acquireBlobURL('small', new Blob(['12']));
+    releaseBlobURL('small');
+    const big = acquireBlobURL('big', tooLarge());
+    releaseBlobURL('big');
+    expect(revokeSpy).toHaveBeenCalledExactlyOnceWith(big);
+    expect(peekBlobURL('big')).toBeNull();
+    expect(peekBlobURL('small')).toBe(kept);
+  });
+
+  it('keeps a large blob while anyone holds it', () => {
+    setBlobRetainLimit(64 * 1024 * 1024);
+    const url = acquireBlobURL('k', tooLarge());
+    acquireBlobURL('k', tooLarge());
+    releaseBlobURL('k');
+    expect(revokeSpy).not.toHaveBeenCalled();
+    expect(peekBlobURL('k')).toBe(url);
   });
 
   it('returns null for keys it does not have', () => {

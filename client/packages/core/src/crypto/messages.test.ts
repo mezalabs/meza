@@ -335,6 +335,41 @@ describe('buildMessageContent', () => {
     expect(json.a['att-1']).toBeDefined();
   });
 
+  it('says whether an image animates, and round-trips it', () => {
+    const meta = (contentType: string, animated?: boolean) => ({
+      microThumb: new Uint8Array([1]),
+      filename: 'x',
+      contentType,
+      animated,
+    });
+    const content = buildMessageContent(
+      '',
+      new Map([
+        ['gif', meta('image/gif', true)],
+        ['png', meta('image/png', false)],
+        ['pdf', meta('application/pdf')],
+      ]),
+    );
+    const json = JSON.parse(new TextDecoder().decode(content.subarray(1)));
+    expect(json.a.gif.an).toBe(1);
+    expect(json.a.png.an).toBe(0);
+    expect('an' in json.a.pdf).toBe(false);
+
+    const parsed = parseMessageContent(content).attachmentMeta;
+    expect(parsed?.get('gif')?.animated).toBe(true);
+    expect(parsed?.get('png')?.animated).toBe(false);
+    expect(parsed?.get('pdf')?.animated).toBeUndefined();
+  });
+
+  it('reads an unknown "an" as not saying', () => {
+    const content = new TextEncoder().encode(
+      `\x01${JSON.stringify({ t: '', a: { x: { fn: 'a.gif', ct: 'image/gif', mt: '', an: 'yes' } } })}`,
+    );
+    expect(
+      parseMessageContent(content).attachmentMeta?.get('x')?.animated,
+    ).toBeUndefined();
+  });
+
   it('omits "a" key when attachments map is empty', () => {
     const content = buildMessageContent('text only', new Map());
     const json = JSON.parse(new TextDecoder().decode(content.subarray(1)));

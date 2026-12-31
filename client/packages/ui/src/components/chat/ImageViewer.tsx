@@ -36,7 +36,11 @@ import {
   useImageViewerStore,
   type ViewerAttachment,
 } from '../../stores/imageViewer.ts';
-import { downloadAttachment } from '../../utils/attachmentFile.ts';
+import {
+  downloadAttachment,
+  fullBlobKey,
+  thumbBlobKey,
+} from '../../utils/attachmentFile.ts';
 import {
   attachmentPreviewPlan,
   type PreviewPlan,
@@ -151,8 +155,8 @@ function EncryptedViewerImage({
   const cache = useContext(ViewerCacheCtx).urls;
   // The thumbnail shares the message list's key, so one decrypted there is
   // shown here at once. The full image is kept under its own key.
-  const thumbKey = `thumb-${attachment.id}`;
-  const fullKey = `viewer-full-${attachment.id}`;
+  const thumbKey = thumbBlobKey(attachment.id);
+  const fullKey = fullBlobKey(attachment.id);
   const [thumbUrl, setThumbUrl] = useState<string | null>(() =>
     peekBlobURL(thumbKey),
   );
