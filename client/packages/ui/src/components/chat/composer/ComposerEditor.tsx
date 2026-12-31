@@ -407,11 +407,21 @@ export const ComposerEditor = forwardRef<
         // Always extract plain text — never allow HTML parseDOM path
         // SECURITY: prevents HTML paste injection of fake mention nodes
         const data = event.clipboardData;
-        // Files and images (a screenshot) attach, as the paperclip would;
-        // the composer says why when it can't take them.
-        const files = pastedFiles(data);
-        if (files.length > 0 && onFilesPastedRef.current) {
-          onFilesPastedRef.current(files);
+        // Files and images (a screenshot, an image copied in a browser)
+        // attach, as the paperclip would; the composer says why when it
+        // can't take them.
+        const files = pastedFiles(data, htmlText);
+        if (files.length > 0) {
+          if (onFilesPastedRef.current) onFilesPastedRef.current(files);
+          // Editing a message: no attachments. Say so, rather than paste
+          // the image's URL or nothing at all.
+          else
+            useToastStore
+              .getState()
+              .addToast(
+                'Files can’t be added to a message you’re editing.',
+                'error',
+              );
           return true;
         }
         // Some apps offer only HTML; take its text, never its markup.

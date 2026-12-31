@@ -304,6 +304,38 @@ func TestCreateUpload_SizeTooLarge(t *testing.T) {
 	}
 }
 
+// A chat attachment's size is its ciphertext's: a file right at the 50 MB
+// limit, which the client lets through, is 28 bytes over it once encrypted.
+func TestCreateUpload_EncryptedAtLimit(t *testing.T) {
+	client, mockStore := setupTestMediaServer(t)
+	upload := func(size int64) error {
+		_, err := client.CreateUpload(context.Background(), authedRequest(t, &v1.CreateUploadRequest{
+			Filename:            "big.webp",
+			ContentType:         "application/octet-stream",
+			OriginalContentType: "image/webp",
+			SizeBytes:           size,
+			Purpose:             v1.UploadPurpose_UPLOAD_PURPOSE_CHAT_ATTACHMENT,
+		}, "user-1"))
+		return err
+	}
+	// The test server has no S3, so a request past validation fails at the
+	// presign, after the upload was recorded.
+	encrypted := int64(maxFileSize + 12 + 16)
+	if err := upload(encrypted); connect.CodeOf(err) == connect.CodeInvalidArgument {
+		t.Fatalf("a 50 MB file, encrypted, was refused: %v", err)
+	}
+	recorded := false
+	for _, a := range mockStore.attachments {
+		recorded = recorded || a.SizeBytes == encrypted
+	}
+	if !recorded {
+		t.Error("a 50 MB file, encrypted: no upload recorded")
+	}
+	if err := upload(maxFileSize + encryptedOverhead + 1); connect.CodeOf(err) != connect.CodeInvalidArgument {
+		t.Errorf("over the limit and its overhead: code = %v, want InvalidArgument", connect.CodeOf(err))
+	}
+}
+
 func TestCreateUpload_TooManyPending(t *testing.T) {
 	client, mockStore := setupTestMediaServer(t)
 

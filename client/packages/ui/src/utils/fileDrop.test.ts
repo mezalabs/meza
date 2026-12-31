@@ -8,6 +8,7 @@ import {
   isExternalFileDrag,
   MAX_ATTACHMENT_BYTES,
   MAX_ATTACHMENTS,
+  type PasteDataLike,
   pastedFiles,
   planAttachments,
   skippedNotices,
@@ -218,36 +219,87 @@ describe('chatDropLabel', () => {
 });
 
 describe('pastedFiles', () => {
+  // Tags out, entities left: enough to tell words from a bare <img>.
+  const htmlText = (html: string) => html.replace(/<[^>]*>/g, '');
+
+  /** A clipboard with `strings` by type and `files`, as a paste event has it. */
+  function clipboard(
+    strings: Record<string, string>,
+    files: File[] = [],
+  ): PasteDataLike {
+    const types = Object.keys(strings);
+    if (files.length > 0) types.push('Files');
+    return {
+      types,
+      items: [
+        ...Object.keys(strings).map(() => stringItem),
+        ...files.map((f) => fileItem(f)),
+      ],
+      getData: (format) => strings[format] ?? '',
+    };
+  }
+
   it('attaches a pasted screenshot', () => {
     const shot = file('image.png');
-    expect(pastedFiles({ types: ['Files'], items: [fileItem(shot)] })).toEqual([
-      shot,
-    ]);
+    expect(pastedFiles(clipboard({}, [shot]), htmlText)).toEqual([shot]);
   });
 
   it('attaches files copied in a file manager, beside their names as text', () => {
     const a = file('a.pdf');
     expect(
-      pastedFiles({
-        types: ['text/plain', 'Files'],
-        items: [stringItem, fileItem(a)],
-      }),
+      pastedFiles(clipboard({ 'text/plain': 'a.pdf' }, [a]), htmlText),
     ).toEqual([a]);
   });
 
+  it('attaches several files copied at once', () => {
+    const files = [file('a.png'), file('b.webp'), file('c.gif')];
+    expect(pastedFiles(clipboard({}, files), htmlText)).toEqual(files);
+  });
+
+  // What Chromium's Copy Image (Chrome, Edge, Electron apps such as this
+  // one, Slack and Discord) puts on the clipboard, for a WebP as for any
+  // image: an <img> as HTML and the image as a PNG, no text/plain.
+  it('attaches an image copied in Chromium', () => {
+    const png = file('image.png');
+    const data = clipboard(
+      {
+        'text/html':
+          '<meta charset=\'utf-8\'><img src="https://example.com/cat.webp"/>',
+      },
+      [png],
+    );
+    expect(pastedFiles(data, htmlText)).toEqual([png]);
+  });
+
+  // A browser that adds the image's address as text/plain (not captured
+  // here; Firefox may).
+  it('attaches an image copied with its URL as text, not the URL', () => {
+    const png = file('image.png');
+    const data = clipboard(
+      {
+        'text/html': '<img src="https://example.com/cat.webp" alt="">',
+        'text/plain': 'https://example.com/cat.webp',
+      },
+      [png],
+    );
+    expect(pastedFiles(data, htmlText)).toEqual([png]);
+  });
+
   it('keeps rich text as text, even with a picture of it', () => {
-    expect(
-      pastedFiles({
-        types: ['text/plain', 'text/html', 'Files'],
-        items: [stringItem, stringItem, fileItem(file('image.png'))],
-      }),
-    ).toEqual([]);
+    const data = clipboard(
+      {
+        'text/plain': 'Q3 totals',
+        'text/html': '<table><tr><td>Q3 totals</td></tr></table>',
+      },
+      [file('image.png')],
+    );
+    expect(pastedFiles(data, htmlText)).toEqual([]);
   });
 
   it('finds nothing in plain text', () => {
-    expect(pastedFiles({ types: ['text/plain'], items: [stringItem] })).toEqual(
+    expect(pastedFiles(clipboard({ 'text/plain': 'hi' }), htmlText)).toEqual(
       [],
     );
-    expect(pastedFiles(null)).toEqual([]);
+    expect(pastedFiles(null, htmlText)).toEqual([]);
   });
 });
