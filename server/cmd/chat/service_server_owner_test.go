@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -37,6 +38,7 @@ func (a *passwordAuthStore) GetUserByID(_ context.Context, userID string) (*mode
 type ownerTest struct {
 	svc                   *chatService
 	chat                  *mockChatStore
+	audit                 *mockAuditStore
 	nc                    *nats.Conn
 	serverID, name        string
 	owner, member, remote string
@@ -57,6 +59,7 @@ func newOwnerTest(t *testing.T) *ownerTest {
 	}
 	roles := newMockRoleStore()
 	o.chat = newMockChatStore(roles)
+	o.audit = &mockAuditStore{}
 	o.nc = testutil.StartTestNATS(t)
 	o.svc = newTestChatService(chatServiceConfig{
 		ChatStore:               o.chat,
@@ -67,8 +70,9 @@ func newOwnerTest(t *testing.T) *ownerTest {
 			hashes:    map[string]string{o.owner: hash, o.member: memberHash},
 			federated: map[string]bool{o.remote: true},
 		},
-		NC:        o.nc,
-		PermCache: permissions.NewCache(nil),
+		AuditStore: o.audit,
+		NC:         o.nc,
+		PermCache:  permissions.NewCache(nil),
 	})
 	o.ownerCtx = auth.ContextWithUserID(context.Background(), o.owner)
 	o.memberCtx = auth.ContextWithUserID(context.Background(), o.member)
@@ -185,6 +189,13 @@ func TestTransferServerOwnership(t *testing.T) {
 	if srv, _ := o.chat.GetServer(context.Background(), o.serverID); srv.OwnerID != o.member {
 		t.Fatalf("owner = %s, want the member", srv.OwnerID)
 	}
+	if got := o.transfers(); len(got) != 1 {
+		t.Fatalf("%d ownership transfer audit entries, want 1 (refusals record none)", len(got))
+	} else if e := got[0]; e.ServerID != o.serverID || e.ActorID != o.owner ||
+		e.TargetID == nil || *e.TargetID != o.member || e.TargetType == nil || *e.TargetType != auditTargetUser ||
+		!strings.Contains(string(e.Metadata), `"previous_owner_id":"`+o.owner+`"`) {
+		t.Errorf("audit entry = %+v, metadata %s; want the owner handing the server to the member", e, e.Metadata)
+	}
 	if got := nextEvent(t, updates).GetServerUpdate().GetServer().GetOwnerId(); got != o.member {
 		t.Errorf("server update owner = %q, want the member", got)
 	}
@@ -211,4 +222,15 @@ func nextEvent(t *testing.T, sub *nats.Subscription) *v1.Event {
 		t.Fatal(err)
 	}
 	return &event
+}
+
+// transfers returns the ownership transfer entries in the audit log.
+func (o *ownerTest) transfers() []*models.AuditLogEntry {
+	var out []*models.AuditLogEntry
+	for _, e := range o.audit.snapshot() {
+		if e.Action == auditServerOwnershipTransfer {
+			out = append(out, e)
+		}
+	}
+	return out
 }

@@ -34,7 +34,8 @@ channel is configured per server and can be off; the audit log always records.
 | `emoji.create` / `emoji.update` / `emoji.delete` | emoji | `name` (server emojis only) |
 | `sound.create` / `sound.update` / `sound.delete` | sound | `name`, `emoji`, `volume` (server sounds only) |
 | `webhook.create` / `webhook.update` / `webhook.delete` | webhook | `name`, `include_excerpts`, `avatar`, `token`, `signing_secret` (only that they changed); `options.channel_id` |
-| `server.ownership_transfer`, `server.delete` | — | reserved for the ownership transfer and server deletion work; see below |
+| `server.ownership_transfer` | the new owner (user) | `options.previous_owner_id` |
+| `server.delete` | — | reserved, not written; see below |
 
 Reordering channels, categories and roles' positions inside a list isn't
 recorded beyond `role.reorder`: it is layout, not moderation.
@@ -113,20 +114,15 @@ touch every store.
 
 ### Ownership transfer and server deletion
 
-`auditServerOwnershipTransfer` and `auditServerDelete` are defined for that
-work:
+`TransferServerOwnership` records `server.ownership_transfer`: the old owner
+is the actor and `options.previous_owner_id`, the new owner the target.
 
-```go
-s.audit(ctx, auditEntry{
-	ServerID: serverID, ActorID: userID, Action: auditServerOwnershipTransfer,
-	TargetType: auditTargetUser, TargetID: newOwnerID,
-	Options: map[string]any{"previous_owner_id": userID},
-})
-```
-
-The client already describes both. An entry for deleting a server is only
-useful if the server row outlives the delete (a grace period): `audit_log`
-rows are deleted with their server (`ON DELETE CASCADE`).
+A deleted server's `audit_log` rows go with it (`ON DELETE CASCADE`), so an
+entry for the deletion would vanish at once. `auditServerDelete` stays
+defined but unwritten. The record of a deletion is the chat service's
+structured log line `server deleted` instead, at info level: `server`,
+`server_name`, `owner` (who deleted it) and `deleted_at`. Nothing of the
+server's content is in it.
 
 ## Reading
 

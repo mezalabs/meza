@@ -86,11 +86,12 @@ func (s *chatService) DeleteServer(ctx context.Context, req *connect.Request[v1.
 		slog.Error("deleting server", "err", err, "user", userID, "server", serverID)
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
-	// The server's audit log went with it, so this log line is the record.
-	// TODO(audit-log): when the audit log writer lands, keep a record of
-	// deletions somewhere that outlives the server (its audit_log rows
-	// cascade).
-	slog.Info("server deleted", "server", serverID, "owner", userID)
+	// This log line is the record of the deletion: the server's audit log
+	// went with it (audit_log rows cascade). It names the server and who
+	// deleted it, nothing of its content.
+	slog.Info("server deleted",
+		"server", serverID, "server_name", srv.Name, "owner", userID,
+		"deleted_at", time.Now().UTC())
 
 	if s.permCache != nil {
 		s.permCache.InvalidateServer(ctx, serverID)
@@ -159,9 +160,14 @@ func (s *chatService) TransferServerOwnership(ctx context.Context, req *connect.
 		slog.Error("transferring server ownership", "err", err, "user", userID, "server", serverID, "new_owner", newOwnerID)
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
-	// TODO(audit-log): record "server ownership transferred" (actor userID,
-	// target newOwnerID) once the audit log writer exists.
-	slog.Info("server ownership transferred", "server", serverID, "from", userID, "to", newOwnerID)
+	s.audit(ctx, auditEntry{
+		ServerID:   serverID,
+		ActorID:    userID,
+		Action:     auditServerOwnershipTransfer,
+		TargetType: auditTargetUser,
+		TargetID:   newOwnerID,
+		Options:    map[string]any{"previous_owner_id": userID},
+	})
 
 	if s.permCache != nil {
 		s.permCache.InvalidateServer(ctx, serverID)
