@@ -91,6 +91,13 @@ func (s *chatService) MoveChannel(ctx context.Context, req *connect.Request[v1.M
 	// the caller is answered with those they can.
 	for _, c := range moved {
 		s.publishChannelUpdate(c)
+		// A new category can change who sees the channel; channelChanges
+		// leaves the reordering out.
+		if c.ID == ch.ID {
+			e := channelAuditEntry(c, userID, auditChannelUpdate)
+			e.Changes = channelChanges(ch, c)
+			s.auditIfChanged(ctx, e)
+		}
 	}
 	sees, err := s.visibleChannelIDs(ctx, userID, ch.ServerID)
 	if err != nil {

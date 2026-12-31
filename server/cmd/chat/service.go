@@ -103,6 +103,7 @@ type chatService struct {
 	pinStore                store.PinStorer
 	emojiStore              store.EmojiStorer
 	auditStore              store.AuditLogStorer
+	auditRetryDelays        []time.Duration // nil: defaultAuditRetryDelays
 	soundboardStore         store.SoundboardStorer
 	reactionStore           store.ReactionStorer
 	readStateStore          store.ReadStateStorer
@@ -800,6 +801,18 @@ func (s *chatService) CreateChannel(ctx context.Context, req *connect.Request[v1
 			return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 		}
 	}
+
+	var created auditChanges // the name is the entry's TargetName
+	created.add("type", nil, ch.Type)
+	if ch.IsPrivate {
+		created.add("is_private", nil, true)
+	}
+	if ch.ChannelGroupID != "" {
+		created.add("category_id", nil, ch.ChannelGroupID)
+	}
+	e := channelAuditEntry(ch, userID, auditChannelCreate)
+	e.Changes = created
+	s.audit(ctx, e)
 
 	// A voice channel's text chat needs none of the access rows written below:
 	// the database copies them from the voice channel.
@@ -1581,6 +1594,17 @@ func (s *chatService) DeleteMessage(ctx context.Context, req *connect.Request[v1
 		slog.Error("deleting message", "err", err, "user", userID, "channel", req.Msg.ChannelId)
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
+	if msg.AuthorID != userID {
+		messageOpts := channelOpts(ch.Channel)
+		messageOpts["message_id"] = req.Msg.MessageId
+		// A moderator deleted someone else's message: record whose and where,
+		// never what it said.
+		s.audit(ctx, auditEntry{
+			ServerID: ch.ServerID, ActorID: userID, Action: auditMessageDelete,
+			TargetType: auditTargetUser, TargetID: msg.AuthorID,
+			Options: messageOpts,
+		})
+	}
 
 	if spaceTracked {
 		if err := s.spaceStore.CompleteSourceDeletion(ctx, req.Msg.ChannelId, req.Msg.MessageId); err != nil {
@@ -1693,6 +1717,7 @@ func (s *chatService) UpdateChannel(ctx context.Context, req *connect.Request[v1
 		return nil, permErr
 	}
 
+	before := *ch // as it was, for the audit log
 	var name, topic *string
 	var position *int
 	var isPrivate *bool
@@ -1783,6 +1808,9 @@ func (s *chatService) UpdateChannel(ctx context.Context, req *connect.Request[v1
 		slog.Error("updating channel", "err", err, "user", userID, "channel", req.Msg.ChannelId)
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
+	changed := channelAuditEntry(updated, userID, auditChannelUpdate)
+	changed.Changes = channelChanges(&before, updated)
+	s.auditIfChanged(ctx, changed)
 	// The change is saved: re-check access however the rest goes.
 	if privacyToggled || (channelGroupID != nil && *channelGroupID != ch.ChannelGroupID) {
 		defer s.publishAccessChanged(ch.ServerID)
@@ -1939,6 +1967,7 @@ func (s *chatService) DeleteChannel(ctx context.Context, req *connect.Request[v1
 			return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 		}
 	}
+	s.audit(ctx, channelAuditEntry(ch, userID, auditChannelDelete))
 
 	// Broadcast companion channel delete event first.
 	now := time.Now()
@@ -2018,10 +2047,11 @@ func (s *chatService) UpdateServer(ctx context.Context, req *connect.Request[v1.
 	}
 
 	// Require ManageServer permission (more granular than Administrator).
-	_, _, _, permErr := s.requirePermission(ctx, userID, req.Msg.ServerId, permissions.ManageServer)
+	_, _, srv, permErr := s.requirePermission(ctx, userID, req.Msg.ServerId, permissions.ManageServer)
 	if permErr != nil {
 		return nil, permErr
 	}
+	before := *srv // as it was, for the audit log
 
 	// Validate onboarding fields.
 	if req.Msg.WelcomeMessage != nil && len(*req.Msg.WelcomeMessage) > 5000 {
@@ -2090,6 +2120,10 @@ func (s *chatService) UpdateServer(ctx context.Context, req *connect.Request[v1.
 		slog.Error("updating server", "err", err, "user", userID, "server", req.Msg.ServerId)
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
+	s.auditIfChanged(ctx, auditEntry{
+		ServerID: req.Msg.ServerId, ActorID: userID, Action: auditServerUpdate,
+		TargetType: auditTargetServer, TargetID: req.Msg.ServerId, Changes: serverChanges(&before, updated),
+	})
 
 	updatedProto := serverToProto(updated)
 
@@ -2371,6 +2405,16 @@ func (s *chatService) CreateInvite(ctx context.Context, req *connect.Request[v1.
 		slog.Error("creating invite", "err", err, "user", userID, "server", req.Msg.ServerId)
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
+	// The code, never the channel key bundle (its secret is in the link's
+	// fragment, which the server doesn't see).
+	inviteOpts := map[string]any{"max_uses": inv.MaxUses}
+	if inv.ExpiresAt != nil {
+		inviteOpts["expires_at"] = inv.ExpiresAt.UTC().Format(time.RFC3339)
+	}
+	s.audit(ctx, auditEntry{
+		ServerID: req.Msg.ServerId, ActorID: userID, Action: auditInviteCreate,
+		TargetType: auditTargetInvite, TargetID: auditInviteCode(inv.Code), Options: inviteOpts,
+	})
 
 	return connect.NewResponse(&v1.CreateInviteResponse{
 		Invite: inviteToProto(inv),
@@ -2488,6 +2532,13 @@ func (s *chatService) RevokeInvite(ctx context.Context, req *connect.Request[v1.
 	if err := s.inviteStore.RevokeInvite(ctx, code); err != nil {
 		slog.Error("revoking invite", "err", err, "user", userID)
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
+	}
+	if inv.CreatorID != userID { // revoking one's own invite isn't moderation
+		s.audit(ctx, auditEntry{
+			ServerID: inv.ServerID, ActorID: userID, Action: auditInviteDelete,
+			TargetType: auditTargetInvite, TargetID: auditInviteCode(inv.Code),
+			Options: map[string]any{"creator_id": inv.CreatorID},
+		})
 	}
 
 	return connect.NewResponse(&v1.RevokeInviteResponse{}), nil
@@ -2829,16 +2880,11 @@ func (s *chatService) GetSystemMessageConfig(ctx context.Context, req *connect.R
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
 
+	if cfg == nil { // no row yet: the defaults apply
+		cfg = defaultSystemMessageConfig(req.Msg.ServerId)
+	}
 	proto := systemMessageConfigToProto(cfg)
 	proto.ServerId = req.Msg.ServerId
-	// Default all enables to true when no config row exists
-	if cfg == nil {
-		proto.JoinEnabled = true
-		proto.LeaveEnabled = true
-		proto.KickEnabled = true
-		proto.BanEnabled = true
-		proto.TimeoutEnabled = true
-	}
 
 	return connect.NewResponse(&v1.GetSystemMessageConfigResponse{Config: proto}), nil
 }
@@ -2864,8 +2910,8 @@ func (s *chatService) UpdateSystemMessageConfig(ctx context.Context, req *connec
 		slog.Error("getting system message config", "err", err, "server", req.Msg.ServerId)
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
-	if current == nil {
-		current = &models.ServerSystemMessageConfig{}
+	if current == nil { // no row yet: the defaults apply
+		current = defaultSystemMessageConfig(req.Msg.ServerId)
 	}
 	for _, set := range []struct{ to, was *string }{
 		{req.Msg.WelcomeChannelId, current.WelcomeChannelID},
@@ -2933,6 +2979,10 @@ func (s *chatService) UpdateSystemMessageConfig(ctx context.Context, req *connec
 
 	// Invalidate config cache.
 	s.systemMessageConfigCache.Delete(req.Msg.ServerId)
+	s.auditIfChanged(ctx, auditEntry{
+		ServerID: req.Msg.ServerId, ActorID: userID, Action: auditServerUpdate,
+		TargetType: auditTargetServer, TargetID: req.Msg.ServerId, Changes: systemMessageChanges(current, cfg),
+	})
 
 	return connect.NewResponse(&v1.UpdateSystemMessageConfigResponse{Config: systemMessageConfigToProto(cfg)}), nil
 }

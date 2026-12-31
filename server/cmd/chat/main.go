@@ -139,6 +139,7 @@ func main() {
 	// Resume Space captures and deletions interrupted between Postgres and
 	// Scylla.
 	svc.startSpaceReconciler(ctx)
+	svc.startAuditRetention(ctx)
 
 	// Build interceptor options: user existence check, token blocklist, + optional Ed25519 dual validation
 	blocklist := auth.NewTokenBlocklist(rdb)

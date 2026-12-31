@@ -1018,6 +1018,9 @@ export const SoundboardSoundSchema: GenMessage<SoundboardSound> = /*@__PURE__*/
   messageDesc(file_meza_v1_models, 16);
 
 /**
+ * One thing an admin or moderator did. See docs/AUDIT_LOG.md for the actions
+ * and the metadata each carries. Never holds message content.
+ *
  * @generated from message meza.v1.AuditLogEntry
  */
 export type AuditLogEntry = Message$1<"meza.v1.AuditLogEntry"> & {
@@ -1032,11 +1035,15 @@ export type AuditLogEntry = Message$1<"meza.v1.AuditLogEntry"> & {
   serverId: string;
 
   /**
+   * e.g. "member.ban", "role.update"
+   *
    * @generated from field: string action = 3;
    */
   action: string;
 
   /**
+   * empty once the moderator's account is deleted
+   *
    * @generated from field: string actor_id = 4;
    */
   actorId: string;
@@ -1047,12 +1054,14 @@ export type AuditLogEntry = Message$1<"meza.v1.AuditLogEntry"> & {
   targetId: string;
 
   /**
+   * "user", "role", "channel", ...
+   *
    * @generated from field: string target_type = 6;
    */
   targetType: string;
 
   /**
-   * JSON string
+   * JSON: {"target_name"?, "changes"?: [{key, old, new}], "options"?: {...}}
    *
    * @generated from field: string metadata = 7;
    */

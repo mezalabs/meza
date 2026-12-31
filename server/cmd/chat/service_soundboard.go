@@ -112,6 +112,11 @@ func (s *chatService) CreateSound(ctx context.Context, req *connect.Request[v1.C
 		// Atomic insert returned no rows: either quota exceeded or attachment invalid.
 		return nil, connect.NewError(connect.CodeResourceExhausted, errors.New("sound limit reached or attachment not valid"))
 	}
+	// Personal sounds have no server and aren't audited.
+	s.audit(ctx, auditEntry{
+		ServerID: created.ServerID, ActorID: userID, Action: auditSoundCreate,
+		TargetType: auditTargetSound, TargetID: created.ID, TargetName: created.Name,
+	})
 
 	// Broadcast event for server sounds only.
 	if isServerSound {
@@ -171,6 +176,10 @@ func (s *chatService) DeleteSound(ctx context.Context, req *connect.Request[v1.D
 		slog.Error("deleting sound", "err", err, "user", userID, "sound", req.Msg.SoundId)
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
+	s.audit(ctx, auditEntry{
+		ServerID: sound.ServerID, ActorID: userID, Action: auditSoundDelete,
+		TargetType: auditTargetSound, TargetID: sound.ID, TargetName: sound.Name,
+	})
 
 	// Broadcast event for server sounds only.
 	if sound.ServerID != "" {
@@ -240,6 +249,14 @@ func (s *chatService) UpdateSound(ctx context.Context, req *connect.Request[v1.U
 		slog.Error("updating sound", "err", err, "user", userID, "sound", req.Msg.SoundId)
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
+	var soundChanges auditChanges
+	diffValue(&soundChanges, "name", sound.Name, updated.Name)
+	diffValue(&soundChanges, "emoji", sound.Emoji, updated.Emoji)
+	diffValue(&soundChanges, "volume", sound.Volume, updated.Volume)
+	s.auditIfChanged(ctx, auditEntry{
+		ServerID: sound.ServerID, ActorID: userID, Action: auditSoundUpdate,
+		TargetType: auditTargetSound, TargetID: sound.ID, TargetName: updated.Name, Changes: soundChanges,
+	})
 
 	// Broadcast event for server sounds only.
 	if sound.ServerID != "" {

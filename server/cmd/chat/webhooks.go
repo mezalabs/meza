@@ -121,6 +121,7 @@ func (s *chatService) CreateWebhook(ctx context.Context, req *connect.Request[v1
 		slog.Error("create webhook", "err", err)
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
+	s.auditWebhook(ctx, auditWebhookCreate, webhook, nil)
 
 	return connect.NewResponse(&v1.CreateWebhookResponse{
 		Webhook: s.webhookToProto(webhook),
@@ -141,7 +142,8 @@ func (s *chatService) GetWebhook(ctx context.Context, req *connect.Request[v1.Ge
 }
 
 func (s *chatService) UpdateWebhook(ctx context.Context, req *connect.Request[v1.UpdateWebhookRequest]) (*connect.Response[v1.UpdateWebhookResponse], error) {
-	if _, err := s.requireManagedWebhook(ctx, req.Msg.WebhookId); err != nil {
+	before, err := s.requireManagedWebhook(ctx, req.Msg.WebhookId)
+	if err != nil {
 		return nil, err
 	}
 
@@ -164,6 +166,15 @@ func (s *chatService) UpdateWebhook(ctx context.Context, req *connect.Request[v1
 		slog.Error("update webhook", "err", err)
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
+	var c auditChanges
+	diffValue(&c, "name", before.Name, updated.Name)
+	if before.AvatarURL != updated.AvatarURL {
+		c.add("avatar", nil, nil)
+	}
+	diffValue(&c, "include_excerpts", before.IncludeExcerpts, updated.IncludeExcerpts)
+	if len(c) > 0 {
+		s.auditWebhook(ctx, auditWebhookUpdate, updated, c)
+	}
 
 	return connect.NewResponse(&v1.UpdateWebhookResponse{
 		Webhook: s.webhookToProto(updated),
@@ -171,7 +182,8 @@ func (s *chatService) UpdateWebhook(ctx context.Context, req *connect.Request[v1
 }
 
 func (s *chatService) DeleteWebhook(ctx context.Context, req *connect.Request[v1.DeleteWebhookRequest]) (*connect.Response[v1.DeleteWebhookResponse], error) {
-	if _, err := s.requireManagedWebhook(ctx, req.Msg.WebhookId); err != nil {
+	webhook, err := s.requireManagedWebhook(ctx, req.Msg.WebhookId)
+	if err != nil {
 		return nil, err
 	}
 
@@ -179,6 +191,7 @@ func (s *chatService) DeleteWebhook(ctx context.Context, req *connect.Request[v1
 		slog.Error("delete webhook", "err", err)
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
+	s.auditWebhook(ctx, auditWebhookDelete, webhook, nil)
 
 	return connect.NewResponse(&v1.DeleteWebhookResponse{}), nil
 }
@@ -276,6 +289,7 @@ func (s *chatService) RegenerateWebhookToken(ctx context.Context, req *connect.R
 		slog.Error("update token hash", "err", err)
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
+	s.auditWebhook(ctx, auditWebhookUpdate, webhook, auditChanges{{Key: "token"}})
 
 	return connect.NewResponse(&v1.RegenerateWebhookTokenResponse{
 		Token: rawToken,
@@ -328,6 +342,7 @@ func (s *chatService) RegenerateWebhookSecret(ctx context.Context, req *connect.
 		slog.Error("set webhook secret", "err", err)
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
+	s.auditWebhook(ctx, auditWebhookUpdate, webhook, auditChanges{{Key: "signing_secret", New: true}})
 
 	return connect.NewResponse(&v1.RegenerateWebhookSecretResponse{Secret: secret}), nil
 }
@@ -345,6 +360,7 @@ func (s *chatService) RemoveWebhookSecret(ctx context.Context, req *connect.Requ
 		slog.Error("remove webhook secret", "err", err)
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
+	s.auditWebhook(ctx, auditWebhookUpdate, webhook, auditChanges{{Key: "signing_secret", New: false}})
 
 	return connect.NewResponse(&v1.RemoveWebhookSecretResponse{}), nil
 }
@@ -490,4 +506,15 @@ func validateWebhookAvatarURL(url string) error {
 		return connect.NewError(connect.CodeInvalidArgument, errors.New("avatar URL must use HTTPS or be an uploaded image"))
 	}
 	return nil
+}
+
+// auditWebhook records a change to a webhook by the caller. Its token and
+// signing secret are never recorded, only that they changed.
+func (s *chatService) auditWebhook(ctx context.Context, action string, wh *models.Webhook, c auditChanges) {
+	userID, _ := auth.UserIDFromContext(ctx)
+	s.audit(ctx, auditEntry{
+		ServerID: wh.ServerID, ActorID: userID, Action: action,
+		TargetType: auditTargetWebhook, TargetID: wh.ID, TargetName: wh.Name,
+		Changes: c, Options: map[string]any{"channel_id": wh.ChannelID},
+	})
 }

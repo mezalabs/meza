@@ -273,6 +273,7 @@ func (s *chatService) SetPermissionOverride(ctx context.Context, req *connect.Re
 		return nil, err
 	}
 
+	prior := s.findOverride(ctx, req.Msg.TargetId, override.RoleID, override.UserID)
 	created, err := s.permissionOverrideStore.SetOverride(ctx, override)
 	if errors.Is(err, store.ErrNotFound) { // the target left since the check above, and nothing was denied
 		return nil, errTargetNotMember()
@@ -280,6 +281,9 @@ func (s *chatService) SetPermissionOverride(ctx context.Context, req *connect.Re
 	if err != nil {
 		slog.Error("setting permission override", "err", err, "user", userID, "target", req.Msg.TargetId)
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
+	}
+	if c := overrideChanges(prior, created); len(c) > 0 {
+		s.audit(ctx, overrideAuditEntry(serverID, userID, auditOverrideUpdate, target, req.Msg.TargetId, override.RoleID, override.UserID, c))
 	}
 
 	// Unsync the channel if it was previously synced with its category.
@@ -385,6 +389,7 @@ func (s *chatService) DeletePermissionOverride(ctx context.Context, req *connect
 	}); err != nil {
 		return nil, err
 	}
+	prior := s.findOverride(ctx, req.Msg.TargetId, req.Msg.RoleId, req.Msg.UserId)
 
 	if isRoleOverride {
 		// Hierarchy check: caller must outrank the target role.
@@ -426,6 +431,9 @@ func (s *chatService) DeletePermissionOverride(ctx context.Context, req *connect
 
 	// Invalidate permission cache for entire server (override deletion affects all members with this role).
 	s.permCache.InvalidateServer(ctx, serverID)
+	if prior != nil {
+		s.audit(ctx, overrideAuditEntry(serverID, userID, auditOverrideDelete, target, req.Msg.TargetId, req.Msg.RoleId, req.Msg.UserId, overrideChanges(prior, nil)))
+	}
 
 	// Publish PERMISSION_OVERRIDE_DELETE event.
 	now := time.Now()
@@ -545,6 +553,9 @@ func (s *chatService) SyncChannelPermissions(ctx context.Context, req *connect.R
 
 	// Invalidate permission cache for the channel.
 	s.invalidateChannelPermissions(ctx, ch)
+	synced := channelAuditEntry(ch, userID, auditOverrideSync)
+	synced.Options["category_id"] = ch.ChannelGroupID
+	s.audit(ctx, synced)
 
 	// Broadcast CHANNEL_UPDATE event.
 	updated, err := s.chatStore.GetChannel(ctx, req.Msg.ChannelId)
@@ -636,4 +647,60 @@ func (s *chatService) ListPermissionOverrides(ctx context.Context, req *connect.
 	return connect.NewResponse(&v1.ListPermissionOverridesResponse{
 		PermissionOverrides: protoOverrides,
 	}), nil
+}
+
+// findOverride is the override a role or user has on a channel or category,
+// or nil, for the audit log's before. A failed lookup is nil too: it only
+// costs the entry its old values.
+func (s *chatService) findOverride(ctx context.Context, targetID, roleID, userID string) *models.PermissionOverride {
+	overrides, err := s.permissionOverrideStore.ListOverridesByTarget(ctx, targetID)
+	if err != nil {
+		slog.Warn("listing overrides for audit log", "err", err, "target", targetID)
+		return nil
+	}
+	for _, o := range overrides {
+		if roleID != "" && o.RoleID == roleID || userID != "" && o.UserID == userID {
+			return o
+		}
+	}
+	return nil
+}
+
+// overrideChanges is how an override's allow and deny bits changed; old or
+// new is nil when there was or is none.
+func overrideChanges(old, new *models.PermissionOverride) auditChanges {
+	var c auditChanges
+	bits := func(o *models.PermissionOverride) (allow, deny any) {
+		if o == nil {
+			return nil, nil
+		}
+		return permString(o.Allow), permString(o.Deny)
+	}
+	oldAllow, oldDeny := bits(old)
+	newAllow, newDeny := bits(new)
+	diffValue(&c, "allow", oldAllow, newAllow)
+	diffValue(&c, "deny", oldDeny, newDeny)
+	return c
+}
+
+// overrideAuditEntry is an entry for an override on a channel (ch set) or a
+// category (ch nil), for a role or a user.
+func overrideAuditEntry(serverID, actorID, action string, ch *models.Channel, targetID, roleID, userID string, c auditChanges) auditEntry {
+	e := auditEntry{
+		ServerID: serverID, ActorID: actorID, Action: action,
+		TargetType: auditTargetCategory, TargetID: targetID, Changes: c,
+		Options: map[string]any{},
+	}
+	if ch != nil {
+		e.TargetType, e.TargetName = auditTargetChannel, ch.Name
+		if ch.IsPrivate {
+			e.Options[auditPrivateOption] = true
+		}
+	}
+	if roleID != "" {
+		e.Options["role_id"] = roleID
+	} else {
+		e.Options["user_id"] = userID
+	}
+	return e
 }

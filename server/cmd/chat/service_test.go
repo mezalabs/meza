@@ -148,7 +148,7 @@ func (m *mockChatStore) GetChannel(_ context.Context, channelID string) (*models
 
 	ch, ok := m.channels[channelID]
 	if !ok {
-		return nil, fmt.Errorf("channel not found")
+		return nil, fmt.Errorf("channel %w", store.ErrNotFound) // as the store does
 	}
 	return ch, nil
 }
@@ -295,8 +295,10 @@ func (m *mockChatStore) MoveChannel(_ context.Context, serverID, channelID, grou
 	if !ok || ch.ServerID != serverID {
 		return nil, fmt.Errorf("channel %w", store.ErrNotFound)
 	}
-	ch.ChannelGroupID = groupID
-	return []*models.Channel{ch}, nil
+	moved := *ch // a fresh row, as the store returns
+	moved.ChannelGroupID = groupID
+	m.channels[channelID] = &moved
+	return []*models.Channel{&moved}, nil
 }
 
 func (m *mockChatStore) DeleteChannel(_ context.Context, channelID string) error {

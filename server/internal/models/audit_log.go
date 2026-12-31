@@ -5,11 +5,13 @@ import (
 	"time"
 )
 
-// AuditLogEntry represents a single moderation action in the audit log.
+// AuditLogEntry is one thing an admin or moderator did in a server. Metadata
+// never holds message content or anything end-to-end encrypted.
 type AuditLogEntry struct {
-	ID         string
-	ServerID   string
-	Action     string
+	ID       string
+	ServerID string
+	Action   string
+	// ActorID is empty once the moderator's account is deleted.
 	ActorID    string
 	TargetID   *string
 	TargetType *string

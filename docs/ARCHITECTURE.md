@@ -112,7 +112,8 @@ It supports text messaging, voice, and video — with end-to-end encryption by d
 - Pins (pin, unpin, list pinned messages)
 - Custom emojis (CRUD per server)
 - Soundboard (CRUD for personal and server sounds)
-- Moderation (kick, ban, unban, timeout, list bans, audit log)
+- Moderation (kick, ban, unban, timeout, list bans)
+- Server audit log: what admins and moderators changed, kept 90 days, read with View Audit Log (see [`docs/AUDIT_LOG.md`](AUDIT_LOG.md))
 - User reporting (in-app content reports for Google Play UGC compliance — see [`server/cmd/chat/service_reports.go`](../server/cmd/chat/service_reports.go) and [`docs/RUNBOOK_REPORTS.md`](RUNBOOK_REPORTS.md))
 - Read state tracking (ack messages, get read states)
 - Reply threading (get replies to a message)
@@ -381,5 +382,6 @@ meza/
 | E2EE key management and crypto | [ENCRYPTION.md](./ENCRYPTION.md) |
 | API conventions and ConnectRPC | [API.md](./API.md) |
 | Database schemas and queries | [DATABASE.md](./DATABASE.md) |
+| Server audit log: actions, recording one, retention | [AUDIT_LOG.md](./AUDIT_LOG.md) |
 | Voice and video with LiveKit | [VOICEVIDEO.md](./VOICEVIDEO.md) |
 | Infrastructure and scaling | [INFRASTRUCTURE.md](./INFRASTRUCTURE.md) |

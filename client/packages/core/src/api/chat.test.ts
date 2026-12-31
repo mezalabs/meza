@@ -44,6 +44,7 @@ const { mockClient } = vi.hoisted(() => {
     banMember: fn(),
     unbanMember: fn(),
     listBans: fn(),
+    listAuditLog: fn(),
     listRoles: fn(),
     createRole: fn(),
     updateRole: fn(),
@@ -756,6 +757,36 @@ describe('moderation', () => {
 
     const bans = await listBans('s1');
     expect(bans).toHaveLength(1);
+  });
+
+  it('listAuditLog sends the cursor and filters', async () => {
+    const { listAuditLog } = await import('./chat.ts');
+    mockClient.listAuditLog.mockResolvedValue({
+      entries: [{ id: 'e1' }],
+      hasMore: true,
+    });
+
+    const page = await listAuditLog({
+      serverId: 's1',
+      cursor: 'e9',
+      action: 'member.ban',
+    });
+    expect(mockClient.listAuditLog).toHaveBeenCalledWith({
+      serverId: 's1',
+      cursor: 'e9',
+      limit: 50,
+      action: 'member.ban',
+      actorId: '',
+    });
+    expect(page).toEqual({ entries: [{ id: 'e1' }], hasMore: true });
+  });
+
+  it('listAuditLog wraps a permission error', async () => {
+    const { listAuditLog } = await import('./chat.ts');
+    mockClient.listAuditLog.mockRejectedValue(
+      new ConnectError('missing permission', Code.PermissionDenied),
+    );
+    await expect(listAuditLog({ serverId: 's1' })).rejects.toThrow();
   });
 });
 

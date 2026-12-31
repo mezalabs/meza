@@ -1,4 +1,5 @@
 import { useFederationStore, useServerStore } from '@meza/core';
+import { AuditLogSection } from './AuditLogSection.tsx';
 import { BansSection } from './BansSection.tsx';
 import { DefaultPrivacySection } from './DefaultPrivacySection.tsx';
 import { EmojisSection } from './EmojisSection.tsx';
@@ -93,6 +94,8 @@ function renderServerSettingsContent(
       return <ReportsSection serverId={serverId} />;
     case 'bans':
       return <BansSection serverId={serverId} />;
+    case 'audit-log':
+      return <AuditLogSection serverId={serverId} />;
     case 'emojis':
       return <EmojisSection serverId={serverId} />;
     case 'soundboard':

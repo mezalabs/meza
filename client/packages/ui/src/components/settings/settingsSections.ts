@@ -308,6 +308,13 @@ export const SERVER_SECTIONS = [
     requires: Permissions.BAN_MEMBERS,
   },
   {
+    id: 'audit-log',
+    label: 'Audit Log',
+    group: 'Moderation',
+    keywords: ['history', 'moderators', 'who changed', 'actions'],
+    requires: Permissions.VIEW_AUDIT_LOG,
+  },
+  {
     id: 'emojis',
     label: 'Emojis',
     group: 'Content',

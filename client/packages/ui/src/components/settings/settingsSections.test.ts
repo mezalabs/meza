@@ -59,6 +59,14 @@ describe('visibleSections (server)', () => {
     });
     expect(ids(roles)).toEqual(['members', 'roles', 'leave']);
   });
+
+  it('shows the audit log to whoever may view it', () => {
+    const v = visibleSections(SERVER_SECTIONS, {
+      permissions: Permissions.VIEW_AUDIT_LOG,
+      isOwner: false,
+    });
+    expect(ids(v)).toEqual(['audit-log', 'leave']);
+  });
 });
 
 describe('visibleSections (channel and category)', () => {

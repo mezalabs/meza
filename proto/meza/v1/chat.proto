@@ -797,8 +797,10 @@ message RemoveTimeoutResponse {
 
 message ListAuditLogRequest {
   string server_id = 1;
-  string cursor = 2; // pagination cursor (audit log entry ID)
-  int32 limit = 3;   // max 100, defaults to 50
+  string cursor = 2;   // entries older than this entry ID; empty for the newest
+  int32 limit = 3;     // max 100, defaults to 50
+  string action = 4;   // only this action (e.g. "member.ban"); empty for all
+  string actor_id = 5; // only this moderator's entries; empty for all
 }
 
 message ListAuditLogResponse {

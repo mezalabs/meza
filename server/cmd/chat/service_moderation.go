@@ -1,7 +1,9 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -182,6 +184,7 @@ func (s *chatService) UpdateMember(ctx context.Context, req *connect.Request[v1.
 	}
 
 	// --- Nickname handling ---
+	var oldNickname *string // set when changing someone else's: audited
 	if req.Msg.UserId == userID {
 		// Self-nickname change: require ChangeNickname.
 		perms, permErr := s.resolvePermissions(ctx, userID, req.Msg.ServerId, "")
@@ -218,10 +221,24 @@ func (s *chatService) UpdateMember(ctx context.Context, req *connect.Request[v1.
 				return nil, connect.NewError(connect.CodePermissionDenied, errors.New("cannot modify nickname of a member with equal or higher role"))
 			}
 		}
+		before, err := s.chatStore.GetMember(ctx, req.Msg.UserId, req.Msg.ServerId)
+		if err != nil {
+			slog.Error("getting member before nickname change", "err", err, "user", req.Msg.UserId, "server", req.Msg.ServerId)
+			return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
+		}
+		oldNickname = &before.Nickname
 	}
 	if err := s.chatStore.SetMemberNickname(ctx, req.Msg.ServerId, req.Msg.UserId, *req.Msg.Nickname); err != nil {
 		slog.Error("setting member nickname", "err", err, "user", req.Msg.UserId, "server", req.Msg.ServerId)
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
+	}
+	if oldNickname != nil {
+		var c auditChanges
+		diffField(&c, "nickname", *oldNickname, req.Msg.Nickname)
+		s.auditIfChanged(ctx, auditEntry{
+			ServerID: req.Msg.ServerId, ActorID: userID, Action: auditMemberUpdate,
+			TargetType: auditTargetUser, TargetID: req.Msg.UserId, Changes: c,
+		})
 	}
 
 	// Response — fetch updated member.
@@ -317,9 +334,14 @@ func (s *chatService) SetMemberRoles(ctx context.Context, req *connect.Request[v
 	// the roles as they are with the server's roles and both members locked,
 	// so a role edit, reorder or assignment can't land between check and write.
 	// The owner bypasses them.
-	var authorize func(store.RoleChange) error
-	if userID != srv.OwnerID {
-		authorize = authorizeRoleChange
+	// It also keeps the roles as read under lock, for the audit log.
+	var held, requested []*models.Role
+	authorize := func(c store.RoleChange) error {
+		held, requested = c.Held, c.Requested
+		if userID == srv.OwnerID {
+			return nil
+		}
+		return authorizeRoleChange(c)
 	}
 	if err := s.roleStore.SetMemberRoles(ctx, userID, req.Msg.UserId, req.Msg.ServerId, dedupedRoleIDs, authorize); err != nil {
 		var cerr *connect.Error
@@ -348,6 +370,13 @@ func (s *chatService) SetMemberRoles(ctx context.Context, req *connect.Request[v
 	if err != nil {
 		slog.Error("getting member after role update", "err", err, "user", req.Msg.UserId, "server", req.Msg.ServerId)
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
+	}
+	if added, removed := roleDiff(held, requested); len(added)+len(removed) > 0 {
+		s.audit(ctx, auditEntry{
+			ServerID: req.Msg.ServerId, ActorID: userID, Action: auditMemberRolesUpdate,
+			TargetType: auditTargetUser, TargetID: req.Msg.UserId,
+			Options: map[string]any{"added": added, "removed": removed},
+		})
 	}
 	memberProto := memberToProto(member)
 
@@ -466,6 +495,10 @@ func (s *chatService) KickMember(ctx context.Context, req *connect.Request[v1.Ki
 	}
 
 	bfnats.PublishMemberRemoved(s.nc, req.Msg.ServerId, req.Msg.UserId)
+	s.audit(ctx, auditEntry{
+		ServerID: req.Msg.ServerId, ActorID: userID, Action: auditMemberKick,
+		TargetType: auditTargetUser, TargetID: req.Msg.UserId,
+	})
 
 	// Emit system message (config-aware: channel routing, enable/disable, templates).
 	s.publishServerSystemMessage(ctx, req.Msg.ServerId,
@@ -564,6 +597,14 @@ func (s *chatService) BanMember(ctx context.Context, req *connect.Request[v1.Ban
 			return nil, connect.NewError(connect.CodeAlreadyExists, errors.New("user is already banned"))
 		}
 	}
+	banOpts := map[string]any{}
+	if reason != "" {
+		banOpts["reason"] = reason
+	}
+	s.audit(ctx, auditEntry{
+		ServerID: req.Msg.ServerId, ActorID: userID, Action: auditMemberBan,
+		TargetType: auditTargetUser, TargetID: req.Msg.UserId, Options: banOpts,
+	})
 
 	// Emit system message (config-aware: channel routing, enable/disable, templates).
 	s.publishServerSystemMessage(ctx, req.Msg.ServerId,
@@ -610,6 +651,10 @@ func (s *chatService) UnbanMember(ctx context.Context, req *connect.Request[v1.U
 		slog.Error("deleting ban", "err", err, "user", req.Msg.UserId, "server", req.Msg.ServerId)
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
+	s.audit(ctx, auditEntry{
+		ServerID: req.Msg.ServerId, ActorID: userID, Action: auditMemberUnban,
+		TargetType: auditTargetUser, TargetID: req.Msg.UserId,
+	})
 
 	return connect.NewResponse(&v1.UnbanMemberResponse{}), nil
 }
@@ -703,6 +748,21 @@ func (s *chatService) CreateRole(ctx context.Context, req *connect.Request[v1.Cr
 		slog.Error("creating role", "err", err, "user", userID, "server", req.Msg.ServerId)
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
+	var roleChanges auditChanges // the name is the entry's TargetName
+	if created.Permissions != 0 {
+		roleChanges.add("permissions", nil, permString(created.Permissions))
+	}
+	if created.Color != 0 {
+		roleChanges.add("color", nil, created.Color)
+	}
+	if created.IsSelfAssignable {
+		roleChanges.add("is_self_assignable", nil, true)
+	}
+	s.audit(ctx, auditEntry{
+		ServerID: req.Msg.ServerId, ActorID: userID, Action: auditRoleCreate,
+		TargetType: auditTargetRole, TargetID: created.ID, TargetName: created.Name,
+		Changes: roleChanges,
+	})
 
 	// Broadcast role create event.
 	event := &v1.Event{
@@ -811,11 +871,22 @@ func (s *chatService) UpdateRole(ctx context.Context, req *connect.Request[v1.Up
 		isSelfAssignable = req.Msg.IsSelfAssignable
 	}
 
+	before := *role // as it was, for the audit log
 	updated, err := s.roleStore.UpdateRole(ctx, req.Msg.RoleId, name, perms, color, isSelfAssignable)
 	if err != nil {
 		slog.Error("updating role", "err", err, "user", userID, "role", req.Msg.RoleId)
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
+	var roleChanges auditChanges
+	diffField(&roleChanges, "name", before.Name, name)
+	diffPermissions(&roleChanges, "permissions", before.Permissions, perms)
+	diffField(&roleChanges, "color", before.Color, color)
+	diffField(&roleChanges, "is_self_assignable", before.IsSelfAssignable, isSelfAssignable)
+	s.auditIfChanged(ctx, auditEntry{
+		ServerID: role.ServerID, ActorID: userID, Action: auditRoleUpdate,
+		TargetType: auditTargetRole, TargetID: role.ID, TargetName: updated.Name,
+		Changes: roleChanges,
+	})
 
 	// Invalidate permission cache for entire server (role change affects all members with this role).
 	s.permCache.InvalidateServer(ctx, role.ServerID)
@@ -882,6 +953,10 @@ func (s *chatService) DeleteRole(ctx context.Context, req *connect.Request[v1.De
 		slog.Error("deleting role", "err", err, "user", userID, "role", req.Msg.RoleId)
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
+	s.audit(ctx, auditEntry{
+		ServerID: role.ServerID, ActorID: userID, Action: auditRoleDelete,
+		TargetType: auditTargetRole, TargetID: role.ID, TargetName: role.Name,
+	})
 
 	// Invalidate permission cache for entire server (role deletion affects all members with this role).
 	s.permCache.InvalidateServer(ctx, role.ServerID)
@@ -996,6 +1071,7 @@ func (s *chatService) ReorderRoles(ctx context.Context, req *connect.Request[v1.
 
 	// Invalidate permission cache for entire server.
 	s.permCache.InvalidateServer(ctx, req.Msg.ServerId)
+	s.audit(ctx, auditEntry{ServerID: req.Msg.ServerId, ActorID: userID, Action: auditRoleReorder})
 
 	// Broadcast single ROLES_REORDERED event with full role list.
 	protoRoles := make([]*v1.Role, len(roles))
@@ -1196,6 +1272,11 @@ func (s *chatService) TimeoutMember(ctx context.Context, req *connect.Request[v1
 
 	// Invalidate permission cache for the timed-out user.
 	s.permCache.InvalidateUser(ctx, req.Msg.UserId, req.Msg.ServerId)
+	s.audit(ctx, auditEntry{
+		ServerID: req.Msg.ServerId, ActorID: userID, Action: auditMemberTimeout,
+		TargetType: auditTargetUser, TargetID: req.Msg.UserId,
+		Options: map[string]any{"until": timedOutUntil.UTC().Format(time.RFC3339)},
+	})
 
 	// Fetch updated member for response and event.
 	member, err := s.chatStore.GetMember(ctx, req.Msg.UserId, req.Msg.ServerId)
@@ -1285,6 +1366,10 @@ func (s *chatService) RemoveTimeout(ctx context.Context, req *connect.Request[v1
 
 	// Invalidate permission cache for the user.
 	s.permCache.InvalidateUser(ctx, req.Msg.UserId, req.Msg.ServerId)
+	s.audit(ctx, auditEntry{
+		ServerID: req.Msg.ServerId, ActorID: userID, Action: auditMemberTimeoutRemove,
+		TargetType: auditTargetUser, TargetID: req.Msg.UserId,
+	})
 
 	// Fetch updated member for response and event.
 	member, err := s.chatStore.GetMember(ctx, req.Msg.UserId, req.Msg.ServerId)
@@ -1317,6 +1402,141 @@ func (s *chatService) RemoveTimeout(ctx context.Context, req *connect.Request[v1
 	}), nil
 }
 
-func (s *chatService) ListAuditLog(context.Context, *connect.Request[v1.ListAuditLogRequest]) (*connect.Response[v1.ListAuditLogResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("not implemented"))
+// ListAuditLog returns a server's audit log, newest first, to members with
+// View Audit Log. A page ends before req.cursor, an entry ID.
+func (s *chatService) ListAuditLog(ctx context.Context, req *connect.Request[v1.ListAuditLogRequest]) (*connect.Response[v1.ListAuditLogResponse], error) {
+	userID, ok := auth.UserIDFromContext(ctx)
+	if !ok {
+		return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("missing user"))
+	}
+	if req.Msg.ServerId == "" {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("server_id is required"))
+	}
+	if len(req.Msg.Cursor) > 26 || len(req.Msg.ActorId) > 26 || len(req.Msg.Action) > 64 {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("invalid cursor or filter"))
+	}
+
+	if err := s.requireMembership(ctx, userID, req.Msg.ServerId); err != nil {
+		return nil, err
+	}
+	_, perms, _, err := s.requirePermission(ctx, userID, req.Msg.ServerId, permissions.ViewAuditLog)
+	if err != nil {
+		return nil, err
+	}
+
+	limit := int(req.Msg.Limit)
+	if limit <= 0 || limit > 100 {
+		limit = 50
+	}
+	// One more than asked says whether there is another page.
+	entries, err := s.auditStore.ListEntries(ctx, req.Msg.ServerId, store.AuditLogFilter{
+		Before:  req.Msg.Cursor,
+		Action:  req.Msg.Action,
+		ActorID: req.Msg.ActorId,
+	}, limit+1)
+	if err != nil {
+		slog.Error("listing audit log", "err", err, "server", req.Msg.ServerId)
+		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
+	}
+	hasMore := len(entries) > limit
+	if hasMore {
+		entries = entries[:limit]
+	}
+
+	// An entry about a channel the caller can't see keeps the channel's and
+	// its members' names from them, whatever the channel was when the entry
+	// was written. A deleted channel goes by whether it was private then.
+	// Administrators see every channel, deleted ones included.
+	admin := permissions.Has(perms, permissions.Administrator)
+	var visible map[string]bool
+	exists := map[string]bool{}
+	out := make([]*v1.AuditLogEntry, len(entries))
+	for i, e := range entries {
+		out[i] = auditEntryToProto(e)
+		channelID, wasPrivate := auditEntryChannel(e)
+		if admin || channelID == "" {
+			continue
+		}
+		if visible == nil {
+			if visible, err = s.visibleChannelIDs(ctx, userID, req.Msg.ServerId); err != nil {
+				return nil, err
+			}
+		}
+		if visible[channelID] {
+			continue
+		}
+		live, known := exists[channelID]
+		if !known {
+			_, getErr := s.chatStore.GetChannel(ctx, channelID)
+			live = !errors.Is(getErr, store.ErrNotFound) // on doubt, hide it
+			exists[channelID] = live
+		}
+		if live || wasPrivate {
+			out[i].Metadata = redactedAuditMetadata
+		}
+	}
+	return connect.NewResponse(&v1.ListAuditLogResponse{Entries: out, HasMore: hasMore}), nil
+}
+
+// auditEntryChannel is the channel an entry is about, if any (its target, or
+// the channel its options name), and whether it was private then.
+func auditEntryChannel(e *models.AuditLogEntry) (id string, wasPrivate bool) {
+	isTarget := e.TargetType != nil && *e.TargetType == auditTargetChannel && e.TargetID != nil
+	if !isTarget && !bytes.Contains(e.Metadata, []byte(`"channel_id"`)) {
+		return "", false
+	}
+	var meta auditMetadata
+	if len(e.Metadata) > 0 {
+		_ = json.Unmarshal(e.Metadata, &meta)
+	}
+	wasPrivate = meta.Options[auditPrivateOption] == true
+	if isTarget {
+		return *e.TargetID, wasPrivate
+	}
+	id, _ = meta.Options["channel_id"].(string)
+	return id, wasPrivate
+}
+
+func auditEntryToProto(e *models.AuditLogEntry) *v1.AuditLogEntry {
+	pe := &v1.AuditLogEntry{
+		Id:        e.ID,
+		ServerId:  e.ServerID,
+		Action:    e.Action,
+		ActorId:   e.ActorID,
+		Metadata:  string(e.Metadata),
+		CreatedAt: timestamppb.New(e.CreatedAt),
+	}
+	if e.TargetID != nil {
+		pe.TargetId = *e.TargetID
+	}
+	if e.TargetType != nil {
+		pe.TargetType = *e.TargetType
+	}
+	return pe
+}
+
+// auditRole is a role as an entry names it: its ID, and its name then, shown
+// once it is deleted.
+type auditRole struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// roleDiff is the roles in after but not before, and in before but not after.
+func roleDiff(before, after []*models.Role) (added, removed []auditRole) {
+	added, removed = []auditRole{}, []auditRole{}
+	has := func(list []*models.Role, id string) bool {
+		return slices.ContainsFunc(list, func(r *models.Role) bool { return r.ID == id })
+	}
+	for _, r := range after {
+		if !has(before, r.ID) {
+			added = append(added, auditRole{r.ID, r.Name})
+		}
+	}
+	for _, r := range before {
+		if !has(after, r.ID) {
+			removed = append(removed, auditRole{r.ID, r.Name})
+		}
+	}
+	return added, removed
 }

@@ -69,6 +69,10 @@ func (s *chatService) AddChannelMember(ctx context.Context, req *connect.Request
 		slog.Error("adding channel member", "err", err, "channel", ch.ID, "user", req.Msg.UserId)
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
+	s.audit(ctx, auditEntry{
+		ServerID: ch.ServerID, ActorID: userID, Action: auditChannelMemberAdd,
+		TargetType: auditTargetUser, TargetID: req.Msg.UserId, Options: channelOpts(ch),
+	})
 	s.announceChannelMember(ctx, ch, req.Msg.UserId, userID)
 
 	return connect.NewResponse(&v1.AddChannelMemberResponse{}), nil
@@ -190,6 +194,12 @@ func (s *chatService) RemoveChannelMember(ctx context.Context, req *connect.Requ
 	}
 
 	s.permCache.InvalidateUser(ctx, req.Msg.UserId, ch.ServerID)
+	if req.Msg.UserId != userID {
+		s.audit(ctx, auditEntry{
+			ServerID: ch.ServerID, ActorID: userID, Action: auditChannelMemberRemove,
+			TargetType: auditTargetUser, TargetID: req.Msg.UserId, Options: channelOpts(ch),
+		})
+	}
 
 	// Publish event and refresh subscriptions.
 	s.publishChannelMemberEvent(ch, req.Msg.UserId, userID, v1.EventType_EVENT_TYPE_CHANNEL_MEMBER_REMOVE)
