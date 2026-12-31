@@ -54,6 +54,7 @@ Use #21's **single `live-cases.txt`**, not the cases observed in the stream.
 Call `completion.verify_events(lines, package, expected)` with its parsed
 name → outcome map, reject duplicate manifest entries, and require successful
 process exit as well. Run uncached with explicit selection (`-count=1 -run=. -skip=^$ -json`) in the owned Go environment. Reconcile to the full reviewed
-inventory (currently **68 passes and 3 declared manual skips** across tests and
-subtests). The skips are Redis-outage recovery, voice-channel Connect override,
-and oversized presigned PUT/completion; none is a verified mitigation.
+inventory of tests and subtests, with no declared manual skips. The
+Redis-outage recovery and voice-channel Connect override checks, once manual
+here, are automated in `../cmd/auth/recovery_outage_test.go` and
+`../cmd/voice/connect_override_pg_test.go`, which CI runs on its Postgres.
