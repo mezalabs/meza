@@ -75,6 +75,10 @@ func (m *mockChatStore) GetServer(_ context.Context, serverID string) (*models.S
 func (m *mockChatStore) ListServers(context.Context, string) ([]*models.Server, error) {
 	panic("not implemented")
 }
+func (m *mockChatStore) DeleteServer(context.Context, string, string) error { return nil }
+func (m *mockChatStore) TransferServerOwnership(context.Context, string, string, string) (*models.Server, error) {
+	return nil, nil
+}
 func (m *mockChatStore) ListAllServers(_ context.Context) ([]*models.Server, error) {
 	return nil, nil
 }

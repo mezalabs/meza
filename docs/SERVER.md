@@ -140,6 +140,16 @@ The chat service processes messages: validates permissions, persists to ScyllaDB
 
 The chat service also runs NATS queue group consumers for background processing (messages routed from gateway).
 
+### Server Ownership
+
+Only a server's owner may delete it (`DeleteServer`) or hand it to another member (`TransferServerOwnership`). Both need the owner's password, sent as the `auth_key` derived for Login and checked like ChangePassword's, as well as their session: deleting can't be undone, and the new owner of a transferred server could delete it. Attempts are limited to 5 per user per 5 minutes. A delete also needs the server's name. The new owner must be a member with an account on this instance, so not a federated shadow user, who has no password here. The owner can't leave until they have done one or the other.
+
+`ChatStore.DeleteServer` works in one transaction. It releases the channels' Spaces as `ReleaseChannel` does, and claims the server's icon, banner, emoji and sound files for media cleanup, unless another server, emoji or sound still uses them. It also deletes members' notification settings for the server and its channels, then deletes the server row. Everything else goes by cascade: the channel release trigger claims chat attachments, and reports keep their evidence because `server_id` is `SET NULL`. The audit log goes too. Messages stay in ScyllaDB as orphaned ciphertext, as after `DeleteChannel`.
+
+Then `SERVER_DELETE` goes out on `meza.server.meta.{server_id}`. Every connection in the server, federated members' included, receives it, then reloads its servers. The voice service sweeps on that subject too, closing the rooms of channels that no longer exist. A transfer publishes `SERVER_UPDATE` with the new `owner_id`, and `PERMISSIONS_UPDATED`.
+
+A federated member's server list lives only in their client. READY's `server_ids` lists the servers the user is in, so a client that was away when it was removed, or when the server was deleted, finds out on reconnecting.
+
 ---
 
 ## Auth Service

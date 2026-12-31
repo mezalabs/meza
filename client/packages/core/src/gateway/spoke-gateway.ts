@@ -237,7 +237,7 @@ function updateStatus(
 }
 
 // ---------------------------------------------------------------------------
-// Spoke cleanup (shared between FederationRemovedEvent, ban, kick)
+// Spoke cleanup (shared between FederationRemovedEvent, ban, kick, server deleted)
 // ---------------------------------------------------------------------------
 
 export function cleanupSpoke(
@@ -273,6 +273,11 @@ function dispatchSpokeOp(
   switch (op) {
     case GatewayOpCode.GATEWAY_OP_READY:
       gw.reconnectDelay = 1000;
+      if (!stillMember(payload, spoke.serverId)) {
+        // Removed, or the server deleted, while this client was away.
+        cleanupSpoke(instanceUrl, spoke.serverId, 'No longer a member');
+        return;
+      }
       updateStatus(instanceUrl, 'connected');
       break;
 
@@ -283,6 +288,20 @@ function dispatchSpokeOp(
     case GatewayOpCode.GATEWAY_OP_EVENT:
       dispatchSpokeEvent(instanceUrl, spoke.serverId, payload);
       break;
+  }
+}
+
+/**
+ * Whether the host's READY lists serverId among the user's servers. A host
+ * that doesn't list them (older than server_ids) is taken at its word.
+ */
+export function stillMember(readyPayload: Uint8Array, serverId: string) {
+  try {
+    const ready: unknown = JSON.parse(new TextDecoder().decode(readyPayload));
+    const ids = (ready as { server_ids?: unknown }).server_ids;
+    return !Array.isArray(ids) || ids.includes(serverId);
+  } catch {
+    return true;
   }
 }
 
@@ -380,6 +399,11 @@ function dispatchSpokeEvent(
     }
 
     // --- Server ---
+  } else if (event.payload.case === 'serverDelete' && event.payload.value) {
+    // Gone for every member: forget it and the spoke that reached it, the
+    // only record of this membership. (Another server's delete was rejected
+    // above, by its serverId.)
+    cleanupSpoke(instanceUrl, expectedServerId, 'Server deleted');
   } else if (event.payload.case === 'serverUpdate' && event.payload.value) {
     const { server } = event.payload.value;
     if (server) {

@@ -232,7 +232,6 @@ export interface ServerMenuFacts {
   canInvite: boolean;
   /** Any server-settings permission, or the owner. */
   canOpenSettings: boolean;
-  isOwner: boolean;
   devMode: boolean;
 }
 
@@ -263,14 +262,13 @@ export function serverMenu(f: ServerMenuFacts): MenuEntry[] {
     });
   }
   out.push(...copyIdEntry(f.devMode, 'Copy Server ID'));
-  if (!f.isOwner) {
-    out.push({
-      kind: 'action',
-      id: 'leave',
-      label: 'Leave Server',
-      group: 'danger',
-    });
-  }
+  // The owner gets it too, and is shown why they can't yet.
+  out.push({
+    kind: 'action',
+    id: 'leave',
+    label: 'Leave Server',
+    group: 'danger',
+  });
   return out;
 }
 

@@ -1253,22 +1253,28 @@ func (s *SpaceStore) ReleaseChannel(ctx context.Context, channelID string) error
 	defer cancel()
 
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		// Take the Space row first, as every other mutation does, so this
-		// cannot deadlock against a concurrent capture or source deletion.
-		if _, err := tx.Exec(ctx, `SELECT 1 FROM channel_spaces WHERE channel_id = $1 FOR UPDATE`, channelID); err != nil {
-			return fmt.Errorf("lock space: %w", err)
-		}
-		// Delete children explicitly, leaves first, so each release check
-		// sees the final state rather than racing cascade order.
-		if _, err := tx.Exec(ctx, `DELETE FROM space_message_refs WHERE channel_id = $1`, channelID); err != nil {
-			return fmt.Errorf("release refs: %w", err)
-		}
-		if _, err := tx.Exec(ctx, `DELETE FROM space_entries WHERE channel_id = $1 AND kind = 'file'`, channelID); err != nil {
-			return fmt.Errorf("release files: %w", err)
-		}
-		if _, err := tx.Exec(ctx, `DELETE FROM channel_spaces WHERE channel_id = $1`, channelID); err != nil {
-			return fmt.Errorf("release space: %w", err)
-		}
-		return nil
+		return releaseSpaces(ctx, tx, `channel_id = $1`, channelID)
 	})
+}
+
+// releaseSpaces is ReleaseChannel for the Spaces of the channels that where,
+// with one argument, picks from channel_spaces.
+func releaseSpaces(ctx context.Context, tx pgx.Tx, where, arg string) error {
+	// Take the Space rows first, as every other mutation does, so this
+	// cannot deadlock against a concurrent capture or source deletion.
+	if _, err := tx.Exec(ctx, `SELECT 1 FROM channel_spaces WHERE `+where+` ORDER BY channel_id FOR UPDATE`, arg); err != nil {
+		return fmt.Errorf("lock space: %w", err)
+	}
+	// Delete children explicitly, leaves first, so each release check sees
+	// the final state rather than racing cascade order.
+	if _, err := tx.Exec(ctx, `DELETE FROM space_message_refs WHERE `+where, arg); err != nil {
+		return fmt.Errorf("release refs: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM space_entries WHERE kind = 'file' AND `+where, arg); err != nil {
+		return fmt.Errorf("release files: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM channel_spaces WHERE `+where, arg); err != nil {
+		return fmt.Errorf("release space: %w", err)
+	}
+	return nil
 }

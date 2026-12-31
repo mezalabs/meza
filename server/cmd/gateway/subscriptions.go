@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"maps"
+	"slices"
 	"sync"
 	"time"
 
@@ -150,6 +151,39 @@ func (gw *Gateway) serverChanged(serverID string) {
 	r.request()
 }
 
+// deletion is when a server was deleted: the reload number then, and the time.
+type deletion struct {
+	seq uint64
+	at  time.Time
+}
+
+// dropServer takes a deleted server's clients out of it, and its channels with
+// it. They aren't told of each channel: on SERVER_DELETE they drop them all.
+// A reload that read the server before the delete can't bring it back, see
+// goneSince, for as long as such a reload may run.
+func (gw *Gateway) dropServer(serverID string) {
+	seq := gw.refreshSeq.Add(1)
+	inServer := func(srv string) bool { return srv == serverID }
+	gw.mu.Lock()
+	defer gw.mu.Unlock()
+	now := time.Now()
+	maps.DeleteFunc(gw.deletedServers, func(_ string, d deletion) bool { return now.Sub(d.at) > 2*refreshTimeout })
+	gw.deletedServers[serverID] = deletion{seq: seq, at: now}
+	for client := range gw.serverClients[serverID] {
+		client.Servers = slices.DeleteFunc(slices.Clone(client.Servers), inServer)
+		gw.setChannelsLocked(client, nil, nil, inServer)
+		delete(client.told, serverID)
+	}
+	delete(gw.serverClients, serverID)
+}
+
+// goneSince reports whether serverID was deleted after reload seq read it.
+// Call with gw.mu held.
+func (gw *Gateway) goneSince(serverID string, seq uint64) bool {
+	d, ok := gw.deletedServers[serverID]
+	return ok && d.seq > seq
+}
+
 // refreshAllClients reloads every client's servers and channels. Changes made
 // while the gateway was cut off from NATS were announced to nobody here, users
 // joining and leaving servers included. Spread out, about a thousand a second,
@@ -218,8 +252,8 @@ func (gw *Gateway) refreshServer(serverID string) error {
 }
 
 // refreshClient reloads everything a client is subscribed to: its servers and
-// the channels it may see in them, and its DMs.
-func (gw *Gateway) refreshClient(client *Client) error {
+// the channels it may see in them, and its DMs. It returns the servers it read.
+func (gw *Gateway) refreshClient(client *Client) ([]string, error) {
 	seq := gw.refreshSeq.Add(1)
 	ctx, cancel := context.WithTimeout(context.Background(), refreshTimeout)
 	defer cancel()
@@ -240,16 +274,16 @@ func (gw *Gateway) refreshClient(client *Client) error {
 		// Index the servers first. A change to one of them from here on
 		// reaches this client through refreshServer; one before it is in what
 		// the channel query below reads.
-		gw.setServers(client, seq, serverIDs)
+		serverIDs = gw.setServers(client, seq, serverIDs)
 		var channels, categories map[string]map[string]string
 		channels, categories, err = gw.access.AccessibleChannels(ctx, []string{client.UserID}, "")
 		if err == nil {
 			gained := gw.setAllChannels(client, seq, channels[client.UserID], categories[client.UserID])
 			if err := gw.announce(ctx, map[*Client][]string{client: gained}); err != nil {
 				slog.Error("refresh user channels: retrying", "err", err, "user", client.UserID)
-				return err
+				return nil, err
 			}
-			return nil
+			return serverIDs, nil
 		}
 	}
 	slog.Error("refresh user channels: unsubscribing the client until it succeeds", "err", err, "user", client.UserID)
@@ -261,7 +295,7 @@ func (gw *Gateway) refreshClient(client *Client) error {
 		// servers, the client wouldn't hear of their next change.
 		gw.setChannelsLocked(client, nil, nil, func(string) bool { return true })
 	}
-	return err
+	return nil, err
 }
 
 // refreshBlocks reloads who the client's user has a block with, either way.
@@ -310,13 +344,18 @@ func offlinePresence(userID string) *v1.GetPresenceResponse {
 	return &v1.GetPresenceResponse{UserId: userID, Status: v1.PresenceStatus_PRESENCE_STATUS_OFFLINE}
 }
 
-func (gw *Gateway) setServers(client *Client, seq uint64, serverIDs []string) {
+// setServers indexes the client under the servers reload seq read, less any
+// deleted since, and returns those.
+func (gw *Gateway) setServers(client *Client, seq uint64, serverIDs []string) []string {
 	gw.mu.Lock()
 	defer gw.mu.Unlock()
+	if len(gw.deletedServers) > 0 {
+		serverIDs = slices.DeleteFunc(slices.Clone(serverIDs), func(id string) bool { return gw.goneSince(id, seq) })
+	}
 	// The store reads can finish after the client disconnected. Indexing it
 	// again would route events to its closed Send channel.
 	if client.removed || client.refreshedAll > seq {
-		return
+		return serverIDs
 	}
 	for _, id := range client.Servers {
 		unindex(gw.serverClients, id, client)
@@ -325,6 +364,7 @@ func (gw *Gateway) setServers(client *Client, seq uint64, serverIDs []string) {
 		index(gw.serverClients, id, client)
 	}
 	client.Servers = serverIDs
+	return serverIDs
 }
 
 // setAllChannels replaces the client's channels and categories, except in
@@ -336,7 +376,7 @@ func (gw *Gateway) setAllChannels(client *Client, seq uint64, channels, categori
 	if client.refreshedAll > seq {
 		return nil
 	}
-	inScope := func(srv string) bool { return client.refreshed[srv] < seq }
+	inScope := func(srv string) bool { return client.refreshed[srv] < seq && !gw.goneSince(srv, seq) }
 	gw.setChannelsLocked(client, channels, categories, inScope)
 	gained := gw.settleLocked(client, inScope)
 	client.refreshedAll = seq

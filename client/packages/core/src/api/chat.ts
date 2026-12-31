@@ -25,6 +25,7 @@ import {
 } from '@noble/hashes/utils.js';
 import {
   createInviteKeyBundle,
+  deriveKeys,
   distributeKeyToMember,
   getIdentity,
   hasChannelKey,
@@ -66,7 +67,7 @@ import { base64UrlToBytes, bytesToBase64Url } from '../utils/base64url.ts';
 import { type MoveTarget, planChannelMove } from '../utils/channel-move.ts';
 import type { MessageMentions } from '../utils/mentions.ts';
 import { getAppOrigin } from '../utils/platform.ts';
-import { publicUserToStored } from './auth.ts';
+import { getSalt, publicUserToStored } from './auth.ts';
 import { transport } from './client.ts';
 import { getPublicKeys } from './keys.ts';
 
@@ -134,9 +135,17 @@ export async function listServers() {
   const store = useServerStore.getState();
   store.setLoading(true);
   store.setError(null);
+  // Servers known before asking, whose absence from the answer means the user
+  // left them, or they were deleted, while this client wasn't listening.
+  const known = Object.keys(store.servers);
   try {
     const res = await chatClient.listServers({});
     store.setServers(res.servers);
+    // setServers keeps federated servers, and drops the rest it wasn't given.
+    const kept = useServerStore.getState().servers;
+    for (const id of known) {
+      if (!(id in kept)) forgetServer(id);
+    }
     return res.servers;
   } catch (err) {
     store.setError(mapChatError(err));
@@ -373,18 +382,56 @@ export async function joinServer(inviteCode: string) {
   }
 }
 
+/** The most members the server returns at once. */
+export const MEMBER_PAGE_SIZE = 200;
+
 export async function listMembers(
   serverId: string,
   opts?: { after?: string; limit?: number; maxAgeMs?: number },
 ) {
   // Only the first page is shared and reused; later pages always fetch.
   if (opts?.after) return fetchMembers(serverId, opts);
-  const limit = opts?.limit ?? 200;
+  const limit = opts?.limit ?? MEMBER_PAGE_SIZE;
   return cachedFetch(
     `${CACHE_KEY.members}${serverId}:${limit}`,
     () => fetchMembers(serverId, { limit }),
     { maxAgeMs: opts?.maxAgeMs },
   );
+}
+
+/** One page of members, their profiles put in the users store. */
+async function fetchMemberPage(
+  serverId: string,
+  opts?: { after?: string; limit?: number },
+) {
+  const res = await chatClient.listMembers({
+    serverId,
+    after: opts?.after ?? '',
+    limit: opts?.limit ?? MEMBER_PAGE_SIZE,
+  });
+  // Bulk-hydrate user profiles from the sidecar (avoids N+1 getProfile calls).
+  if (res.users?.length > 0) {
+    useUsersStore
+      .getState()
+      .mergeMemberProfiles(res.users.map(publicUserToStored));
+  }
+  return res.members;
+}
+
+/**
+ * Every member of a server, page by page, where listMembers loads the first
+ * page only. The member store, which holds that first page, is left as it is.
+ */
+export async function listEveryMember(serverId: string): Promise<Member[]> {
+  const all: Member[] = [];
+  for (let after = ''; ; ) {
+    const page = await fetchMemberPage(serverId, { after }).catch((err) => {
+      throw new Error(mapChatError(err), { cause: err });
+    });
+    all.push(...page);
+    if (page.length < MEMBER_PAGE_SIZE) return all;
+    after = page[page.length - 1].userId;
+  }
 }
 
 async function fetchMembers(
@@ -395,19 +442,9 @@ async function fetchMembers(
   store.setLoading(true);
   store.setError(null);
   try {
-    const res = await chatClient.listMembers({
-      serverId,
-      after: opts?.after ?? '',
-      limit: opts?.limit ?? 200,
-    });
-    store.setMembers(serverId, res.members);
-    // Bulk-hydrate user profiles from the sidecar (avoids N+1 getProfile calls).
-    if (res.users?.length > 0) {
-      useUsersStore
-        .getState()
-        .mergeMemberProfiles(res.users.map(publicUserToStored));
-    }
-    return res.members;
+    const members = await fetchMemberPage(serverId, opts);
+    store.setMembers(serverId, members);
+    return members;
   } catch (err) {
     store.setError(mapChatError(err));
     throw err;
@@ -712,8 +749,9 @@ export async function getMessagesByIDs(params: {
 // --- Moderation API ---
 
 /**
- * Leaves a server. The owner can't. The gateway's member-remove event does
- * the same cleanup, but it may not arrive once the subscription is dropped.
+ * Leaves a server. The owner can't: they transfer ownership or delete it
+ * first. The gateway's member-remove event does the same cleanup, but it may
+ * not arrive once the subscription is dropped.
  */
 export async function leaveServer(serverId: string) {
   try {
@@ -722,6 +760,81 @@ export async function leaveServer(serverId: string) {
     throw new Error(mapChatError(err), { cause: err });
   }
   forgetServer(serverId);
+}
+
+/**
+ * Calls an owner-only RPC with the key the server checks the signed-in user's
+ * password against, derived as for signing in and zeroed once sent. A refusal
+ * is thrown as a message to show.
+ */
+async function withPasswordKey<T>(
+  password: string,
+  call: (authKey: Uint8Array) => Promise<T>,
+): Promise<T> {
+  const user = useAuthStore.getState().user;
+  if (!user) throw new Error('Your session has expired. Please log in again.');
+  const { authKey, masterKey } = await deriveKeys(
+    password,
+    await getSalt(user.username),
+  );
+  masterKey.fill(0);
+  try {
+    return await call(authKey);
+  } catch (err) {
+    throw new Error(mapOwnerError(err), { cause: err });
+  } finally {
+    authKey.fill(0);
+  }
+}
+
+/** mapChatError, but saying what an owner-only action was refused for. */
+function mapOwnerError(err: unknown): string {
+  if (err instanceof ConnectError) {
+    if (
+      err.code === Code.PermissionDenied &&
+      err.rawMessage === 'incorrect password'
+    )
+      return 'Incorrect password.';
+    if (err.code === Code.FailedPrecondition && err.rawMessage)
+      return `${err.rawMessage[0].toUpperCase()}${err.rawMessage.slice(1)}.`;
+  }
+  return mapChatError(err);
+}
+
+/**
+ * Deletes a server for good. Owner only, with their password and the
+ * server's name, as typed to confirm. Every member's client drops it on the
+ * gateway's server-delete event; this one drops it at once.
+ */
+export async function deleteServer(
+  serverId: string,
+  params: { confirmName: string; password: string },
+) {
+  await withPasswordKey(params.password, (authKey) =>
+    chatClient.deleteServer({
+      serverId,
+      authKey,
+      confirmName: params.confirmName,
+    }),
+  );
+  forgetServer(serverId);
+}
+
+/**
+ * Makes another member the server's owner. Owner only, with their password.
+ * Once it is done, the old owner may leave.
+ */
+export async function transferServerOwnership(
+  serverId: string,
+  newOwnerId: string,
+  password: string,
+) {
+  const res = await withPasswordKey(password, (authKey) =>
+    chatClient.transferServerOwnership({ serverId, newOwnerId, authKey }),
+  );
+  // Both owners' permissions changed: fetch them again, not from the cache.
+  invalidateCached(CACHE_KEY.permissions);
+  if (res.server) useServerStore.getState().addServer(res.server);
 }
 
 export async function kickMember(serverId: string, userId: string) {

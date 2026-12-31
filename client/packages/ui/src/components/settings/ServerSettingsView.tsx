@@ -2,6 +2,7 @@ import { useFederationStore, useServerStore } from '@meza/core';
 import { AuditLogSection } from './AuditLogSection.tsx';
 import { BansSection } from './BansSection.tsx';
 import { DefaultPrivacySection } from './DefaultPrivacySection.tsx';
+import { DeleteServerSection } from './DeleteServerSection.tsx';
 import { EmojisSection } from './EmojisSection.tsx';
 import { InvitesSection } from './InvitesSection.tsx';
 import { LeaveServerSection } from './LeaveServerSection.tsx';
@@ -19,6 +20,7 @@ import {
   type ServerSectionId,
   visibleSections,
 } from './settingsSections.ts';
+import { TransferOwnershipSection } from './TransferOwnershipSection.tsx';
 import { useServerAccess } from './useServerAccess.ts';
 
 interface ServerSettingsViewProps {
@@ -61,7 +63,9 @@ export function ServerSettingsView({
       navLabel="Server settings sections"
       sections={sections}
       initialSection={section}
-      renderSection={(s) => renderServerSettingsContent(s.id, serverId)}
+      renderSection={(s) =>
+        renderServerSettingsContent(s.id, serverId, access.isOwner)
+      }
       empty={
         <SettingsNotice>
           You don’t have permission to change this server’s settings.
@@ -74,6 +78,7 @@ export function ServerSettingsView({
 function renderServerSettingsContent(
   section: ServerSectionId,
   serverId: string,
+  isOwner: boolean,
 ) {
   switch (section) {
     case 'overview':
@@ -101,6 +106,10 @@ function renderServerSettingsContent(
     case 'soundboard':
       return <SoundsSection serverId={serverId} />;
     case 'leave':
-      return <LeaveServerSection serverId={serverId} />;
+      return <LeaveServerSection serverId={serverId} isOwner={isOwner} />;
+    case 'transfer':
+      return <TransferOwnershipSection serverId={serverId} />;
+    case 'delete':
+      return <DeleteServerSection serverId={serverId} />;
   }
 }

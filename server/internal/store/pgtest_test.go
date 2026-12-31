@@ -64,11 +64,17 @@ func (f *fixture) addMember(t *testing.T, name string) string {
 // completedUpload inserts a finished, never-linked chat upload.
 func (f *fixture) completedUpload(t *testing.T, uploaderID, filename string) string {
 	t.Helper()
+	return f.completedUploadFor(t, uploaderID, filename, "chat_attachment")
+}
+
+// completedUploadFor is completedUpload for an upload of another purpose.
+func (f *fixture) completedUploadFor(t *testing.T, uploaderID, filename, purpose string) string {
+	t.Helper()
 	id := models.NewID()
 	f.exec(t,
 		`INSERT INTO attachments (id, uploader_id, upload_purpose, object_key, filename, status, completed_at)
-		 VALUES ($1, $2, 'chat_attachment', $3, $4, 'completed', now() - interval '2 days')`,
-		id, uploaderID, "uploads/"+uploaderID+"/"+id+"/"+filename, filename)
+		 VALUES ($1, $2, $3, $4, $5, 'completed', now() - interval '2 days')`,
+		id, uploaderID, purpose, "uploads/"+uploaderID+"/"+id+"/"+filename, filename)
 	return id
 }
 

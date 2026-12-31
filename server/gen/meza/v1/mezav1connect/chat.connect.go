@@ -65,6 +65,9 @@ const (
 	// ChatServiceDeleteServerProcedure is the fully-qualified name of the ChatService's DeleteServer
 	// RPC.
 	ChatServiceDeleteServerProcedure = "/meza.v1.ChatService/DeleteServer"
+	// ChatServiceTransferServerOwnershipProcedure is the fully-qualified name of the ChatService's
+	// TransferServerOwnership RPC.
+	ChatServiceTransferServerOwnershipProcedure = "/meza.v1.ChatService/TransferServerOwnership"
 	// ChatServiceGetServerProcedure is the fully-qualified name of the ChatService's GetServer RPC.
 	ChatServiceGetServerProcedure = "/meza.v1.ChatService/GetServer"
 	// ChatServiceListServersProcedure is the fully-qualified name of the ChatService's ListServers RPC.
@@ -359,6 +362,7 @@ type ChatServiceClient interface {
 	CreateServer(context.Context, *connect.Request[v1.CreateServerRequest]) (*connect.Response[v1.CreateServerResponse], error)
 	UpdateServer(context.Context, *connect.Request[v1.UpdateServerRequest]) (*connect.Response[v1.UpdateServerResponse], error)
 	DeleteServer(context.Context, *connect.Request[v1.DeleteServerRequest]) (*connect.Response[v1.DeleteServerResponse], error)
+	TransferServerOwnership(context.Context, *connect.Request[v1.TransferServerOwnershipRequest]) (*connect.Response[v1.TransferServerOwnershipResponse], error)
 	GetServer(context.Context, *connect.Request[v1.GetServerRequest]) (*connect.Response[v1.GetServerResponse], error)
 	ListServers(context.Context, *connect.Request[v1.ListServersRequest]) (*connect.Response[v1.ListServersResponse], error)
 	JoinServer(context.Context, *connect.Request[v1.JoinServerRequest]) (*connect.Response[v1.JoinServerResponse], error)
@@ -550,6 +554,12 @@ func NewChatServiceClient(httpClient connect.HTTPClient, baseURL string, opts ..
 			httpClient,
 			baseURL+ChatServiceDeleteServerProcedure,
 			connect.WithSchema(chatServiceMethods.ByName("DeleteServer")),
+			connect.WithClientOptions(opts...),
+		),
+		transferServerOwnership: connect.NewClient[v1.TransferServerOwnershipRequest, v1.TransferServerOwnershipResponse](
+			httpClient,
+			baseURL+ChatServiceTransferServerOwnershipProcedure,
+			connect.WithSchema(chatServiceMethods.ByName("TransferServerOwnership")),
 			connect.WithClientOptions(opts...),
 		),
 		getServer: connect.NewClient[v1.GetServerRequest, v1.GetServerResponse](
@@ -1193,6 +1203,7 @@ type chatServiceClient struct {
 	createServer              *connect.Client[v1.CreateServerRequest, v1.CreateServerResponse]
 	updateServer              *connect.Client[v1.UpdateServerRequest, v1.UpdateServerResponse]
 	deleteServer              *connect.Client[v1.DeleteServerRequest, v1.DeleteServerResponse]
+	transferServerOwnership   *connect.Client[v1.TransferServerOwnershipRequest, v1.TransferServerOwnershipResponse]
 	getServer                 *connect.Client[v1.GetServerRequest, v1.GetServerResponse]
 	listServers               *connect.Client[v1.ListServersRequest, v1.ListServersResponse]
 	joinServer                *connect.Client[v1.JoinServerRequest, v1.JoinServerResponse]
@@ -1357,6 +1368,11 @@ func (c *chatServiceClient) UpdateServer(ctx context.Context, req *connect.Reque
 // DeleteServer calls meza.v1.ChatService.DeleteServer.
 func (c *chatServiceClient) DeleteServer(ctx context.Context, req *connect.Request[v1.DeleteServerRequest]) (*connect.Response[v1.DeleteServerResponse], error) {
 	return c.deleteServer.CallUnary(ctx, req)
+}
+
+// TransferServerOwnership calls meza.v1.ChatService.TransferServerOwnership.
+func (c *chatServiceClient) TransferServerOwnership(ctx context.Context, req *connect.Request[v1.TransferServerOwnershipRequest]) (*connect.Response[v1.TransferServerOwnershipResponse], error) {
+	return c.transferServerOwnership.CallUnary(ctx, req)
 }
 
 // GetServer calls meza.v1.ChatService.GetServer.
@@ -1893,6 +1909,7 @@ type ChatServiceHandler interface {
 	CreateServer(context.Context, *connect.Request[v1.CreateServerRequest]) (*connect.Response[v1.CreateServerResponse], error)
 	UpdateServer(context.Context, *connect.Request[v1.UpdateServerRequest]) (*connect.Response[v1.UpdateServerResponse], error)
 	DeleteServer(context.Context, *connect.Request[v1.DeleteServerRequest]) (*connect.Response[v1.DeleteServerResponse], error)
+	TransferServerOwnership(context.Context, *connect.Request[v1.TransferServerOwnershipRequest]) (*connect.Response[v1.TransferServerOwnershipResponse], error)
 	GetServer(context.Context, *connect.Request[v1.GetServerRequest]) (*connect.Response[v1.GetServerResponse], error)
 	ListServers(context.Context, *connect.Request[v1.ListServersRequest]) (*connect.Response[v1.ListServersResponse], error)
 	JoinServer(context.Context, *connect.Request[v1.JoinServerRequest]) (*connect.Response[v1.JoinServerResponse], error)
@@ -2080,6 +2097,12 @@ func NewChatServiceHandler(svc ChatServiceHandler, opts ...connect.HandlerOption
 		ChatServiceDeleteServerProcedure,
 		svc.DeleteServer,
 		connect.WithSchema(chatServiceMethods.ByName("DeleteServer")),
+		connect.WithHandlerOptions(opts...),
+	)
+	chatServiceTransferServerOwnershipHandler := connect.NewUnaryHandler(
+		ChatServiceTransferServerOwnershipProcedure,
+		svc.TransferServerOwnership,
+		connect.WithSchema(chatServiceMethods.ByName("TransferServerOwnership")),
 		connect.WithHandlerOptions(opts...),
 	)
 	chatServiceGetServerHandler := connect.NewUnaryHandler(
@@ -2732,6 +2755,8 @@ func NewChatServiceHandler(svc ChatServiceHandler, opts ...connect.HandlerOption
 			chatServiceUpdateServerHandler.ServeHTTP(w, r)
 		case ChatServiceDeleteServerProcedure:
 			chatServiceDeleteServerHandler.ServeHTTP(w, r)
+		case ChatServiceTransferServerOwnershipProcedure:
+			chatServiceTransferServerOwnershipHandler.ServeHTTP(w, r)
 		case ChatServiceGetServerProcedure:
 			chatServiceGetServerHandler.ServeHTTP(w, r)
 		case ChatServiceListServersProcedure:
@@ -2995,6 +3020,10 @@ func (UnimplementedChatServiceHandler) UpdateServer(context.Context, *connect.Re
 
 func (UnimplementedChatServiceHandler) DeleteServer(context.Context, *connect.Request[v1.DeleteServerRequest]) (*connect.Response[v1.DeleteServerResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("meza.v1.ChatService.DeleteServer is not implemented"))
+}
+
+func (UnimplementedChatServiceHandler) TransferServerOwnership(context.Context, *connect.Request[v1.TransferServerOwnershipRequest]) (*connect.Response[v1.TransferServerOwnershipResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("meza.v1.ChatService.TransferServerOwnership is not implemented"))
 }
 
 func (UnimplementedChatServiceHandler) GetServer(context.Context, *connect.Request[v1.GetServerRequest]) (*connect.Response[v1.GetServerResponse], error) {

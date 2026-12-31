@@ -132,6 +132,9 @@ type Gateway struct {
 	userClients    map[string][]*Client            // userID -> every socket of the user; a device may have several (tabs share tokens)
 	channelClients map[string]map[*Client]struct{} // channelID -> set of clients
 	serverClients  map[string]map[*Client]struct{} // serverID -> set of clients
+	// Servers deleted lately, kept as long as a reload that read one before
+	// it was deleted may still finish; see dropServer.
+	deletedServers map[string]deletion
 
 	refreshSeq       atomic.Uint64 // numbers reloads; see Client.refreshed
 	refreshersMu     sync.Mutex
@@ -179,6 +182,7 @@ func NewGatewayWithOrigins(chatStore store.ChatStorer, access channelAccess, rea
 		userClients:    make(map[string][]*Client),
 		channelClients: make(map[string]map[*Client]struct{}),
 		serverClients:  make(map[string]map[*Client]struct{}),
+		deletedServers: make(map[string]deletion),
 		heartbeatBatch: make(map[string]struct{}),
 
 		serverRefreshers: make(map[string]*refresher),
@@ -274,12 +278,21 @@ func (gw *Gateway) Start(ctx context.Context) error {
 		subjects.ServerEmojiWildcard(),
 		subjects.ServerSoundboardWildcard(),
 		subjects.ServerChannelGroupWildcard(),
-		subjects.ServerMetaWildcard(),
 	}
 	for _, subject := range serverBroadcastSubjects {
-		if err := gw.subscribeServerBroadcast(subject); err != nil {
+		if err := gw.subscribeServerBroadcast(subject, nil); err != nil {
 			return err
 		}
+	}
+	// The server's own events. Once its clients are told it was deleted, they
+	// are taken out of it.
+	if err := gw.subscribeServerBroadcast(subjects.ServerMetaWildcard(), func(serverID string, data []byte) {
+		var event v1.Event
+		if proto.Unmarshal(data, &event) == nil && event.Type == v1.EventType_EVENT_TYPE_SERVER_DELETE {
+			gw.dropServer(serverID)
+		}
+	}); err != nil {
+		return err
 	}
 
 	// Channel access in a server may have changed: re-check which channels
@@ -453,15 +466,18 @@ func (gw *Gateway) Start(ctx context.Context) error {
 }
 
 // subscribeServerBroadcast subscribes to a server-level wildcard NATS subject
-// and broadcasts each message to the server's clients.
-// Subject format is always: meza.server.<entity>.<serverID>.
-func (gw *Gateway) subscribeServerBroadcast(subject string) error {
+// and broadcasts each message to the server's clients, then hands it to after
+// if given. Subject format is always: meza.server.<entity>.<serverID>.
+func (gw *Gateway) subscribeServerBroadcast(subject string, after func(serverID string, data []byte)) error {
 	_, err := gw.nc.Subscribe(subject, func(msg *nats.Msg) {
 		parts := strings.Split(msg.Subject, ".")
 		if len(parts) < 4 {
 			return
 		}
 		gw.broadcast(parts[3], "", msg.Data)
+		if after != nil {
+			after(parts[3], msg.Data)
+		}
 	})
 	if err != nil {
 		return fmt.Errorf("subscribe %s: %w", subject, err)
@@ -608,7 +624,10 @@ func (gw *Gateway) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 		told:        make(map[string]map[string]bool),
 		refreshed:   make(map[string]uint64),
 	}
-	client.refresh = &refresher{run: func() error { return gw.refreshClient(client) }}
+	client.refresh = &refresher{run: func() error {
+		_, err := gw.refreshClient(client)
+		return err
+	}}
 
 	// Register the client and its subscription signal before reading what it
 	// may see, so that a change made meanwhile isn't missed.
@@ -650,7 +669,8 @@ func (gw *Gateway) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	if err := gw.refreshClient(client); err != nil {
+	serverIDs, err := gw.refreshClient(client)
+	if err != nil {
 		// Nothing is lost by turning the client away here: it reconnects and
 		// catches up, where staying would leave it waiting on events.
 		conn.Close(websocket.StatusInternalError, "failed to get channels")
@@ -736,10 +756,15 @@ func (gw *Gateway) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 
 	// Send READY — V1 simplification: payload is JSON text encoded as bytes
 	// inside the protobuf envelope (same JSON-in-protobuf pattern as IDENTIFY).
-	// Contains { user_id, channel_ids, server_channels, read_states,
-	// member_roles } for the client's initial state.
+	// Contains { user_id, server_ids, channel_ids, server_channels,
+	// read_states, member_roles } for the client's initial state. server_ids
+	// lets a federated client find a server it missed being removed from, or
+	// that was deleted, while it was away. It is what the reload above set,
+	// not client.Servers, which a concurrent reload that failed may have
+	// emptied: an empty list would make the client forget its servers.
 	readyPayload, _ := json.Marshal(map[string]any{
 		"user_id":         claims.UserID,
+		"server_ids":      serverIDs,
 		"channel_ids":     slices.Collect(maps.Keys(channels)),
 		"server_channels": serverChannels,
 		"read_states":     readStates,

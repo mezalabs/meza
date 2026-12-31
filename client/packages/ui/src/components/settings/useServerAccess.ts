@@ -20,7 +20,7 @@ export function useServerAccess(serverId: string) {
     failed: boolean;
   }>({ serverId, permissions: 0n, loaded: false, failed: false });
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: attempt re-runs the fetch on retry
+  // biome-ignore lint/correctness/useExhaustiveDependencies: attempt re-runs the fetch on retry; a new owner has new permissions
   useEffect(() => {
     let cancelled = false;
     getEffectivePermissions(serverId)
@@ -36,7 +36,7 @@ export function useServerAccess(serverId: string) {
     return () => {
       cancelled = true;
     };
-  }, [serverId, attempt]);
+  }, [serverId, attempt, ownerId]);
 
   const retry = useCallback(() => {
     setState((s) => ({ ...s, failed: false }));

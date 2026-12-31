@@ -420,7 +420,6 @@ export function ServerMenu({ serverId }: ServerMenuProps) {
               Permissions.BAN_MEMBERS |
               Permissions.MANAGE_REPORTS,
           ))),
-    isOwner,
     devMode,
   });
 
@@ -442,6 +441,8 @@ export function ServerMenu({ serverId }: ServerMenuProps) {
       case 'copy-id':
         return copyText(serverId);
       case 'leave':
+        // An owner must transfer or delete first; that page says so.
+        if (isOwner) return openServerSettingsPane(serverId, 'leave');
         return openMenuDialog((close) => (
           <LeaveServerDialog
             serverId={serverId}

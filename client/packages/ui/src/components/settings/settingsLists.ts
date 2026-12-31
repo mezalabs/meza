@@ -6,6 +6,29 @@ function toMs(ts: Timestamp): number | undefined {
   return ts ? Number(ts.seconds) * 1000 : undefined;
 }
 
+export interface MemberIdentity {
+  userId: string;
+  displayName: string;
+  username: string;
+  avatarUrl?: string;
+}
+
+/** How a member is shown in a list: their nickname here, else their name. */
+export function memberIdentity(
+  member: { userId: string; nickname?: string },
+  profile:
+    | { displayName?: string; username?: string; avatarUrl?: string }
+    | undefined,
+): MemberIdentity {
+  return {
+    userId: member.userId,
+    displayName:
+      member.nickname || profile?.displayName || profile?.username || 'Unknown',
+    username: profile?.username ?? '',
+    avatarUrl: profile?.avatarUrl,
+  };
+}
+
 /** Whether a member matches every word of a search, by name or username. */
 export function matchesMember(
   member: { displayName: string; username: string },

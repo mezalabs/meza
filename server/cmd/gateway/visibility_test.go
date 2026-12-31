@@ -251,3 +251,49 @@ func TestManyChangesAreOneSignal(t *testing.T) {
 		expectNoEvent(t, v.blindConn, "only one signal")
 	}
 }
+
+// Every member hears that the server was deleted, even of channels they
+// couldn't see, and then gets nothing more from it: not a delete for each
+// channel, nor its events.
+func TestServerDeleteReachesEveryMemberAndUnsubscribes(t *testing.T) {
+	// The store still lists the server: dropping it needs no reload.
+	v := newVisibilityTest(t)
+	publishEvent(t, v.nc, subjects.ServerMeta(v.serverID), &v1.Event{
+		Type:    v1.EventType_EVENT_TYPE_SERVER_DELETE,
+		Payload: &v1.Event_ServerDelete{ServerDelete: &v1.ServerDeleteEvent{ServerId: v.serverID}},
+	})
+	for _, conn := range []*websocket.Conn{v.seesConn, v.blindConn} {
+		if got := readEvent(t, conn).GetServerDelete(); got.GetServerId() != v.serverID {
+			t.Fatalf("event = %v, want the server delete", got)
+		}
+	}
+	time.Sleep(2 * refreshDebounceDelay)
+	for _, conn := range []*websocket.Conn{v.seesConn, v.blindConn} {
+		expectNoEvent(t, conn, "it already dropped the server's channels")
+	}
+	v.gw.mu.RLock()
+	left := len(v.gw.serverClients[v.serverID])
+	channels := len(v.gw.channelClients[v.open])
+	v.gw.mu.RUnlock()
+	if left != 0 || channels != 0 {
+		t.Errorf("%d clients still indexed under the deleted server, %d under its channel", left, channels)
+	}
+	publishEvent(t, v.nc, subjects.ServerChannel(v.serverID), &v1.Event{Payload: &v1.Event_ChannelUpdate{ChannelUpdate: &v1.Channel{Id: v.open}}})
+	for _, conn := range []*websocket.Conn{v.seesConn, v.blindConn} {
+		expectNoEvent(t, conn, "unsubscribed from the deleted server")
+	}
+
+	// A reload that read the server before it was deleted, finishing late,
+	// doesn't put it back.
+	v.gw.mu.RLock()
+	client := v.gw.userClients[v.sees][0]
+	before := v.gw.deletedServers[v.serverID].seq - 1
+	v.gw.mu.RUnlock()
+	v.gw.setServers(client, before, []string{v.serverID})
+	v.gw.setAllChannels(client, before, map[string]string{v.open: v.serverID}, nil)
+	v.gw.mu.RLock()
+	defer v.gw.mu.RUnlock()
+	if len(client.Servers) != 0 || len(v.gw.serverClients[v.serverID]) != 0 || len(client.Channels) != 0 {
+		t.Errorf("a stale reload brought back the deleted server: servers %v, channels %v", client.Servers, client.Channels)
+	}
+}

@@ -94,17 +94,24 @@ func (s *ChatStore) GetServer(ctx context.Context, serverID string) (*models.Ser
 	ctx, cancel := context.WithTimeout(ctx, defaultQueryTimeout)
 	defer cancel()
 
-	var srv models.Server
-	err := s.pool.QueryRow(ctx,
-		`SELECT id, name, icon_url, owner_id, created_at, welcome_message, rules, onboarding_enabled, rules_required, default_channel_privacy, banner_url
-		 FROM servers WHERE id = $1`, serverID,
-	).Scan(&srv.ID, &srv.Name, &srv.IconURL, &srv.OwnerID, &srv.CreatedAt,
-		&srv.WelcomeMessage, &srv.Rules, &srv.OnboardingEnabled, &srv.RulesRequired, &srv.DefaultChannelPrivacy, &srv.BannerURL)
+	srv, err := scanServer(s.pool.QueryRow(ctx, `SELECT `+serverColumns+` FROM servers WHERE id = $1`, serverID))
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, fmt.Errorf("server not found")
 		}
 		return nil, fmt.Errorf("query server: %w", err)
+	}
+	return srv, nil
+}
+
+const serverColumns = `id, name, icon_url, owner_id, created_at, welcome_message, rules, onboarding_enabled, rules_required, default_channel_privacy, banner_url`
+
+// scanServer reads a row of serverColumns.
+func scanServer(row pgx.Row) (*models.Server, error) {
+	var srv models.Server
+	if err := row.Scan(&srv.ID, &srv.Name, &srv.IconURL, &srv.OwnerID, &srv.CreatedAt,
+		&srv.WelcomeMessage, &srv.Rules, &srv.OnboardingEnabled, &srv.RulesRequired, &srv.DefaultChannelPrivacy, &srv.BannerURL); err != nil {
+		return nil, err
 	}
 	return &srv, nil
 }
@@ -114,11 +121,10 @@ func (s *ChatStore) ListServers(ctx context.Context, userID string) ([]*models.S
 	defer cancel()
 
 	rows, err := s.pool.Query(ctx,
-		`SELECT s.id, s.name, s.icon_url, s.owner_id, s.created_at,
-		        s.welcome_message, s.rules, s.onboarding_enabled, s.rules_required, s.default_channel_privacy, s.banner_url
-		 FROM servers s JOIN members m ON m.server_id = s.id
-		 WHERE m.user_id = $1
-		 ORDER BY s.created_at`, userID,
+		`SELECT `+serverColumns+`
+		 FROM servers
+		 WHERE id IN (SELECT server_id FROM members WHERE user_id = $1)
+		 ORDER BY created_at`, userID,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("query servers: %w", err)
@@ -127,12 +133,11 @@ func (s *ChatStore) ListServers(ctx context.Context, userID string) ([]*models.S
 
 	var servers []*models.Server
 	for rows.Next() {
-		var srv models.Server
-		if err := rows.Scan(&srv.ID, &srv.Name, &srv.IconURL, &srv.OwnerID, &srv.CreatedAt,
-			&srv.WelcomeMessage, &srv.Rules, &srv.OnboardingEnabled, &srv.RulesRequired, &srv.DefaultChannelPrivacy, &srv.BannerURL); err != nil {
+		srv, err := scanServer(rows)
+		if err != nil {
 			return nil, fmt.Errorf("scan server: %w", err)
 		}
-		servers = append(servers, &srv)
+		servers = append(servers, srv)
 	}
 	return servers, nil
 }
@@ -142,10 +147,9 @@ func (s *ChatStore) ListAllServers(ctx context.Context) ([]*models.Server, error
 	defer cancel()
 
 	rows, err := s.pool.Query(ctx,
-		`SELECT s.id, s.name, s.icon_url, s.owner_id, s.created_at,
-		        s.welcome_message, s.rules, s.onboarding_enabled, s.rules_required, s.default_channel_privacy, s.banner_url
-		 FROM servers s
-		 ORDER BY s.created_at`)
+		`SELECT `+serverColumns+`
+		 FROM servers
+		 ORDER BY created_at`)
 	if err != nil {
 		return nil, fmt.Errorf("query all servers: %w", err)
 	}
@@ -153,12 +157,11 @@ func (s *ChatStore) ListAllServers(ctx context.Context) ([]*models.Server, error
 
 	var servers []*models.Server
 	for rows.Next() {
-		var srv models.Server
-		if err := rows.Scan(&srv.ID, &srv.Name, &srv.IconURL, &srv.OwnerID, &srv.CreatedAt,
-			&srv.WelcomeMessage, &srv.Rules, &srv.OnboardingEnabled, &srv.RulesRequired, &srv.DefaultChannelPrivacy, &srv.BannerURL); err != nil {
+		srv, err := scanServer(rows)
+		if err != nil {
 			return nil, fmt.Errorf("scan server: %w", err)
 		}
-		servers = append(servers, &srv)
+		servers = append(servers, srv)
 	}
 	return servers, nil
 }
@@ -1592,24 +1595,119 @@ func (s *ChatStore) UpdateServer(ctx context.Context, serverID string, name, ico
 	}
 
 	query := fmt.Sprintf(
-		"UPDATE servers SET %s WHERE id = $%d RETURNING id, name, icon_url, owner_id, created_at, welcome_message, rules, onboarding_enabled, rules_required, default_channel_privacy, banner_url",
+		"UPDATE servers SET %s WHERE id = $%d RETURNING "+serverColumns,
 		strings.Join(setClauses, ", "),
 		argIdx,
 	)
 	args = append(args, serverID)
 
-	var srv models.Server
-	err := s.pool.QueryRow(ctx, query, args...).Scan(
-		&srv.ID, &srv.Name, &srv.IconURL, &srv.OwnerID, &srv.CreatedAt,
-		&srv.WelcomeMessage, &srv.Rules, &srv.OnboardingEnabled, &srv.RulesRequired, &srv.DefaultChannelPrivacy, &srv.BannerURL,
-	)
+	srv, err := scanServer(s.pool.QueryRow(ctx, query, args...))
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, fmt.Errorf("server not found")
 		}
 		return nil, fmt.Errorf("update server: %w", err)
 	}
-	return &srv, nil
+	return srv, nil
+}
+
+// releasable picks, of the files a deleted server used, those it can free:
+// those no other server's icon or banner, user's avatar or banner, or other
+// server's webhook avatar links to, and no report holds as evidence. The
+// links are read once, not per file. Needs the attachments row aliased a and
+// the deleted server's ID as $1.
+const releasable = `a.id NOT IN (SELECT substr(url, 8) FROM (
+	        SELECT icon_url FROM servers WHERE id <> $1
+	        UNION ALL SELECT banner_url FROM servers WHERE id <> $1
+	        UNION ALL SELECT avatar_url FROM users
+	        UNION ALL SELECT banner_url FROM users
+	        UNION ALL SELECT avatar_url FROM webhooks WHERE server_id <> $1
+	    ) linked(url) WHERE url LIKE '/media/%')
+	AND ` + notReportEvidence
+
+func (s *ChatStore) DeleteServer(ctx context.Context, serverID, ownerID string) error {
+	ctx, cancel := context.WithTimeout(ctx, defaultQueryTimeout)
+	defer cancel()
+
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		// Lock the server first: a transfer racing this one either commits
+		// before (and this refuses) or waits and finds the server gone.
+		err := tx.QueryRow(ctx, `SELECT 1 FROM servers WHERE id = $1 AND owner_id = $2 FOR UPDATE`, serverID, ownerID).Scan(new(int))
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrOwnershipChanged
+		}
+		if err != nil {
+			return fmt.Errorf("lock server: %w", err)
+		}
+
+		// As DeleteChannel does for one channel. Chat attachments are
+		// claimed by the channels' release trigger when the cascade
+		// deletes them.
+		if err := releaseSpaces(ctx, tx, `channel_id IN (SELECT id FROM channels WHERE server_id = $1)`, serverID); err != nil {
+			return err
+		}
+
+		// The server's own files, which nothing else releases. Only those
+		// nothing outside the server still uses: a URL can be set to any
+		// file, and a file isn't owned by the server it is set on.
+		if _, err := tx.Exec(ctx,
+			`UPDATE attachments a SET status = 'deleting', updated_at = now()
+			  WHERE a.status = 'completed'
+			    AND a.id IN (SELECT attachment_id FROM server_emojis WHERE server_id = $1
+			                 UNION SELECT attachment_id FROM soundboard_sounds WHERE server_id = $1)
+			    AND NOT EXISTS (SELECT 1 FROM server_emojis e WHERE e.attachment_id = a.id AND e.server_id IS DISTINCT FROM $1)
+			    AND NOT EXISTS (SELECT 1 FROM soundboard_sounds x WHERE x.attachment_id = a.id AND x.server_id IS DISTINCT FROM $1)
+			    AND `+releasable,
+			serverID); err != nil {
+			return fmt.Errorf("release emoji and sounds: %w", err)
+		}
+		if _, err := tx.Exec(ctx,
+			`UPDATE attachments a SET status = 'deleting', updated_at = now()
+			  WHERE a.id IN (SELECT substr(u, 8) FROM servers s, unnest(ARRAY[s.icon_url, s.banner_url]) u
+			                  WHERE s.id = $1 AND u LIKE '/media/%')
+			    AND a.status = 'completed'
+			    AND a.upload_purpose IN ('server_icon', 'server_banner')
+			    AND `+releasable,
+			serverID); err != nil {
+			return fmt.Errorf("release icon and banner: %w", err)
+		}
+
+		// Members' notification settings for the server, its categories and
+		// its channels are keyed by ID, without a foreign key to cascade.
+		if _, err := tx.Exec(ctx,
+			`DELETE FROM notification_preferences
+			  WHERE (scope_type = 'server' AND scope_id = $1)
+			     OR (scope_type = 'category' AND scope_id IN (SELECT id FROM channel_groups WHERE server_id = $1))
+			     OR (scope_type = 'channel' AND scope_id IN (SELECT id FROM channels WHERE server_id = $1))`,
+			serverID); err != nil {
+			return fmt.Errorf("delete notification preferences: %w", err)
+		}
+
+		if _, err := tx.Exec(ctx, `DELETE FROM servers WHERE id = $1`, serverID); err != nil {
+			return fmt.Errorf("delete server: %w", err)
+		}
+		return nil
+	})
+}
+
+func (s *ChatStore) TransferServerOwnership(ctx context.Context, serverID, fromOwnerID, newOwnerID string) (*models.Server, error) {
+	ctx, cancel := context.WithTimeout(ctx, defaultQueryTimeout)
+	defer cancel()
+
+	srv, err := scanServer(s.pool.QueryRow(ctx,
+		`UPDATE servers SET owner_id = $3, updated_at = now()
+		  WHERE id = $1 AND owner_id = $2
+		    AND EXISTS (SELECT 1 FROM members m JOIN users u ON u.id = m.user_id
+		                 WHERE m.server_id = $1 AND m.user_id = $3 AND NOT u.is_federated)
+		 RETURNING `+serverColumns,
+		serverID, fromOwnerID, newOwnerID))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrOwnershipChanged
+	}
+	if err != nil {
+		return nil, fmt.Errorf("transfer server ownership: %w", err)
+	}
+	return srv, nil
 }
 
 func (s *ChatStore) AcknowledgeRules(ctx context.Context, userID, serverID string) (time.Time, error) {

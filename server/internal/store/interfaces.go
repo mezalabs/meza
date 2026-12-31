@@ -25,6 +25,11 @@ var ErrInvalidTransition = errors.New("invalid state transition")
 // one of the server's roles.
 var ErrUnknownRole = errors.New("unknown role")
 
+// ErrOwnershipChanged is returned by DeleteServer and TransferServerOwnership
+// when the caller no longer owns the server, or, for a transfer, the new owner
+// is no longer a member with a local account.
+var ErrOwnershipChanged = errors.New("server ownership changed")
+
 // ErrRolesChanged is returned by SetMemberRoles when it loses a lock conflict
 // with a concurrent change; retrying is safe.
 var ErrRolesChanged = errors.New("roles changed concurrently")
@@ -109,6 +114,17 @@ type ChatStorer interface {
 	CreateServer(ctx context.Context, name, ownerID string, iconURL *string, defaultChannelPrivacy bool) (*models.Server, error)
 	GetServer(ctx context.Context, serverID string) (*models.Server, error)
 	UpdateServer(ctx context.Context, serverID string, name, iconURL, welcomeMessage, rules *string, onboardingEnabled, rulesRequired, defaultChannelPrivacy *bool, bannerURL *string) (*models.Server, error)
+	// DeleteServer deletes ownerID's server and, by cascade, everything in
+	// it; reports keep their evidence (server_id SET NULL). In the same
+	// transaction it releases the channels' Spaces and claims the server's
+	// own files (icon, banner, emoji, sounds) for media cleanup. Returns
+	// ErrOwnershipChanged unless ownerID owns serverID.
+	DeleteServer(ctx context.Context, serverID, ownerID string) error
+	// TransferServerOwnership makes newOwnerID the owner of fromOwnerID's
+	// server, in one statement: it returns ErrOwnershipChanged unless
+	// fromOwnerID owns the server and newOwnerID is a member with a local
+	// (non-federated) account at that moment.
+	TransferServerOwnership(ctx context.Context, serverID, fromOwnerID, newOwnerID string) (*models.Server, error)
 	ListServers(ctx context.Context, userID string) ([]*models.Server, error)
 	ListAllServers(ctx context.Context) ([]*models.Server, error)
 	CreateChannel(ctx context.Context, serverID, name string, channelType int, isPrivate bool, channelGroupID string) (*models.Channel, error)
