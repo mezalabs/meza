@@ -89,6 +89,9 @@ test('Journey 21: Audit Log', async ({ browser }, testInfo) => {
     ]);
     await core(bobPage, 'joinServer', [invite.code]);
     await core(charliePage, 'joinServer', [invite.code]);
+    // Charlie only needs to be a member: close their app so no channel-key
+    // work of theirs is still running when they are banned.
+    await charlieCtx.close();
 
     // Made first, so it sits below the moderators' role and bob may edit it.
     const helpers = await core<{ id: string }>(alicePage, 'createRole', [
@@ -136,7 +139,6 @@ test('Journey 21: Audit Log', async ({ browser }, testInfo) => {
     await expect(entries.getByText(/updated the role/)).toHaveCount(0);
   });
 
-  await charlieCtx.close();
   await bobCtx.close();
   await aliceCtx.close();
   reportFailures();
