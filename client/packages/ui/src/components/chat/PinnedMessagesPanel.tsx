@@ -1,5 +1,6 @@
 import {
   getPinnedMessages,
+  pinCursor,
   unpinMessage,
   useMessageStore,
   usePinStore,
@@ -42,10 +43,7 @@ export function PinnedMessagesPanel({
   const loadMore = () => {
     const last = pins[pins.length - 1];
     if (last?.pinnedAt) {
-      const cursor = new Date(
-        Number(last.pinnedAt.seconds) * 1000,
-      ).toISOString();
-      getPinnedMessages(channelId, cursor);
+      getPinnedMessages(channelId, pinCursor(last.pinnedAt));
     }
   };
 

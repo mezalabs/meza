@@ -50,24 +50,24 @@ func (s *chatService) PinMessage(ctx context.Context, req *connect.Request[v1.Pi
 		}
 	}
 
-	// Pin the message (idempotent: ON CONFLICT DO NOTHING).
-	if err := s.pinStore.PinMessage(ctx, req.Msg.ChannelId, req.Msg.MessageId, userID); err != nil {
+	// Idempotent.
+	pin, err := s.pinStore.PinMessage(ctx, req.Msg.ChannelId, req.Msg.MessageId, userID)
+	if err != nil {
 		slog.Error("pinning message", "err", err, "user", userID, "channel", req.Msg.ChannelId)
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
 
-	now := time.Now()
 	pinnedMsg := &v1.PinnedMessage{
 		Message:  s.messageToProto(msg, nil),
-		PinnedBy: userID,
-		PinnedAt: timestamppb.New(now),
+		PinnedBy: pin.PinnedByID(),
+		PinnedAt: timestamppb.New(pin.PinnedAt),
 	}
 
 	// Broadcast PIN_ADD event.
 	event := &v1.Event{
 		Id:        models.NewID(),
 		Type:      v1.EventType_EVENT_TYPE_PIN_ADD,
-		Timestamp: timestamppb.New(now),
+		Timestamp: timestamppb.New(time.Now()),
 		Payload:   &v1.Event_PinAdd{PinAdd: pinnedMsg},
 	}
 	eventData, err := proto.Marshal(event)
@@ -166,14 +166,13 @@ func (s *chatService) GetPinnedMessages(ctx context.Context, req *connect.Reques
 		return connect.NewResponse(&v1.GetPinnedMessagesResponse{}), nil
 	}
 
-	// Parse cursor: default to now() for first page.
-	before := time.Now()
+	var before *time.Time
 	if req.Msg.Before != "" {
 		parsed, parseErr := time.Parse(time.RFC3339Nano, req.Msg.Before)
 		if parseErr != nil {
 			return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("invalid before cursor"))
 		}
-		before = parsed
+		before = &parsed
 	}
 
 	limit := int(req.Msg.Limit)
@@ -217,14 +216,9 @@ func (s *chatService) GetPinnedMessages(ctx context.Context, req *connect.Reques
 			continue
 		}
 
-		pinnedBy := ""
-		if pin.PinnedBy != nil {
-			pinnedBy = *pin.PinnedBy
-		}
-
 		protoPins = append(protoPins, &v1.PinnedMessage{
 			Message:  s.messageToProto(msg, nil),
-			PinnedBy: pinnedBy,
+			PinnedBy: pin.PinnedByID(),
 			PinnedAt: timestamppb.New(pin.PinnedAt),
 		})
 	}

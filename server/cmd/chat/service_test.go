@@ -1178,19 +1178,20 @@ func newMockPinStore() *mockPinStore {
 	return &mockPinStore{pins: make(map[string]map[string]*models.PinnedMessage)}
 }
 
-func (m *mockPinStore) PinMessage(_ context.Context, channelID, messageID, pinnedBy string) error {
+func (m *mockPinStore) PinMessage(_ context.Context, channelID, messageID, pinnedBy string) (*models.PinnedMessage, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.pins[channelID] == nil {
 		m.pins[channelID] = make(map[string]*models.PinnedMessage)
 	}
-	if _, exists := m.pins[channelID][messageID]; exists {
-		return nil // ON CONFLICT DO NOTHING
+	if pin, exists := m.pins[channelID][messageID]; exists {
+		return pin, nil // already pinned: keeps its pinner and time
 	}
-	m.pins[channelID][messageID] = &models.PinnedMessage{
+	pin := &models.PinnedMessage{
 		ChannelID: channelID, MessageID: messageID, PinnedBy: &pinnedBy, PinnedAt: time.Now(),
 	}
-	return nil
+	m.pins[channelID][messageID] = pin
+	return pin, nil
 }
 
 func (m *mockPinStore) UnpinMessage(_ context.Context, channelID, messageID string) error {
@@ -1202,7 +1203,7 @@ func (m *mockPinStore) UnpinMessage(_ context.Context, channelID, messageID stri
 	return nil
 }
 
-func (m *mockPinStore) GetPinnedMessages(_ context.Context, channelID string, _ time.Time, limit int) ([]*models.PinnedMessage, error) {
+func (m *mockPinStore) GetPinnedMessages(_ context.Context, channelID string, _ *time.Time, limit int) ([]*models.PinnedMessage, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var result []*models.PinnedMessage

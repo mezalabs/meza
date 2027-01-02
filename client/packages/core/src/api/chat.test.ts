@@ -1038,6 +1038,16 @@ describe('pin API', () => {
     expect(usePinStore.getState().hasMore.c1).toBe(true);
   });
 
+  it('pinCursor keeps the time to the nanosecond', async () => {
+    const { pinCursor } = await import('./chat.ts');
+    expect(pinCursor({ seconds: 1798860618n, nanos: 856024000 } as never)).toBe(
+      '2027-01-02T03:30:18.856024000Z',
+    );
+    expect(pinCursor({ seconds: 1798860618n, nanos: 7 } as never)).toBe(
+      '2027-01-02T03:30:18.000000007Z',
+    );
+  });
+
   it('getPinnedMessages appends when "before" is provided', async () => {
     const { getPinnedMessages } = await import('./chat.ts');
     usePinStore
