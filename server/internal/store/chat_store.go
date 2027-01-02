@@ -1773,17 +1773,22 @@ func (s *ChatStore) TransferServerOwnership(ctx context.Context, serverID, fromO
 
 	var srv *models.Server
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		// The new owner's membership is locked first; see refuseOwner.
+		// The new owner's users row, then their membership (see
+		// refuseOwner), in the order DeleteAccount locks them; the owner_id
+		// trigger takes the users row too, too late to set the order.
 		err := tx.QueryRow(ctx,
-			`SELECT 1 FROM members m JOIN users u ON u.id = m.user_id
-			  WHERE m.server_id = $1 AND m.user_id = $2 AND NOT u.is_federated
-			    FOR KEY SHARE OF m`,
-			serverID, newOwnerID).Scan(new(int))
+			`SELECT 1 FROM users WHERE id = $1 AND NOT is_federated FOR SHARE`,
+			newOwnerID).Scan(new(int))
+		if err == nil {
+			err = tx.QueryRow(ctx,
+				`SELECT 1 FROM members WHERE server_id = $1 AND user_id = $2 FOR KEY SHARE`,
+				serverID, newOwnerID).Scan(new(int))
+		}
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrOwnershipChanged
 		}
 		if err != nil {
-			return fmt.Errorf("lock new owner membership: %w", err)
+			return fmt.Errorf("lock new owner: %w", err)
 		}
 		srv, err = scanServer(tx.QueryRow(ctx,
 			`UPDATE servers SET owner_id = $3, updated_at = now()

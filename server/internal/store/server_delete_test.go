@@ -253,3 +253,48 @@ func TestRemovingNewOwnerRacesTransfer(t *testing.T) {
 		})
 	}
 }
+
+// Transferring a server to someone deleting their account doesn't deadlock:
+// the transfer takes their users row before their membership, as the
+// deletion does, so it waits, then finds them gone.
+func TestTransferDuringAccountDelete(t *testing.T) {
+	f := newFixture(t, newTestPool(t))
+	ctx := context.Background()
+	member := f.addMember(t, "member")
+
+	// As DeleteAccount: the users row, then the memberships.
+	tx, err := f.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, `SELECT id FROM users WHERE id = $1 FOR NO KEY UPDATE`, member); err != nil {
+		t.Fatal(err)
+	}
+	transferred := make(chan error, 1)
+	go func() {
+		_, err := NewChatStore(f.pool).TransferServerOwnership(ctx, f.serverID, f.ownerID, member)
+		transferred <- err
+	}()
+	for waiting := false; !waiting; {
+		if err := f.pool.QueryRow(ctx,
+			`SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+			                 WHERE datname = current_database() AND wait_event_type = 'Lock')`).Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case err := <-transferred:
+			t.Fatalf("transfer didn't wait for the account deletion: %v", err)
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM members WHERE user_id = $1`, member); err != nil {
+		t.Fatalf("account deletion: %v", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatalf("account deletion: %v", err)
+	}
+	if err := <-transferred; !errors.Is(err, ErrOwnershipChanged) {
+		t.Errorf("transfer: err = %v, want ErrOwnershipChanged", err)
+	}
+}

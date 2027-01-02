@@ -1154,18 +1154,19 @@ func (s *chatService) SendMessage(ctx context.Context, req *connect.Request[v1.S
 		}
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
-	// superseded: a repeat took this send's claim over while it ran, and
-	// answers for the message, its reply index entry and event included.
+	// superseded: a repeat took this send's claim over while it ran and has
+	// stored the message, so it answers for it, reply index entry and event
+	// included. One that took it over but hasn't stored it may yet fail, so
+	// this send announces it as before.
 	superseded := false
-	if claim != nil {
-		if time.Since(claim.ClaimedAt) > nonceStaleAfter {
-			held, err := s.messageStore.GetSendNonce(ctx, claim.AuthorID, claim.Nonce)
-			if err != nil {
-				slog.Error("reading send nonce", "err", err, "message", claim.MessageID)
-			}
-			// Stored to the millisecond.
-			superseded = held != nil && !held.ClaimedAt.Truncate(time.Millisecond).Equal(claim.ClaimedAt.Truncate(time.Millisecond))
+	if claim != nil && time.Since(claim.ClaimedAt) > nonceStaleAfter {
+		held, err := s.messageStore.GetSendNonce(ctx, claim.AuthorID, claim.Nonce)
+		if err != nil {
+			slog.Error("reading send nonce", "err", err, "message", claim.MessageID)
 		}
+		// Stored to the millisecond.
+		superseded = held != nil && !held.CreatedAt.IsZero() &&
+			!held.ClaimedAt.Truncate(time.Millisecond).Equal(claim.ClaimedAt.Truncate(time.Millisecond))
 	}
 	if claim != nil && !superseded {
 		// Nothing waits on this but repeats. Unmarked, a repeat waits and

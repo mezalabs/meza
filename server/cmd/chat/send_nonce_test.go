@@ -264,9 +264,8 @@ func TestSendMessageWithoutNonceIsNotIdempotent(t *testing.T) {
 	}
 }
 
-// A send so slow that a repeat took its claim over leaves announcing the
-// message to the repeat: no second event, no second reply index entry, and
-// nothing for a delete since to be undone by.
+// A send so slow that a repeat took its claim over and stored the message
+// leaves announcing it to the repeat: no second event or reply index entry.
 func TestSendMessageTakenOverSkipsAnnouncing(t *testing.T) {
 	client, _, messageStore, _, userID, channelID, _ := setupAttachmentTest(t, 0)
 	parent, err := sendAs(t, client, userID, &v1.SendMessageRequest{ChannelId: channelID})
@@ -290,23 +289,37 @@ func TestSendMessageTakenOverSkipsAnnouncing(t *testing.T) {
 		t.Fatalf("reply index has %d entries, want 1", n)
 	}
 
-	// Taken over while it stored its message.
-	messageStore.onInsert = func(*models.Message) {
-		messageStore.mu.Lock()
-		defer messageStore.mu.Unlock()
-		key := [2]string{userID, "taken"}
-		held := messageStore.nonces[key]
-		held.ClaimedAt = held.ClaimedAt.Add(time.Second)
-		messageStore.nonces[key] = held
+	// Taken over while it stored its message, by a repeat that stored it
+	// (stored) or hasn't yet and may fail.
+	takeOver := func(nonce string, stored bool) {
+		messageStore.onInsert = func(*models.Message) {
+			messageStore.mu.Lock()
+			defer messageStore.mu.Unlock()
+			key := [2]string{userID, nonce}
+			held := messageStore.nonces[key]
+			held.ClaimedAt = held.ClaimedAt.Add(time.Second)
+			if stored {
+				held.CreatedAt = time.Now()
+			}
+			messageStore.nonces[key] = held
+		}
 	}
-	resp, err := sendAs(t, client, userID, &v1.SendMessageRequest{ChannelId: channelID, Nonce: "taken", ReplyToId: &parent.MessageId})
+	takeOver("unstored", false)
+	if _, err := sendAs(t, client, userID, &v1.SendMessageRequest{ChannelId: channelID, Nonce: "unstored", ReplyToId: &parent.MessageId}); err != nil {
+		t.Fatal(err)
+	}
+	if n := replies(); n != 2 {
+		t.Fatalf("taken over, not yet stored: reply index has %d entries, want 2", n)
+	}
+	takeOver("stored", true)
+	resp, err := sendAs(t, client, userID, &v1.SendMessageRequest{ChannelId: channelID, Nonce: "stored", ReplyToId: &parent.MessageId})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !resp.Idempotent {
 		t.Error("response not idempotent")
 	}
-	if n := replies(); n != 1 {
-		t.Errorf("reply index has %d entries, want the first reply's only", n)
+	if n := replies(); n != 2 {
+		t.Errorf("taken over and stored: reply index has %d entries, want 2", n)
 	}
 }
