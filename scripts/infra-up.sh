@@ -34,7 +34,7 @@ if [[ "$mode" == "dev" ]]; then
   bash "$SCRIPT_DIR/pg-volume.sh" check || exit 1
 fi
 
-if compose ps --status running -q 2>/dev/null | grep -q .; then
+if [[ -n "$(compose ps --status running -q 2>/dev/null)" ]]; then
   echo "Docker infrastructure already running for $project"
 else
   # shellcheck disable=SC2046

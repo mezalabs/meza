@@ -87,8 +87,9 @@ case "$os" in
       # Squirrel.Mac only installs an update signed like the running app, so
       # a test of unsigned builds would prove nothing.
       codesign --verify --deep --strict /Applications/Meza.app
-      codesign -dvv /Applications/Meza.app 2>&1 | grep -q '^Authority=Developer ID Application' ||
-        { echo "::error::Meza $from is not signed with a Developer ID"; codesign -dvv /Applications/Meza.app; exit 1; }
+      sig=$(codesign -dvv /Applications/Meza.app 2>&1) || true
+      grep -q '^Authority=Developer ID Application' <<<"$sig" ||
+        { echo "::error::Meza $from is not signed with a Developer ID"; echo "$sig"; exit 1; }
     fi
     exe=/Applications/Meza.app/Contents/MacOS/Meza
     log=$HOME/Library/Logs/@meza/desktop/updater.log
