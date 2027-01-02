@@ -3,35 +3,20 @@ package store
 import (
 	"context"
 	"fmt"
-	"os"
 	"reflect"
 	"sync"
 	"testing"
 	"time"
 
 	v1 "github.com/mezalabs/meza/gen/meza/v1"
-	"github.com/mezalabs/meza/internal/database"
 	"github.com/mezalabs/meza/internal/models"
+	"github.com/mezalabs/meza/internal/testutil"
 )
 
-// newScyllaMessageStore connects to the Scylla named by
-// MEZA_TEST_SCYLLA_HOSTS, which must have the migrations applied. Run it
-// against a worktree's stack with:
-//
-//	cd server && MEZA_TEST_SCYLLA_HOSTS=127.0.0.1:$MEZA_SCYLLA_PORT \
-//	  go test -count=1 ./internal/store/ -run Scylla
+// newScyllaMessageStore is a MessageStore on testutil.NewScylla.
 func newScyllaMessageStore(t *testing.T) *MessageStore {
 	t.Helper()
-	hosts := os.Getenv("MEZA_TEST_SCYLLA_HOSTS")
-	if hosts == "" {
-		t.Skip("MEZA_TEST_SCYLLA_HOSTS not set; skipping Scylla store test")
-	}
-	session, err := database.NewScyllaSession(hosts, "meza")
-	if err != nil {
-		t.Fatalf("NewScyllaSession: %v", err)
-	}
-	t.Cleanup(session.Close)
-	return NewMessageStore(session)
+	return NewMessageStore(testutil.NewScylla(t))
 }
 
 // A deleted message stays as a row but is never sent to a client, so it can't

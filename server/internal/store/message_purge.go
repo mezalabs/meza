@@ -13,26 +13,24 @@ import (
 // The ChannelMessagePurger side of MessageStore: deleting a deleted
 // channel's partitions. Each delete is one tombstone for all it covers
 // where it can be: a partition tombstone for a whole partition, a range
-// tombstone for each run of messages between two kept ones. Row tombstones
-// are only for messages let go one by one after being kept as evidence.
+// tombstone for each run of messages between two kept ones.
 
 // purgeBatchSize caps the statements in one batch. Every batch here is
 // within one partition, so it is applied as a single mutation.
 const purgeBatchSize = 100
 
-func (s *MessageStore) ScanChannelMessages(_ context.Context, channelID, before string, limit int) ([]models.MessageRef, error) {
-	cql := `SELECT message_id, reply_to_id FROM messages WHERE channel_id = ? LIMIT ?`
-	args := []any{channelID, limit}
+func (s *MessageStore) ScanChannelMessages(ctx context.Context, channelID, before string, limit int) ([]models.MessageRef, error) {
+	cql := `SELECT message_id, reply_to_id FROM messages WHERE channel_id = ?`
+	args := []any{channelID}
 	if before != "" {
-		cql = `SELECT message_id, reply_to_id FROM messages WHERE channel_id = ? AND message_id < ? LIMIT ?`
-		args = []any{channelID, before, limit}
+		cql += ` AND message_id < ?`
+		args = append(args, before)
 	}
-	iter := s.session.Query(cql, args...).Iter()
+	iter := s.session.Query(cql+` LIMIT ?`, append(args, limit)...).WithContext(ctx).Iter()
 	var refs []models.MessageRef
 	var ref models.MessageRef
 	for iter.Scan(&ref.MessageID, &ref.ReplyToID) {
 		refs = append(refs, ref)
-		ref = models.MessageRef{}
 	}
 	if err := iter.Close(); err != nil {
 		return nil, fmt.Errorf("scan channel messages: %w", err)
@@ -82,19 +80,6 @@ func (s *MessageStore) DeleteChannelMessagesExcept(ctx context.Context, channelI
 		}
 		if err := s.session.ExecuteBatch(batch); err != nil {
 			return fmt.Errorf("delete channel message ranges: %w", err)
-		}
-	}
-	return nil
-}
-
-func (s *MessageStore) DeleteMessageRows(ctx context.Context, channelID string, messageIDs []string) error {
-	for chunk := range slices.Chunk(messageIDs, purgeBatchSize) {
-		batch := s.session.NewBatch(gocql.UnloggedBatch).WithContext(ctx)
-		for _, id := range chunk {
-			batch.Query(`DELETE FROM messages WHERE channel_id = ? AND message_id = ?`, channelID, id)
-		}
-		if err := s.session.ExecuteBatch(batch); err != nil {
-			return fmt.Errorf("delete message rows: %w", err)
 		}
 	}
 	return nil

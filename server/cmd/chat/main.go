@@ -141,7 +141,7 @@ func main() {
 	// Scylla.
 	svc.startSpaceReconciler(ctx)
 	svc.startAuditRetention(ctx)
-	channelpurge.NewWorker(store.NewChannelPurgeStore(pool), messageStore).Start(ctx)
+	channelpurge.NewWorker(store.NewChannelPurgeStore(pool), messageStore, linkPreviewStore).Start(ctx)
 
 	// Build interceptor options: user existence check, token blocklist, + optional Ed25519 dual validation
 	blocklist := auth.NewTokenBlocklist(rdb)

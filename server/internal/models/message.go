@@ -55,7 +55,6 @@ type MessageRef struct {
 // how far the purge of them has got.
 type ChannelPurge struct {
 	ChannelID string
-	DeletedAt time.Time
 	// HeldMessageIDs are messages a report held as evidence when last
 	// checked, kept until none does.
 	HeldMessageIDs []string
@@ -63,7 +62,7 @@ type ChannelPurge struct {
 	ScanCursor string
 	// RepliesDone is set once every message has been read and its reply
 	// index partition deleted; MessagesDone once the messages are deleted,
-	// all but those held.
+	// all but those held then.
 	RepliesDone  bool
 	MessagesDone bool
 }

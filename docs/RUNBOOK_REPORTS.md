@@ -160,7 +160,9 @@ messages from ScyllaDB, but keeps every message a report with
 category regardless. For an E2EE message `snapshot_content` is only
 `[encrypted message]`, so that row is the only copy. Kept rows are listed
 in `channel_message_purges.held_message_ids` and are deleted once every
-report listing them has `snapshot_purged_at` set (checked daily). The
+report listing them has `snapshot_purged_at` set (checked daily). Until
+the snapshot purge job exists nothing sets it, so, like attachments, these
+rows are kept indefinitely. The
 channel's keys go with it, so reading a kept message needs a copy of the
 channel key held elsewhere, such as a member's client.
 

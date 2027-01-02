@@ -3,15 +3,14 @@ package channelpurge
 import (
 	"context"
 	"errors"
-	"os"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/mezalabs/meza/internal/database"
 	"github.com/mezalabs/meza/internal/models"
 	"github.com/mezalabs/meza/internal/permissions"
 	"github.com/mezalabs/meza/internal/store"
@@ -32,6 +31,7 @@ type env struct {
 	pool     *pgxpool.Pool
 	queue    *store.ChannelPurgeStore
 	messages *store.MessageStore
+	embeds   *store.LinkPreviewStore
 	chat     *store.ChatStore
 	serverID string
 	ownerID  string
@@ -39,21 +39,14 @@ type env struct {
 
 func newEnv(t *testing.T) *env {
 	t.Helper()
-	hosts := os.Getenv("MEZA_TEST_SCYLLA_HOSTS")
-	if hosts == "" {
-		t.Skip("MEZA_TEST_SCYLLA_HOSTS not set; skipping channel purge test")
-	}
+	session := testutil.NewScylla(t) // first: skips before making a database
 	pool := testutil.NewPostgres(t)
-	session, err := database.NewScyllaSession(hosts, "meza")
-	if err != nil {
-		t.Fatalf("NewScyllaSession: %v", err)
-	}
-	t.Cleanup(session.Close)
 
 	e := &env{
 		t: t, ctx: context.Background(), pool: pool,
 		queue:    store.NewChannelPurgeStore(pool),
 		messages: store.NewMessageStore(session),
+		embeds:   store.NewLinkPreviewStore(pool),
 		chat:     store.NewChatStore(pool),
 		serverID: models.NewID(), ownerID: models.NewID(),
 	}
@@ -154,18 +147,10 @@ func (e *env) replies(channelID, messageID string) int {
 
 func (e *env) previews(channelID string) []string {
 	e.t.Helper()
-	rows, err := e.pool.Query(e.ctx, `SELECT message_id FROM message_link_previews WHERE channel_id = $1 ORDER BY message_id`, channelID)
+	rows, _ := e.pool.Query(e.ctx, `SELECT message_id FROM message_link_previews WHERE channel_id = $1 ORDER BY message_id`, channelID)
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
 	if err != nil {
 		e.t.Fatalf("query previews: %v", err)
-	}
-	defer rows.Close()
-	var ids []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			e.t.Fatalf("scan: %v", err)
-		}
-		ids = append(ids, id)
 	}
 	return ids
 }
@@ -179,12 +164,21 @@ func (e *env) queued(channelID string) bool {
 	return n == 1
 }
 
+func (e *env) dueNow(channelID string) bool {
+	e.t.Helper()
+	var due bool
+	if err := e.pool.QueryRow(e.ctx, `SELECT due_at <= now() FROM channel_message_purges WHERE channel_id = $1`, channelID).Scan(&due); err != nil {
+		e.t.Fatalf("read due_at: %v", err)
+	}
+	return due
+}
+
 // due makes every queued channel due now, as time passing would.
 func (e *env) due() { e.t.Helper(); e.exec(`UPDATE channel_message_purges SET due_at = now()`) }
 
 // worker is a worker with a small page, so a channel takes several.
 func (e *env) worker(queue store.ChannelPurgeStorer, messages store.ChannelMessagePurger) *Worker {
-	w := NewWorker(queue, messages)
+	w := NewWorker(queue, messages, e.embeds)
 	w.pageSize = 2
 	return w
 }
@@ -347,8 +341,8 @@ func TestPurgeNeverTouchesExistingChannel(t *testing.T) {
 	if got := e.previews(ch); len(got) != len(ids) {
 		t.Errorf("%d link previews, want %d", len(got), len(ids))
 	}
-	if e.queued(ch) {
-		t.Error("an existing channel must be dropped from the queue")
+	if !e.queued(ch) || e.dueNow(ch) {
+		t.Error("an existing channel must stay queued, parked, for someone to look at")
 	}
 }
 
@@ -383,8 +377,8 @@ func TestPurgeChecksChannelBeforeEachDelete(t *testing.T) {
 	if got := e.previews(ch); len(got) != len(ids) {
 		t.Errorf("%d link previews left, want all %d", len(got), len(ids))
 	}
-	if e.queued(ch) {
-		t.Error("want the channel dropped from the queue")
+	if !e.queued(ch) || e.dueNow(ch) {
+		t.Error("want the channel left queued and parked")
 	}
 }
 

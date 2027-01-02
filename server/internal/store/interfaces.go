@@ -425,9 +425,6 @@ type ChannelPurgeStorer interface {
 	// HeldMessages returns those of messageIDs that a report still holds as
 	// evidence: listed by a report whose snapshot has not been purged.
 	HeldMessages(ctx context.Context, messageIDs []string) ([]string, error)
-	// DeleteLinkPreviews deletes the channel's message link previews, all
-	// but those of the messages in keep.
-	DeleteLinkPreviews(ctx context.Context, channelID string, keep []string) error
 }
 
 // ChannelMessagePurger deletes a deleted channel's messages from Scylla. It
@@ -442,8 +439,6 @@ type ChannelMessagePurger interface {
 	// DeleteChannelMessagesExcept deletes every message of the channel but
 	// those in keep: the whole partition when keep is empty.
 	DeleteChannelMessagesExcept(ctx context.Context, channelID string, keep []string) error
-	// DeleteMessageRows deletes the channel's messages messageIDs.
-	DeleteMessageRows(ctx context.Context, channelID string, messageIDs []string) error
 }
 
 // ReadStateStorer provides access to channel read state data in Postgres.

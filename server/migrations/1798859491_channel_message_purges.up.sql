@@ -58,6 +58,12 @@ CREATE TRIGGER trg_channels_queue_message_purge
     BEFORE DELETE ON channels
     FOR EACH ROW EXECUTE FUNCTION queue_channel_message_purge();
 
+-- The trigger's lookup of a deleted channel's reports, which the
+-- reports.target_channel_id foreign key's SET NULL also makes.
+CREATE INDEX IF NOT EXISTS idx_reports_target_channel
+    ON reports (target_channel_id)
+    WHERE target_channel_id IS NOT NULL;
+
 -- The job's check that a message is still report evidence.
 CREATE INDEX IF NOT EXISTS idx_reports_held_messages
     ON reports (target_message_id)

@@ -33,9 +33,9 @@ func (s *ChannelPurgeStore) ClaimDuePurge(ctx context.Context, lease time.Durati
 		  WHERE channel_id = (SELECT channel_id FROM channel_message_purges
 		                       WHERE due_at <= now()
 		                       ORDER BY due_at LIMIT 1 FOR UPDATE SKIP LOCKED)
-		 RETURNING channel_id, deleted_at, held_message_ids, scan_cursor, replies_done, messages_done`,
+		 RETURNING channel_id, held_message_ids, scan_cursor, replies_done, messages_done`,
 		lease,
-	).Scan(&p.ChannelID, &p.DeletedAt, &p.HeldMessageIDs, &p.ScanCursor, &p.RepliesDone, &p.MessagesDone)
+	).Scan(&p.ChannelID, &p.HeldMessageIDs, &p.ScanCursor, &p.RepliesDone, &p.MessagesDone)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -105,38 +105,4 @@ func (s *ChannelPurgeStore) HeldMessages(ctx context.Context, messageIDs []strin
 		return nil, fmt.Errorf("find held messages: %w", err)
 	}
 	return held, nil
-}
-
-// linkPreviewPurgeBatch bounds each delete of a channel's link previews.
-const linkPreviewPurgeBatch = 5000
-
-func (s *ChannelPurgeStore) DeleteLinkPreviews(ctx context.Context, channelID string, keep []string) error {
-	if keep == nil {
-		keep = []string{}
-	}
-	for {
-		n, err := s.deleteLinkPreviewBatch(ctx, channelID, keep)
-		if err != nil {
-			return err
-		}
-		if n < linkPreviewPurgeBatch {
-			return nil
-		}
-	}
-}
-
-func (s *ChannelPurgeStore) deleteLinkPreviewBatch(ctx context.Context, channelID string, keep []string) (int64, error) {
-	ctx, cancel := context.WithTimeout(ctx, defaultQueryTimeout)
-	defer cancel()
-
-	tag, err := s.pool.Exec(ctx,
-		`DELETE FROM message_link_previews
-		  WHERE (channel_id, message_id, url_hash) IN (
-		        SELECT channel_id, message_id, url_hash FROM message_link_previews
-		         WHERE channel_id = $1 AND message_id <> ALL($2) LIMIT $3)`,
-		channelID, keep, linkPreviewPurgeBatch)
-	if err != nil {
-		return 0, fmt.Errorf("delete channel link previews: %w", err)
-	}
-	return tag.RowsAffected(), nil
 }

@@ -12,7 +12,7 @@
 // Safety:
 //   - Nothing is deleted while the channel is in Postgres. That is checked
 //     right before each delete, not only when the channel was queued; a
-//     queued channel found to exist is dropped from the queue untouched.
+//     queued channel found to exist is left untouched and parked.
 //   - A message a report holds as evidence is kept, with its link previews,
 //     until every report listing it has its snapshot purged: the rule for
 //     attachments (docs/RUNBOOK_REPORTS.md). Those reported when the channel
@@ -66,15 +66,24 @@ const (
 	heldRecheck = 24 * time.Hour
 )
 
+// EmbedPurger deletes a deleted channel's message link previews
+// (store.LinkPreviewStore).
+type EmbedPurger interface {
+	// DeleteChannelEmbedsExcept deletes the channel's message link
+	// previews, all but those of the messages in keep.
+	DeleteChannelEmbedsExcept(ctx context.Context, channelID string, keep []string) error
+}
+
 // Worker purges queued channels.
 type Worker struct {
 	queue    store.ChannelPurgeStorer
 	messages store.ChannelMessagePurger
+	embeds   EmbedPurger
 	pageSize int
 }
 
-func NewWorker(queue store.ChannelPurgeStorer, messages store.ChannelMessagePurger) *Worker {
-	return &Worker{queue: queue, messages: messages, pageSize: pageSize}
+func NewWorker(queue store.ChannelPurgeStorer, messages store.ChannelMessagePurger, embeds EmbedPurger) *Worker {
+	return &Worker{queue: queue, messages: messages, embeds: embeds, pageSize: pageSize}
 }
 
 // Start runs the worker until ctx is done. Every chat replica runs one; the
@@ -114,18 +123,18 @@ func (w *Worker) RunOnce(ctx context.Context) {
 	}
 }
 
-// gone reports whether the channel is still deleted. If it isn't, it drops
-// it from the queue, and nothing of it is deleted.
-func (w *Worker) gone(ctx context.Context, channelID string) (bool, error) {
-	exists, err := w.queue.ChannelExists(ctx, channelID)
-	if err != nil {
-		return false, err
+// stillDeleted reports whether p's channel is still absent from Postgres,
+// as it must be before anything of it is deleted. A queued channel that
+// exists can only come from outside the app (a restore, a manual insert), so
+// it is left as it is, queued but parked until heldRecheck, and logged as an
+// error for someone to look at.
+func (w *Worker) stillDeleted(ctx context.Context, p *models.ChannelPurge) (bool, error) {
+	exists, err := w.queue.ChannelExists(ctx, p.ChannelID)
+	if err != nil || !exists {
+		return err == nil, err
 	}
-	if exists {
-		slog.Warn("channel queued for message purge exists, leaving it", "channel", channelID)
-		return false, w.queue.FinishPurge(ctx, channelID)
-	}
-	return true, nil
+	slog.Error("channel queued for message purge exists; not purging it", "channel", p.ChannelID)
+	return false, w.queue.SavePurge(ctx, p, heldRecheck)
 }
 
 func (w *Worker) purge(ctx context.Context, p *models.ChannelPurge) error {
@@ -146,19 +155,16 @@ func (w *Worker) purge(ctx context.Context, p *models.ChannelPurge) error {
 	if err != nil {
 		return err
 	}
-	if ok, err := w.gone(ctx, p.ChannelID); !ok {
+	if p.MessagesDone && len(held) == len(p.HeldMessageIDs) {
+		return w.queue.SavePurge(ctx, p, heldRecheck) // none let go since
+	}
+	if ok, err := w.stillDeleted(ctx, p); !ok {
 		return err
 	}
-	if !p.MessagesDone {
-		err = w.messages.DeleteChannelMessagesExcept(ctx, p.ChannelID, held)
-	} else {
-		// The ranges are already deleted; only the messages let go since.
-		err = w.messages.DeleteMessageRows(ctx, p.ChannelID, without(p.HeldMessageIDs, held))
-	}
-	if err != nil {
+	if err := w.messages.DeleteChannelMessagesExcept(ctx, p.ChannelID, held); err != nil {
 		return err
 	}
-	if err := w.queue.DeleteLinkPreviews(ctx, p.ChannelID, held); err != nil {
+	if err := w.embeds.DeleteChannelEmbedsExcept(ctx, p.ChannelID, held); err != nil {
 		return err
 	}
 	if len(held) == 0 {
@@ -197,7 +203,7 @@ func (w *Worker) purgeRepliesPage(ctx context.Context, p *models.ChannelPurge) (
 			p.HeldMessageIDs = append(p.HeldMessageIDs, id)
 		}
 	}
-	if ok, err := w.gone(ctx, p.ChannelID); !ok {
+	if ok, err := w.stillDeleted(ctx, p); !ok {
 		return false, err
 	}
 	if err := w.messages.DeleteReplyPartitions(ctx, p.ChannelID, replyTo); err != nil {
@@ -210,15 +216,4 @@ func (w *Worker) purgeRepliesPage(ctx context.Context, p *models.ChannelPurge) (
 	}
 	err = w.queue.SavePurge(ctx, p, lease)
 	return err == nil, err
-}
-
-// without returns those of all not in keep.
-func without(all, keep []string) []string {
-	var out []string
-	for _, id := range all {
-		if !slices.Contains(keep, id) {
-			out = append(out, id)
-		}
-	}
-	return out
 }
