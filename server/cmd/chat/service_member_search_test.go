@@ -6,14 +6,18 @@ import (
 	"testing"
 
 	"connectrpc.com/connect"
+	"github.com/alicebob/miniredis/v2"
+	"github.com/redis/go-redis/v9"
 
 	v1 "github.com/mezalabs/meza/gen/meza/v1"
+	"github.com/mezalabs/meza/internal/auth"
 	"github.com/mezalabs/meza/internal/models"
+	"github.com/mezalabs/meza/internal/permissions"
 	"github.com/mezalabs/meza/internal/testutil"
 )
 
-// SearchMembers answers members only, about their own server, and passes
-// the store a trimmed query and a bounded page.
+// SearchMembers answers the server's owner only, and passes the store a
+// trimmed query and a bounded page.
 func TestSearchMembers(t *testing.T) {
 	client, chatStore, _, _ := setupChatTestServer(t)
 	ctx := context.Background()
@@ -51,6 +55,7 @@ func TestSearchMembers(t *testing.T) {
 		code   connect.Code
 	}{
 		"not a member":   {outsiderID, &v1.SearchMembersRequest{ServerId: serverID}, connect.CodePermissionDenied},
+		"not the owner":  {otherID, &v1.SearchMembersRequest{ServerId: serverID}, connect.CodePermissionDenied},
 		"no server":      {ownerID, &v1.SearchMembersRequest{}, connect.CodeInvalidArgument},
 		"query too long": {ownerID, &v1.SearchMembersRequest{ServerId: serverID, Query: strings.Repeat("a", 101)}, connect.CodeInvalidArgument},
 	} {
@@ -58,5 +63,28 @@ func TestSearchMembers(t *testing.T) {
 		if connect.CodeOf(err) != c.code {
 			t.Errorf("%s: err = %v, want %v", name, err, c.code)
 		}
+	}
+}
+
+// Searches are rate limited per user: each can scan a large server's members.
+func TestSearchMembersRateLimit(t *testing.T) {
+	chatStore := newMockChatStore(newMockRoleStore())
+	rdb := redis.NewClient(&redis.Options{Addr: miniredis.RunT(t).Addr()})
+	t.Cleanup(func() { _ = rdb.Close() })
+	svc := newTestChatService(chatServiceConfig{ChatStore: chatStore, RDB: rdb, PermCache: permissions.NewCache(nil)})
+	ownerID := models.NewID()
+	srv, err := chatStore.CreateServer(context.Background(), "S", ownerID, nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := auth.ContextWithUserID(context.Background(), ownerID)
+	req := connect.NewRequest(&v1.SearchMembersRequest{ServerId: srv.ID})
+	for i := range memberSearchLimit {
+		if _, err := svc.SearchMembers(ctx, req); err != nil {
+			t.Fatalf("search %d: %v", i+1, err)
+		}
+	}
+	if _, err := svc.SearchMembers(ctx, req); connect.CodeOf(err) != connect.CodeResourceExhausted {
+		t.Errorf("search past the limit: err = %v, want ResourceExhausted", err)
 	}
 }

@@ -193,3 +193,63 @@ func TestTransferServerOwnershipStore(t *testing.T) {
 		t.Errorf("delete by the old owner: err = %v", err)
 	}
 }
+
+// A removal can't leave a server owned by someone with no membership: one
+// that checked ownership before a transfer finds the new owner and refuses,
+// and a transfer racing a removal of its new owner fails if the removal wins.
+func TestRemovingNewOwnerRacesTransfer(t *testing.T) {
+	ctx := context.Background()
+	pool := newTestPool(t)
+	chat, bans := NewChatStore(pool), NewBanStore(pool)
+
+	for name, remove := range map[string]func(f *fixture, userID string) error{
+		"leave or kick": func(f *fixture, userID string) error { return chat.RemoveMember(ctx, userID, f.serverID) },
+		"ban": func(f *fixture, userID string) error {
+			return bans.CreateBanAndRemoveMember(ctx, &models.Ban{ServerID: f.serverID, UserID: userID, CreatedAt: time.Now()}, 1<<30)
+		},
+	} {
+		t.Run(name+" after the transfer", func(t *testing.T) {
+			f := newFixture(t, pool)
+			member := f.addMember(t, "member")
+			if _, err := chat.TransferServerOwnership(ctx, f.serverID, f.ownerID, member); err != nil {
+				t.Fatal(err)
+			}
+			if err := remove(f, member); !errors.Is(err, ErrMemberIsOwner) {
+				t.Errorf("removing the new owner: err = %v, want ErrMemberIsOwner", err)
+			}
+			if n := f.count(t, `SELECT count(*) FROM members WHERE user_id = $1 AND server_id = $2`, member, f.serverID); n != 1 {
+				t.Error("the new owner's membership is gone")
+			}
+		})
+
+		t.Run(name+" at once", func(t *testing.T) {
+			for i := 0; i < 20; i++ {
+				f := newFixture(t, pool)
+				member := f.addMember(t, "member")
+				errs := make(chan error, 2)
+				go func() {
+					_, err := chat.TransferServerOwnership(ctx, f.serverID, f.ownerID, member)
+					if errors.Is(err, ErrOwnershipChanged) {
+						err = nil
+					}
+					errs <- err
+				}()
+				go func() {
+					err := remove(f, member)
+					if errors.Is(err, ErrMemberIsOwner) {
+						err = nil
+					}
+					errs <- err
+				}()
+				for range 2 {
+					if err := <-errs; err != nil {
+						t.Fatal(err)
+					}
+				}
+				if n := f.count(t, `SELECT count(*) FROM servers s JOIN members m ON m.server_id = s.id AND m.user_id = s.owner_id WHERE s.id = $1`, f.serverID); n != 1 {
+					t.Fatalf("round %d: the server's owner has no membership", i)
+				}
+			}
+		})
+	}
+}

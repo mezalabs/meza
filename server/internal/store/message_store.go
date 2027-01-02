@@ -36,15 +36,29 @@ func NewMessageStore(session *gocql.Session) *MessageStore {
 	return &MessageStore{session: session}
 }
 
+// InsertMessage writes the message at its CreatedAt, not the time of the
+// write. A send whose nonce was taken over stores its message a second time
+// under the same ID (see send_nonce.go), and the send it took over may still
+// store it late. Each written at its own send's time, the late write loses to
+// the takeover's, whole, and to every edit and delete made since, instead of
+// bringing the message back as it was first sent.
 func (s *MessageStore) InsertMessage(_ context.Context, msg *models.Message) error {
-	return s.session.Query(
+	return writtenAt(s.session.Query(
 		`INSERT INTO messages (channel_id, message_id, author_id, encrypted_content, attachment_ids, reply_to_id, mentioned_user_ids, mentioned_role_ids, mention_everyone, created_at, deleted, key_version, message_type)
 		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		msg.ChannelID, msg.MessageID, msg.AuthorID,
 		msg.EncryptedContent, msg.AttachmentIDs,
 		msg.ReplyToID, msg.MentionedUserIDs, msg.MentionedRoleIDs, msg.MentionEveryone,
 		msg.CreatedAt, false, msg.KeyVersion, msg.Type,
-	).Consistency(gocql.One).Exec()
+	).Consistency(gocql.One), msg.CreatedAt).Exec()
+}
+
+// writtenAt gives q the write timestamp t, unless t is zero.
+func writtenAt(q *gocql.Query, t time.Time) *gocql.Query {
+	if t.IsZero() {
+		return q
+	}
+	return q.WithTimestamp(t.UnixMicro())
 }
 
 // Every write to message_nonces is a lightweight transaction at SERIAL, so
@@ -445,12 +459,14 @@ func (s *MessageStore) GetMessagesByIDs(_ context.Context, channelID string, mes
 	return result, nil
 }
 
+// InsertReplyIndex writes at createdAt, as InsertMessage does, so a late
+// repeat of a send can't bring back an entry its reply's deletion removed.
 func (s *MessageStore) InsertReplyIndex(_ context.Context, channelID, replyToID, messageID, authorID string, createdAt time.Time) error {
-	return s.session.Query(
+	return writtenAt(s.session.Query(
 		`INSERT INTO message_replies (channel_id, reply_to_id, message_id, author_id, created_at)
 		 VALUES (?, ?, ?, ?, ?)`,
 		channelID, replyToID, messageID, authorID, createdAt,
-	).Consistency(gocql.One).Exec()
+	).Consistency(gocql.One), createdAt).Exec()
 }
 
 func (s *MessageStore) DeleteReplyIndex(_ context.Context, channelID, replyToID, messageID string) error {

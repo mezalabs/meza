@@ -1040,6 +1040,12 @@ func (s *chatService) SendMessage(ctx context.Context, req *connect.Request[v1.S
 			if a.UploaderID != userID {
 				return nil, connect.NewError(connect.CodePermissionDenied, errors.New("attachment not owned by sender"))
 			}
+			// An emoji, sound, avatar or icon upload is freed with what it
+			// was uploaded for, which would break the message, and the
+			// message's deletion would free it from under that.
+			if a.UploadPurpose != "chat_attachment" {
+				return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("attachment wasn't uploaded for a message"))
+			}
 			// Each upload belongs to one message, which deleting releases.
 			// Space-tracked attachments are shared through their own
 			// references. A repeat of the send that posted them is answered
@@ -2270,6 +2276,8 @@ func (s *chatService) JoinServer(ctx context.Context, req *connect.Request[v1.Jo
 	}), nil
 }
 
+var errOwnerCantLeave = errors.New("the server owner can't leave: transfer ownership or delete the server first")
+
 func (s *chatService) LeaveServer(ctx context.Context, req *connect.Request[v1.LeaveServerRequest]) (*connect.Response[v1.LeaveServerResponse], error) {
 	userID, ok := auth.UserIDFromContext(ctx)
 	if !ok {
@@ -2285,7 +2293,7 @@ func (s *chatService) LeaveServer(ctx context.Context, req *connect.Request[v1.L
 	}
 
 	if srv.OwnerID == userID {
-		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("the server owner can't leave: transfer ownership or delete the server first"))
+		return nil, connect.NewError(connect.CodeFailedPrecondition, errOwnerCantLeave)
 	}
 
 	isMember, err := s.chatStore.IsMember(ctx, userID, req.Msg.ServerId)
@@ -2298,6 +2306,9 @@ func (s *chatService) LeaveServer(ctx context.Context, req *connect.Request[v1.L
 	}
 
 	if err := s.chatStore.RemoveMember(ctx, userID, req.Msg.ServerId); err != nil {
+		if errors.Is(err, store.ErrMemberIsOwner) { // handed to them meanwhile
+			return nil, connect.NewError(connect.CodeFailedPrecondition, errOwnerCantLeave)
+		}
 		slog.Error("removing member", "err", err, "user", userID, "server", req.Msg.ServerId)
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}

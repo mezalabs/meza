@@ -19,7 +19,12 @@ const (
 	// after but before marking it. Longer than a client waits for an answer
 	// (20s), so a send still running is not taken for dead. A takeover keeps
 	// the claim's message ID, so a send that was only slow, or did store,
-	// writes the same row and never a second message.
+	// writes the same row and never a second message. Each send writes at
+	// its own start (InsertMessage), so a slow one's late write loses to the
+	// takeover's and to any delete or edit since. That relies on the
+	// takeover starting later than the send it takes over, by at least
+	// nonceStaleAfter - nonceWait (25s), more than any clock skew between
+	// chat instances.
 	nonceStaleAfter = 30 * time.Second
 	// nonceWait is how long a repeat waits for the send holding its nonce
 	// before asking the client to try again.

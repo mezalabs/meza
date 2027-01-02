@@ -36,6 +36,11 @@ func (s *BanStore) CreateBanAndRemoveMember(ctx context.Context, ban *models.Ban
 	}
 	defer tx.Rollback(ctx)
 
+	// The server before the member's rows, as DeleteServer locks them.
+	if err := lockNotOwner(ctx, tx, ban.UserID, ban.ServerID); err != nil {
+		return err
+	}
+
 	// Re-check target's position inside transaction with row lock (prevents TOCTOU).
 	// Lock rows first, then aggregate — FOR UPDATE can't be used with aggregates directly.
 	var maxPos int

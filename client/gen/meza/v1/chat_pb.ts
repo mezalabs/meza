@@ -941,7 +941,8 @@ export const ListMembersResponseSchema: GenMessage<ListMembersResponse> = /*@__P
 /**
  * Members whose nickname, display name or username contains query, ignoring
  * case and a leading @, best matches first. An empty query lists members by
- * name. At most limit (default 25, at most 50).
+ * name. At most limit (default 25, at most 50). For the server's owner only,
+ * choosing who to transfer it to, and rate limited per user.
  *
  * @generated from message meza.v1.SearchMembersRequest
  */
