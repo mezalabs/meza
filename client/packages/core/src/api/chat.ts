@@ -1,4 +1,5 @@
 import { create } from '@bufbuild/protobuf';
+import type { Timestamp } from '@bufbuild/protobuf/wkt';
 import { Code, ConnectError, createClient } from '@connectrpc/connect';
 import {
   ChatService,
@@ -1050,6 +1051,16 @@ export async function unpinMessage(channelId: string, messageId: string) {
   } catch (err) {
     throw new Error(mapChatError(err), { cause: err });
   }
+}
+
+/**
+ * The `before` cursor for the pins older than one pinned at `pinnedAt`. It
+ * keeps the time to the nanosecond: cut to the second or millisecond, it would
+ * skip the pins made earlier in that second.
+ */
+export function pinCursor(pinnedAt: Timestamp): string {
+  const whole = new Date(Number(pinnedAt.seconds) * 1000).toISOString();
+  return `${whole.slice(0, 19)}.${String(pinnedAt.nanos).padStart(9, '0')}Z`;
 }
 
 export async function getPinnedMessages(channelId: string, before?: string) {

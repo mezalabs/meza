@@ -226,7 +226,8 @@ func (w *accessWorld) webhook(channelID string) string {
 
 func (w *accessWorld) pin(channelID, messageID string) {
 	w.t.Helper()
-	w.must("PinMessage", w.svc.pinStore.PinMessage(context.Background(), channelID, messageID, w.users["owner"]))
+	_, err := w.svc.pinStore.PinMessage(context.Background(), channelID, messageID, w.users["owner"])
+	w.must("PinMessage", err)
 }
 
 // Someone who can no longer see a channel can't pin or unpin their own

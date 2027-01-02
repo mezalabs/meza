@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/mezalabs/meza/internal/models"
 )
@@ -19,20 +20,22 @@ func NewPinStore(pool *pgxpool.Pool) *PinStore {
 	return &PinStore{pool: pool}
 }
 
-func (s *PinStore) PinMessage(ctx context.Context, channelID, messageID, pinnedBy string) error {
+func (s *PinStore) PinMessage(ctx context.Context, channelID, messageID, pinnedBy string) (*models.PinnedMessage, error) {
 	ctx, cancel := context.WithTimeout(ctx, defaultQueryTimeout)
 	defer cancel()
 
-	_, err := s.pool.Exec(ctx,
+	p := models.PinnedMessage{ChannelID: channelID, MessageID: messageID}
+	err := s.pool.QueryRow(ctx,
 		`INSERT INTO pinned_messages (channel_id, message_id, pinned_by)
 		 VALUES ($1, $2, $3)
-		 ON CONFLICT (channel_id, message_id) DO NOTHING`,
+		 ON CONFLICT (channel_id, message_id) DO UPDATE SET pinned_at = pinned_messages.pinned_at
+		 RETURNING pinned_by, pinned_at`,
 		channelID, messageID, pinnedBy,
-	)
+	).Scan(&p.PinnedBy, &p.PinnedAt)
 	if err != nil {
-		return fmt.Errorf("pin message: %w", err)
+		return nil, fmt.Errorf("pin message: %w", err)
 	}
-	return nil
+	return &p, nil
 }
 
 func (s *PinStore) UnpinMessage(ctx context.Context, channelID, messageID string) error {
@@ -49,22 +52,25 @@ func (s *PinStore) UnpinMessage(ctx context.Context, channelID, messageID string
 	return nil
 }
 
-func (s *PinStore) GetPinnedMessages(ctx context.Context, channelID string, before time.Time, limit int) ([]*models.PinnedMessage, error) {
+func (s *PinStore) GetPinnedMessages(ctx context.Context, channelID string, before *time.Time, limit int) ([]*models.PinnedMessage, error) {
 	ctx, cancel := context.WithTimeout(ctx, defaultQueryTimeout)
 	defer cancel()
 
 	if limit <= 0 || limit > 100 {
 		limit = 50
 	}
-
-	rows, err := s.pool.Query(ctx,
-		`SELECT channel_id, message_id, pinned_by, pinned_at
-		 FROM pinned_messages
-		 WHERE channel_id = $1 AND pinned_at < $2
-		 ORDER BY pinned_at DESC
-		 LIMIT $3`,
-		channelID, before, limit,
-	)
+	const selectPins = `SELECT channel_id, message_id, pinned_by, pinned_at FROM pinned_messages`
+	var rows pgx.Rows
+	var err error
+	if before == nil {
+		rows, err = s.pool.Query(ctx, selectPins+`
+			 WHERE channel_id = $1
+			 ORDER BY pinned_at DESC LIMIT $2`, channelID, limit)
+	} else {
+		rows, err = s.pool.Query(ctx, selectPins+`
+			 WHERE channel_id = $1 AND pinned_at < $2
+			 ORDER BY pinned_at DESC LIMIT $3`, channelID, *before, limit)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("query pinned messages: %w", err)
 	}

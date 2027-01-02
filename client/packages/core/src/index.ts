@@ -137,6 +137,7 @@ export {
   listWebhookDeliveries,
   MEMBER_PAGE_SIZE,
   moveChannel,
+  pinCursor,
   pinMessage,
   type ReportCategoryKey,
   refreshFriends,

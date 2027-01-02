@@ -335,9 +335,14 @@ type BanStorer interface {
 
 // PinStorer provides access to pinned message data in Postgres.
 type PinStorer interface {
-	PinMessage(ctx context.Context, channelID, messageID, pinnedBy string) error
+	// PinMessage pins the message unless it already is, and returns the pin as
+	// stored: its time is the database's, the clock GetPinnedMessages pages by.
+	PinMessage(ctx context.Context, channelID, messageID, pinnedBy string) (*models.PinnedMessage, error)
 	UnpinMessage(ctx context.Context, channelID, messageID string) error
-	GetPinnedMessages(ctx context.Context, channelID string, before time.Time, limit int) ([]*models.PinnedMessage, error)
+	// GetPinnedMessages pages newest first, before the given time or, if nil,
+	// from the newest. A first-page bound from the app server's clock would
+	// hide new pins whenever the database's clock runs ahead of it.
+	GetPinnedMessages(ctx context.Context, channelID string, before *time.Time, limit int) ([]*models.PinnedMessage, error)
 	IsPinned(ctx context.Context, channelID, messageID string) (bool, error)
 }
 

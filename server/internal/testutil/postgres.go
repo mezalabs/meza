@@ -2,6 +2,7 @@ package testutil
 
 import (
 	"context"
+	"crypto/rand"
 	"fmt"
 	"io/fs"
 	"net/url"
@@ -39,7 +40,9 @@ func NewPostgres(t *testing.T) *pgxpool.Pool {
 	if err != nil {
 		t.Fatalf("connect admin: %v", err)
 	}
-	dbName := fmt.Sprintf("meza_test_%d", time.Now().UnixNano())
+	// Packages run at once, each in its own process, and macOS's clock ticks
+	// in microseconds: the time alone could name two tests' databases alike.
+	dbName := fmt.Sprintf("meza_test_%d_%s", time.Now().Unix(), strings.ToLower(rand.Text()[:12]))
 	if _, err := admin.Exec(ctx, "CREATE DATABASE "+dbName); err != nil {
 		t.Fatalf("create database: %v", err)
 	}
