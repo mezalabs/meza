@@ -406,16 +406,18 @@ export function initAutoUpdater(
   autoUpdater.on('error', (err: Error) => {
     log.error(`Updater error: ${describeError(err)}`);
     const message = 'Update failed. Will retry later.';
-    const check = checkInFlight;
-    if (!check || flow.phase === 'downloading') return fail(err, message);
+    if (!checkInFlight || flow.phase === 'downloading')
+      return fail(err, message);
     // A failed check lands here too, but serializedCheck reports that.
     if (flow.phase !== 'installing') return;
     // update:install stops waiting for its check after a few seconds, so this
-    // is the check's error or the install's. Once the check settles, it is
-    // known which: an install that failed must not be left on "Installing".
-    void check.then(() => {
+    // is the check's error or the install's. electron-updater emits a failed
+    // check's error, then rejects with it, which runCheck records a few
+    // microtasks later: after that, it is known which. An install that
+    // failed must not be left on "Installing".
+    setTimeout(() => {
       if (err !== checkError && flow.phase === 'installing') fail(err, message);
-    });
+    }, 0);
   });
 
   // ── IPC handlers ────────────────────────────────────────────────────

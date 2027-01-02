@@ -465,6 +465,18 @@ describe('installing', () => {
     expect(win.visible).toBe(true);
   });
 
+  it('says a failed install failed while the check before it hangs', async () => {
+    await ready('0.4.18');
+    updater.checkForUpdates.mockReturnValue(new Promise(() => {}));
+    const installing = install();
+    await vi.advanceTimersByTimeAsync(5_000);
+    await installing;
+    updater.emit('error', new Error('installer exited with 1'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(box.state).toMatchObject({ step: 'failed', during: 'install' });
+    expect(isQuitting()).toBe(false);
+  });
+
   it('goes on installing when only the check before it fails', async () => {
     await ready('0.4.18');
     let failCheck: (err: Error) => void = () => {};
