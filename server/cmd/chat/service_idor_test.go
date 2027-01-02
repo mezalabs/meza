@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"github.com/jackc/pgx/v5"
 	v1 "github.com/mezalabs/meza/gen/meza/v1"
 	"github.com/mezalabs/meza/gen/meza/v1/mezav1connect"
 	"github.com/mezalabs/meza/internal/auth"
@@ -17,7 +18,6 @@ import (
 	"github.com/mezalabs/meza/internal/permissions"
 	"github.com/mezalabs/meza/internal/store"
 	"github.com/mezalabs/meza/internal/testutil"
-	"github.com/jackc/pgx/v5"
 )
 
 // ---------------------------------------------------------------------------

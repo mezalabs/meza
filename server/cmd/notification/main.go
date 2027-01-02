@@ -10,9 +10,9 @@ import (
 	"syscall"
 	"time"
 
+	"connectrpc.com/connect"
 	firebase "firebase.google.com/go/v4"
 	"firebase.google.com/go/v4/messaging"
-	"connectrpc.com/connect"
 	"github.com/mezalabs/meza/gen/meza/v1/mezav1connect"
 	"github.com/mezalabs/meza/internal/auth"
 	"github.com/mezalabs/meza/internal/config"

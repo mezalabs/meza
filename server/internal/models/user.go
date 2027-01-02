@@ -28,25 +28,25 @@ type UserConnection struct {
 
 // User represents a user record.
 type User struct {
-	ID                  string
-	Email               string
-	Username            string
-	DisplayName         string
-	AvatarURL           string
-	EmojiScale          float32
-	CreatedAt           time.Time
-	Bio                 string
-	Pronouns            string
-	BannerURL           string
-	ThemeColorPrimary   string
-	ThemeColorSecondary string
-	SimpleMode          bool
-	AudioPreferences    AudioPreferences
-	DMPrivacy              string // "anyone", "message_requests", "mutual_servers", "nobody"
-	FriendRequestPrivacy   string // "everyone", "server_co_members", "nobody"
-	ProfilePrivacy         string // "everyone", "server_co_members", "friends", "nobody"
-	SigningPublicKey []byte             // 32-byte Ed25519 verify key for E2EE signature verification
-	Connections     []UserConnection   // Profile social links
+	ID                   string
+	Email                string
+	Username             string
+	DisplayName          string
+	AvatarURL            string
+	EmojiScale           float32
+	CreatedAt            time.Time
+	Bio                  string
+	Pronouns             string
+	BannerURL            string
+	ThemeColorPrimary    string
+	ThemeColorSecondary  string
+	SimpleMode           bool
+	AudioPreferences     AudioPreferences
+	DMPrivacy            string           // "anyone", "message_requests", "mutual_servers", "nobody"
+	FriendRequestPrivacy string           // "everyone", "server_co_members", "nobody"
+	ProfilePrivacy       string           // "everyone", "server_co_members", "friends", "nobody"
+	SigningPublicKey     []byte           // 32-byte Ed25519 verify key for E2EE signature verification
+	Connections          []UserConnection // Profile social links
 	// Federation fields (populated for shadow users on remote instances)
 	IsFederated  bool
 	HomeServer   string // e.g. "https://home.example.com"

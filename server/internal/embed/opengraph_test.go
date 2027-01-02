@@ -7,8 +7,8 @@ import (
 
 func TestParseOG(t *testing.T) {
 	tests := []struct {
-		name     string
-		html     string
+		name      string
+		html      string
 		wantTitle string
 		wantDesc  string
 		wantImage string

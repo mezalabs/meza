@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"hash/fnv"
 
-	"github.com/mezalabs/meza/internal/models"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/mezalabs/meza/internal/models"
 )
 
 // maxFriendListResults is a hard cap on the number of rows returned by list

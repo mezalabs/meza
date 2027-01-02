@@ -24,18 +24,18 @@ var privateIPNets []*net.IPNet
 
 func init() {
 	for _, cidr := range []string{
-		"10.0.0.0/8",      // RFC 1918 Class A private
-		"172.16.0.0/12",   // RFC 1918 Class B private
-		"192.168.0.0/16",  // RFC 1918 Class C private
-		"127.0.0.0/8",     // IPv4 loopback
-		"169.254.0.0/16",  // IPv4 link-local (cloud metadata)
-		"0.0.0.0/8",       // Current network (RFC 1122)
-		"100.64.0.0/10",   // Carrier-grade NAT (RFC 6598)
-		"192.0.0.0/24",    // IANA special purpose
-		"198.18.0.0/15",   // Benchmarking (RFC 2544)
-		"::1/128",         // IPv6 loopback
-		"fd00::/8",        // IPv6 unique-local (ULA)
-		"fe80::/10",       // IPv6 link-local
+		"10.0.0.0/8",     // RFC 1918 Class A private
+		"172.16.0.0/12",  // RFC 1918 Class B private
+		"192.168.0.0/16", // RFC 1918 Class C private
+		"127.0.0.0/8",    // IPv4 loopback
+		"169.254.0.0/16", // IPv4 link-local (cloud metadata)
+		"0.0.0.0/8",      // Current network (RFC 1122)
+		"100.64.0.0/10",  // Carrier-grade NAT (RFC 6598)
+		"192.0.0.0/24",   // IANA special purpose
+		"198.18.0.0/15",  // Benchmarking (RFC 2544)
+		"::1/128",        // IPv6 loopback
+		"fd00::/8",       // IPv6 unique-local (ULA)
+		"fe80::/10",      // IPv6 link-local
 	} {
 		_, ipNet, err := net.ParseCIDR(cidr)
 		if err != nil {
@@ -138,10 +138,10 @@ func newJWKSClient(dialControl func(network, address string, c syscall.RawConn) 
 	}
 
 	transport := &http.Transport{
-		DialContext:          dialer.DialContext,
+		DialContext:         dialer.DialContext,
 		TLSHandshakeTimeout: 5 * time.Second,
-		MaxIdleConns:         10,
-		IdleConnTimeout:      60 * time.Second,
+		MaxIdleConns:        10,
+		IdleConnTimeout:     60 * time.Second,
 	}
 
 	return &JWKSClient{

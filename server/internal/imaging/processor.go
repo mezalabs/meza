@@ -7,11 +7,11 @@ import (
 )
 
 const (
-	maxPixelDimension    = 16384
-	displayThumbSize     = 500
-	displayThumbQuality  = 80
-	microThumbSize       = 20
-	microThumbQuality    = 60
+	maxPixelDimension   = 16384
+	displayThumbSize    = 500
+	displayThumbQuality = 80
+	microThumbSize      = 20
+	microThumbQuality   = 60
 )
 
 // MaxDimension returns the maximum pixel dimension for a given upload purpose.

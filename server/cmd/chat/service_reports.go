@@ -112,12 +112,12 @@ func (s *chatService) ReportMessage(ctx context.Context, req *connect.Request[v1
 	// Build snapshot fields. If the message is gone (deleted, retention,
 	// truly missing) we still accept the report with a placeholder.
 	var (
-		snapshotContent  = "[message no longer available]"
-		authorUsername   = ""
-		authorDisplay    = ""
-		authorID         = ""
-		editedAt         *time.Time
-		attachments      = []byte("[]")
+		snapshotContent = "[message no longer available]"
+		authorUsername  = ""
+		authorDisplay   = ""
+		authorID        = ""
+		editedAt        *time.Time
+		attachments     = []byte("[]")
 	)
 	if msg != nil && !msg.Deleted {
 		// Encrypted (E2EE) messages contain ciphertext bytes that may include

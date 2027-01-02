@@ -11,16 +11,16 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	lksdk "github.com/livekit/server-sdk-go/v2"
 	"github.com/mezalabs/meza/gen/meza/v1/mezav1connect"
 	"github.com/mezalabs/meza/internal/auth"
 	"github.com/mezalabs/meza/internal/config"
 	"github.com/mezalabs/meza/internal/database"
 	"github.com/mezalabs/meza/internal/middleware"
-	"github.com/mezalabs/meza/internal/observability"
 	bfnats "github.com/mezalabs/meza/internal/nats"
+	"github.com/mezalabs/meza/internal/observability"
 	bfredis "github.com/mezalabs/meza/internal/redis"
 	"github.com/mezalabs/meza/internal/store"
-	lksdk "github.com/livekit/server-sdk-go/v2"
 )
 
 func main() {

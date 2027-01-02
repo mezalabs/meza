@@ -93,4 +93,3 @@ func TestPresignedUploadNoSizeEnforcement(t *testing.T) {
 		t.Logf("CompleteUpload (without actual upload) returned: %v (%v)", code, err)
 	}
 }
-

@@ -11,9 +11,9 @@ import (
 	"time"
 	"unicode"
 
-	webpush "github.com/SherClockHolmes/webpush-go"
 	"connectrpc.com/connect"
 	"firebase.google.com/go/v4/messaging"
+	webpush "github.com/SherClockHolmes/webpush-go"
 	"github.com/nats-io/nats.go"
 	"github.com/redis/go-redis/v9"
 	"google.golang.org/protobuf/proto"
@@ -1288,4 +1288,3 @@ func (s *notificationService) sendFCMRecoveryPush(ctx context.Context, device *m
 	slog.Debug("FCM recovery push sent", "user", device.UserID, "device", device.ID, "platform", device.Platform)
 	return nil
 }
-

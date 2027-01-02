@@ -176,4 +176,3 @@ func TestTypingIndicatorNoChannelMembershipCheck(t *testing.T) {
 	}
 	t.Log("Mitigated: Received non-typing event; non-member typing was not forwarded")
 }
-

@@ -386,10 +386,10 @@ func TestSanitizeNotificationTitle(t *testing.T) {
 		{"Alice\nWilson", "Alice Wilson"},
 		{"  Alice  ", "Alice"},
 		{"Alice‎Notification", "AliceNotification"}, // LRM stripped
-		{"Alice‮ecila", "Aliceecila"},          // RTL override stripped
+		{"Alice‮ecila", "Aliceecila"},               // RTL override stripped
 		{"\uFEFFAlice", "Alice"},                    // BOM stripped
 		{"\n\t\r", ""},                              // all-control empty
-		{"Alice⁦pwn⁩", "Alicepwn"},             // bidi isolate stripped
+		{"Alice⁦pwn⁩", "Alicepwn"},                  // bidi isolate stripped
 	}
 	for _, tc := range cases {
 		t.Run(tc.in, func(t *testing.T) {
@@ -399,4 +399,3 @@ func TestSanitizeNotificationTitle(t *testing.T) {
 		})
 	}
 }
-

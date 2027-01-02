@@ -815,7 +815,6 @@ func (s *ChatStore) GetMemberCount(ctx context.Context, serverID string) (int, e
 	return count, nil
 }
 
-
 func (s *ChatStore) GetChannelAndCheckMembership(ctx context.Context, channelID, userID string) (*models.Channel, bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, defaultQueryTimeout)
 	defer cancel()
