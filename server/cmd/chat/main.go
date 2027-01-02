@@ -13,6 +13,7 @@ import (
 	"connectrpc.com/connect"
 	"github.com/mezalabs/meza/gen/meza/v1/mezav1connect"
 	"github.com/mezalabs/meza/internal/auth"
+	"github.com/mezalabs/meza/internal/channelpurge"
 	"github.com/mezalabs/meza/internal/config"
 	"github.com/mezalabs/meza/internal/database"
 	"github.com/mezalabs/meza/internal/embed"
@@ -140,6 +141,7 @@ func main() {
 	// Scylla.
 	svc.startSpaceReconciler(ctx)
 	svc.startAuditRetention(ctx)
+	channelpurge.NewWorker(store.NewChannelPurgeStore(pool), messageStore, linkPreviewStore).Start(ctx)
 
 	// Build interceptor options: user existence check, token blocklist, + optional Ed25519 dual validation
 	blocklist := auth.NewTokenBlocklist(rdb)

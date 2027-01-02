@@ -187,3 +187,37 @@ func (s *LinkPreviewStore) GetEmbedsForMessages(ctx context.Context, channelID s
 	}
 	return result, nil
 }
+
+// channelEmbedPurgeBatch bounds each delete of a channel's link previews.
+const channelEmbedPurgeBatch = 5000
+
+// DeleteChannelEmbedsExcept deletes a deleted channel's message link
+// previews, all but those of the messages in keep, in bounded batches (the
+// channel purge; message_link_previews has no foreign key to channels).
+func (s *LinkPreviewStore) DeleteChannelEmbedsExcept(ctx context.Context, channelID string, keep []string) error {
+	if keep == nil {
+		keep = []string{}
+	}
+	for {
+		n, err := s.deleteChannelEmbedBatch(ctx, channelID, keep)
+		if err != nil || n < channelEmbedPurgeBatch {
+			return err
+		}
+	}
+}
+
+func (s *LinkPreviewStore) deleteChannelEmbedBatch(ctx context.Context, channelID string, keep []string) (int64, error) {
+	ctx, cancel := context.WithTimeout(ctx, defaultQueryTimeout)
+	defer cancel()
+
+	tag, err := s.pool.Exec(ctx,
+		`DELETE FROM message_link_previews
+		  WHERE (channel_id, message_id, url_hash) IN (
+		        SELECT channel_id, message_id, url_hash FROM message_link_previews
+		         WHERE channel_id = $1 AND message_id <> ALL($2) LIMIT $3)`,
+		channelID, keep, channelEmbedPurgeBatch)
+	if err != nil {
+		return 0, fmt.Errorf("delete channel link previews: %w", err)
+	}
+	return tag.RowsAffected(), nil
+}

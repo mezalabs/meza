@@ -153,6 +153,19 @@ download them any more. Media cleanup keeps the files until every report
 listing them has `snapshot_purged_at` set; status and category don't
 matter.
 
+**Reported messages in deleted channels.** When a channel
+is deleted (on its own or with its server), the purge job deletes its
+messages from ScyllaDB, but keeps every message a report with
+`snapshot_purged_at` unset lists as `target_message_id`, status and
+category regardless. For an E2EE message `snapshot_content` is only
+`[encrypted message]`, so that row is the only copy. Kept rows are listed
+in `channel_message_purges.held_message_ids` and are deleted once every
+report listing them has `snapshot_purged_at` set (checked daily). Until
+the snapshot purge job exists nothing sets it, so, like attachments, these
+rows are kept indefinitely. The channel's keys go with it, so reading a
+kept message needs a copy of the channel key held elsewhere, such as a
+member's client.
+
 `category=illegal` reports have no separate retention yet; when the purge
 job is written, purge them only after the retention legal counsel requires.
 

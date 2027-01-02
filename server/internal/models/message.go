@@ -43,3 +43,26 @@ type SendNonce struct {
 	// CreatedAt is set once the message is stored: when it was created.
 	CreatedAt time.Time
 }
+
+// MessageRef is the part of a message the channel purge reads: enough to
+// find its row and the reply index partition it is listed in.
+type MessageRef struct {
+	MessageID string
+	ReplyToID string
+}
+
+// ChannelPurge is a deleted channel whose messages are still in Scylla, and
+// how far the purge of them has got.
+type ChannelPurge struct {
+	ChannelID string
+	// HeldMessageIDs are messages a report held as evidence when last
+	// checked, kept until none does.
+	HeldMessageIDs []string
+	// ScanCursor is the last message read, newest first; "" for none yet.
+	ScanCursor string
+	// RepliesDone is set once every message has been read and its reply
+	// index partition deleted; MessagesDone once the messages are deleted,
+	// all but those held then.
+	RepliesDone  bool
+	MessagesDone bool
+}

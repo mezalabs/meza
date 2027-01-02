@@ -409,6 +409,38 @@ type MessageStorer interface {
 	ReleaseSendNonce(ctx context.Context, claim *models.SendNonce) error
 }
 
+// ChannelPurgeStorer is the Postgres side of purging deleted channels'
+// messages: the queue of channels to purge (channel_message_purges) and the
+// checks made before anything is deleted.
+type ChannelPurgeStorer interface {
+	// ClaimDuePurge takes up the channel that has been due longest, keeping
+	// other callers off it for lease. It returns nil when none is due.
+	ClaimDuePurge(ctx context.Context, lease time.Duration) (*models.ChannelPurge, error)
+	// SavePurge records p's progress and makes it due again after dueIn.
+	SavePurge(ctx context.Context, p *models.ChannelPurge, dueIn time.Duration) error
+	// FinishPurge drops a channel from the queue.
+	FinishPurge(ctx context.Context, channelID string) error
+	// ChannelExists reports whether the channel is still in Postgres.
+	ChannelExists(ctx context.Context, channelID string) (bool, error)
+	// HeldMessages returns those of messageIDs that a report still holds as
+	// evidence: listed by a report whose snapshot has not been purged.
+	HeldMessages(ctx context.Context, messageIDs []string) ([]string, error)
+}
+
+// ChannelMessagePurger deletes a deleted channel's messages from Scylla. It
+// never checks the channel is gone: its caller must.
+type ChannelMessagePurger interface {
+	// ScanChannelMessages reads up to limit of the channel's messages older
+	// than before ("" for the newest), newest first.
+	ScanChannelMessages(ctx context.Context, channelID, before string, limit int) ([]models.MessageRef, error)
+	// DeleteReplyPartitions deletes the reply index partitions of the
+	// channel's replied-to messages replyToIDs.
+	DeleteReplyPartitions(ctx context.Context, channelID string, replyToIDs []string) error
+	// DeleteChannelMessagesExcept deletes every message of the channel but
+	// those in keep: the whole partition when keep is empty.
+	DeleteChannelMessagesExcept(ctx context.Context, channelID string, keep []string) error
+}
+
 // ReadStateStorer provides access to channel read state data in Postgres.
 type ReadStateStorer interface {
 	UpsertReadState(ctx context.Context, userID, channelID, messageID string) error
