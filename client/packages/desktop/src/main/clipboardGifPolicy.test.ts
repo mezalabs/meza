@@ -74,7 +74,14 @@ describe('isGifBytes', () => {
 
 describe('isPublicAddress', () => {
   it('allows public addresses', () => {
-    for (const ip of ['93.184.216.34', '1.1.1.1', '2606:4700::1111'])
+    for (const ip of [
+      '93.184.216.34',
+      '1.1.1.1',
+      '2606:4700::1111',
+      '::ffff:93.184.216.34',
+      '64:ff9b::93.184.216.34',
+      '2002:5db8:d822::1',
+    ])
       expect(isPublicAddress(ip), ip).toBe(true);
   });
 
@@ -94,6 +101,22 @@ describe('isPublicAddress', () => {
       'fd00::1',
       'fe80::1',
       '::ffff:192.168.1.1',
+      '::ffff:7f00:1',
+      'fe80::1%lo0',
+    ])
+      expect(isPublicAddress(ip), ip).toBe(false);
+  });
+
+  it('refuses private addresses inside IPv6 transition addresses', () => {
+    for (const ip of [
+      '::127.0.0.1', // IPv4-compatible
+      '::a00:1',
+      '64:ff9b::10.0.0.1', // NAT64
+      '64:ff9b::7f00:1',
+      '64:ff9b:1::5db8:d822', // local-use NAT64
+      '2002:7f00:1::', // 6to4
+      '2002:c0a8:101::1',
+      '2002:a9fe:a9fe::',
     ])
       expect(isPublicAddress(ip), ip).toBe(false);
   });

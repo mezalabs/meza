@@ -442,6 +442,49 @@ describe('installing', () => {
     expect(updater.downloadUpdate).toHaveBeenCalledTimes(2);
   });
 
+  it('says a failed install failed while the check before it still runs', async () => {
+    await ready('0.4.18');
+    let failCheck: (err: Error) => void = () => {};
+    updater.checkForUpdates.mockReturnValue(
+      new Promise((_, reject) => {
+        failCheck = reject;
+      }),
+    );
+    const installing = install();
+    await vi.advanceTimersByTimeAsync(5_000);
+    await installing;
+    expect(box.state).toMatchObject({ step: 'installing' });
+    updater.emit('error', new Error('installer exited with 1'));
+    // The check's own failure comes later, and is not the install's.
+    const checkErr = new Error('bad feed');
+    updater.emit('error', checkErr);
+    failCheck(checkErr);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(box.state).toMatchObject({ step: 'failed', during: 'install' });
+    expect(isQuitting()).toBe(false);
+    expect(win.visible).toBe(true);
+  });
+
+  it('goes on installing when only the check before it fails', async () => {
+    await ready('0.4.18');
+    let failCheck: (err: Error) => void = () => {};
+    updater.checkForUpdates.mockReturnValue(
+      new Promise((_, reject) => {
+        failCheck = reject;
+      }),
+    );
+    const installing = install();
+    await vi.advanceTimersByTimeAsync(5_000);
+    await installing;
+    // electron-updater emits a failed check's error, then rejects with it.
+    const checkErr = new Error('bad feed');
+    updater.emit('error', checkErr);
+    failCheck(checkErr);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(box.state).toMatchObject({ step: 'installing' });
+    expect(isQuitting()).toBe(true);
+  });
+
   it('on macOS, is ready only once Squirrel has the file', async () => {
     await start('darwin');
     const { autoUpdater: squirrel } = await import('electron');
@@ -630,6 +673,27 @@ describe('the updating box', () => {
     expect(app.exit).toHaveBeenCalledWith(0);
     expect(app.relaunch).not.toHaveBeenCalled();
     // Still set, so a launch of the old version says the install failed.
+    expect(relaunch.pending).toMatchObject({ version: '0.4.18' });
+    expect(box.state).toMatchObject({ step: 'installing' });
+  });
+
+  it('on macOS, exits when Squirrel fails after closing the windows', async () => {
+    const { app } = await import('electron');
+    vi.mocked(app.relaunch).mockClear();
+    vi.mocked(app.exit).mockClear();
+    await start('darwin');
+    const { autoUpdater: squirrel } = await import('electron');
+    finds('0.4.18');
+    await userCheck();
+    updater.emit('update-downloaded');
+    squirrel.emit('update-downloaded');
+    await install();
+    win.destroyed = true; // Squirrel closed it
+    updater.emit('error', new Error('Squirrel could not install'));
+    // No window to go back to: a "failed" box over nothing would leave the
+    // app running with no window once the user carries on.
+    expect(app.exit).toHaveBeenCalledWith(0);
+    expect(app.relaunch).not.toHaveBeenCalled();
     expect(relaunch.pending).toMatchObject({ version: '0.4.18' });
     expect(box.state).toMatchObject({ step: 'installing' });
   });

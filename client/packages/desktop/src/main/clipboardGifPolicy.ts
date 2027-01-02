@@ -54,18 +54,51 @@ function ipv4Public(ip: string): boolean {
   );
 }
 
+/**
+ * An IPv6 address as its eight 16-bit words, or null if it isn't one (or has
+ * a zone, as a link-local address may). The URL parser writes it out in full
+ * hex first, an IPv4 tail included.
+ */
+function ipv6Words(ip: string): number[] | null {
+  let host: string;
+  try {
+    host = new URL(`http://[${ip}]`).hostname.slice(1, -1);
+  } catch {
+    return null;
+  }
+  const [head, tail] = host.split('::');
+  const h = head ? head.split(':') : [];
+  const t = tail ? tail.split(':') : [];
+  const zeros = Array<string>(8 - h.length - t.length).fill('0');
+  return [...h, ...zeros, ...t].map((w) => Number.parseInt(w, 16));
+}
+
 /** Whether a resolved IPv4 or IPv6 address is on the public internet. */
 export function isPublicAddress(ip: string): boolean {
   if (/^[\d.]+$/.test(ip)) return ipv4Public(ip);
-  const v6 = ip.toLowerCase();
-  const mapped = /^::ffff:([\d.]+)$/.exec(v6);
-  if (mapped) return ipv4Public(mapped[1]);
+  const w = ipv6Words(ip);
+  if (!w) return false;
+  // The IPv4 address in words i and i+1.
+  const v4 = (i: number) =>
+    ipv4Public(
+      [w[i] >> 8, w[i] & 255, w[i + 1] >> 8, w[i + 1] & 255].join('.'),
+    );
+  const zero = (from: number, to: number) =>
+    w.slice(from, to).every((x) => x === 0);
+  // IPv4-mapped (::ffff:a.b.c.d) and IPv4-compatible (::a.b.c.d), which
+  // covers :: and ::1 too.
+  if (zero(0, 5) && (w[5] === 0 || w[5] === 0xffff)) return v4(6);
+  if (w[0] === 0x64 && w[1] === 0xff9b) {
+    // NAT64: 64:ff9b::a.b.c.d, or the local-use 64:ff9b:1::/48, whose
+    // translator is on the local network.
+    if (zero(2, 6)) return v4(6);
+    if (w[2] === 1) return false;
+  }
+  if (w[0] === 0x2002) return v4(1); // 6to4: 2002:aabb:ccdd::
   return !(
-    v6 === '::' ||
-    v6 === '::1' ||
-    /^f[cd]/.test(v6) || // unique local
-    /^fe[89ab]/.test(v6) || // link-local
-    v6.startsWith('ff') // multicast
+    (w[0] & 0xfe00) === 0xfc00 || // unique local
+    (w[0] & 0xffc0) === 0xfe80 || // link-local
+    (w[0] & 0xff00) === 0xff00 // multicast
   );
 }
 

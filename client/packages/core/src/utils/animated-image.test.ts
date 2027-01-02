@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { base64ToUint8 as bytes } from '../crypto/messages.ts';
-import { isAnimatedImageBytes } from './animated-image.ts';
+import { imageDimensions, isAnimatedImageBytes } from './animated-image.ts';
 
 // Made with ImageMagick (GIFs), cwebp and ImageMagick (WebP), ffmpeg (APNG).
 const ANIMATED_GIF = bytes(
@@ -56,5 +56,64 @@ describe('isAnimatedImageBytes', () => {
       );
     }
     expect(isAnimatedImageBytes(APNG.subarray(0, 20), 'image/png')).toBe(false);
+  });
+});
+
+/** A GIF of one 1×1 frame at (left, top), on a screen of the given size. */
+function gif(
+  screen: [number, number],
+  frame: [number, number, number, number],
+) {
+  const le = (n: number) => [n & 255, n >> 8];
+  return new Uint8Array([
+    ...[0x47, 0x49, 0x46, 0x38, 0x39, 0x61], // GIF89a
+    ...le(screen[0]),
+    ...le(screen[1]),
+    0,
+    0,
+    0, // no global colour table
+    0x2c,
+    ...frame.flatMap(le), // left, top, width, height
+    0, // no local colour table
+    2,
+    2,
+    0x4c,
+    0x01,
+    0, // LZW minimum code size, one sub-block, terminator
+    0x3b,
+  ]);
+}
+
+describe('imageDimensions', () => {
+  it('reads the canvas of a GIF, an APNG, a PNG and an animated WebP', () => {
+    expect(imageDimensions(ANIMATED_GIF)).toEqual({ width: 32, height: 32 });
+    expect(imageDimensions(APNG)).toEqual({ width: 32, height: 32 });
+    expect(imageDimensions(STILL_PNG)).toEqual({ width: 64, height: 48 });
+    expect(imageDimensions(ANIMATED_WEBP)).toEqual({ width: 32, height: 32 });
+  });
+
+  it('reads what a small GIF claims, however large', () => {
+    expect(imageDimensions(gif([65535, 65535], [0, 0, 1, 1]))).toEqual({
+      width: 65535,
+      height: 65535,
+    });
+  });
+
+  it('counts a GIF frame that reaches past its screen', () => {
+    expect(imageDimensions(gif([1, 1], [0, 0, 40000, 30000]))).toEqual({
+      width: 40000,
+      height: 30000,
+    });
+    expect(imageDimensions(gif([1, 1], [65535, 2, 1, 1]))).toEqual({
+      width: 65536,
+      height: 3,
+    });
+  });
+
+  it('knows nothing of other formats or garbage', () => {
+    expect(imageDimensions(STILL_WEBP)).toBeNull(); // not extended
+    expect(imageDimensions(new Uint8Array())).toBeNull();
+    expect(imageDimensions(new Uint8Array(64).fill(0xff))).toBeNull();
+    expect(imageDimensions(APNG.subarray(0, 20))).toBeNull();
   });
 });

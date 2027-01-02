@@ -703,7 +703,10 @@ export type {
   UpdateStatus,
   UpdateUrgency,
 } from './types/electron.d.ts';
-export { isAnimatedImageBytes } from './utils/animated-image.ts';
+export {
+  imageDimensions,
+  isAnimatedImageBytes,
+} from './utils/animated-image.ts';
 export { base64UrlToBytes, bytesToBase64Url } from './utils/base64url.ts';
 export type {
   DropOver,

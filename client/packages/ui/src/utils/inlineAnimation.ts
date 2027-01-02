@@ -2,7 +2,7 @@
 // inline, and how many may play at once. Kept free of React and the DOM so
 // it can be unit-tested in node.
 
-import { isMemoryConstrained } from '@meza/core';
+import { imageDimensions, isMemoryConstrained } from '@meza/core';
 
 /** Phones, tablets and the mobile apps, where memory is tightest. */
 const MOBILE = isMemoryConstrained();
@@ -12,6 +12,24 @@ const MOBILE = isMemoryConstrained();
  * play in the viewer, so a channel of huge GIFs can't download them all.
  */
 export const MAX_INLINE_ANIMATED_BYTES = (MOBILE ? 8 : 20) * 1024 * 1024;
+
+/**
+ * Largest canvas played inline, in pixels: 2048 × 2048, above 1440p. A
+ * small file can claim a huge canvas, and decoding each frame of one takes
+ * 4 bytes a pixel; bigger ones stay still and play in the viewer.
+ */
+export const MAX_INLINE_ANIMATED_PIXELS = 2048 * 2048;
+
+/**
+ * Whether a decrypted animated image is small enough to play inline, by the
+ * canvas its header claims. One whose size can't be read stays still.
+ */
+export function fitsInlinePlayback(bytes: Uint8Array): boolean {
+  const size = imageDimensions(bytes);
+  return (
+    size !== null && size.width * size.height <= MAX_INLINE_ANIMATED_PIXELS
+  );
+}
 
 /**
  * Most images playing at once. Each holds its whole decrypted file in

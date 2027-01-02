@@ -53,6 +53,7 @@ import {
 } from '../../utils/filePreview.ts';
 import { imageBoxStyle } from '../../utils/imageBox.ts';
 import {
+  fitsInlinePlayback,
   LEAVE_GRACE_MS,
   MAX_PLAYING,
   PlaySlots,
@@ -345,7 +346,12 @@ function InlinePlayback({
     if (!failed) return;
     return useRetrySignal.subscribe(() => setFailed(false));
   }, [failed]);
-  const still = reducedMotion || covered || failed;
+  // A canvas too large to decode inline stays still for good (see
+  // fitsInlinePlayback); it still plays in the viewer.
+  const [oversized, setOversized] = useState(() =>
+    oversizedFiles.has(attachment.id),
+  );
+  const still = reducedMotion || covered || failed || oversized;
   const hasTurn = useSyncExternalStore(
     playSlots.subscribe,
     () => playSlots.playing(slotId),
@@ -356,6 +362,7 @@ function InlinePlayback({
     channelId,
     hasTurn && !still,
     setFailed,
+    setOversized,
   );
   // Shown once decoded, so the thumbnail is hidden only under a frame.
   const [loadedUrl, setLoadedUrl] = useState<string | null>(null);
@@ -412,14 +419,23 @@ function InlinePlayback({
 const enqueueFullFile = makeMediaQueue(2);
 
 /**
+ * Attachments whose canvas was too large to play inline, so one scrolled
+ * past again isn't downloaded again only to stay still.
+ */
+const oversizedFiles = new Set<string>();
+
+/**
  * The whole decrypted file of an image attachment while `active`, else
- * null. A failure leaves null, and tells `onError`.
+ * null. A failure leaves null, and tells `onError`; so does a canvas too
+ * large to decode inline, telling `onOversized`. A file already here (say,
+ * opened in the viewer) has been decoded on this device, so plays as it is.
  */
 function useDecryptedFull(
   attachment: Attachment,
   channelId: string,
   active: boolean,
   onError: (failed: true) => void,
+  onOversized: (oversized: true) => void,
 ): string | null {
   const { id, encryptedKey } = attachment;
   const plan = attachmentPreviewPlan(attachment);
@@ -444,6 +460,11 @@ function useDecryptedFull(
       ).then(
         (bytes) => {
           if (signal.aborted) return;
+          if (!fitsInlinePlayback(bytes)) {
+            oversizedFiles.add(id);
+            onOversized(true);
+            return;
+          }
           held = true;
           setUrl(
             acquireBlobURL(key, new Blob([bytes as BlobPart], { type: mime })),
@@ -461,7 +482,7 @@ function useDecryptedFull(
       if (held) releaseBlobURL(key);
       setUrl(null);
     };
-  }, [active, mime, id, encryptedKey, channelId, onError]);
+  }, [active, mime, id, encryptedKey, channelId, onError, onOversized]);
   return active ? url : null;
 }
 
