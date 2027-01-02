@@ -18,8 +18,8 @@ import (
 
 const (
 	// AccessTokenExpiry is the lifetime of an access token.
-	AccessTokenExpiry   = 1 * time.Hour
-	refreshTokenExpiry  = 30 * 24 * time.Hour
+	AccessTokenExpiry  = 1 * time.Hour
+	refreshTokenExpiry = 30 * 24 * time.Hour
 
 	// MediaTokenWindow is how long the server hands out the same media
 	// token: every request in one window gets an identical token, so media
@@ -485,4 +485,3 @@ func randomID() string {
 	rand.Read(b)
 	return hex.EncodeToString(b)
 }
-

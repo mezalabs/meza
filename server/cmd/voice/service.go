@@ -10,13 +10,13 @@ import (
 	"sync"
 
 	"connectrpc.com/connect"
+	lkauth "github.com/livekit/protocol/auth"
+	"github.com/livekit/protocol/livekit"
+	lksdk "github.com/livekit/server-sdk-go/v2"
 	v1 "github.com/mezalabs/meza/gen/meza/v1"
 	"github.com/mezalabs/meza/internal/auth"
 	"github.com/mezalabs/meza/internal/permissions"
 	"github.com/mezalabs/meza/internal/store"
-	lkauth "github.com/livekit/protocol/auth"
-	"github.com/livekit/protocol/livekit"
-	lksdk "github.com/livekit/server-sdk-go/v2"
 	"golang.org/x/time/rate"
 )
 

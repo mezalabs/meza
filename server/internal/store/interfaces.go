@@ -5,10 +5,10 @@ import (
 	"errors"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/mezalabs/meza/internal/models"
 	"github.com/mezalabs/meza/internal/notifyprefs"
 	"github.com/mezalabs/meza/internal/permissions"
-	"github.com/jackc/pgx/v5"
 )
 
 // ErrNotFound is a sentinel error returned when a requested entity does not exist.

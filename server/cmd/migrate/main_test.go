@@ -22,9 +22,9 @@ func TestParseMigrationFile(t *testing.T) {
 		{"42_simple.up.sql", ".up.sql", 42, "simple", false},
 
 		// Error cases.
-		{"no_underscore.up.sql", ".up.sql", 0, "", true},    // Version is not numeric.
-		{"abc_name.up.sql", ".up.sql", 0, "", true},          // Non-numeric version.
-		{"123_.up.sql", ".up.sql", 0, "", true},               // Empty name.
+		{"no_underscore.up.sql", ".up.sql", 0, "", true}, // Version is not numeric.
+		{"abc_name.up.sql", ".up.sql", 0, "", true},      // Non-numeric version.
+		{"123_.up.sql", ".up.sql", 0, "", true},          // Empty name.
 	}
 
 	for _, tt := range tests {
@@ -174,9 +174,9 @@ func TestReadUpMigrationsNumericSort(t *testing.T) {
 	// Verify that numeric sorting works correctly (not lexicographic).
 	// Lexicographic: "10_" < "2_" — wrong. Numeric: 2 < 10 — correct.
 	fsys := fstest.MapFS{
-		"2_second.up.sql":  {Data: []byte("SELECT 2;")},
-		"10_tenth.up.sql":  {Data: []byte("SELECT 10;")},
-		"1_first.up.sql":   {Data: []byte("SELECT 1;")},
+		"2_second.up.sql": {Data: []byte("SELECT 2;")},
+		"10_tenth.up.sql": {Data: []byte("SELECT 10;")},
+		"1_first.up.sql":  {Data: []byte("SELECT 1;")},
 	}
 
 	files, err := readUpMigrations(fsys, ".")

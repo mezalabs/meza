@@ -179,13 +179,13 @@ func TestDeliveryOutcome(t *testing.T) {
 
 func TestValidateWebhookAvatarURL(t *testing.T) {
 	for url, ok := range map[string]bool{
-		"":                                 true,
-		"https://example.com/a.png":        true,
+		"":                                  true,
+		"https://example.com/a.png":         true,
 		"/media/01M9HNDT0RGSS84BYF9Q1ZRJHG": true,
-		"http://example.com/a.png":         false,
-		"/media/../etc/passwd":             false,
-		"/media/abc/thumb":                 false,
-		"//evil.example/a.png":             false,
+		"http://example.com/a.png":          false,
+		"/media/../etc/passwd":              false,
+		"/media/abc/thumb":                  false,
+		"//evil.example/a.png":              false,
 	} {
 		if err := validateWebhookAvatarURL(url); (err == nil) != ok {
 			t.Errorf("validateWebhookAvatarURL(%q) = %v, want ok=%v", url, err, ok)

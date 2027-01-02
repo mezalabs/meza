@@ -226,7 +226,7 @@ is_cached() { local KEY; key_of "$1"; cached "$KEY"; }
 # isn't what is pushed, so a diff of it means nothing).
 AFFECTED_BASE=""
 if [ "$SCOPE_ALL" = "0" ] && [ -n "${BASE_REF:-}" ]; then
-  case " ${REFS[*]} " in
+  case " ${REFS[*]+${REFS[*]}} " in
     *" $HEAD_SHA "*) AFFECTED_BASE=$(git merge-base HEAD "$BASE_REF" 2>/dev/null || true) ;;
   esac
 fi
@@ -293,7 +293,7 @@ client_test_cmd() {
     CLIENT_TEST=(true)
     CLIENT_TEST_LABEL="pnpm test (no package source changed)"
   else
-    CLIENT_TEST=(pnpm exec vitest related --run --passWithNoTests "${files[@]}")
+    CLIENT_TEST=(pnpm exec vitest related --run --passWithNoTests ${files[@]+"${files[@]}"})
     CLIENT_TEST_LABEL="vitest related (tests that import the ${#files[@]} changed file(s))"
   fi
 }
@@ -370,7 +370,7 @@ fi
 # test runs.
 GO_TEST_ARGS=(-race -timeout=5m)
 LIVE_TESTS=0
-if env | grep -q '^MEZA_TEST_'; then
+if [[ -n "$(compgen -e -X '!MEZA_TEST_*')" ]]; then
   GO_TEST_ARGS+=(-count=1)
   LIVE_TESTS=1
 fi
@@ -454,14 +454,14 @@ if [ "$RUN_SERVER" = "1" ]; then
     start_check "server-vet"   "$ROOT/server" true
     start_check "server-test"  "$ROOT/server" true
   else
-    start_check "server-vet"   "$ROOT/server" go vet "${GO_PKGS[@]}"
-    start_check "server-test"  "$ROOT/server" go test "${GO_TEST_ARGS[@]}" "${GO_PKGS[@]}"
+    start_check "server-vet"   "$ROOT/server" go vet ${GO_PKGS[@]+"${GO_PKGS[@]}"}
+    start_check "server-test"  "$ROOT/server" go test "${GO_TEST_ARGS[@]}" ${GO_PKGS[@]+"${GO_PKGS[@]}"}
   fi
   if [ "${#GO_BUILD_PKGS[@]}" -eq 0 ]; then
     start_check "server-build" "$ROOT/server" true
   else
     # -o /dev/null: a single main package would otherwise leave a binary.
-    start_check "server-build" "$ROOT/server" go build -o /dev/null "${GO_BUILD_PKGS[@]}"
+    start_check "server-build" "$ROOT/server" go build -o /dev/null ${GO_BUILD_PKGS[@]+"${GO_BUILD_PKGS[@]}"}
   fi
   CACHE_SUFFIX=""
   # govulncheck is advisory in CI (a warning and a PR comment), so it doesn't

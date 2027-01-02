@@ -1,10 +1,10 @@
 package main
 
 import (
-	"strings"
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -104,9 +104,9 @@ func (s *dmMockAuthStore) RecoverAccount(context.Context, string, string, []byte
 
 type dmMockChatStore struct {
 	mockChatStore
-	dmChannels    map[string]*models.Channel // pairKey -> channel
-	dmMembers     map[string][]string        // channelID -> []userID
-	dmMu          sync.Mutex
+	dmChannels map[string]*models.Channel // pairKey -> channel
+	dmMembers  map[string][]string        // channelID -> []userID
+	dmMu       sync.Mutex
 }
 
 func newDMMockChatStore(rs *mockRoleStore) *dmMockChatStore {
@@ -228,7 +228,7 @@ func (s *dmMockFriendStore) DeclineFriendRequest(context.Context, string, string
 	return nil
 }
 func (s *dmMockFriendStore) CancelFriendRequest(context.Context, string, string) error { return nil }
-func (s *dmMockFriendStore) RemoveFriend(context.Context, string, string) error       { return nil }
+func (s *dmMockFriendStore) RemoveFriend(context.Context, string, string) error        { return nil }
 func (s *dmMockFriendStore) AreFriends(context.Context, string, string) (bool, error) {
 	return false, nil
 }

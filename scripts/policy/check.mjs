@@ -48,6 +48,10 @@ export function createContext(root, { ref = null } = {}) {
       return false;
     }
   };
+  /** Working tree: tracked and untracked (not ignored) files under `paths` that exist on disk. */
+  const listOnDisk = (paths) =>
+    [...new Set(git(['ls-files', '-co', '--exclude-standard', '-z', '--', ...paths], { encoding: 'utf8' }).split('\0'))]
+      .filter((rel) => rel && existsSync(join(root, rel)));
   const read = (rel) => {
     if (!sha) {
       const p = join(root, rel);
@@ -84,19 +88,25 @@ export function createContext(root, { ref = null } = {}) {
       return rels.map((rel) => out.get(rel) ?? null);
     },
     listFiles,
+    /**
+     * The files a check should read, optionally only under `paths`: the
+     * commit's, or from the working tree what is on disk, untracked included
+     * and deleted files left out.
+     */
+    listSource: (paths = []) =>
+      sha ? listFiles().filter((f) => paths.length === 0 || paths.some((p) => f.startsWith(`${p}/`))) : listOnDisk(paths),
     /** Write `paths` (files or directories) from the source into `dest`. */
     exportTree(paths, dest) {
       if (sha) {
-        const present = paths.filter(inRef);
+        // The ls-tree Set answers for files at once; only directories need cat-file.
+        const present = paths.filter((rel) => inCommit(rel) || inRef(rel));
         if (present.length === 0) return;
         const tar = git(['archive', '--format=tar', sha, '--', ...present]);
         execFileSync('tar', ['-x', '-C', dest], { input: tar, maxBuffer: 256 << 20 });
         return;
       }
-      const list = git(['ls-files', '-co', '--exclude-standard', '-z', '--', ...paths], { encoding: 'utf8' });
-      for (const rel of new Set(list.split('\0').filter(Boolean))) {
+      for (const rel of listOnDisk(paths)) {
         const src = join(root, rel);
-        if (!existsSync(src)) continue; // deleted in the working tree
         mkdirSync(dirname(join(dest, rel)), { recursive: true });
         cpSync(src, join(dest, rel), { dereference: false });
       }

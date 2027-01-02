@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"github.com/davidbyttow/govips/v2/vips"
 	"github.com/mezalabs/meza/gen/meza/v1/mezav1connect"
 	"github.com/mezalabs/meza/internal/auth"
 	"github.com/mezalabs/meza/internal/config"
@@ -25,7 +26,6 @@ import (
 	bfredis "github.com/mezalabs/meza/internal/redis"
 	"github.com/mezalabs/meza/internal/s3"
 	"github.com/mezalabs/meza/internal/store"
-	"github.com/davidbyttow/govips/v2/vips"
 )
 
 func main() {

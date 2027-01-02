@@ -13,7 +13,7 @@ port_in_use() {
   if command -v ss >/dev/null 2>&1; then
     local flag=-tlnH
     [[ "$proto" == "udp" ]] && flag=-ulnH
-    ss "$flag" "sport = :$port" 2>/dev/null | grep -q .
+    [[ -n "$(ss "$flag" "sport = :$port" 2>/dev/null)" ]]
   elif command -v lsof >/dev/null 2>&1; then
     if [[ "$proto" == "udp" ]]; then
       lsof -nP -iUDP:"$port" >/dev/null 2>&1

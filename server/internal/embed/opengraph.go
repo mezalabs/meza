@@ -35,10 +35,10 @@ func ParseOG(r io.Reader) (*OGResult, error) {
 	}
 
 	result := &OGResult{
-		Title:    sanitizeText(og.Title, maxTitleLength),
+		Title:       sanitizeText(og.Title, maxTitleLength),
 		Description: sanitizeText(og.Description, maxDescriptionLength),
-		SiteName: sanitizeText(og.SiteName, maxTitleLength),
-		OGType:   sanitizeText(og.Type, 64),
+		SiteName:    sanitizeText(og.SiteName, maxTitleLength),
+		OGType:      sanitizeText(og.Type, 64),
 	}
 
 	// Pick the first image URL that is HTTPS.

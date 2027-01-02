@@ -8,9 +8,9 @@ import (
 
 	"connectrpc.com/connect"
 
+	"github.com/livekit/protocol/livekit"
 	v1 "github.com/mezalabs/meza/gen/meza/v1"
 	"github.com/mezalabs/meza/internal/auth"
-	"github.com/livekit/protocol/livekit"
 )
 
 func (s *voiceService) GetUserVoiceActivity(ctx context.Context, req *connect.Request[v1.GetUserVoiceActivityRequest]) (*connect.Response[v1.GetUserVoiceActivityResponse], error) {

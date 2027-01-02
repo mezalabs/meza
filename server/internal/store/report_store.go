@@ -117,10 +117,10 @@ func (s *ReportStore) GetReport(ctx context.Context, id string) (*models.Report,
 // by status, with cursor-based pagination on (created_at DESC, id DESC).
 func (s *ReportStore) ListReportsByServer(ctx context.Context, serverID, status, cursor string, limit int) ([]*models.Report, string, error) {
 	return s.listReports(ctx, listReportsParams{
-		ServerID:    &serverID,
-		Status:      status,
-		Cursor:      cursor,
-		Limit:       limit,
+		ServerID:     &serverID,
+		Status:       status,
+		Cursor:       cursor,
+		Limit:        limit,
 		PlatformOnly: false,
 	})
 }

@@ -20,13 +20,13 @@ import (
 
 // mockAuthStore implements store.AuthStorer for testing.
 type mockAuthStore struct {
-	mu              sync.Mutex
-	users           map[string]*models.User
-	authData        map[string]*models.AuthData
-	salts           map[string][]byte // email -> salt
-	refreshTokens   map[string]refreshEntry
-	verifierHashes  map[string][]byte // userID -> recovery_verifier_hash
-	devices         *mockDeviceStore  // where CreateSession puts devices
+	mu             sync.Mutex
+	users          map[string]*models.User
+	authData       map[string]*models.AuthData
+	salts          map[string][]byte // email -> salt
+	refreshTokens  map[string]refreshEntry
+	verifierHashes map[string][]byte // userID -> recovery_verifier_hash
+	devices        *mockDeviceStore  // where CreateSession puts devices
 }
 
 type refreshEntry struct {

@@ -200,9 +200,11 @@ cmd_upgrade() {
   # Nothing else may have the volume open.
   compose stop postgres >/dev/null 2>&1 || true
   compose rm -f postgres >/dev/null 2>&1 || true
-  if docker ps -q --filter "volume=$volume" | grep -q .; then
-    die "another running container uses $volume: $(docker ps --format '{{.Names}}' --filter "volume=$volume" | tr '\n' ' ')"
-  fi
+  # Capture, don't pipe into grep -q: under pipefail, grep exiting at the
+  # first match can SIGPIPE the writer and fail the whole test.
+  local users
+  users="$(docker ps --format '{{.Names}}' --filter "volume=$volume")"
+  [[ -z "$users" ]] || die "another running container uses $volume: ${users//$'\n'/ }"
 
   old_ctr="$project-pg-upgrade-old"
   work="$(mktemp -d "${TMPDIR:-/tmp}/meza-pg-upgrade.XXXXXX")"

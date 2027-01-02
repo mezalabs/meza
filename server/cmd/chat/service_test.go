@@ -903,8 +903,8 @@ func (m *mockInviteStore) ListInvites(_ context.Context, serverID string) ([]*mo
 // mockRoleStore implements store.RoleStorer for testing.
 type mockRoleStore struct {
 	mu          sync.Mutex
-	roles       map[string]*models.Role              // roleID -> role
-	memberRoles map[string]map[string][]string        // serverID -> userID -> []roleID
+	roles       map[string]*models.Role        // roleID -> role
+	memberRoles map[string]map[string][]string // serverID -> userID -> []roleID
 	// beforeSetMemberRoles, when set, runs once inside the next SetMemberRoles
 	// before it reads anything, standing in for a change that commits just
 	// before the real store takes its locks.
@@ -3590,8 +3590,8 @@ func TestGetMessagesMultipleCursors(t *testing.T) {
 	channelID, msgIDs := setupMessagesForAroundTests(t, client, chatStore, userID, 3)
 
 	tests := []struct {
-		name   string
-		req    *v1.GetMessagesRequest
+		name string
+		req  *v1.GetMessagesRequest
 	}{
 		{
 			name: "before+after",

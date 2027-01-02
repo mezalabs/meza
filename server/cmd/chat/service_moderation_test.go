@@ -1115,4 +1115,3 @@ func TestListRolesNotMember(t *testing.T) {
 		t.Errorf("code = %v, want PermissionDenied", connect.CodeOf(err))
 	}
 }
-

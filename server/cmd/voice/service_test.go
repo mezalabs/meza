@@ -11,6 +11,7 @@ import (
 
 	"connectrpc.com/connect"
 	"github.com/jackc/pgx/v5"
+	"github.com/livekit/protocol/livekit"
 	v1 "github.com/mezalabs/meza/gen/meza/v1"
 	"github.com/mezalabs/meza/gen/meza/v1/mezav1connect"
 	"github.com/mezalabs/meza/internal/auth"
@@ -18,7 +19,6 @@ import (
 	"github.com/mezalabs/meza/internal/permissions"
 	"github.com/mezalabs/meza/internal/store"
 	"github.com/mezalabs/meza/internal/testutil"
-	"github.com/livekit/protocol/livekit"
 )
 
 // ---------- mock ChatStorer ----------
@@ -340,7 +340,7 @@ func (m *mockBlockStore) ListBlocksWithUsers(context.Context, string) ([]*models
 // ---------- mock LiveKit room client ----------
 
 type mockLKClient struct {
-	mu           sync.Mutex // guards removed, for sweeps off the test goroutine
+	mu           sync.Mutex      // guards removed, for sweeps off the test goroutine
 	rooms        map[string]bool // room name -> exists
 	participants map[string][]*livekit.ParticipantInfo
 	removed      []*livekit.RoomParticipantIdentity

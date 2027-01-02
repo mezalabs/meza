@@ -33,6 +33,12 @@ jobs:
         with:
           node-version: 22
 
+      # For the gofmt check; it reads no modules, so no cache.
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: server/go.mod
+          cache: false
+
       # Not scoped: one of these tests runs every check on the real
       # repository, so they read files from all over it.
       - name: Test the checks

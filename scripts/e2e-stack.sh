@@ -100,6 +100,7 @@ start_pid=$!
 
 # Wait for Vite to serve this stack's identity. global-setup.ts repeats the
 # check, together with the service health checks.
+stack_up() { [[ "$(curl -fsS "$BASE_URL/__meza/stack.json" 2>/dev/null)" == *"\"$MEZA_STACK_ID\""* ]]; }
 echo "Waiting for $BASE_URL..."
 for _ in $(seq 1 240); do
   if ! kill -0 "$start_pid" 2>/dev/null; then
@@ -107,12 +108,12 @@ for _ in $(seq 1 240); do
     tail -n 40 "$STACK_LOG" >&2
     exit 1
   fi
-  if curl -fsS "$BASE_URL/__meza/stack.json" 2>/dev/null | grep -q "\"$MEZA_STACK_ID\""; then
+  if stack_up; then
     break
   fi
   sleep 1
 done
-curl -fsS "$BASE_URL/__meza/stack.json" 2>/dev/null | grep -q "\"$MEZA_STACK_ID\"" || {
+stack_up || {
   echo "ERROR: $BASE_URL did not come up as $MEZA_STACK_ID. Last lines of $STACK_LOG:" >&2
   tail -n 40 "$STACK_LOG" >&2
   exit 1

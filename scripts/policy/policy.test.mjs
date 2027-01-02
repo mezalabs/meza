@@ -21,7 +21,7 @@ import { dirname, join } from 'node:path';
 import { after, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { affects, createContext, gitFreeEnv, runChecks } from './check.mjs';
-import { CHECKS } from './checks.mjs';
+import { bareEmptyArrayExpansions, CHECKS, grepQuietPipes } from './checks.mjs';
 import { parseImporters, specifierIsPrerelease } from './lib.mjs';
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -134,6 +134,7 @@ function goodFiles() {
       '\t\t\t\tIPHONEOS_DEPLOYMENT_TARGET = 14.0;\n\t\t\t\tIPHONEOS_DEPLOYMENT_TARGET = 14.0;\n',
     'server/go.mod': 'module example.com/server\n\ngo 1.27.4\n\nrequire (\n\texample.com/a v1.0.0\n\texample.com/x v0.1.0 // indirect\n)\n',
     'tools/go.mod': 'module example.com/tools\n\ngo 1.27.4\n',
+    'server/main.go': 'package main\n\nfunc main() {}\n',
     'deploy/docker/Dockerfile.go': 'FROM golang:1.27.4-alpine AS build\n',
     'proto/a.proto': 'syntax = "proto3";\n',
     'server/gen/a.proto.txt': 'syntax = "proto3";\n',
@@ -539,6 +540,69 @@ describe('go-version', () => {
   test('tools/go.mod on another Go', async () => {
     const r = await check('go-version', fixture({ 'tools/go.mod': 'module example.com/tools\n\ngo 1.26.0\n' }));
     expectStatus(r, 'fail', /tools\/go\.mod: go 1\.26\.0/);
+  });
+});
+
+describe('gofmt', () => {
+  test('an unformatted file', async () => {
+    const r = await check('gofmt', fixture({ 'server/main.go': 'package main\nfunc main()  {}\n' }));
+    expectStatus(r, 'fail', /server\/main\.go/);
+  });
+  test('a committed unformatted file fails at that commit even once the working tree is fixed', async () => {
+    const root = fixture({ 'server/main.go': 'package main\nfunc main()  {}\n' });
+    commitAll(root, 'unformatted');
+    write(root, { 'server/main.go': goodFiles()['server/main.go'] });
+    expectStatus(await check('gofmt', root, { ref: 'HEAD' }), 'fail', /server\/main\.go/);
+    expectStatus(await check('gofmt', root), 'pass');
+  });
+  test('the working tree means what is on disk: a deleted file is skipped, a new one checked', async () => {
+    const root = fixture({ 'server/extra.go': 'package main\n' });
+    commitAll(root, 'extra');
+    write(root, { 'server/extra.go': null, 'server/new.go': 'package main\nfunc  f() {}\n' });
+    const r = await check('gofmt', root);
+    expectStatus(r, 'fail', /server\/new\.go/);
+    assert.doesNotMatch(r.details.join('\n'), /extra\.go|gofmt failed/);
+  });
+  test('no Go toolchain is NOT RUN, not a pass', async () => {
+    expectStatus(await check('gofmt', fixture(), { ctxPatch: { hasCommand: () => false } }), 'not-run');
+  });
+});
+
+describe('shell-pitfalls', () => {
+  const script = (body) => `#!/usr/bin/env bash\nset -euo pipefail\n${body}`;
+  test('a bare expansion of an array assigned =()', async () => {
+    const r = await check('shell-pitfalls', fixture({ 'scripts/x.sh': script('pull=()\nrun "${pull[@]}"\n') }));
+    expectStatus(r, 'fail', /scripts\/x\.sh:4: \$\{pull\[@\]\} of pull=\(\)[\s\S]*\$\{x\[@\]\+"\$\{x\[@\]\}"\}/);
+  });
+  test('a hook without .sh is checked too', async () => {
+    const r = await check('shell-pitfalls', fixture({ '.githooks/pre-push': script('refs=()\necho " ${refs[*]} "\n') }));
+    expectStatus(r, 'fail', /\.githooks\/pre-push:4: \$\{refs\[\*\]\}/);
+  });
+  test('what it flags and what it leaves', () => {
+    const lines = (body) => bareEmptyArrayExpansions(script(body)).map((f) => `${f.line}:${f.name}`);
+    assert.deepEqual(lines('local a=() b=(x)\nf "${a[@]}" "${b[@]}"\n'), ['4:a']);
+    assert.deepEqual(lines('mode=install extra=()\nf ${extra[*]}\n'), ['4:extra']);
+    assert.deepEqual(lines('a=()\nf ${a[@]+"${a[@]}"} ${a[*]:+${a[*]}}\n'), []);
+    assert.deepEqual(lines('a=()\nn=${#a[@]}\nfor i in "${!a[@]}"; do :; done\n'), []);
+    assert.deepEqual(lines('a=()\n# f "${a[@]}"\nf # "${a[@]}"\n'), []);
+    assert.deepEqual(bareEmptyArrayExpansions('#!/bin/bash\nset -e\na=()\nf "${a[@]}"\n'), []);
+    assert.equal(bareEmptyArrayExpansions('#!/bin/bash\nset -o nounset\na=()\nf "${a[@]}"\n').length, 1);
+  });
+  test('a pipe into grep -q under pipefail', async () => {
+    const r = await check('shell-pitfalls', fixture({ 'scripts/x.sh': script('if docker ps -q | grep -q .; then :; fi\n') }));
+    expectStatus(r, 'fail', /scripts\/x\.sh:3: a pipe into grep -q[\s\S]*capture the output first/);
+  });
+  test('which pipes into grep it flags', () => {
+    const lines = (body) => grepQuietPipes(script(body)).map((f) => f.line);
+    assert.deepEqual(lines('env | grep -q x\ncurl -s u | grep -Eq y || exit\nf | grep --quiet z\n'), [3, 4, 5]);
+    assert.deepEqual(lines('out=$(cmd | grep -q x)\nif ! cmd | grep -c -q x; then :; fi\n'), [3, 4]);
+    assert.deepEqual(lines('if echo "$v" | grep -qE x; then :; fi\nprintf %s "$v" | grep -q y\n'), []);
+    assert.deepEqual(lines('cmd | grep x\ngrep -q x <<<"$out"\n# cmd | grep -q x\n[[ -f f ]] || grep -q x f\n'), []);
+    assert.deepEqual(grepQuietPipes('#!/bin/bash\nset -eu\ncmd | grep -q x\n'), []);
+  });
+  test('Pods and node_modules are not ours', async () => {
+    const r = await check('shell-pitfalls', fixture({ 'client/packages/mobile/ios/App/Pods/x.sh': script('a=()\nf "${a[@]}"\n') }));
+    expectStatus(r, 'pass');
   });
 });
 

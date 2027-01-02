@@ -4,9 +4,9 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/mezalabs/meza/internal/models"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/mezalabs/meza/internal/models"
 )
 
 // BlockStore implements BlockStorer using PostgreSQL.

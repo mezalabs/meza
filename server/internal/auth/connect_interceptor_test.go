@@ -12,14 +12,14 @@ import (
 
 type fakeRequest struct {
 	connect.AnyRequest
-	headers http.Header
+	headers  http.Header
 	isClient bool
 }
 
-func (f *fakeRequest) Header() http.Header       { return f.headers }
-func (f *fakeRequest) Spec() connect.Spec         { return connect.Spec{IsClient: f.isClient} }
-func (f *fakeRequest) Peer() connect.Peer         { return connect.Peer{} }
-func (f *fakeRequest) HTTPMethod() string         { return http.MethodPost }
+func (f *fakeRequest) Header() http.Header { return f.headers }
+func (f *fakeRequest) Spec() connect.Spec  { return connect.Spec{IsClient: f.isClient} }
+func (f *fakeRequest) Peer() connect.Peer  { return connect.Peer{} }
+func (f *fakeRequest) HTTPMethod() string  { return http.MethodPost }
 
 func testEd25519Keys(t *testing.T) *Ed25519Keys {
 	t.Helper()

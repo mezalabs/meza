@@ -10,8 +10,8 @@ import (
 	"regexp"
 	"strings"
 	"sync"
-	"unicode/utf8"
 	"time"
+	"unicode/utf8"
 
 	"connectrpc.com/connect"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -94,38 +94,38 @@ func validateServerName(name string) error {
 }
 
 type chatService struct {
-	pool                    *pgxpool.Pool
-	chatStore               store.ChatStorer
-	messageStore            store.MessageStorer
-	inviteStore             store.InviteStorer
-	roleStore               store.RoleStorer
-	banStore                store.BanStorer
-	pinStore                store.PinStorer
-	emojiStore              store.EmojiStorer
-	auditStore              store.AuditLogStorer
-	auditRetryDelays        []time.Duration // nil: defaultAuditRetryDelays
-	soundboardStore         store.SoundboardStorer
-	reactionStore           store.ReactionStorer
-	readStateStore          store.ReadStateStorer
-	notificationPrefStore   store.NotificationPreferenceStorer
-	authStore               store.AuthStorer
-	blockStore              store.BlockStorer
-	friendStore             store.FriendStorer
-	mediaStore              store.MediaStorer
-	linkPreviewStore        store.LinkPreviewStorer
-	channelGroupStore       store.ChannelGroupStorer
-	permissionOverrideStore store.PermissionOverrideStorer
-	channelAccess           store.ChannelAccessStorer
-	webhookStore               store.WebhookStorer
-	reportStore                store.ReportStorer
-	spaceStore                 store.SpaceStorer
-	encryptionChecker          EncryptionChecker
-	nc                         *nats.Conn
-	rdb                        *redis.Client
-	permCache                  *permissions.Cache
-	imageSigner                *imageproxy.Signer
-	platformAdmins             map[string]bool
-	systemMessageConfigCache   sync.Map // map[serverID]*cachedSystemMessageConfig
+	pool                     *pgxpool.Pool
+	chatStore                store.ChatStorer
+	messageStore             store.MessageStorer
+	inviteStore              store.InviteStorer
+	roleStore                store.RoleStorer
+	banStore                 store.BanStorer
+	pinStore                 store.PinStorer
+	emojiStore               store.EmojiStorer
+	auditStore               store.AuditLogStorer
+	auditRetryDelays         []time.Duration // nil: defaultAuditRetryDelays
+	soundboardStore          store.SoundboardStorer
+	reactionStore            store.ReactionStorer
+	readStateStore           store.ReadStateStorer
+	notificationPrefStore    store.NotificationPreferenceStorer
+	authStore                store.AuthStorer
+	blockStore               store.BlockStorer
+	friendStore              store.FriendStorer
+	mediaStore               store.MediaStorer
+	linkPreviewStore         store.LinkPreviewStorer
+	channelGroupStore        store.ChannelGroupStorer
+	permissionOverrideStore  store.PermissionOverrideStorer
+	channelAccess            store.ChannelAccessStorer
+	webhookStore             store.WebhookStorer
+	reportStore              store.ReportStorer
+	spaceStore               store.SpaceStorer
+	encryptionChecker        EncryptionChecker
+	nc                       *nats.Conn
+	rdb                      *redis.Client
+	permCache                *permissions.Cache
+	imageSigner              *imageproxy.Signer
+	platformAdmins           map[string]bool
+	systemMessageConfigCache sync.Map // map[serverID]*cachedSystemMessageConfig
 }
 
 type chatServiceConfig struct {
@@ -2752,13 +2752,13 @@ func (s *chatService) GetEffectivePermissions(ctx context.Context, req *connect.
 
 func serverToProto(s *models.Server) *v1.Server {
 	srv := &v1.Server{
-		Id:                     s.ID,
-		Name:                   s.Name,
-		OwnerId:                s.OwnerID,
-		CreatedAt:              timestamppb.New(s.CreatedAt),
-		OnboardingEnabled:      s.OnboardingEnabled,
-		RulesRequired:          s.RulesRequired,
-		DefaultChannelPrivacy:  s.DefaultChannelPrivacy,
+		Id:                    s.ID,
+		Name:                  s.Name,
+		OwnerId:               s.OwnerID,
+		CreatedAt:             timestamppb.New(s.CreatedAt),
+		OnboardingEnabled:     s.OnboardingEnabled,
+		RulesRequired:         s.RulesRequired,
+		DefaultChannelPrivacy: s.DefaultChannelPrivacy,
 	}
 	if s.IconURL != nil {
 		srv.IconUrl = *s.IconURL
@@ -2833,19 +2833,19 @@ func systemMessageConfigToProto(cfg *models.ServerSystemMessageConfig) *v1.Serve
 		return &v1.ServerSystemMessageConfig{}
 	}
 	return &v1.ServerSystemMessageConfig{
-		ServerId:          cfg.ServerID,
-		WelcomeChannelId:  cfg.WelcomeChannelID,
-		ModLogChannelId:   cfg.ModLogChannelID,
-		JoinEnabled:       cfg.JoinEnabled,
-		JoinTemplate:      cfg.JoinTemplate,
-		LeaveEnabled:      cfg.LeaveEnabled,
-		LeaveTemplate:     cfg.LeaveTemplate,
-		KickEnabled:       cfg.KickEnabled,
-		KickTemplate:      cfg.KickTemplate,
-		BanEnabled:        cfg.BanEnabled,
-		BanTemplate:       cfg.BanTemplate,
-		TimeoutEnabled:    cfg.TimeoutEnabled,
-		TimeoutTemplate:   cfg.TimeoutTemplate,
+		ServerId:         cfg.ServerID,
+		WelcomeChannelId: cfg.WelcomeChannelID,
+		ModLogChannelId:  cfg.ModLogChannelID,
+		JoinEnabled:      cfg.JoinEnabled,
+		JoinTemplate:     cfg.JoinTemplate,
+		LeaveEnabled:     cfg.LeaveEnabled,
+		LeaveTemplate:    cfg.LeaveTemplate,
+		KickEnabled:      cfg.KickEnabled,
+		KickTemplate:     cfg.KickTemplate,
+		BanEnabled:       cfg.BanEnabled,
+		BanTemplate:      cfg.BanTemplate,
+		TimeoutEnabled:   cfg.TimeoutEnabled,
+		TimeoutTemplate:  cfg.TimeoutTemplate,
 	}
 }
 
@@ -2974,4 +2974,3 @@ func (s *chatService) UpdateSystemMessageConfig(ctx context.Context, req *connec
 
 	return connect.NewResponse(&v1.UpdateSystemMessageConfigResponse{Config: systemMessageConfigToProto(cfg)}), nil
 }
-
