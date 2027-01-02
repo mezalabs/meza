@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 
@@ -168,69 +169,96 @@ func (s *AuthStore) UpdateUser(ctx context.Context, params UpdateUserParams) (*m
 	var u models.User
 	var returnedAudioPrefsJSON []byte
 	var returnedConnectionsJSON []byte
-	// The URLs it had, read under the row lock the update takes anyway.
+	// The URLs it had, read under the row lock the update takes, held to
+	// the end: files are locked after it, as DeleteAccount locks them.
 	var oldAvatar, oldBanner string
-	err := s.pool.QueryRow(ctx,
-		`WITH old AS (SELECT avatar_url AS old_avatar, banner_url AS old_banner FROM users
-		               WHERE id = $1 AND deleted_at IS NULL FOR NO KEY UPDATE)
-		 UPDATE users
-		 SET display_name = COALESCE($2, display_name),
-		     avatar_url = COALESCE($3, avatar_url),
-		     emoji_scale = COALESCE($4, emoji_scale),
-		     bio = COALESCE($5, bio),
-		     pronouns = COALESCE($6, pronouns),
-		     banner_url = COALESCE($7, banner_url),
-		     theme_color_primary = COALESCE($8, theme_color_primary),
-		     theme_color_secondary = COALESCE($9, theme_color_secondary),
-		     simple_mode = COALESCE($10, simple_mode),
-		     audio_preferences = COALESCE($11, audio_preferences),
-		     dm_privacy = COALESCE($12, dm_privacy),
-		     connections = COALESCE($13, connections),
-		     friend_request_privacy = COALESCE($14, friend_request_privacy),
-		     profile_privacy = COALESCE($15, profile_privacy),
-		     updated_at = now()
-		 FROM old
-		 WHERE id = $1 AND deleted_at IS NULL
-		 RETURNING id, COALESCE(email,''), username, COALESCE(display_name,''), COALESCE(avatar_url,''), emoji_scale, created_at,
-		           COALESCE(bio,''), COALESCE(pronouns,''), COALESCE(banner_url,''), COALESCE(theme_color_primary,''), COALESCE(theme_color_secondary,''), simple_mode,
-		           audio_preferences, dm_privacy, connections, friend_request_privacy, profile_privacy,
-		           COALESCE(old_avatar, ''), COALESCE(old_banner, '')`,
-		params.UserID, params.DisplayName, params.AvatarURL, params.EmojiScale, params.Bio, params.Pronouns, params.BannerURL, params.ThemeColorPrimary, params.ThemeColorSecondary, params.SimpleMode, audioPrefsJSON, params.DMPrivacy, connectionsJSON, params.FriendRequestPrivacy, params.ProfilePrivacy,
-	).Scan(&u.ID, &u.Email, &u.Username, &u.DisplayName, &u.AvatarURL, &u.EmojiScale, &u.CreatedAt,
-		&u.Bio, &u.Pronouns, &u.BannerURL, &u.ThemeColorPrimary, &u.ThemeColorSecondary, &u.SimpleMode,
-		&returnedAudioPrefsJSON, &u.DMPrivacy, &returnedConnectionsJSON, &u.FriendRequestPrivacy, &u.ProfilePrivacy,
-		&oldAvatar, &oldBanner)
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if err := tx.QueryRow(ctx,
+			`WITH old AS (SELECT avatar_url AS old_avatar, banner_url AS old_banner FROM users
+			               WHERE id = $1 AND deleted_at IS NULL FOR NO KEY UPDATE)
+			 UPDATE users
+			 SET display_name = COALESCE($2, display_name),
+			     avatar_url = COALESCE($3, avatar_url),
+			     emoji_scale = COALESCE($4, emoji_scale),
+			     bio = COALESCE($5, bio),
+			     pronouns = COALESCE($6, pronouns),
+			     banner_url = COALESCE($7, banner_url),
+			     theme_color_primary = COALESCE($8, theme_color_primary),
+			     theme_color_secondary = COALESCE($9, theme_color_secondary),
+			     simple_mode = COALESCE($10, simple_mode),
+			     audio_preferences = COALESCE($11, audio_preferences),
+			     dm_privacy = COALESCE($12, dm_privacy),
+			     connections = COALESCE($13, connections),
+			     friend_request_privacy = COALESCE($14, friend_request_privacy),
+			     profile_privacy = COALESCE($15, profile_privacy),
+			     updated_at = now()
+			 FROM old
+			 WHERE id = $1 AND deleted_at IS NULL
+			 RETURNING id, COALESCE(email,''), username, COALESCE(display_name,''), COALESCE(avatar_url,''), emoji_scale, created_at,
+			           COALESCE(bio,''), COALESCE(pronouns,''), COALESCE(banner_url,''), COALESCE(theme_color_primary,''), COALESCE(theme_color_secondary,''), simple_mode,
+			           audio_preferences, dm_privacy, connections, friend_request_privacy, profile_privacy,
+			           COALESCE(old_avatar, ''), COALESCE(old_banner, '')`,
+			params.UserID, params.DisplayName, params.AvatarURL, params.EmojiScale, params.Bio, params.Pronouns, params.BannerURL, params.ThemeColorPrimary, params.ThemeColorSecondary, params.SimpleMode, audioPrefsJSON, params.DMPrivacy, connectionsJSON, params.FriendRequestPrivacy, params.ProfilePrivacy,
+		).Scan(&u.ID, &u.Email, &u.Username, &u.DisplayName, &u.AvatarURL, &u.EmojiScale, &u.CreatedAt,
+			&u.Bio, &u.Pronouns, &u.BannerURL, &u.ThemeColorPrimary, &u.ThemeColorSecondary, &u.SimpleMode,
+			&returnedAudioPrefsJSON, &u.DMPrivacy, &returnedConnectionsJSON, &u.FriendRequestPrivacy, &u.ProfilePrivacy,
+			&oldAvatar, &oldBanner); err != nil {
+			return err
+		}
+
+		var added, replaced []string
+		for _, c := range [][2]string{{oldAvatar, u.AvatarURL}, {oldBanner, u.BannerURL}} {
+			if c[0] == c[1] {
+				continue
+			}
+			if id, ok := strings.CutPrefix(c[1], "/media/"); ok {
+				added = append(added, id)
+			}
+			if id, ok := strings.CutPrefix(c[0], "/media/"); ok {
+				replaced = append(replaced, id)
+			}
+		}
+
+		// A new avatar or banner mustn't be a file being freed. Taken FOR
+		// SHARE, as emoji creates take theirs, so a release racing this
+		// either sees this link or has already marked the file.
+		if len(added) > 0 {
+			rows, err := tx.Query(ctx, `SELECT status FROM attachments WHERE id = ANY($1) FOR SHARE`, added)
+			if err != nil {
+				return fmt.Errorf("check new profile files: %w", err)
+			}
+			statuses, err := pgx.CollectRows(rows, pgx.RowTo[string])
+			if err != nil {
+				return fmt.Errorf("check new profile files: %w", err)
+			}
+			if slices.Contains(statuses, models.AttachmentStatusDeleting) {
+				return ErrFileUnavailable
+			}
+		}
+
+		// A replaced avatar or banner is freed, if it was their own upload
+		// and nothing else uses it.
+		if len(replaced) == 0 {
+			return nil
+		}
+		rows, err := tx.Query(ctx, `SELECT id FROM attachments WHERE id = ANY($2) AND `+ownProfileUpload, params.UserID, replaced)
+		if err != nil {
+			return fmt.Errorf("find replaced files: %w", err)
+		}
+		own, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil {
+			return fmt.Errorf("find replaced files: %w", err)
+		}
+		return releaseFiles(ctx, tx, own)
+	})
+	if errors.Is(err, ErrFileUnavailable) {
+		return nil, err
+	}
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, fmt.Errorf("user not found")
 		}
 		return nil, fmt.Errorf("update user: %w", err)
-	}
-
-	// A replaced avatar or banner is freed, if it was their own upload and
-	// nothing else uses it. Releasing can wait until after the update, as
-	// releasable reads what links to the file when it runs.
-	var replaced []string
-	for _, c := range [][2]string{{oldAvatar, u.AvatarURL}, {oldBanner, u.BannerURL}} {
-		if c[0] != c[1] && strings.HasPrefix(c[0], "/media/") {
-			replaced = append(replaced, strings.TrimPrefix(c[0], "/media/"))
-		}
-	}
-	if len(replaced) > 0 {
-		if err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-			rows, err := tx.Query(ctx, `SELECT id FROM attachments WHERE id = ANY($2) AND `+ownProfileUpload, params.UserID, replaced)
-			if err != nil {
-				return err
-			}
-			own, err := pgx.CollectRows(rows, pgx.RowTo[string])
-			if err != nil {
-				return err
-			}
-			return releaseFiles(ctx, tx, own)
-		}); err != nil {
-			// The profile is saved; the file stays until the account goes.
-			slog.Error("releasing replaced profile files", "err", err, "user", params.UserID)
-		}
 	}
 	u.AudioPreferences = models.DefaultAudioPreferences()
 	unmarshalJSONField(returnedAudioPrefsJSON, &u.AudioPreferences, "audio_preferences", u.ID)

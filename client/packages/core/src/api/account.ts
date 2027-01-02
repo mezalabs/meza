@@ -16,6 +16,8 @@ const authClient = createClient(AuthService, transport);
  * refusal is thrown as a message to show, as is a wrong password.
  *
  * The server checks the password and owned servers first, deleting nothing.
+ * (A server too old to know check_only deletes the account on that call;
+ * then nothing is left, as there is no account to vouch for this device.)
  * Then this asks each remote server the user joined from this device to
  * remove them, for at most LOGOUT_NOTIFY_TIMEOUT_MS, while the account can
  * still vouch for this device: an expired remote token is renewed with an
@@ -27,7 +29,9 @@ const authClient = createClient(AuthService, transport);
  */
 export async function deleteAccount(password: string): Promise<void> {
   await withPasswordKey(password, async (authKey) => {
-    await authClient.deleteAccount({ authKey, checkOnly: true });
+    const check = await authClient.deleteAccount({ authKey, checkOnly: true });
+    // A server from before check_only ignores it: the account is gone.
+    if (!check.checkedOnly) return;
     await withTimeout(
       Promise.all(
         Object.entries(useFederationStore.getState().serverIndex).map(

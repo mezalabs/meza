@@ -143,8 +143,11 @@ func TestDeleteAccountRefusals(t *testing.T) {
 func TestDeleteAccountCheckOnly(t *testing.T) {
 	o := newOutage(t)
 	o.setPassword(t, "password")
-	if err := o.deleteAccountRequest(o.access, &v1.DeleteAccountRequest{AuthKey: []byte("password"), CheckOnly: true}); err != nil {
-		t.Fatalf("check: %v", err)
+	req := connect.NewRequest(&v1.DeleteAccountRequest{AuthKey: []byte("password"), CheckOnly: true})
+	req.Header().Set("Authorization", "Bearer "+o.access)
+	res, err := o.client.DeleteAccount(context.Background(), req)
+	if err != nil || !res.Msg.CheckedOnly {
+		t.Fatalf("check: %v, %v; want checked_only", res, err)
 	}
 	o.wantSession(t, "own device", o.access, o.refresh)
 	var deletedAt *time.Time

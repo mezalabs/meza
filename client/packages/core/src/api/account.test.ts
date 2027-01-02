@@ -40,7 +40,7 @@ describe('deleteAccount', () => {
     clearAuth.mockReset();
     deleteAccountRpc.mockImplementation(async ({ checkOnly }) => {
       calls.push(checkOnly ? 'check' : 'delete');
-      return {};
+      return { checkedOnly: !!checkOnly };
     });
     federationLeave.mockImplementation(async (url: string, id: string) => {
       calls.push(`leave ${url} ${id}`);
@@ -65,5 +65,13 @@ describe('deleteAccount', () => {
     expect(federationLeave).not.toHaveBeenCalled();
     expect(deleteAccountRpc).toHaveBeenCalledTimes(1);
     expect(clearAuth).not.toHaveBeenCalled();
+  });
+
+  it('signs out after a server too old to only check deleted it', async () => {
+    deleteAccountRpc.mockResolvedValueOnce({ checkedOnly: false });
+    await deleteAccount('pw');
+    expect(deleteAccountRpc).toHaveBeenCalledTimes(1);
+    expect(federationLeave).not.toHaveBeenCalled();
+    expect(clearAuth).toHaveBeenCalledWith('me');
   });
 });

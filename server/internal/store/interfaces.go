@@ -14,6 +14,10 @@ import (
 // ErrNotFound is a sentinel error returned when a requested entity does not exist.
 var ErrNotFound = models.ErrNotFound
 
+// ErrFileUnavailable refuses an avatar or banner URL naming a file that is
+// being freed.
+var ErrFileUnavailable = errors.New("file is no longer available")
+
 // ErrAlreadyExists is a sentinel error returned when a unique constraint is violated.
 var ErrAlreadyExists = errors.New("already exists")
 

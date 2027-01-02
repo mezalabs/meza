@@ -425,6 +425,12 @@ func TestUpdateUserFreesReplacedProfileFiles(t *testing.T) {
 			t.Errorf("%s: status %q, want %q", c.name, got, c.want)
 		}
 	}
+
+	// A file being freed can't be set again, as a double submit putting an
+	// earlier avatar back would: the link would dangle once cleanup runs.
+	if _, err := auth.UpdateUser(ctx, UpdateUserParams{UserID: user, AvatarURL: url(first)}); !errors.Is(err, ErrFileUnavailable) {
+		t.Errorf("setting a freed avatar: err = %v, want ErrFileUnavailable", err)
+	}
 }
 
 // Two DM partners deleted at the same moment: the second waits for the

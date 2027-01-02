@@ -30,7 +30,7 @@ func (s *authService) DeleteAccount(ctx context.Context, req *connect.Request[v1
 		if err := s.store.CheckAccountDeletable(ctx, userID); err != nil {
 			return nil, deleteAccountRefusal(userID, err)
 		}
-		return connect.NewResponse(&v1.DeleteAccountResponse{}), nil
+		return connect.NewResponse(&v1.DeleteAccountResponse{CheckedOnly: true}), nil
 	}
 
 	deleted, err := s.store.DeleteAccount(ctx, userID, authKeyHash)

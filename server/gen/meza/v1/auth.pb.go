@@ -1484,7 +1484,11 @@ func (x *DeleteAccountRequest) GetCheckOnly() bool {
 }
 
 type DeleteAccountResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Set when check_only was honoured and nothing was deleted. A server from
+	// before check_only ignores it and deletes the account: without this, the
+	// app takes the account as gone.
+	CheckedOnly   bool `protobuf:"varint,1,opt,name=checked_only,json=checkedOnly,proto3" json:"checked_only,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1517,6 +1521,13 @@ func (x *DeleteAccountResponse) ProtoReflect() protoreflect.Message {
 // Deprecated: Use DeleteAccountResponse.ProtoReflect.Descriptor instead.
 func (*DeleteAccountResponse) Descriptor() ([]byte, []int) {
 	return file_meza_v1_auth_proto_rawDescGZIP(), []int{24}
+}
+
+func (x *DeleteAccountResponse) GetCheckedOnly() bool {
+	if x != nil {
+		return x.CheckedOnly
+	}
+	return false
 }
 
 type GetKeyBundleRequest struct {
@@ -2870,8 +2881,9 @@ const file_meza_v1_auth_proto_rawDesc = "" +
 	"\x14DeleteAccountRequest\x12\x19\n" +
 	"\bauth_key\x18\x01 \x01(\fR\aauthKey\x12\x1d\n" +
 	"\n" +
-	"check_only\x18\x02 \x01(\bR\tcheckOnly\"\x17\n" +
-	"\x15DeleteAccountResponse\"\x15\n" +
+	"check_only\x18\x02 \x01(\bR\tcheckOnly\":\n" +
+	"\x15DeleteAccountResponse\x12!\n" +
+	"\fchecked_only\x18\x01 \x01(\bR\vcheckedOnly\"\x15\n" +
 	"\x13GetKeyBundleRequest\"l\n" +
 	"\x14GetKeyBundleResponse\x120\n" +
 	"\x14encrypted_key_bundle\x18\x01 \x01(\fR\x12encryptedKeyBundle\x12\"\n" +

@@ -199,7 +199,12 @@ message DeleteAccountRequest {
   bool check_only = 2;
 }
 
-message DeleteAccountResponse {}
+message DeleteAccountResponse {
+  // Set when check_only was honoured and nothing was deleted. A server from
+  // before check_only ignores it and deletes the account: without this, the
+  // app takes the account as gone.
+  bool checked_only = 1;
+}
 
 message GetKeyBundleRequest {}
 

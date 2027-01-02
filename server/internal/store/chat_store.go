@@ -1672,9 +1672,10 @@ func (s *ChatStore) UpdateServer(ctx context.Context, serverID string, name, ico
 // no report holds as evidence. $1 is a server being deleted, whose own uses
 // don't count, or NULL. Needs the attachments row aliased a. Lock the files
 // FOR NO KEY UPDATE first, in an earlier statement, so emoji and sound
-// creates (which take the file FOR SHARE) are seen. Setting a URL takes no
-// lock, so a link set at the same moment as a release can still be left
-// dangling.
+// creates (which take the file FOR SHARE) are seen, and so are user avatar
+// and banner changes (UpdateUser takes the new file FOR SHARE too). Setting a
+// server icon or banner or a webhook avatar takes no lock, so such a link set
+// at the same moment as a release can still be left dangling.
 var releasable = `NOT EXISTS (SELECT 1 FROM servers s WHERE ` + linksFile("s.icon_url") + ` AND s.id IS DISTINCT FROM $1::text)
 	AND NOT EXISTS (SELECT 1 FROM servers s WHERE ` + linksFile("s.banner_url") + ` AND s.id IS DISTINCT FROM $1::text)
 	AND NOT EXISTS (SELECT 1 FROM users u WHERE ` + linksFile("u.avatar_url") + `)
