@@ -11,6 +11,7 @@ import {
   session,
   shell,
 } from 'electron';
+import { registerClipboardGif } from './clipboardGif.js';
 import { DEFAULT_SERVER_URL, devWebOrigin } from './constants.js';
 import {
   extractDeepLinkFromArgs,
@@ -447,6 +448,7 @@ app.whenReady().then(() => {
 
   mainWindow = createWindow();
   registerIpcHandlers(mainWindow);
+  registerClipboardGif(mainWindow);
   registerVoiceHotkeys(mainWindow);
   registerLinuxShareAudio(mainWindow, isWayland);
   createTray(mainWindow);

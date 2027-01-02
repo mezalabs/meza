@@ -8,12 +8,30 @@ export default defineConfig({
   reporter: 'list',
   outputDir: '../test-results/browser',
   use: {
-    ...devices['Desktop Chrome'],
-    // GitHub's runners come with Chrome, so CI downloads no browser.
-    channel: CI ? 'chrome' : undefined,
     baseURL: `http://127.0.0.1:${process.env.FIXTURE_PORT}`,
     actionTimeout: 5_000,
   },
+  projects: [
+    {
+      name: 'chromium',
+      use: {
+        ...devices['Desktop Chrome'],
+        // GitHub's runners come with Chrome, so CI downloads no browser.
+        channel: CI ? 'chrome' : undefined,
+      },
+    },
+    // Safari's engine decodes HEIC and TIFF, on macOS. Local runs only: CI
+    // downloads no browser, and Linux WebKit decodes neither.
+    ...(CI
+      ? []
+      : [
+          {
+            name: 'webkit',
+            testMatch: /portable-image\.spec\.ts/,
+            use: devices['Desktop Safari'],
+          },
+        ]),
+  ],
   webServer: {
     // Built rather than served by Vite's dev server, which reloads the page
     // when it finds a dependency it hasn't bundled yet.

@@ -7,10 +7,14 @@
  * Chromium once did nothing at all: its clipboard holds HTML (a bare <img>)
  * beside the PNG, and any HTML read as rich text.
  *
+ * HEIC and TIFF, which only Safari shows, go as JPEG and PNG from a browser
+ * that can decode them (WebKit on macOS here), so Chromium shows them too.
+ *
  * Depends on the actors setup project (alice and bob are in Test Server).
  */
 
 import * as fs from 'node:fs';
+import { webkit } from '@playwright/test';
 import { expect, test } from '../fixtures';
 import { ChannelPage } from '../pages/ChannelPage';
 import {
@@ -120,7 +124,13 @@ test('Journey 19: Pasting images', async ({ browser }) => {
     await test.step('the other side decrypts and shows each image', async () => {
       await alice.goto(SERVER, 'general');
       for (const image of images) {
-        const img = alice.messageList.getByRole('img', { name: image.name });
+        // What the tile shows: the image, or its playing copy over the
+        // hidden still (animated ones, journey 20).
+        const img = alice.messageList
+          .getByRole('button', { name: `View ${image.name} in image viewer` })
+          .locator('img')
+          .filter({ visible: true })
+          .first();
         await expect(img, image.name).toBeVisible({ timeout: 30_000 });
         await expect
           .poll(() => img.evaluate((el: HTMLImageElement) => el.naturalWidth), {
@@ -128,7 +138,8 @@ test('Journey 19: Pasting images', async ({ browser }) => {
           })
           .toBe(image.width);
       }
-      // Chromium can't decode HEIC: it goes as a file card, to download.
+      // Chromium can't decode HEIC, so it can't convert it either: it goes
+      // as a file card, to download.
       await expect(
         alice.messageList.getByRole('button', { name: heic.name }),
       ).toBeVisible();
@@ -169,5 +180,84 @@ test('Journey 19: Pasting images', async ({ browser }) => {
   } finally {
     await bobCtx.close();
     await aliceCtx.close();
+  }
+});
+
+test('Journey 19: HEIC and TIFF pasted in Safari arrive as images', async ({
+  browser,
+}) => {
+  // macOS WebKit decodes both; CI downloads no WebKit.
+  test.skip(
+    process.platform !== 'darwin' || !!process.env.CI,
+    'needs WebKit on macOS',
+  );
+  test.setTimeout(120_000);
+  const safari = await webkit.launch();
+  // The project's clipboard permissions are Chromium's; WebKit refuses them.
+  const { context: bobCtx, page: bobPage } = await createContext(
+    safari,
+    'bob',
+    { permissions: [] },
+  );
+  const { context: aliceCtx, page: alicePage } = await createContext(
+    browser,
+    'alice',
+  );
+  try {
+    const bob = new ChannelPage(bobPage);
+    const alice = new ChannelPage(alicePage);
+    const id = Date.now();
+    const drafts = bobPage.getByRole('list', { name: 'Attachments' });
+    await bob.goto(SERVER, 'general');
+    await bob.waitForEncryption();
+    // A 64×32 picture with EXIF orientation 6: upright it is 32×64.
+    const image = (name: string) =>
+      fs
+        .readFileSync(new URL(`../browser/images/${name}`, import.meta.url))
+        .toString('base64');
+
+    await test.step('they convert in the composer, the preview showing the copy', async () => {
+      await pasteFiles(bob.composer, [
+        {
+          name: `iphone-${id}.heic`,
+          type: 'image/heic',
+          base64: image('photo.heic'),
+        },
+        {
+          name: `scan-${id}.tiff`,
+          type: 'image/tiff',
+          base64: image('scan.tiff'),
+        },
+      ]);
+      await expect(drafts.getByRole('listitem')).toHaveCount(2);
+      await expect(drafts.getByText(`iphone-${id}.jpg`)).toBeVisible();
+      await expect(drafts.getByText(`scan-${id}.png`)).toBeVisible();
+      await expect(drafts.locator('img')).toHaveCount(2);
+      await bob.composer.fill(`converted ${id}`);
+      await bob.composer.press('Enter');
+      await expect(bob.messageList.getByText(`converted ${id}`)).toBeVisible();
+    });
+
+    await test.step('Chromium shows both, upright', async () => {
+      await alice.goto(SERVER, 'general');
+      for (const name of [`iphone-${id}.jpg`, `scan-${id}.png`]) {
+        const img = alice.messageList.getByRole('img', { name });
+        await expect(img, name).toBeVisible({ timeout: 30_000 });
+        await expect
+          .poll(
+            () =>
+              img.evaluate((el: HTMLImageElement) => [
+                el.naturalWidth,
+                el.naturalHeight,
+              ]),
+            { message: name },
+          )
+          .toEqual([32, 64]);
+      }
+    });
+  } finally {
+    await bobCtx.close();
+    await aliceCtx.close();
+    await safari.close();
   }
 });

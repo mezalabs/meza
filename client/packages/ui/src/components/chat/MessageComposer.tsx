@@ -4,10 +4,12 @@ import {
   deliverText,
   gatewaySendTyping,
   MAX_SPACE_REFS,
+  needsPortableImage,
   Permissions,
   queueText,
   type SpaceEntry,
   sendMessage,
+  toPortableImage,
   uploadEncryptedFile,
   useAuthStore,
   useChannelStore,
@@ -234,6 +236,10 @@ export function MessageComposer({
 
   const pendingFilesRef = useRef(stagedFiles);
   pendingFilesRef.current = stagedFiles;
+  /** The channel whose files this composer shows; null once it unmounts. */
+  const shownChannelRef = useRef<string | null>(channelId);
+  /** Files being converted (HEIC, TIFF) or fetched before they're staged. */
+  const preparingRef = useRef(new Set<Promise<void>>());
   const pendingRefsRef = useRef(stagedRefs);
   pendingRefsRef.current = stagedRefs;
 
@@ -243,6 +249,7 @@ export function MessageComposer({
   // The refs are written directly too, so StrictMode's immediate cleanup
   // sees a restore that hasn't rendered yet.
   useEffect(() => {
+    shownChannelRef.current = channelId;
     const back = stash.take(channelId);
     if (back.files.length > 0) {
       const files: PendingFile[] = back.files.map((f) => ({
@@ -261,6 +268,7 @@ export function MessageComposer({
       setPendingRefs((prev) => [...prev, ...refs]);
     }
     return () => {
+      shownChannelRef.current = null;
       const files = stagedIn(pendingFilesRef.current, channelId);
       const refs = stagedIn(pendingRefsRef.current, channelId);
       for (const f of files) if (f.preview) URL.revokeObjectURL(f.preview);
@@ -284,23 +292,24 @@ export function MessageComposer({
     };
   }, [channelId]);
 
+  /** Why files can't be staged right now, or null when they can. */
+  function refusal(): string | null {
+    if (!mayAttach) return 'You can’t attach files here.';
+    if (sendingRef.current) return SEND_BUSY;
+    if (disabled) return 'Return to the present to attach files.';
+    if (encryptionPending)
+      return 'Waiting for encryption keys. Try again in a moment.';
+    return null;
+  }
+
   /**
-   * Stage files from the paperclip, a paste or a drop on the chat. Files
-   * over the limits are left out with a toast saying which and why.
+   * Stage files as they are. Files over the limits are left out with a
+   * toast saying which and why.
    */
-  function addFiles(files: FileList | File[]) {
-    const list = Array.from(files);
+  function stageFiles(list: File[]) {
     if (list.length === 0) return;
     const toast = useToastStore.getState().addToast;
-    const refused = !mayAttach
-      ? 'You can’t attach files here.'
-      : sendingRef.current
-        ? SEND_BUSY
-        : disabled
-          ? 'Return to the present to attach files.'
-          : encryptionPending
-            ? 'Waiting for encryption keys. Try again in a moment.'
-            : null;
+    const refused = refusal();
     if (refused) {
       toast(refused, 'error');
       return;
@@ -325,6 +334,49 @@ export function MessageComposer({
       setPendingFiles((prev) => [...prev, ...toAdd]);
     }
     for (const notice of skippedNotices(plan)) toast(notice, 'warning');
+  }
+  const stageFilesLatest = useRef(stageFiles);
+  stageFilesLatest.current = stageFiles;
+
+  /**
+   * Stage files from the paperclip, a paste or a drop on the chat. HEIC and
+   * TIFF images become JPEG or PNG first, where this browser can decode
+   * them, so everyone can see them. A paste may hand over a function that
+   * fetches what to attach (the original of a GIF copied in Chromium, see
+   * ComposerEditor), called only once the files would be taken.
+   */
+  function addFiles(input: FileList | File[] | (() => Promise<File[]>)) {
+    if (typeof input !== 'function') {
+      // Copied now: the paperclip's FileList empties when its input resets.
+      const list = Array.from(input);
+      if (!list.some(needsPortableImage)) {
+        stageFiles(list);
+        return;
+      }
+      input = async () => list;
+    }
+    // Before any wait, and before a paste's GIF fetch goes out at all.
+    const refused = refusal();
+    if (refused) {
+      useToastStore.getState().addToast(refused, 'error');
+      return;
+    }
+    const forChannel = channelId;
+    const files = input;
+    const job = (async () => {
+      // One at a time: each holds a full-size image and canvas, and a few
+      // iPhone photos at once would exhaust a phone's canvas memory.
+      const ready: File[] = [];
+      for (const f of await files())
+        ready.push(await toPortableImage(f, MAX_ATTACHMENT_BYTES));
+      // Still on that channel: stage here. Otherwise its composer takes
+      // them as drafts when it next shows.
+      if (shownChannelRef.current === forChannel)
+        stageFilesLatest.current(ready);
+      else if (ready.length > 0)
+        useComposerDropStore.getState().addFiles(forChannel, ready);
+    })().finally(() => preparingRef.current.delete(job));
+    preparingRef.current.add(job);
   }
 
   // Files dropped on this pane's chat come straight here, not through the
@@ -431,6 +483,10 @@ export function MessageComposer({
       if (overrideText === undefined) {
         return;
       }
+      // Files still being converted join this message, not the next; so do
+      // any added meanwhile, which would be refused once it is sending.
+      while (preparingRef.current.size > 0)
+        await Promise.all(preparingRef.current);
 
       // Intercept slash commands
       if (text.startsWith('/')) {

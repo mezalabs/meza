@@ -695,6 +695,7 @@ export * from './tiling/index.ts';
 // Types — Electron API
 export type {
   ElectronAPI,
+  OriginalGif,
   ScreenSource,
   UpdateCheckResult,
   UpdateStatus,
@@ -770,6 +771,10 @@ export {
   isCapacitor,
   isElectron,
 } from './utils/platform.ts';
+export {
+  needsPortableImage,
+  toPortableImage,
+} from './utils/portable-image.ts';
 export {
   noteAppLeft,
   noteAppResumed,
