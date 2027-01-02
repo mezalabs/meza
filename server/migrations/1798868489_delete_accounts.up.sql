@@ -15,11 +15,12 @@ ALTER TABLE users ADD CONSTRAINT chk_email_iff_local CHECK (
     CASE WHEN deleted_at IS NULL THEN is_federated = (email IS NULL)
          ELSE email IS NULL END);
 
--- A deleted account can't own a server or join one. DeleteAccount refuses
--- while the user owns a server and removes their memberships, under a lock
--- on their row; this catches what races it (a CreateServer or JoinServer
--- already past the auth check, a transfer to them). FOR SHARE waits for
--- that lock and then reads the committed row.
+-- A deleted account can't own a server, or join one or a conversation.
+-- DeleteAccount refuses while the user owns a server and removes their
+-- memberships, under a lock on their row; this catches what races it (a
+-- CreateServer, JoinServer or group DM add already past the auth check,
+-- a transfer to them). FOR SHARE waits for that lock and then reads the
+-- committed row.
 CREATE OR REPLACE FUNCTION refuse_deleted_user() RETURNS trigger AS $$
 DECLARE
     uid  TEXT := to_jsonb(NEW) ->> TG_ARGV[0];
@@ -42,6 +43,11 @@ CREATE TRIGGER trg_servers_owner_not_deleted
 DROP TRIGGER IF EXISTS trg_members_user_not_deleted ON members;
 CREATE TRIGGER trg_members_user_not_deleted
     BEFORE INSERT ON members
+    FOR EACH ROW EXECUTE FUNCTION refuse_deleted_user('user_id');
+
+DROP TRIGGER IF EXISTS trg_channel_members_user_not_deleted ON channel_members;
+CREATE TRIGGER trg_channel_members_user_not_deleted
+    BEFORE INSERT ON channel_members
     FOR EACH ROW EXECUTE FUNCTION refuse_deleted_user('user_id');
 
 COMMIT;

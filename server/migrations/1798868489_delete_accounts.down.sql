@@ -5,6 +5,7 @@ BEGIN;
 -- sessions. Only the column marking them goes, so they read as ordinary
 -- accounts nobody can sign in to.
 
+DROP TRIGGER IF EXISTS trg_channel_members_user_not_deleted ON channel_members;
 DROP TRIGGER IF EXISTS trg_members_user_not_deleted ON members;
 DROP TRIGGER IF EXISTS trg_servers_owner_not_deleted ON servers;
 DROP FUNCTION IF EXISTS refuse_deleted_user();

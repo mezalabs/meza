@@ -16,13 +16,13 @@ import (
 	"github.com/nats-io/nats.go"
 	"github.com/redis/go-redis/v9"
 
-	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	v1 "github.com/mezalabs/meza/gen/meza/v1"
 	"github.com/mezalabs/meza/internal/auth"
 	"github.com/mezalabs/meza/internal/email"
 	"github.com/mezalabs/meza/internal/models"
+	bfnats "github.com/mezalabs/meza/internal/nats"
 	"github.com/mezalabs/meza/internal/profilevis"
 	"github.com/mezalabs/meza/internal/store"
 	"github.com/mezalabs/meza/internal/subjects"
@@ -580,13 +580,13 @@ func (s *authService) UpdateProfile(ctx context.Context, req *connect.Request[v1
 	// profile visibility or blocks, so it carries identity only, marked
 	// limited. Clients keep what they hold and fetch the rest through
 	// GetProfile, which applies both.
-	s.publish(subjects.UserUpdate(userID), userUpdateEvent(&v1.PublicUser{
+	bfnats.PublishUserUpdate(s.nc, subjects.UserUpdate(userID), &v1.PublicUser{
 		Id:             user.ID,
 		Username:       user.Username,
 		DisplayName:    user.DisplayName,
 		AvatarUrl:      user.AvatarURL,
 		ProfileLimited: true,
-	}))
+	})
 
 	return connect.NewResponse(&v1.UpdateProfileResponse{
 		User: userToProto(user),
@@ -1117,29 +1117,4 @@ func hashToken(token string) string {
 func hashEmailForLog(email string) string {
 	h := sha256.Sum256([]byte(email))
 	return hex.EncodeToString(h[:4])
-}
-
-// userUpdateEvent is a USER_UPDATE carrying u, marshaled; nil if that fails.
-func userUpdateEvent(u *v1.PublicUser) []byte {
-	data, err := proto.Marshal(&v1.Event{
-		Id:        models.NewID(),
-		Type:      v1.EventType_EVENT_TYPE_USER_UPDATE,
-		Timestamp: timestamppb.New(time.Now()),
-		Payload:   &v1.Event_UserUpdate{UserUpdate: &v1.UserUpdateEvent{User: u}},
-	})
-	if err != nil {
-		slog.Error("marshaling user update event", "err", err)
-		return nil
-	}
-	return data
-}
-
-// publish sends data on subject, if there is a connection and data.
-func (s *authService) publish(subject string, data []byte) {
-	if s.nc == nil || data == nil {
-		return
-	}
-	if err := s.nc.Publish(subject, data); err != nil {
-		slog.Warn("nats publish failed", "subject", subject, "err", err)
-	}
 }

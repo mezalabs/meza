@@ -34,12 +34,6 @@ func (s *chatService) requireOwner(ctx context.Context, userID, serverID string)
 	return srv, nil
 }
 
-// verifyPassword checks the user's password; see auth.ConfirmPassword.
-func (s *chatService) verifyPassword(ctx context.Context, userID string, authKey []byte) error {
-	_, err := auth.ConfirmPassword(ctx, s.rdb, s.authStore, userID, authKey)
-	return err
-}
-
 func (s *chatService) DeleteServer(ctx context.Context, req *connect.Request[v1.DeleteServerRequest]) (*connect.Response[v1.DeleteServerResponse], error) {
 	userID, ok := auth.UserIDFromContext(ctx)
 	if !ok {
@@ -56,7 +50,7 @@ func (s *chatService) DeleteServer(ctx context.Context, req *connect.Request[v1.
 	if req.Msg.ConfirmName != srv.Name {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("confirm_name does not match the server's name"))
 	}
-	if err := s.verifyPassword(ctx, userID, req.Msg.AuthKey); err != nil {
+	if _, err := auth.ConfirmPassword(ctx, s.rdb, s.authStore, userID, req.Msg.AuthKey); err != nil {
 		return nil, err
 	}
 
@@ -129,7 +123,7 @@ func (s *chatService) TransferServerOwnership(ctx context.Context, req *connect.
 		// They have no password here to confirm a delete or transfer with.
 		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("the new owner must have an account on this instance"))
 	}
-	if err := s.verifyPassword(ctx, userID, req.Msg.AuthKey); err != nil {
+	if _, err := auth.ConfirmPassword(ctx, s.rdb, s.authStore, userID, req.Msg.AuthKey); err != nil {
 		return nil, err
 	}
 

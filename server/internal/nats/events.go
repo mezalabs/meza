@@ -58,6 +58,16 @@ func PublishMemberRemoved(nc *nats.Conn, serverID, userID string) {
 	refreshSubscriptions(nc, userID)
 }
 
+// PublishUserUpdate sends a USER_UPDATE carrying u on subject.
+func PublishUserUpdate(nc *nats.Conn, subject string, u *v1.PublicUser) {
+	publish(nc, subject, &v1.Event{
+		Id:        models.NewID(),
+		Type:      v1.EventType_EVENT_TYPE_USER_UPDATE,
+		Timestamp: timestamppb.Now(),
+		Payload:   &v1.Event_UserUpdate{UserUpdate: &v1.UserUpdateEvent{User: u}},
+	})
+}
+
 func publish(nc *nats.Conn, subject string, event *v1.Event) {
 	if nc == nil {
 		return

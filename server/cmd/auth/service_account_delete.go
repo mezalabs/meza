@@ -49,14 +49,14 @@ func (s *authService) DeleteAccount(ctx context.Context, req *connect.Request[v1
 	// left, in that order (one subject). No leave message: they didn't
 	// choose to leave any one server. DM partners who share no server see
 	// the tombstone once they next load the DM list or the profile.
-	tombstone := userUpdateEvent(&v1.PublicUser{
+	tombstone := &v1.PublicUser{
 		Id:             userID,
 		Username:       store.DeletedUsername(userID),
 		DisplayName:    store.DeletedDisplayName,
 		ProfileLimited: true,
-	})
+	}
 	for _, serverID := range deleted.LeftServers {
-		s.publish(subjects.ServerMember(serverID), tombstone)
+		bfnats.PublishUserUpdate(s.nc, subjects.ServerMember(serverID), tombstone)
 		bfnats.PublishMemberRemoved(s.nc, serverID, userID)
 	}
 

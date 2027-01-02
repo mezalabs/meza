@@ -3,7 +3,6 @@ package auth
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 	"time"
 
@@ -26,15 +25,6 @@ const (
 	passwordConfirmMax    = 5
 )
 
-// countScript increments a counter, setting its expiry when it is created.
-var countScript = redis.NewScript(`
-local count = redis.call('INCR', KEYS[1])
-if count == 1 then
-    redis.call('EXPIRE', KEYS[1], ARGV[1])
-end
-return count
-`)
-
 // ConfirmPassword checks authKey, derived from the user's password as for
 // Login, against their account, for an action a stolen session alone mustn't
 // be able to take. Each attempt counts against the shared budget; when rdb is
@@ -47,14 +37,8 @@ func ConfirmPassword(ctx context.Context, rdb *redis.Client, st AuthDataGetter, 
 	if len(authKey) > 128 {
 		return "", connect.NewError(connect.CodeInvalidArgument, errors.New("auth_key too large"))
 	}
-	if rdb != nil {
-		count, err := countScript.Run(ctx, rdb,
-			[]string{fmt.Sprintf("%s:%s", passwordConfirmKey, userID)}, int(passwordConfirmWindow.Seconds())).Int64()
-		if err != nil {
-			slog.Error("password confirm rate limit", "err", err, "user", userID)
-		} else if count > passwordConfirmMax {
-			return "", connect.NewError(connect.CodeResourceExhausted, errors.New("rate limit exceeded, try again later"))
-		}
+	if err := CheckRateLimit(ctx, rdb, passwordConfirmKey, userID, int(passwordConfirmWindow.Seconds()), passwordConfirmMax); err != nil {
+		return "", err
 	}
 	ad, err := st.GetAuthDataByUserID(ctx, userID)
 	if err != nil {

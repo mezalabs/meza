@@ -313,10 +313,13 @@ func TestDeleteAccount(t *testing.T) {
 		}
 	}
 
-	// Gone for good: they can't join a server or own one, and deleting again
-	// is refused.
+	// Gone for good: they can't join a server or a conversation, or own a
+	// server, and deleting again is refused.
 	if _, err := f.pool.Exec(ctx, `INSERT INTO members (user_id, server_id) VALUES ($1, $2)`, user, f.serverID); err == nil {
 		t.Error("a deleted account joined a server")
+	}
+	if _, err := f.pool.Exec(ctx, `INSERT INTO channel_members (channel_id, user_id) VALUES ($1, $2)`, f.channelID, user); err == nil {
+		t.Error("a deleted account was added to a conversation")
 	}
 	if _, err := f.pool.Exec(ctx, `INSERT INTO servers (id, name, owner_id) VALUES ($1, 'x', $2)`, models.NewID(), user); err == nil {
 		t.Error("a deleted account created a server")

@@ -27,11 +27,14 @@ export async function deleteAccount(password: string): Promise<void> {
   const leaves = Object.entries(useFederationStore.getState().serverIndex).map(
     ([serverId, instanceUrl]) => federationLeave(instanceUrl, serverId),
   );
+  let timer: ReturnType<typeof setTimeout> | undefined;
   await Promise.all([
     Promise.race([
       Promise.all(leaves),
-      new Promise((resolve) => setTimeout(resolve, LOGOUT_NOTIFY_TIMEOUT_MS)),
-    ]),
+      new Promise((resolve) => {
+        timer = setTimeout(resolve, LOGOUT_NOTIFY_TIMEOUT_MS);
+      }),
+    ]).finally(() => clearTimeout(timer)),
     unsubscribePush(LOGOUT_NOTIFY_TIMEOUT_MS),
   ]);
   const { owner, clearAuth } = useAuthStore.getState();
