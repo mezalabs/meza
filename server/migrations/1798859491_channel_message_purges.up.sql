@@ -25,6 +25,7 @@ BEGIN;
 -- lease, which keeps other chat replicas off it and, if this one dies or
 -- fails, is when it is retried. scan_cursor is the last message the job has
 -- read (it reads newest first), so a retry resumes there.
+-- deleted_at is for operators reading the table; the job doesn't use it.
 
 CREATE TABLE IF NOT EXISTS channel_message_purges (
     channel_id        TEXT PRIMARY KEY,

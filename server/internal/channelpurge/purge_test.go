@@ -73,6 +73,13 @@ func (e *env) channel() string {
 	return id
 }
 
+func (e *env) deleteChannel(id string) {
+	e.t.Helper()
+	if err := e.chat.DeleteChannel(e.ctx, id); err != nil {
+		e.t.Fatalf("DeleteChannel: %v", err)
+	}
+}
+
 // message stores a message with a link preview, as a reply to replyTo if
 // that isn't "".
 func (e *env) message(channelID, replyTo string) string {
@@ -205,9 +212,7 @@ func TestPurgeDeletesDeletedChannelsMessages(t *testing.T) {
 	ids := e.thread(gone)
 	keptIDs := e.thread(kept)
 
-	if err := e.chat.DeleteChannel(e.ctx, gone); err != nil {
-		t.Fatalf("DeleteChannel: %v", err)
-	}
+	e.deleteChannel(gone)
 	if !e.queued(gone) || e.queued(kept) {
 		t.Fatal("want only the deleted channel queued")
 	}
@@ -277,9 +282,7 @@ func TestPurgeKeepsReportEvidence(t *testing.T) {
 	e.report(ids[5], ch)
 	e.exec(`UPDATE reports SET snapshot_purged_at = now() WHERE target_message_id = $1`, ids[5])
 
-	if err := e.chat.DeleteChannel(e.ctx, ch); err != nil {
-		t.Fatalf("DeleteChannel: %v", err)
-	}
+	e.deleteChannel(ch)
 	e.due()
 	w := e.worker(e.queue, e.messages)
 	e.drain(w)
@@ -358,9 +361,7 @@ func TestPurgeRequeuesChannelDeletedAgain(t *testing.T) {
 	        VALUES ($1, now() + interval '1 day', ARRAY[$2], $3, true, true)`, ch, ids[0], ids[3])
 	e.report(ids[5], ch)
 
-	if err := e.chat.DeleteChannel(e.ctx, ch); err != nil {
-		t.Fatalf("DeleteChannel: %v", err)
-	}
+	e.deleteChannel(ch)
 	var held []string
 	var cursor string
 	var repliesDone, messagesDone bool
@@ -416,9 +417,7 @@ func TestPurgeChecksChannelBeforeEachDelete(t *testing.T) {
 	e := newEnv(t)
 	ch := e.channel()
 	ids := e.thread(ch)
-	if err := e.chat.DeleteChannel(e.ctx, ch); err != nil {
-		t.Fatalf("DeleteChannel: %v", err)
-	}
+	e.deleteChannel(ch)
 	e.due()
 	// The first page's reply partitions go; then the channel "exists".
 	e.drain(e.worker(&existsAfter{ChannelPurgeStore: e.queue, n: 2}, e.messages))
@@ -465,9 +464,7 @@ func TestPurgeResumesAfterCrash(t *testing.T) {
 	ch := e.channel()
 	ids := e.thread(ch)
 	e.report(ids[2], ch)
-	if err := e.chat.DeleteChannel(e.ctx, ch); err != nil {
-		t.Fatalf("DeleteChannel: %v", err)
-	}
+	e.deleteChannel(ch)
 	e.due()
 
 	// Dies partway through the reply index.

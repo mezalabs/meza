@@ -41,6 +41,7 @@ package channelpurge
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"slices"
 	"time"
@@ -115,7 +116,7 @@ func (w *Worker) RunOnce(ctx context.Context) {
 		if p == nil {
 			return
 		}
-		if err := w.purge(ctx, p); err != nil {
+		if err := w.purge(ctx, p); err != nil && !errors.Is(err, errParked) {
 			// Left claimed: retried from its last saved step when the
 			// lease runs out.
 			slog.Error("purging deleted channel's messages", "err", err, "channel", p.ChannelID)
@@ -127,22 +128,25 @@ func (w *Worker) RunOnce(ctx context.Context) {
 // as it must be before anything of it is deleted. A queued channel that
 // exists can only come from outside the app (a restore, a manual insert), so
 // it is left as it is, queued but parked until heldRecheck, and logged as an
-// error for someone to look at.
-func (w *Worker) stillDeleted(ctx context.Context, p *models.ChannelPurge) (bool, error) {
+// error for someone to look at; then it returns errParked.
+func (w *Worker) stillDeleted(ctx context.Context, p *models.ChannelPurge) error {
 	exists, err := w.queue.ChannelExists(ctx, p.ChannelID)
 	if err != nil || !exists {
-		return err == nil, err
+		return err
 	}
 	slog.Error("channel queued for message purge exists; not purging it", "channel", p.ChannelID)
-	return false, w.queue.SavePurge(ctx, p, heldRecheck)
+	if err := w.queue.SavePurge(ctx, p, heldRecheck); err != nil {
+		return err
+	}
+	return errParked
 }
 
+// errParked stops a purge whose channel exists, once it has been parked.
+var errParked = errors.New("channel exists; purge parked")
+
 func (w *Worker) purge(ctx context.Context, p *models.ChannelPurge) error {
-	for range pagesPerClaim {
-		if p.RepliesDone {
-			break
-		}
-		if ok, err := w.purgeRepliesPage(ctx, p); !ok {
+	for i := 0; i < pagesPerClaim && !p.RepliesDone; i++ {
+		if err := w.purgeRepliesPage(ctx, p); err != nil {
 			return err
 		}
 	}
@@ -158,7 +162,7 @@ func (w *Worker) purge(ctx context.Context, p *models.ChannelPurge) error {
 	if p.MessagesDone && len(held) == len(p.HeldMessageIDs) {
 		return w.queue.SavePurge(ctx, p, heldRecheck) // none let go since
 	}
-	if ok, err := w.stillDeleted(ctx, p); !ok {
+	if err := w.stillDeleted(ctx, p); err != nil {
 		return err
 	}
 	if err := w.messages.DeleteChannelMessagesExcept(ctx, p.ChannelID, held); err != nil {
@@ -177,12 +181,11 @@ func (w *Worker) purge(ctx context.Context, p *models.ChannelPurge) error {
 
 // purgeRepliesPage reads the next page of the channel's messages, notes any
 // a report holds, deletes the reply index partitions they are listed in and
-// saves the cursor. It returns false, with or without an error, if the purge
-// can't go on now.
-func (w *Worker) purgeRepliesPage(ctx context.Context, p *models.ChannelPurge) (bool, error) {
+// saves the cursor.
+func (w *Worker) purgeRepliesPage(ctx context.Context, p *models.ChannelPurge) error {
 	refs, err := w.messages.ScanChannelMessages(ctx, p.ChannelID, p.ScanCursor, w.pageSize)
 	if err != nil {
-		return false, err
+		return err
 	}
 	ids := make([]string, len(refs))
 	seen := map[string]bool{}
@@ -196,24 +199,23 @@ func (w *Worker) purgeRepliesPage(ctx context.Context, p *models.ChannelPurge) (
 	}
 	held, err := w.queue.HeldMessages(ctx, ids)
 	if err != nil {
-		return false, err
+		return err
 	}
 	for _, id := range held {
 		if !slices.Contains(p.HeldMessageIDs, id) {
 			p.HeldMessageIDs = append(p.HeldMessageIDs, id)
 		}
 	}
-	if ok, err := w.stillDeleted(ctx, p); !ok {
-		return false, err
+	if err := w.stillDeleted(ctx, p); err != nil {
+		return err
 	}
 	if err := w.messages.DeleteReplyPartitions(ctx, p.ChannelID, replyTo); err != nil {
-		return false, err
+		return err
 	}
 	if len(refs) < w.pageSize {
 		p.RepliesDone = true
 	} else {
 		p.ScanCursor = refs[len(refs)-1].MessageID
 	}
-	err = w.queue.SavePurge(ctx, p, lease)
-	return err == nil, err
+	return w.queue.SavePurge(ctx, p, lease)
 }
