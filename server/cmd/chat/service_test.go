@@ -433,8 +433,8 @@ func (m *mockChatStore) GetMutualServers(_ context.Context, userID1, userID2 str
 	}
 	return mutual, nil
 }
-func (m *mockChatStore) GetDMOtherParticipantID(_ context.Context, _, _ string) (string, error) {
-	return "", nil
+func (m *mockChatStore) GetDMOtherParticipantID(_ context.Context, _, _ string) (string, bool, error) {
+	return "", false, nil
 }
 func (m *mockChatStore) ListMemberUserIDs(_ context.Context, serverID string) ([]string, error) {
 	m.mu.Lock()

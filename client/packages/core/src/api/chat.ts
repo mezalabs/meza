@@ -776,11 +776,12 @@ export async function leaveServer(serverId: string) {
 }
 
 /**
- * Calls an owner-only RPC with the key the server checks the signed-in user's
+ * Calls an RPC that needs the user's password (owner-only server actions,
+ * account deletion) with the key the server checks the signed-in user's
  * password against, derived as for signing in and zeroed once sent. A refusal
  * is thrown as a message to show.
  */
-async function withPasswordKey<T>(
+export async function withPasswordKey<T>(
   password: string,
   call: (authKey: Uint8Array) => Promise<T>,
 ): Promise<T> {

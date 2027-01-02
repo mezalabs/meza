@@ -75,13 +75,14 @@ func (s *AuthStore) CreateUser(ctx context.Context, user *models.User, authKeyHa
 	return user, nil
 }
 
+// UserExists reports whether the account exists and hasn't been deleted.
 func (s *AuthStore) UserExists(ctx context.Context, userID string) (bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, defaultQueryTimeout)
 	defer cancel()
 
 	var exists bool
 	err := s.pool.QueryRow(ctx,
-		`SELECT EXISTS(SELECT 1 FROM users WHERE id = $1)`, userID,
+		`SELECT EXISTS(SELECT 1 FROM users WHERE id = $1 AND deleted_at IS NULL)`, userID,
 	).Scan(&exists)
 	if err != nil {
 		return false, fmt.Errorf("check user existence: %w", err)

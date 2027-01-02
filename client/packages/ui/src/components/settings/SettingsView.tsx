@@ -7,6 +7,7 @@ import { AccountSection } from './AccountSection.tsx';
 import { AdvancedSection } from './AdvancedSection.tsx';
 import { AppearanceSection } from './AppearanceSection.tsx';
 import { versionLabel } from './about.ts';
+import { DeleteAccountSection } from './DeleteAccountSection.tsx';
 import { DevicesSection } from './DevicesSection.tsx';
 import { EmojisSection } from './EmojisSection.tsx';
 import { KeybindsSection } from './KeybindsSection.tsx';
@@ -107,6 +108,8 @@ function renderSettingsContent(section: UserSectionId) {
       return <SoundsSection />;
     case 'advanced':
       return <AdvancedSection />;
+    case 'delete-account':
+      return <DeleteAccountSection />;
     case 'about':
       return <AboutSection />;
   }

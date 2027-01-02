@@ -159,3 +159,35 @@ func TestDeclinedRequestMessagesReachSenderOnly(t *testing.T) {
 		t.Error("declined DM: the message never reached the sender's own devices")
 	}
 }
+
+// A deleted account's DMs stay, for the other side to read, but nobody can
+// message, react to or reopen a DM with it.
+func TestDMWithDeletedAccountIsClosed(t *testing.T) {
+	w := newAccessWorld(t).social()
+	ctx := context.Background()
+	dm := w.dm("member", "other", "active")
+	msg := w.post(dm, "other")
+	w.exec(`INSERT INTO user_auth (user_id, auth_key_hash, salt, encrypted_key_bundle, key_bundle_iv) VALUES ($1, 'hash', 's', 'b', 'iv')`, w.users["other"])
+	if _, err := store.NewAuthStore(w.pool).DeleteAccount(ctx, w.users["other"], "hash"); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := w.svc.SendMessage(w.as("member"), connect.NewRequest(&v1.SendMessageRequest{ChannelId: dm, EncryptedContent: []byte("hi")}))
+	if got, want := outcome(err), outcome(errUnableToMessage); got != want {
+		t.Errorf("send = %s, want %s", got, want)
+	}
+	_, err = w.svc.AddReaction(w.as("member"), connect.NewRequest(&v1.AddReactionRequest{ChannelId: dm, MessageId: msg, Emoji: "👍"}))
+	if got, want := outcome(err), outcome(errUnableToMessage); got != want {
+		t.Errorf("react = %s, want %s", got, want)
+	}
+	_, err = w.svc.CreateOrGetDMChannel(w.as("stranger"), connect.NewRequest(&v1.CreateOrGetDMChannelRequest{RecipientId: w.users["other"]}))
+	if got, want := outcome(err), outcome(errUnableToMessage); got != want {
+		t.Errorf("new DM = %s, want %s", got, want)
+	}
+	// The history is still there to read.
+	res, err := w.svc.GetMessages(w.as("member"), connect.NewRequest(&v1.GetMessagesRequest{ChannelId: dm}))
+	w.must("GetMessages", err)
+	if len(res.Msg.Messages) != 1 {
+		t.Errorf("got %d messages, want the one they sent", len(res.Msg.Messages))
+	}
+}

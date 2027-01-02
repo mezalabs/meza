@@ -232,16 +232,20 @@ func (s *chatService) isDMChannel(ch *models.Channel) bool {
 }
 
 // checkDMBlock refuses, with errUnableToMessage, what userID would do in a 1:1
-// DM with someone they have a block with, either way. Anything else passes:
-// a server channel, a group DM, a self-DM, a DM with the system user.
+// DM with someone they have a block with, either way, or whose account was
+// deleted. Anything else passes: a server channel, a group DM, a self-DM, a DM
+// with the system user.
 func (s *chatService) checkDMBlock(ctx context.Context, ch *models.Channel, userID string) error {
 	if !s.isDMChannel(ch) {
 		return nil
 	}
-	otherID, err := s.chatStore.GetDMOtherParticipantID(ctx, ch.ID, userID)
+	otherID, otherDeleted, err := s.chatStore.GetDMOtherParticipantID(ctx, ch.ID, userID)
 	if err != nil {
 		slog.Error("getting DM other participant", "err", err, "channel", ch.ID)
 		return connect.NewError(connect.CodeInternal, errors.New("internal error"))
+	}
+	if otherDeleted {
+		return errUnableToMessage
 	}
 	if otherID == userID || otherID == models.SystemUserID {
 		return nil

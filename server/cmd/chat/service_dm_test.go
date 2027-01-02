@@ -99,6 +99,9 @@ func (s *dmMockAuthStore) GetRecoveryBundle(context.Context, string) ([]byte, []
 func (s *dmMockAuthStore) RecoverAccount(context.Context, string, string, []byte, models.EncryptedBundle, func([]byte) bool, ...string) (string, []string, error) {
 	return "", nil, nil
 }
+func (s *dmMockAuthStore) DeleteAccount(context.Context, string, string) (*store.DeletedAccount, error) {
+	return nil, nil
+}
 
 // ---------- mock ChatStorer for DM tests (extends base mock) ----------
 
@@ -158,18 +161,18 @@ func (m *dmMockChatStore) GetDMChannelByPairKey(_ context.Context, userID1, user
 	return nil, nil
 }
 
-func (m *dmMockChatStore) GetDMOtherParticipantID(_ context.Context, channelID, userID string) (string, error) {
+func (m *dmMockChatStore) GetDMOtherParticipantID(_ context.Context, channelID, userID string) (string, bool, error) {
 	m.dmMu.Lock()
 	defer m.dmMu.Unlock()
 
 	members := m.dmMembers[channelID]
 	for _, uid := range members {
 		if uid != userID {
-			return uid, nil
+			return uid, false, nil
 		}
 	}
 	// Self-DM: return the caller's own ID.
-	return userID, nil
+	return userID, false, nil
 }
 
 func dmPairKeyForTest(a, b string) string {

@@ -144,7 +144,7 @@ The chat service also runs NATS queue group consumers for background processing 
 
 Only a server's owner may delete it (`DeleteServer`) or hand it to another member (`TransferServerOwnership`). Both need the owner's password, sent as the `auth_key` derived for Login and checked like ChangePassword's, as well as their session: deleting can't be undone, and the new owner of a transferred server could delete it. Attempts are limited to 5 per user per 5 minutes. A delete also needs the server's name. The new owner must be a member with an account on this instance, so not a federated shadow user, who has no password here. The owner can't leave until they have done one or the other.
 
-Nor can their account be deleted: `servers.owner_id` is `ON DELETE RESTRICT`, so the database refuses to delete a `users` row that still owns a server, rather than cascading the server away without anything `DeleteServer` does below. Anything that deletes accounts (there is no account-deletion RPC or admin command yet) must have the user transfer or delete each server they own first, or delete them itself through `DeleteServer`. Other cascades from `users` still reach shared data and must be handled by that path too: `server_emojis.creator_id` and `soundboard_sounds.user_id` take the emoji and sounds the user added to other people's servers, and `attachments.uploader_id` takes the rows of every file they sent, so media cleanup never frees the objects and a report's evidence goes with them.
+Nor can their account be deleted (see [Account Deletion](#account-deletion)): `DeleteAccount` refuses while they own a server, and `servers.owner_id` is `ON DELETE RESTRICT`, so the database also refuses to delete a `users` row that still owns one, rather than cascading the server away without anything `DeleteServer` does below.
 
 `ChatStore.DeleteServer` works in one transaction. It releases the channels' Spaces as `ReleaseChannel` does, and claims the server's icon, banner, emoji and sound files for media cleanup, unless something outside the server still links to them (another server's icon, banner, emoji or sound, a user's avatar or banner, another server's webhook avatar) or a report holds them as evidence. It also deletes members' notification settings for the server, its categories and its channels, then deletes the server row. Everything else goes by cascade: the channel release trigger claims chat attachments, and reports keep their evidence because `server_id` is `SET NULL`. Its channels' messages are purged from ScyllaDB an hour later, as after `DeleteChannel` (see [Deleted channels' messages](#deleted-channels-messages)).
 
@@ -190,6 +190,31 @@ The interceptor supports: user existence checks, Ed25519 dual validation (EdDSA 
 8. Inject `userID` + `deviceID` into context
 
 ---
+
+### Account Deletion
+
+`DeleteAccount` deletes the caller's account. It needs their password as well as their session, as `DeleteServer` does, and shares that rate limit (5 password checks per user per 5 minutes). It is refused with `FailedPrecondition`, listing each server by name and ID, while the user owns a server: they transfer or delete each one first. The app lists them with links to Transfer Ownership and Delete Server. Federated shadow users can't call it: the auth service refuses them every identity RPC, and their account is deleted on their home server.
+
+The account isn't deleted row and all. Like Discord's "Deleted User", its `users` row stays as a tombstone, with `deleted_at` set, so that nothing that points at it cascades: messages in ScyllaDB, reactions, pins, emoji and sounds the user added to other people's servers, files they sent, reports by or about them, and audit log entries all keep their author. Everything else goes in one transaction (`AuthStore.DeleteAccount`):
+
+| What | What happens |
+|---|---|
+| Profile | Email, avatar, banner, bio, pronouns, theme colours, connections: cleared. Username becomes `deleted_user_<id>` (longer than a registered username can be, so never taken) and display name `Deleted User`. The username and email are free to register again. |
+| Password, key bundles, recovery bundle | `user_auth` deleted: the server no longer holds their encrypted identity key. The app then signs out as logout does. |
+| Sessions | Every device and refresh token deleted (push tokens with them), and the devices blocked, as for a password change: their access and media tokens are refused and their sockets closed at once. Every service whose interceptor checks the user exists (chat, media, notification, voice, presence) refuses the account anyway, even if the blocklist can't be written. |
+| Signing public key | Kept. Others verify the signatures on messages they already have with it, and it identifies nobody. |
+| Server memberships | Removed from every server as `LeaveServer` does (roles, private channels, key envelopes, overrides that allow), with a `MEMBER_REMOVE` to each but no leave message: they didn't choose to leave any one server. |
+| DMs and group DMs | Kept, with their messages, for the other people in them, who see `Deleted User`. The user stays listed in them, but their key envelopes go, and a 1:1 DM with a deleted account takes no messages or reactions (`checkDMBlock`). A new DM, message request or friend request is refused (`dm_privacy` and `friend_request_privacy` are `nobody`). |
+| Self-DM | Deleted, which queues its messages' purge from ScyllaDB and releases its attachments, as for any deleted channel. |
+| Friendships, blocks they made, read states, notification settings | Deleted. Blocks others made of them stay. |
+| Personal emoji and sounds | Deleted, their files released for media cleanup with the same check as `DeleteEmoji` (kept if anything else uses them or a report holds them). |
+| Avatar and banner files | Released the same way. |
+| Emoji and sounds in servers, files sent in channels | Kept: they belong to the server or the conversation now. Files sent in a channel live as long as their channel, and media cleanup frees them when it goes, or when a Space releases them. A report's evidence is kept until the report's snapshot is purged, as before. |
+| Reports | Kept, by and about them, with their evidence. |
+| Invites they created | Kept: the server's to revoke. |
+| Federation | Nothing stored here to delete (the app tracks remote memberships). With no session, they can get no new federation assertion, so a remote instance stops refreshing their tokens. The app asks each remote server it knows of to remove them (`FederationLeave`) once the account is deleted, best effort. Their shadow user there keeps the name it had, as for anyone who leaves. |
+
+A deleted account can't join or own a server: triggers on `members` and `servers` refuse a deleted `users` row, taking it `FOR SHARE` so they wait for a deletion in progress. This catches a `CreateServer` or `JoinServer` racing the deletion and a transfer to the account afterwards. Each server they were in hears a `USER_UPDATE` with the tombstone's name (clients drop the avatar they hold), then the `MEMBER_REMOVE`, on the server's member subject, whether or not the user was online. DM partners who share no server see the tombstone when they next load their DM list or the profile.
 
 ## Presence Service
 

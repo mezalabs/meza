@@ -25,8 +25,10 @@ type mockAuthStore struct {
 	authData       map[string]*models.AuthData
 	salts          map[string][]byte // email -> salt
 	refreshTokens  map[string]refreshEntry
-	verifierHashes map[string][]byte // userID -> recovery_verifier_hash
-	devices        *mockDeviceStore  // where CreateSession puts devices
+	verifierHashes map[string][]byte              // userID -> recovery_verifier_hash
+	devices        *mockDeviceStore               // where CreateSession puts devices
+	ownedServers   map[string][]store.OwnedServer // userID -> servers DeleteAccount refuses for
+	memberOf       map[string][]string            // userID -> server IDs DeleteAccount leaves
 }
 
 type refreshEntry struct {
@@ -336,6 +338,41 @@ func (m *mockAuthStore) RecoverAccount(_ context.Context, email, newAuthKeyHash 
 		}
 	}
 	return "", nil, fmt.Errorf("user not found")
+}
+
+func (m *mockAuthStore) DeleteAccount(_ context.Context, userID, authKeyHash string) (*store.DeletedAccount, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	ad, ok := m.authData[userID]
+	if !ok || ad.AuthKeyHash != authKeyHash {
+		return nil, store.ErrCredentialsChanged
+	}
+	if owned := m.ownedServers[userID]; len(owned) > 0 {
+		return nil, &store.OwnsServersError{Servers: owned}
+	}
+	out := &store.DeletedAccount{LeftServers: m.memberOf[userID]}
+	delete(m.memberOf, userID)
+	delete(m.authData, userID)
+	if u := m.users[userID]; u != nil {
+		u.Email = ""
+		u.Username = store.DeletedUsername(userID)
+		u.DisplayName = store.DeletedDisplayName
+	}
+	for hash, e := range m.refreshTokens {
+		if e.userID == userID {
+			delete(m.refreshTokens, hash)
+		}
+	}
+	m.devices.mu.Lock()
+	for id, d := range m.devices.devices {
+		if d.UserID == userID {
+			out.EndedDevices = append(out.EndedDevices, id)
+			delete(m.devices.devices, id)
+		}
+	}
+	m.devices.mu.Unlock()
+	return out, nil
 }
 
 // mockDeviceStore implements store.DeviceStorer for testing.

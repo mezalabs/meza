@@ -1505,23 +1505,25 @@ func (s *ChatStore) GetMutualServers(ctx context.Context, userID1, userID2 strin
 // GetDMOtherParticipantID returns the other participant's user ID in a DM channel.
 // The caller must already be a confirmed member of the channel (e.g. via GetChannelAndCheckMembership).
 // If no other member exists, it returns userID itself, indicating a self-DM.
-func (s *ChatStore) GetDMOtherParticipantID(ctx context.Context, channelID, userID string) (string, error) {
+// deleted says the other participant's account was deleted.
+func (s *ChatStore) GetDMOtherParticipantID(ctx context.Context, channelID, userID string) (otherID string, deleted bool, err error) {
 	ctx, cancel := context.WithTimeout(ctx, defaultQueryTimeout)
 	defer cancel()
 
-	var otherID string
-	err := s.pool.QueryRow(ctx,
-		`SELECT user_id FROM channel_members WHERE channel_id = $1 AND user_id != $2 LIMIT 1`,
+	err = s.pool.QueryRow(ctx,
+		`SELECT cm.user_id, u.deleted_at IS NOT NULL
+		   FROM channel_members cm JOIN users u ON u.id = cm.user_id
+		  WHERE cm.channel_id = $1 AND cm.user_id != $2 LIMIT 1`,
 		channelID, userID,
-	).Scan(&otherID)
+	).Scan(&otherID, &deleted)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			// Self-DM: only member is the caller themselves.
-			return userID, nil
+			return userID, false, nil
 		}
-		return "", fmt.Errorf("get DM other participant: %w", err)
+		return "", false, fmt.Errorf("get DM other participant: %w", err)
 	}
-	return otherID, nil
+	return otherID, deleted, nil
 }
 
 func (s *ChatStore) ListDMChannelsWithParticipants(ctx context.Context, userID string) ([]*models.DMChannelWithParticipants, error) {
