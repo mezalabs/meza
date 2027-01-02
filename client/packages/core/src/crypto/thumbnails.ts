@@ -52,61 +52,88 @@ export function fitDimensions(
   };
 }
 
+type Canvas = OffscreenCanvas | HTMLCanvasElement;
+
 /**
- * Render an ImageBitmap to a WebP blob at the given dimensions and quality.
- * Uses OffscreenCanvas when available, falls back to HTMLCanvasElement for
- * iOS < 16.4 / WKWebView contexts where OffscreenCanvas is unsupported.
+ * A canvas with `bitmap` drawn on it at `width`×`height`. OffscreenCanvas
+ * where there is one, else an HTMLCanvasElement (iOS < 16.4, WKWebView).
  */
+export function drawBitmap(
+  bitmap: ImageBitmap,
+  width: number,
+  height: number,
+  settings?: CanvasRenderingContext2DSettings,
+): { canvas: Canvas; ctx: CanvasDrawImage & CanvasImageData } {
+  const canvas: Canvas =
+    typeof OffscreenCanvas !== 'undefined'
+      ? new OffscreenCanvas(width, height)
+      : Object.assign(document.createElement('canvas'), { width, height });
+  const ctx = canvas.getContext('2d', settings) as
+    | OffscreenCanvasRenderingContext2D
+    | CanvasRenderingContext2D
+    | null;
+  if (!ctx) throw new Error('Failed to get a 2d canvas context');
+  ctx.drawImage(bitmap, 0, 0, width, height);
+  return { canvas, ctx };
+}
+
+/** Encode a canvas, then free its pixels rather than wait for GC. */
+export async function encodeCanvas(
+  canvas: Canvas,
+  type: string,
+  quality: number,
+): Promise<Blob> {
+  try {
+    if (!('toBlob' in canvas))
+      return await canvas.convertToBlob({ type, quality });
+    return await new Promise<Blob>((resolve, reject) =>
+      canvas.toBlob(
+        (blob) => (blob ? resolve(blob) : reject(new Error('toBlob failed'))),
+        type,
+        quality,
+      ),
+    );
+  } finally {
+    canvas.width = 0;
+    canvas.height = 0;
+  }
+}
+
+/** Render an ImageBitmap to a WebP blob at the given size and quality. */
 async function renderToBlob(
   bitmap: ImageBitmap,
   width: number,
   height: number,
   quality: number,
 ): Promise<Blob> {
-  if (typeof OffscreenCanvas !== 'undefined') {
-    const canvas = new OffscreenCanvas(width, height);
-    const ctx = canvas.getContext('2d');
-    if (!ctx) throw new Error('Failed to get OffscreenCanvas 2d context');
-    ctx.drawImage(bitmap, 0, 0, width, height);
-    return canvas.convertToBlob({ type: 'image/webp', quality });
-  }
-
-  // Fallback: HTMLCanvasElement (works on all iOS versions with createImageBitmap)
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) throw new Error('Failed to get canvas 2d context');
-  ctx.drawImage(bitmap, 0, 0, width, height);
-  return new Promise<Blob>((resolve, reject) => {
-    canvas.toBlob(
-      (blob) => (blob ? resolve(blob) : reject(new Error('toBlob failed'))),
-      'image/webp',
-      quality,
-    );
-  });
+  const { canvas } = drawBitmap(bitmap, width, height);
+  return encodeCanvas(canvas, 'image/webp', quality);
 }
 
 /**
- * Decode an image blob. createImageBitmap can't decode SVG from a blob, so an
- * SVG is loaded as an <img> and drawn from that: in image mode an SVG runs no
+ * Decode an image blob. createImageBitmap can't decode SVG from a blob, and
+ * some engines decode a format only in an <img>, so on failure the blob is
+ * loaded as an <img> and drawn from that: in image mode an SVG runs no
  * script and loads nothing from the network.
  */
-async function decodeBitmap(blob: Blob): Promise<ImageBitmap> {
+export async function decodeBitmap(blob: Blob): Promise<ImageBitmap> {
   try {
     return await createImageBitmap(blob);
   } catch (err) {
-    if (blob.type !== 'image/svg+xml') throw err;
+    if (typeof Image === 'undefined') throw err;
     const url = URL.createObjectURL(blob);
+    const img = new Image();
     try {
-      const img = new Image();
       img.src = url;
       await img.decode();
-      return await createImageBitmap(img, {
-        resizeWidth: img.naturalWidth || 512,
-        resizeHeight: img.naturalHeight || 512,
-      });
+      // An SVG with no size of its own has none: give it one.
+      return await createImageBitmap(
+        img,
+        img.naturalWidth ? undefined : { resizeWidth: 512, resizeHeight: 512 },
+      );
     } finally {
+      // Let the <img> drop its own decoded copy now, not at GC.
+      img.src = '';
       URL.revokeObjectURL(url);
     }
   }

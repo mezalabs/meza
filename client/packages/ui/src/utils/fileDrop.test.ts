@@ -5,12 +5,14 @@ import {
   chatDropLabel,
   type DropItemLike,
   extractDroppedFiles,
+  gifFileName,
   isExternalFileDrag,
   MAX_ATTACHMENT_BYTES,
   MAX_ATTACHMENTS,
   type PasteDataLike,
   pastedFiles,
   planAttachments,
+  preferOriginalGif,
   skippedNotices,
 } from './fileDrop.ts';
 
@@ -301,5 +303,71 @@ describe('pastedFiles', () => {
       [],
     );
     expect(pastedFiles(null, htmlText)).toEqual([]);
+  });
+});
+
+describe('preferOriginalGif', () => {
+  const png = new File(['png'], 'image.png', { type: 'image/png' });
+  const html = `<meta charset='utf-8'><img src="https://media.example.com/cat.gif"/>`;
+  // A real two-frame GIF.
+  const animated = Uint8Array.from(
+    atob(
+      'R0lGODlhIAAgAPAAAP8AAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQAFAAAACwAAAAAIAAgAAACHoSPqcvtD6OctNqLs968+w+G4kiW5omm6sq27gubBQAh+QQAFAAAACwAAAAAIAAgAIAAgAAAAAACHoSPqcvtD6OctNqLs968+w+G4kiW5omm6sq27gubBQAh+QQAFAAAACwAAAAAIAAgAIAAAP8AAAACHoSPqcvtD6OctNqLs968+w+G4kiW5omm6sq27gubBQA7',
+    ),
+    (c) => c.charCodeAt(0),
+  );
+  const gif = {
+    url: 'https://media.example.com/a/dancing%20cat.gif',
+    bytes: animated,
+  };
+
+  it('swaps a copied GIF’s still PNG for the original', async () => {
+    const fetch = preferOriginalGif([png], html, async () => gif);
+    if (typeof fetch !== 'function') throw new Error('expected a fetch');
+    const out = await fetch();
+    expect(out).toHaveLength(1);
+    expect(out[0].name).toBe('dancing cat.gif');
+    expect(out[0].type).toBe('image/gif');
+    expect(new Uint8Array(await out[0].arrayBuffer())).toEqual(animated);
+  });
+
+  it('keeps the still image when the GIF can’t be had or isn’t worth it', async () => {
+    const still = { ...gif, bytes: animated.subarray(0, 60) };
+    for (const fetchGif of [
+      async () => null,
+      () => Promise.reject(new Error('offline')),
+      // A one-frame GIF is no better than the PNG.
+      async () => still,
+    ]) {
+      const fetch = preferOriginalGif([png], html, fetchGif);
+      if (typeof fetch !== 'function') throw new Error('expected a fetch');
+      expect(await fetch()).toEqual([png]);
+    }
+  });
+
+  it('asks for nothing unless it is one PNG beside an <img> of a .gif', () => {
+    let asked = 0;
+    const fetchGif = async () => {
+      asked++;
+      return gif;
+    };
+    const jpeg = new File(['j'], 'a.jpg', { type: 'image/jpeg' });
+    expect(preferOriginalGif([png], html, undefined)).toEqual([png]);
+    expect(preferOriginalGif([jpeg], html, fetchGif)).toEqual([jpeg]);
+    expect(preferOriginalGif([png, png], html, fetchGif)).toEqual([png, png]);
+    expect(
+      preferOriginalGif([png], '<img src="https://e.com/a.webp">', fetchGif),
+    ).toEqual([png]);
+    expect(preferOriginalGif([png], '', fetchGif)).toEqual([png]);
+    expect(asked).toBe(0);
+  });
+});
+
+describe('gifFileName', () => {
+  it('uses the URL’s last path segment, made safe', () => {
+    expect(gifFileName('https://e.com/media/abc/giphy.gif')).toBe('giphy.gif');
+    expect(gifFileName('https://e.com/a/%2e%2e%2Fx.gif')).toBe('..x.gif');
+    expect(gifFileName('https://e.com/a/%E0%A4%A.gif')).toBe('%E0%A4%A.gif');
+    expect(gifFileName('https://e.com/.gif')).toBe('.gif');
   });
 });

@@ -49,6 +49,12 @@ export interface VoiceHotkeyEvent {
   phase: 'press' | 'release';
 }
 
+/** The GIF behind an image copied in Chromium, and where it came from. */
+export interface OriginalGif {
+  url: string;
+  bytes: Uint8Array;
+}
+
 export interface ElectronAPI {
   window: {
     minimize: () => void;
@@ -120,6 +126,15 @@ export interface ElectronAPI {
     set: (binds: Array<{ id: string; keys: string }>) => void;
     /** Which bind was pressed or released, also while Meza has focus. */
     onEvent: (callback: (event: VoiceHotkeyEvent) => void) => () => void;
+  };
+  /** Absent in desktop apps up to 0.4.28. */
+  clipboard?: {
+    /**
+     * On a paste of an image copied in Chromium (a still PNG), the GIF its
+     * <img> names, fetched once over https with no cookies; null when there
+     * is none or it didn't load quickly.
+     */
+    originalGif: () => Promise<OriginalGif | null>;
   };
   settings: {
     getServerUrl: () => Promise<string>;

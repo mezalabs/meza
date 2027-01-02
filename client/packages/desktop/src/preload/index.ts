@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer } from 'electron';
 
 // @see canonical definition: client/packages/core/src/types/electron.d.ts
 // A type-only import: nothing from main is bundled into the preload.
+import type { OriginalGif } from '../main/clipboardGif.js';
 import type { UpdateStatus } from '../main/updateFlow.js';
 
 // Inject the API base URL so Connect-RPC requests target the server.
@@ -150,6 +151,14 @@ contextBridge.exposeInMainWorld('electronAPI', {
           },
         }
       : undefined,
+
+  // --- The GIF behind an image copied in Chromium (main/clipboardGif.ts) ---
+  clipboard: {
+    originalGif: () =>
+      ipcRenderer.invoke(
+        'clipboard:original-gif',
+      ) as Promise<OriginalGif | null>,
+  },
 
   // --- App info ---
   app: {

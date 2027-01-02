@@ -2,6 +2,11 @@
 // pasted, kept free of React and the DOM so they can be unit-tested in node.
 // The chat drop zone, the composer and a Space's drop zone all use them.
 
+import {
+  type ElectronAPI,
+  isAnimatedImageBytes,
+  sanitizeFilename,
+} from '@meza/core';
 import { plural } from './plural.ts';
 
 /** What the chat composer accepts per message (the server allows 50 MB). */
@@ -203,4 +208,60 @@ export function pastedFiles(
     if (htmlText(html).trim() !== '') return [];
   }
   return extractDroppedFiles(data).files;
+}
+
+/** The desktop app's fetch of the GIF behind a copied image. */
+export type OriginalGifFetcher = NonNullable<
+  ElectronAPI['clipboard']
+>['originalGif'];
+
+/** A name for a GIF: its URL's last path segment. */
+export function gifFileName(url: string): string {
+  let name = '';
+  try {
+    name = new URL(url).pathname.split('/').pop() ?? '';
+    name = decodeURIComponent(name);
+  } catch {}
+  name = sanitizeFilename(name.replace(/[/\\]/g, ''));
+  return /\.gif$/i.test(name) ? name : `${name}.gif`;
+}
+
+/**
+ * An image copied in Chromium comes as a still PNG, even from a GIF. Where
+ * the desktop app can fetch the original (`fetchGif`, which reads the URL
+ * from the clipboard itself), and the paste is that one PNG beside an
+ * <img> naming a .gif, this gives a function that fetches the GIF, for the
+ * composer to call once it would take the paste. That resolves to the PNG
+ * when the GIF can't be had, doesn't animate, or is over the attachment
+ * limit. Anything else passes through as it is.
+ *
+ * The web app can't do this: the image's site would have to allow it
+ * (CORS), and almost none do.
+ */
+export function preferOriginalGif(
+  files: File[],
+  html: string,
+  fetchGif: OriginalGifFetcher | undefined,
+): File[] | (() => Promise<File[]>) {
+  if (
+    !fetchGif ||
+    files.length !== 1 ||
+    files[0].type !== 'image/png' ||
+    !/<img\b[^>]*\.gif\b/i.test(html)
+  )
+    return files;
+  return () =>
+    fetchGif().then(
+      (gif) =>
+        gif &&
+        gif.bytes.length <= MAX_ATTACHMENT_BYTES &&
+        isAnimatedImageBytes(gif.bytes, 'image/gif')
+          ? [
+              new File([gif.bytes as BlobPart], gifFileName(gif.url), {
+                type: 'image/gif',
+              }),
+            ]
+          : files,
+      () => files,
+    );
 }

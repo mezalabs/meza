@@ -14,7 +14,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { pastedFiles } from '../../../utils/fileDrop.ts';
+import { pastedFiles, preferOriginalGif } from '../../../utils/fileDrop.ts';
 import { clipboardText, decidePaste, insertWireText } from './clipboard.ts';
 import { ChannelLinkNodeView } from './nodeviews/ChannelLinkNodeView.tsx';
 import { CustomEmojiNodeView } from './nodeviews/CustomEmojiNodeView.tsx';
@@ -76,7 +76,7 @@ interface ComposerEditorProps {
    * Files the paste produced: pasted files or an image (a screenshot), or a
    * paste too long for a message, as a text file.
    */
-  onFilesPasted?: (files: File[]) => void;
+  onFilesPasted?: (files: File[] | (() => Promise<File[]>)) => void;
   /**
    * Set where a paste may become an attachment (the main composer, with
    * ATTACH_FILES and room for one more file): the largest file, in bytes.
@@ -412,7 +412,14 @@ export const ComposerEditor = forwardRef<
         // can't take them.
         const files = pastedFiles(data, htmlText);
         if (files.length > 0) {
-          if (onFilesPastedRef.current) onFilesPastedRef.current(files);
+          if (onFilesPastedRef.current)
+            onFilesPastedRef.current(
+              preferOriginalGif(
+                files,
+                data?.getData('text/html') ?? '',
+                window.electronAPI?.clipboard?.originalGif,
+              ),
+            );
           // Editing a message: no attachments. Say so, rather than paste
           // the image's URL or nothing at all.
           else
