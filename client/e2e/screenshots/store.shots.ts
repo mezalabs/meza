@@ -11,6 +11,7 @@ import {
 } from '@playwright/test';
 import pg from 'pg';
 import { AuthPage } from '../pages/AuthPage';
+import { ChannelPage } from '../pages/ChannelPage';
 import { serverButton } from '../pages/Shell';
 import { installMediaProbe } from '../pages/VoiceMedia';
 import { CAPTIONS, type Caption } from './captions';
@@ -286,15 +287,21 @@ const CALL: Voice = {
   ],
 };
 
-/** Tap into the call and wait until it shows everyone, and the stream. */
+/** Join the call and wait until it shows everyone, and the stream. */
 async function joinCall(page: Page): Promise<void> {
-  // A voice channel connects on tap.
+  // Opening a voice channel only shows its lobby: joining is the lobby's
+  // Join Voice. Not ChannelPage.joinVoice, which looks in <main>: a phone
+  // shows the lobby without one.
   await page
     .locator(GENERAL)
     .filter({ hasText: /^gamer-chat/ })
     .click();
-  // The call as the lobby shows it (the sidebar lists it too).
   const lobby = page.getByTestId('voice-lobby');
+  await lobby.getByRole('button', { name: 'Join Voice', exact: true }).click();
+  await expect(lobby.getByText('Encrypted', { exact: true })).toBeVisible({
+    timeout: 30_000,
+  });
+  // The call as the lobby shows it (the sidebar lists it too).
   for (const name of ['crobhu', 'grassman', 'GORRILA']) {
     await expect(lobby.getByText(name, { exact: true }).first()).toBeVisible({
       timeout: 30_000,
@@ -407,14 +414,7 @@ async function joinVoice(
       role === 'stream'
         ? await readFile(new URL('assets/stream.jpg', import.meta.url))
         : undefined;
-    await page
-      .locator(GENERAL)
-      .filter({ hasText: new RegExp(`^${voice.channel}`) })
-      .click();
-    await expect(
-      page.locator('main').getByText('Encrypted', { exact: true }),
-      `${member}: connected to ${voice.channel}`,
-    ).toBeVisible({ timeout: 30_000 });
+    await new ChannelPage(page).joinVoice(voice.channel);
     if (still) {
       await shareScreen(page, still);
     }
