@@ -211,10 +211,10 @@ func (s *AuthStore) UpdateUser(ctx context.Context, params UpdateUserParams) (*m
 			if c[0] == c[1] {
 				continue
 			}
-			if id, ok := strings.CutPrefix(c[1], "/media/"); ok {
+			if id, ok := mediaFileID(c[1]); ok {
 				added = append(added, id)
 			}
-			if id, ok := strings.CutPrefix(c[0], "/media/"); ok {
+			if id, ok := mediaFileID(c[0]); ok {
 				replaced = append(replaced, id)
 			}
 		}
@@ -263,6 +263,17 @@ func (s *AuthStore) UpdateUser(ctx context.Context, params UpdateUserParams) (*m
 	unmarshalJSONField(returnedAudioPrefsJSON, &u.AudioPreferences, "audio_preferences", u.ID)
 	unmarshalJSONField(returnedConnectionsJSON, &u.Connections, "connections", u.ID)
 	return &u, nil
+}
+
+// mediaFileID is the attachment a /media/ URL links, as linksFile reads it:
+// /media/<id> or its thumbnail, /media/<id>/thumb.
+func mediaFileID(url string) (string, bool) {
+	rest, ok := strings.CutPrefix(url, "/media/")
+	if !ok {
+		return "", false
+	}
+	id, _, _ := strings.Cut(rest, "/")
+	return id, true
 }
 
 func (s *AuthStore) GetUsersByIDs(ctx context.Context, userIDs []string) ([]*models.User, error) {

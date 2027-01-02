@@ -403,7 +403,9 @@ func TestUpdateUserFreesReplacedProfileFiles(t *testing.T) {
 	first, banner := f.upload(t, user, "profile_avatar"), f.upload(t, user, "profile_banner")
 	set(url(first), url(banner))
 	second := f.upload(t, user, "profile_avatar")
-	set(url(second), nil) // the banner is left as it is
+	// Linked by its thumbnail URL; the banner is left as it is.
+	thumb := "/media/" + second + "/thumb"
+	set(&thumb, nil)
 	// Someone else's file, set and then replaced: not theirs to free.
 	othersFile := f.upload(t, other, "profile_avatar")
 	set(url(othersFile), nil)
