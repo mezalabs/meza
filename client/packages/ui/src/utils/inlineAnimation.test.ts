@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  fitsInlinePlayback,
   MAX_INLINE_ANIMATED_BYTES,
   PlaySlots,
   playsInline,
@@ -29,6 +30,39 @@ describe('playsInline', () => {
     expect(
       playsInline({ ...gif, sizeBytes: MAX_INLINE_ANIMATED_BYTES }, true),
     ).toBe(true);
+  });
+});
+
+describe('fitsInlinePlayback', () => {
+  /** A GIF header claiming a width × height screen. */
+  const gif = (width: number, height: number) =>
+    new Uint8Array([
+      ...[0x47, 0x49, 0x46, 0x38, 0x39, 0x61], // GIF89a
+      width & 255,
+      width >> 8,
+      height & 255,
+      height >> 8,
+      0,
+      0,
+      0,
+      0x3b,
+    ]);
+
+  it('plays an image up to 2048 × 2048', () => {
+    expect(fitsInlinePlayback(gif(480, 270))).toBe(true);
+    expect(fitsInlinePlayback(gif(2048, 2048))).toBe(true);
+    expect(fitsInlinePlayback(gif(4096, 1024))).toBe(true);
+  });
+
+  it('keeps a small file that claims a huge canvas still', () => {
+    expect(fitsInlinePlayback(gif(65535, 65535))).toBe(false);
+    expect(fitsInlinePlayback(gif(2049, 2048))).toBe(false);
+  });
+
+  it('keeps an image whose size it cannot read still', () => {
+    expect(fitsInlinePlayback(new Uint8Array([0xff, 0xd8, 0xff, 0xe0]))).toBe(
+      false,
+    );
   });
 });
 

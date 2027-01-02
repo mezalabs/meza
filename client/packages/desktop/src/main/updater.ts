@@ -96,6 +96,18 @@ export function initAutoUpdater(
 
   function fail(err: Error, message: string, during?: 'check'): void {
     const before = flow.phase;
+    if (before === 'installing' && win.isDestroyed()) {
+      // The windows are closed (Squirrel closes them before it installs), so
+      // there is no app to go back to. Exit, and never relaunch: Squirrel's
+      // ShipIt waits for this process to exit, then swaps the bundle and
+      // reopens the app itself, and starting the old bundle now would race
+      // that swap. If ShipIt isn't waiting, the app is simply closed, and the
+      // next launch says the install failed: the relaunch marker installNow
+      // saved stays set, as only cancelInstall clears it.
+      log.error('The windows are closed: exiting');
+      app.exit(0);
+      return;
+    }
     flow = onFailed(flow);
     if (before === 'installing') cancelInstall();
     // An update that is still on offer stays on screen. An update the user
@@ -211,18 +223,6 @@ export function initAutoUpdater(
         log.error(
           `Still running ${MAC_INSTALL_TIMEOUT_MS / 1000}s after Squirrel was asked to install ${version}`,
         );
-        if (win.isDestroyed()) {
-          // Squirrel closed the windows, so there is no app to go back to.
-          // Exit, and never relaunch: Squirrel's ShipIt waits for this
-          // process to exit, then swaps the bundle and reopens the app
-          // itself, and starting the old bundle now would race that swap. If
-          // ShipIt isn't waiting, the app is simply closed, and the next
-          // launch says the install failed: the relaunch marker saved above
-          // stays set, as only cancelInstall clears it.
-          log.error('The windows are closed: exiting for Squirrel to install');
-          app.exit(0);
-          return;
-        }
         fail(new Error('The app did not quit to install'), 'Update failed.');
       }, MAC_INSTALL_TIMEOUT_MS);
     }
@@ -274,6 +274,8 @@ export function initAutoUpdater(
   // ── Serialized check guard ──────────────────────────────────────────
 
   let checkInFlight: Promise<UpdateCheckResult> | null = null;
+  // What the last failed check threw, which electron-updater also emits.
+  let checkError: unknown;
   // When the next background check is due: an hour after a check that reached
   // the feed. One that failed (say, the network was still coming back after
   // sleep) stays due, so the next tick or event tries again.
@@ -305,6 +307,7 @@ export function initAutoUpdater(
         ? 'available'
         : 'current';
     } catch (err) {
+      checkError = err;
       nextCheckAt = 0;
       log.error(`Update check failed: ${describeError(err)}`);
       // update:install stopped waiting for this check; the install goes on.
@@ -402,9 +405,19 @@ export function initAutoUpdater(
 
   autoUpdater.on('error', (err: Error) => {
     log.error(`Updater error: ${describeError(err)}`);
+    const message = 'Update failed. Will retry later.';
+    if (!checkInFlight || flow.phase === 'downloading')
+      return fail(err, message);
     // A failed check lands here too, but serializedCheck reports that.
-    if (checkInFlight && flow.phase !== 'downloading') return;
-    fail(err, 'Update failed. Will retry later.');
+    if (flow.phase !== 'installing') return;
+    // update:install stops waiting for its check, so this may be the check's
+    // error or the install's. electron-updater emits a failed check's error,
+    // then rejects with that object, which reaches runCheck's catch through
+    // promises only: by the next task, checkError says which. An install
+    // that failed must not stay on "Installing".
+    setTimeout(() => {
+      if (err !== checkError && flow.phase === 'installing') fail(err, message);
+    }, 0);
   });
 
   // ── IPC handlers ────────────────────────────────────────────────────

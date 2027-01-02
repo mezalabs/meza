@@ -447,6 +447,10 @@ app.whenReady().then(() => {
   }
 
   mainWindow = createWindow();
+  // Only quitting (or Squirrel, installing an update) closes it for good.
+  mainWindow.on('closed', () => {
+    mainWindow = null;
+  });
   registerIpcHandlers(mainWindow);
   registerClipboardGif(mainWindow);
   registerVoiceHotkeys(mainWindow);
@@ -476,7 +480,7 @@ app.on('second-instance', (_event, commandLine) => {
   }
 });
 
-// macOS: re-create window on dock click
+// macOS: show the window on a dock click
 app.on('activate', () => {
   if (focusUpdate()) return;
   if (mainWindow) {

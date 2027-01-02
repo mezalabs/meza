@@ -86,12 +86,23 @@ function getOnce(url: URL, timeoutMs: number): Promise<Hop> {
  * answers differently for the request itself, DNS rebinding, gets past
  * this; it gets a blind GET and nothing back but a GIF.)
  */
-async function resolvesPublic(url: URL): Promise<boolean> {
+async function resolvesPublic(url: URL, deadline: number): Promise<boolean> {
+  // A lookup can't be cancelled, and a dead resolver takes the OS's own
+  // timeout to fail, so it is raced against the fetch's deadline.
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timedOut = new Promise<[]>((resolve) => {
+    timer = setTimeout(() => resolve([]), deadline - Date.now());
+  });
   try {
-    const found = await lookup(url.hostname, { all: true, verbatim: true });
+    const found = await Promise.race([
+      lookup(url.hostname, { all: true, verbatim: true }),
+      timedOut,
+    ]);
     return found.length > 0 && found.every((a) => isPublicAddress(a.address));
   } catch {
     return false;
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -104,7 +115,7 @@ async function fetchBytes(first: URL): Promise<Buffer | null> {
   const deadline = Date.now() + GIF_FETCH_TIMEOUT_MS;
   let url: URL | null = first;
   for (let hop = 0; hop <= GIF_MAX_REDIRECTS; hop++) {
-    if (!url || !isFetchableUrl(url) || !(await resolvesPublic(url)))
+    if (!url || !isFetchableUrl(url) || !(await resolvesPublic(url, deadline)))
       return null;
     const left = deadline - Date.now();
     if (left <= 0) return null;
