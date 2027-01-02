@@ -1773,23 +1773,23 @@ func (s *ChatStore) TransferServerOwnership(ctx context.Context, serverID, fromO
 
 	var srv *models.Server
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		// The new owner's users row, then their membership (see
-		// refuseOwner), in the order DeleteAccount locks them; the owner_id
-		// trigger takes the users row too, too late to set the order.
-		err := tx.QueryRow(ctx,
-			`SELECT 1 FROM users WHERE id = $1 AND NOT is_federated FOR SHARE`,
-			newOwnerID).Scan(new(int))
-		if err == nil {
-			err = tx.QueryRow(ctx,
-				`SELECT 1 FROM members WHERE server_id = $1 AND user_id = $2 FOR KEY SHARE`,
-				serverID, newOwnerID).Scan(new(int))
+		// In the lock order given at refuseOwner.
+		for _, q := range []struct {
+			sql  string
+			args []any
+		}{
+			{`SELECT 1 FROM users WHERE id = $1 AND NOT is_federated FOR SHARE`, []any{newOwnerID}},
+			{`SELECT 1 FROM members WHERE server_id = $1 AND user_id = $2 FOR KEY SHARE`, []any{serverID, newOwnerID}},
+		} {
+			err := tx.QueryRow(ctx, q.sql, q.args...).Scan(new(int))
+			if errors.Is(err, pgx.ErrNoRows) {
+				return ErrOwnershipChanged
+			}
+			if err != nil {
+				return fmt.Errorf("lock new owner: %w", err)
+			}
 		}
-		if errors.Is(err, pgx.ErrNoRows) {
-			return ErrOwnershipChanged
-		}
-		if err != nil {
-			return fmt.Errorf("lock new owner: %w", err)
-		}
+		var err error
 		srv, err = scanServer(tx.QueryRow(ctx,
 			`UPDATE servers SET owner_id = $3, updated_at = now()
 			  WHERE id = $1 AND owner_id = $2
@@ -1816,6 +1816,11 @@ func (s *ChatStore) TransferServerOwnership(ctx context.Context, serverID, fromO
 // transfer finds no member, or its delete waited out the transfer, and this
 // statement, reading after it, sees the new owner. Nothing locks the server
 // row, which every leave, kick and ban would otherwise queue on.
+//
+// Lock order around a server's owner: the new owner's users row (FOR SHARE,
+// which DeleteAccount's session lock conflicts with, and which the owner_id
+// trigger takes too late to set the order), then their members row, then
+// the servers row.
 func refuseOwner(ctx context.Context, tx pgx.Tx, userID, serverID string) error {
 	var owns bool
 	if err := tx.QueryRow(ctx,

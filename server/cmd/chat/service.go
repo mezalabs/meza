@@ -1154,10 +1154,8 @@ func (s *chatService) SendMessage(ctx context.Context, req *connect.Request[v1.S
 		}
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
-	// superseded: a repeat took this send's claim over while it ran and has
-	// stored the message, so it answers for it, reply index entry and event
-	// included. One that took it over but hasn't stored it may yet fail, so
-	// this send announces it as before.
+	// superseded: a repeat took this send's claim over and stored the
+	// message, so it announces it. One not yet stored may still fail.
 	superseded := false
 	if claim != nil && time.Since(claim.ClaimedAt) > nonceStaleAfter {
 		held, err := s.messageStore.GetSendNonce(ctx, claim.AuthorID, claim.Nonce)

@@ -289,8 +289,7 @@ func TestSendMessageTakenOverSkipsAnnouncing(t *testing.T) {
 		t.Fatalf("reply index has %d entries, want 1", n)
 	}
 
-	// Taken over while it stored its message, by a repeat that stored it
-	// (stored) or hasn't yet and may fail.
+	// Taken over while it stored its message.
 	takeOver := func(nonce string, stored bool) {
 		messageStore.onInsert = func(*models.Message) {
 			messageStore.mu.Lock()

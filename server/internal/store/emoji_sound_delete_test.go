@@ -4,7 +4,6 @@ import (
 	"context"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -211,19 +210,7 @@ func TestDeleteEmojiDuringServerDelete(t *testing.T) {
 
 	deleted := make(chan error, 1)
 	go func() { deleted <- NewEmojiStore(f.pool).DeleteEmoji(ctx, emojiID) }()
-	// Until the emoji delete waits on a lock.
-	for waiting := false; !waiting; {
-		if err := f.pool.QueryRow(ctx,
-			`SELECT EXISTS (SELECT 1 FROM pg_stat_activity
-			                 WHERE datname = current_database() AND wait_event_type = 'Lock')`).Scan(&waiting); err != nil {
-			t.Fatal(err)
-		}
-		select {
-		case err := <-deleted:
-			t.Fatalf("DeleteEmoji didn't wait for the server delete's lock on its file: %v", err)
-		case <-time.After(10 * time.Millisecond):
-		}
-	}
+	f.awaitLockWait(t, deleted, "DeleteEmoji")
 
 	// Then, as its cascade, the emoji row.
 	if _, err := tx.Exec(ctx, `DELETE FROM server_emojis WHERE id = $1`, emojiID); err != nil {

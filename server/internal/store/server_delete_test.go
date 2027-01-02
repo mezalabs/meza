@@ -276,18 +276,7 @@ func TestTransferDuringAccountDelete(t *testing.T) {
 		_, err := NewChatStore(f.pool).TransferServerOwnership(ctx, f.serverID, f.ownerID, member)
 		transferred <- err
 	}()
-	for waiting := false; !waiting; {
-		if err := f.pool.QueryRow(ctx,
-			`SELECT EXISTS (SELECT 1 FROM pg_stat_activity
-			                 WHERE datname = current_database() AND wait_event_type = 'Lock')`).Scan(&waiting); err != nil {
-			t.Fatal(err)
-		}
-		select {
-		case err := <-transferred:
-			t.Fatalf("transfer didn't wait for the account deletion: %v", err)
-		case <-time.After(10 * time.Millisecond):
-		}
-	}
+	f.awaitLockWait(t, transferred, "the transfer")
 	if _, err := tx.Exec(ctx, `DELETE FROM members WHERE user_id = $1`, member); err != nil {
 		t.Fatalf("account deletion: %v", err)
 	}
