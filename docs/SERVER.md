@@ -205,16 +205,16 @@ The account isn't deleted row and all. Like Discord's "Deleted User", its `users
 | Signing public key | Kept. Others verify the signatures on messages they already have with it, and it identifies nobody. |
 | Server memberships | Removed from every server as `LeaveServer` does (roles, private channels, key envelopes, overrides that allow), with a `MEMBER_REMOVE` to each but no leave message: they didn't choose to leave any one server. |
 | DMs and group DMs | Kept, with their messages, for the other people in them, who see `Deleted User`. The user stays listed in them, but their key envelopes go, and a 1:1 DM with a deleted account takes no messages or reactions (`checkDMBlock`). A new DM, message request or friend request is refused (`dm_privacy` and `friend_request_privacy` are `nobody`). |
-| Self-DM | Deleted, which queues its messages' purge from ScyllaDB and releases its attachments, as for any deleted channel. |
+| DMs with nobody left | Their self-DM, and any DM or group DM whose other members are all deleted accounts too, are deleted. That queues their messages' purge from ScyllaDB and releases their attachments, as for any deleted channel (report evidence stays). |
 | Friendships, blocks they made, read states, notification settings | Deleted. Blocks others made of them stay. |
 | Personal emoji and sounds | Deleted, their files released for media cleanup with the same check as `DeleteEmoji` (kept if anything else uses them or a report holds them). |
-| Avatar and banner files | Released the same way. |
+| Avatar and banner files | Released the same way, if they are the user's own profile uploads: an avatar or banner URL can name any file. |
 | Emoji and sounds in servers, files sent in channels | Kept: they belong to the server or the conversation now. Files sent in a channel live as long as their channel, and media cleanup frees them when it goes, or when a Space releases them. A report's evidence is kept until the report's snapshot is purged, as before. |
 | Reports | Kept, by and about them, with their evidence. |
 | Invites they created | Kept: the server's to revoke. |
 | Federation | Nothing stored here to delete (the app tracks remote memberships). With no session, they can get no new federation assertion, so a remote instance stops refreshing their tokens. The app asks each remote server it knows of to remove them (`FederationLeave`) once the account is deleted, best effort. Their shadow user there keeps the name it had, as for anyone who leaves. |
 
-A deleted account can't join or own a server: triggers on `members` and `servers` refuse a deleted `users` row, taking it `FOR SHARE` so they wait for a deletion in progress. This catches a `CreateServer` or `JoinServer` racing the deletion and a transfer to the account afterwards. Each server they were in hears a `USER_UPDATE` with the tombstone's name (clients drop the avatar they hold), then the `MEMBER_REMOVE`, on the server's member subject, whether or not the user was online. DM partners who share no server see the tombstone when they next load their DM list or the profile.
+A profile update can't be written onto the tombstone (`UpdateUser` skips deleted rows). A deleted account can't join or own a server: triggers on `members` and `servers` refuse a deleted `users` row, taking it `FOR SHARE` so they wait for a deletion in progress. This catches a `CreateServer` or `JoinServer` racing the deletion and a transfer to the account afterwards. Each server they were in hears a `USER_UPDATE` with the tombstone's name (clients drop the avatar they hold), then the `MEMBER_REMOVE`, on the server's member subject, whether or not the user was online. DM partners who share no server see the tombstone when they next load their DM list or the profile.
 
 ## Presence Service
 

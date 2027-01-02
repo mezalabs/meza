@@ -62,13 +62,14 @@ type DeletedAccount struct {
 //     ErrCredentialsChanged unless authKeyHash is still their password (or
 //     the account is already deleted);
 //   - leaves every server, as RemoveMember does, and drops their key
-//     envelopes, read states, notification settings, friendships, the
-//     blocks they made and their self-DM;
+//     envelopes, read states, notification settings, friendships and the
+//     blocks they made;
 //   - deletes their personal emoji and sounds, and claims those files and
 //     their avatar and banner for media cleanup, as DeleteEmoji does;
 //   - ends every session and deletes their password and key bundles.
 //
-// 1:1 and group DMs stay, with their messages, for the other people in them.
+// 1:1 and group DMs stay, with their messages, for the other people in
+// them; those with nobody left (their self-DM too) are deleted.
 func (s *AuthStore) DeleteAccount(ctx context.Context, userID, authKeyHash string) (*DeletedAccount, error) {
 	ctx, cancel := context.WithTimeout(ctx, defaultQueryTimeout)
 	defer cancel()
@@ -128,24 +129,17 @@ func (s *AuthStore) DeleteAccount(ctx context.Context, userID, authKeyHash strin
 				return fmt.Errorf("delete account data: %w", err)
 			}
 		}
-		// Only they could read their self-DM. Deleting it queues its
-		// messages' purge from ScyllaDB and releases its attachments, as
-		// for any deleted channel.
-		if _, err := tx.Exec(ctx,
-			`DELETE FROM channels WHERE type = 3 AND dm_pair_key = $1`, dmPairKey(userID, userID),
-		); err != nil {
-			return fmt.Errorf("delete self-DM: %w", err)
-		}
-
 		// Their own files: personal emoji and sounds, avatar and banner.
 		// Locked first, so releasable sees any emoji or sound made from
-		// them elsewhere meanwhile (see releasable).
+		// them elsewhere meanwhile (see releasable). An avatar or banner URL
+		// can name any file, so only their own profile uploads count.
 		rows, err = tx.Query(ctx,
 			`SELECT a.id FROM attachments a
 			  WHERE a.id IN (SELECT attachment_id FROM server_emojis WHERE user_id = $1 AND server_id IS NULL
-			                 UNION SELECT attachment_id FROM soundboard_sounds WHERE user_id = $1 AND server_id IS NULL
-			                 UNION SELECT substr(f, 8) FROM users u, unnest(ARRAY[u.avatar_url, u.banner_url]) f
-			                        WHERE u.id = $1 AND f LIKE '/media/%')
+			                 UNION SELECT attachment_id FROM soundboard_sounds WHERE user_id = $1 AND server_id IS NULL)
+			     OR (a.id IN (SELECT substr(f, 8) FROM users u, unnest(ARRAY[u.avatar_url, u.banner_url]) f
+			                   WHERE u.id = $1 AND f LIKE '/media/%')
+			         AND a.uploader_id = $1 AND a.upload_purpose IN ('profile_avatar', 'profile_banner'))
 			  ORDER BY a.id FOR NO KEY UPDATE`,
 			userID)
 		if err != nil {
@@ -187,6 +181,20 @@ func (s *AuthStore) DeleteAccount(ctx context.Context, userID, authKeyHash strin
 			    AND `+releasable,
 			nil, files); err != nil {
 			return fmt.Errorf("release account files: %w", err)
+		}
+
+		// DMs and group DMs nobody can read any more: their self-DM, and
+		// those whose other members are all deleted too. Deleting them
+		// queues their messages' purge from ScyllaDB and releases their
+		// attachments, as for any deleted channel (report evidence stays).
+		if _, err := tx.Exec(ctx,
+			`DELETE FROM channels c
+			  WHERE c.type IN (3, 4)
+			    AND c.id IN (SELECT channel_id FROM channel_members WHERE user_id = $1)
+			    AND NOT EXISTS (SELECT 1 FROM channel_members cm JOIN users u ON u.id = cm.user_id
+			                     WHERE cm.channel_id = c.id AND u.deleted_at IS NULL)`,
+			userID); err != nil {
+			return fmt.Errorf("delete abandoned DMs: %w", err)
 		}
 
 		if out.EndedDevices, err = endSessions(ctx, tx, userID); err != nil {

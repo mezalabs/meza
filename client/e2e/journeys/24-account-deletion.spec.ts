@@ -51,7 +51,10 @@ test('Journey 24: Account deletion', async ({ browser }) => {
     const invite = await createInvite(danaPage);
     await openApp(alicePage);
     await joinServer(alicePage, invite, server);
-    await new ChannelPage(alicePage).expectMessage(message);
+    const aliceView = new ChannelPage(alicePage);
+    await aliceView.selectServer(server);
+    await aliceView.selectChannel('general');
+    await aliceView.expectMessage(message);
   });
 
   await test.step('owning it stands in the way, with a way out', async () => {
@@ -89,8 +92,9 @@ test('Journey 24: Account deletion', async ({ browser }) => {
   });
 
   await test.step('alice keeps the messages, from Deleted User', async () => {
-    await serverButton(alicePage, server).click();
     const channel = new ChannelPage(alicePage);
+    await channel.selectServer(server);
+    await channel.selectChannel('general');
     await channel.expectMessage(message);
     await expect(
       alicePage.getByText('Deleted User', { exact: true }).first(),

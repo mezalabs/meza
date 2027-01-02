@@ -181,6 +181,25 @@ func TestDeleteAccount(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// A DM with someone whose account is already gone: nobody is left.
+	gone := f.addUser(t, "gone")
+	f.withPassword(t, gone)
+	// Their avatar URL names a file the friend sent in a channel.
+	othersFile := f.completedUpload(t, friend, "theirs.png")
+	if err := NewMediaStore(f.pool).LinkAttachments(ctx, []string{othersFile}, f.channelID); err != nil {
+		t.Fatal(err)
+	}
+	f.exec(t, `UPDATE users SET avatar_url = '/media/' || $2 WHERE id = $1`, gone, othersFile)
+	abandoned, _, err := chat.CreateDMChannel(ctx, user, gone, "active", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := auth.DeleteAccount(ctx, gone, testAuthHash); err != nil {
+		t.Fatal(err)
+	}
+	if n := f.count(t, `SELECT count(*) FROM channels WHERE id = $1`, abandoned.ID); n != 1 {
+		t.Fatal("the DM went while the user was still in it")
+	}
 
 	// Friends, and blocks both ways.
 	stranger := f.addUser(t, "stranger")
@@ -247,13 +266,14 @@ func TestDeleteAccount(t *testing.T) {
 		"personal emoji":  f.count(t, `SELECT count(*) FROM server_emojis WHERE id = $1`, personalEmoji),
 		"personal sound":  f.count(t, `SELECT count(*) FROM soundboard_sounds WHERE id = $1`, personalSound),
 		"self-DM":         f.count(t, `SELECT count(*) FROM channels WHERE id = $1`, self.ID),
+		"abandoned DM":    f.count(t, `SELECT count(*) FROM channels WHERE id = $1`, abandoned.ID),
 	} {
 		if n != 0 {
 			t.Errorf("%s: %d rows left", what, n)
 		}
 	}
-	if n := f.count(t, `SELECT count(*) FROM channel_message_purges WHERE channel_id = $1`, self.ID); n != 1 {
-		t.Error("the self-DM's messages aren't queued for purging")
+	if n := f.count(t, `SELECT count(*) FROM channel_message_purges WHERE channel_id = ANY($1)`, []string{self.ID, abandoned.ID}); n != 2 {
+		t.Error("the deleted DMs' messages aren't queued for purging")
 	}
 
 	// What others hold.
@@ -286,6 +306,7 @@ func TestDeleteAccount(t *testing.T) {
 		{"server sound", serverSoundFile, models.AttachmentStatusCompleted},
 		{"sent in a channel", sent, models.AttachmentStatusCompleted},
 		{"report evidence", evidence, models.AttachmentStatusCompleted},
+		{"someone else's file set as an avatar", othersFile, models.AttachmentStatusCompleted},
 	} {
 		if got := f.attachment(t, c.file).Status; got != c.want {
 			t.Errorf("%s: status %q, want %q", c.name, got, c.want)
@@ -302,6 +323,10 @@ func TestDeleteAccount(t *testing.T) {
 	}
 	if _, err := chat.TransferServerOwnership(ctx, f.serverID, f.ownerID, user); err == nil {
 		t.Error("a server was handed to a deleted account")
+	}
+	name := "Back again"
+	if _, err := auth.UpdateUser(ctx, UpdateUserParams{UserID: user, DisplayName: &name}); err == nil {
+		t.Error("a profile update was written onto the tombstone")
 	}
 	if _, err := auth.DeleteAccount(ctx, user, testAuthHash); !errors.Is(err, ErrCredentialsChanged) {
 		t.Errorf("deleting again: err = %v, want ErrCredentialsChanged", err)
