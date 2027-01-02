@@ -53,6 +53,13 @@ func (s *chatService) ListMembers(ctx context.Context, req *connect.Request[v1.L
 	}), nil
 }
 
+// SearchMembers allows memberSearchLimit searches per memberSearchWindowSec
+// per user: a few a second, as the owner types with a debounce.
+const (
+	memberSearchWindowSec = 10
+	memberSearchLimit     = 30
+)
+
 func (s *chatService) SearchMembers(ctx context.Context, req *connect.Request[v1.SearchMembersRequest]) (*connect.Response[v1.SearchMembersResponse], error) {
 	userID, ok := auth.UserIDFromContext(ctx)
 	if !ok {
@@ -65,7 +72,12 @@ func (s *chatService) SearchMembers(ctx context.Context, req *connect.Request[v1
 	if utf8.RuneCountInString(query) > 100 {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("query is too long"))
 	}
-	if err := s.requireMembership(ctx, userID, req.Msg.ServerId); err != nil {
+	// Each search can scan every member of a large server, and only the
+	// owner has a use for it, choosing who to hand the server to.
+	if err := s.checkRateLimit(ctx, "member_search_rl", userID, memberSearchWindowSec, memberSearchLimit); err != nil {
+		return nil, err
+	}
+	if _, err := s.requireOwner(ctx, userID, req.Msg.ServerId); err != nil {
 		return nil, err
 	}
 
@@ -525,6 +537,9 @@ func (s *chatService) KickMember(ctx context.Context, req *connect.Request[v1.Ki
 	}
 
 	if err := s.chatStore.RemoveMember(ctx, req.Msg.UserId, req.Msg.ServerId); err != nil {
+		if errors.Is(err, store.ErrMemberIsOwner) { // handed to them meanwhile
+			return nil, connect.NewError(connect.CodePermissionDenied, errors.New("cannot kick the server owner"))
+		}
 		slog.Error("removing member", "err", err, "user", req.Msg.UserId, "server", req.Msg.ServerId)
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
@@ -616,6 +631,9 @@ func (s *chatService) BanMember(ctx context.Context, req *connect.Request[v1.Ban
 		}
 
 		if err := s.banStore.CreateBanAndRemoveMember(ctx, ban, callerPos); err != nil {
+			if errors.Is(err, store.ErrMemberIsOwner) { // handed to them meanwhile
+				return nil, connect.NewError(connect.CodePermissionDenied, errors.New("cannot ban the server owner"))
+			}
 			slog.Error("banning member", "err", err, "user", req.Msg.UserId, "server", req.Msg.ServerId)
 			return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 		}

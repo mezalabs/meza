@@ -11,16 +11,23 @@ import (
 	"github.com/mezalabs/meza/internal/models"
 )
 
+// nonceStaleAfter is how old a claim not marked stored must be before a
+// repeat takes it over: its send died before storing its message, or after
+// but before marking it. Longer than a client waits for an answer (20s), so
+// a send still running is not taken for dead. A takeover keeps the claim's
+// message ID, so a send that was only slow, or did store, writes the same row
+// and never a second message. Each send writes at its own start
+// (InsertMessage), so a slow one's late write loses to the takeover's and to
+// any delete or edit since, and a send that ran this long checks whether it
+// was taken over before announcing its message (SendMessage). That relies on
+// the takeover starting later than the send it takes over, by at least
+// nonceStaleAfter - nonceWait (25s), more than any clock skew between chat
+// instances. A variable for tests.
+var nonceStaleAfter = 30 * time.Second
+
 const (
 	// maxNonceLen bounds a send nonce. Clients send a UUID or a hex digest.
 	maxNonceLen = 64
-	// nonceStaleAfter is how old a claim not marked stored must be before a
-	// repeat takes it over: its send died before storing its message, or
-	// after but before marking it. Longer than a client waits for an answer
-	// (20s), so a send still running is not taken for dead. A takeover keeps
-	// the claim's message ID, so a send that was only slow, or did store,
-	// writes the same row and never a second message.
-	nonceStaleAfter = 30 * time.Second
 	// nonceWait is how long a repeat waits for the send holding its nonce
 	// before asking the client to try again.
 	nonceWait = 5 * time.Second

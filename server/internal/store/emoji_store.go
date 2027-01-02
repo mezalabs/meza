@@ -204,15 +204,25 @@ func (s *EmojiStore) DeleteEmoji(ctx context.Context, emojiID string) error {
 // releasable finds something still using it. table is a constant.
 func deleteReleasingFile(ctx context.Context, pool *pgxpool.Pool, what, table, id string) error {
 	err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
-		// The file is locked with the delete, so this waits out other
-		// deletes and creates on it (creates take it FOR SHARE) and the
-		// release, a statement of its own, sees their rows.
+		// The file is locked before the row is deleted, so this waits out
+		// other deletes and creates on it (creates take it FOR SHARE) and the
+		// release, a statement of its own, sees their rows. File first, as
+		// DeleteServer and DeleteAccount lock a file before deleting its
+		// emoji or sound; the other order deadlocked with them.
 		var attachmentID string
 		if err := tx.QueryRow(ctx,
-			`WITH d AS (DELETE FROM `+table+` WHERE id = $1 RETURNING attachment_id)
-			 SELECT a.id FROM attachments a JOIN d ON a.id = d.attachment_id FOR NO KEY UPDATE OF a`,
+			`SELECT a.id FROM attachments a JOIN `+table+` t ON t.attachment_id = a.id
+			  WHERE t.id = $1 FOR NO KEY UPDATE OF a`,
 			id).Scan(&attachmentID); err != nil {
 			return err
+		}
+		// Gone meanwhile if another delete got the file first.
+		tag, err := tx.Exec(ctx, `DELETE FROM `+table+` WHERE id = $1`, id)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return pgx.ErrNoRows
 		}
 		if _, err := tx.Exec(ctx,
 			`UPDATE attachments a SET status = 'deleting', updated_at = now()

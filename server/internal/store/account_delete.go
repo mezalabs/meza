@@ -137,7 +137,7 @@ func (s *AuthStore) DeleteAccount(ctx context.Context, userID, authKeyHash strin
 			`SELECT a.id FROM attachments a
 			  WHERE a.id IN (SELECT attachment_id FROM server_emojis WHERE user_id = $1 AND server_id IS NULL
 			                 UNION SELECT attachment_id FROM soundboard_sounds WHERE user_id = $1 AND server_id IS NULL)
-			     OR (a.id IN (SELECT substr(f, 8) FROM users u, unnest(ARRAY[u.avatar_url, u.banner_url]) f
+			     OR (a.id IN (SELECT split_part(f, '/', 3) FROM users u, unnest(ARRAY[u.avatar_url, u.banner_url]) f
 			                   WHERE u.id = $1 AND f LIKE '/media/%')
 			         AND a.uploader_id = $1 AND a.upload_purpose IN ('profile_avatar', 'profile_banner'))
 			  ORDER BY a.id FOR NO KEY UPDATE`,

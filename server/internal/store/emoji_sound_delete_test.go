@@ -2,7 +2,10 @@ package store
 
 import (
 	"context"
+	"strings"
 	"testing"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/mezalabs/meza/internal/models"
 )
@@ -62,6 +65,9 @@ func TestDeleteEmojiAndSoundReleaseFiles(t *testing.T) {
 	avatar := emojiFile()
 	f.exec(t, `UPDATE users SET avatar_url = '/media/' || $2 WHERE id = $1`, member, avatar)
 	emoji("someone's avatar", addEmoji(f.serverID, avatar), avatar, models.AttachmentStatusCompleted)
+	thumb := emojiFile()
+	f.exec(t, `UPDATE users SET banner_url = '/media/' || $2 || '/thumb' WHERE id = $1`, member, thumb)
+	emoji("someone's banner, as its thumbnail", addEmoji(f.serverID, thumb), thumb, models.AttachmentStatusCompleted)
 	evidence := emojiFile()
 	f.exec(t, `INSERT INTO reports (id, reporter_id, target_user_id, server_id, category, snapshot_attachments)
 	           VALUES ($1, $2, $3, $4, 'spam', jsonb_build_array($5::text))`,
@@ -137,5 +143,83 @@ func TestDeleteServerKeepsIconUsedAsEmoji(t *testing.T) {
 	}
 	if got := f.attachment(t, icon).Status; got != models.AttachmentStatusCompleted {
 		t.Errorf("icon status %q, want completed", got)
+	}
+}
+
+// Freeing a file looks up what links to it by index, not by scanning every
+// server, user and webhook: anyone can delete emoji in a loop.
+func TestReleasableUsesIndexes(t *testing.T) {
+	pool := newTestPool(t)
+	ctx := context.Background()
+	conn, err := pool.Acquire(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Release()
+	// The test tables are tiny: price scans out, so a lookup shows wherever
+	// an index can serve one.
+	if _, err := conn.Exec(ctx, `SET enable_seqscan = off; SET enable_bitmapscan = off`); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := conn.Query(ctx,
+		`EXPLAIN UPDATE attachments a SET status = 'deleting'
+		  WHERE a.id = $2 AND a.status = 'completed' AND `+releasable,
+		nil, models.NewID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan := strings.Join(lines, "\n")
+	// Each URL column by the file's ID: a lookup, not a whole index or table.
+	for _, lookup := range []string{
+		"idx_servers_icon_media on servers", "idx_servers_banner_media on servers",
+		"idx_users_avatar_media on users", "idx_users_banner_media on users",
+		"idx_webhooks_avatar_media on webhooks",
+	} {
+		i := strings.Index(plan, lookup)
+		if i < 0 || !strings.Contains(strings.SplitN(plan[i:], "->", 2)[0], "Index Cond: (split_part(") {
+			t.Errorf("releasable doesn't look the file up in %s:\n%s", lookup, plan)
+		}
+	}
+}
+
+// Deleting an emoji while its server is deleted doesn't deadlock. DeleteServer
+// locks the server's files, then its cascade deletes their emoji rows; a
+// delete that took the emoji row first and then waited for the file made
+// Postgres abort one of the two.
+func TestDeleteEmojiDuringServerDelete(t *testing.T) {
+	f := newFixture(t, newTestPool(t))
+	ctx := context.Background()
+	file := f.upload(t, f.ownerID, "server_emoji")
+	emojiID := models.NewID()
+	f.exec(t, `INSERT INTO server_emojis (id, server_id, name, attachment_id, creator_id, user_id) VALUES ($1, $2, 'e', $3, $4, $4)`,
+		emojiID, f.serverID, file, f.ownerID)
+
+	// As DeleteServer: the file first.
+	tx, err := f.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, `SELECT id FROM attachments WHERE id = $1 FOR NO KEY UPDATE`, file); err != nil {
+		t.Fatal(err)
+	}
+
+	deleted := make(chan error, 1)
+	go func() { deleted <- NewEmojiStore(f.pool).DeleteEmoji(ctx, emojiID) }()
+	f.awaitLockWait(t, deleted, "DeleteEmoji")
+
+	// Then, as its cascade, the emoji row.
+	if _, err := tx.Exec(ctx, `DELETE FROM server_emojis WHERE id = $1`, emojiID); err != nil {
+		t.Fatalf("server delete: %v", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatalf("server delete: %v", err)
+	}
+	if err := <-deleted; err == nil || strings.Contains(err.Error(), "deadlock") {
+		t.Errorf("DeleteEmoji: err = %v, want emoji not found", err)
 	}
 }

@@ -239,3 +239,67 @@ func TestScyllaSendNonceClaims(t *testing.T) {
 		t.Fatalf("claim after release: claimed=%v err=%v, want true", claimed, err)
 	}
 }
+
+// A send whose nonce was taken over can still store its message late. Its
+// write loses to the takeover's, whole, and to a delete made since: the
+// message stays deleted, and no cell of the first attempt comes back.
+func TestScyllaLateRepeatOfSendLoses(t *testing.T) {
+	s := newScyllaMessageStore(t)
+	ctx := context.Background()
+	channelID, messageID, replyTo := models.NewID(), models.NewID(), models.NewID()
+	started := time.Now().Add(-time.Minute)
+	attempt := func(at time.Time, content string, keyVersion uint32) *models.Message {
+		return &models.Message{
+			ChannelID: channelID, MessageID: messageID, AuthorID: "author",
+			EncryptedContent: []byte(content), KeyVersion: keyVersion,
+			ReplyToID: replyTo, CreatedAt: at,
+		}
+	}
+	first := attempt(started, "first", 1)
+	takeover := attempt(started.Add(30*time.Second), "takeover", 2)
+
+	if err := s.InsertMessage(ctx, takeover); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.InsertReplyIndex(ctx, channelID, replyTo, messageID, "author", takeover.CreatedAt); err != nil {
+		t.Fatal(err)
+	}
+	// The stalled first attempt lands now, before the delete.
+	if err := s.InsertMessage(ctx, first); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.GetMessage(ctx, channelID, messageID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got.EncryptedContent) != "takeover" || got.KeyVersion != 2 || !got.CreatedAt.Equal(takeover.CreatedAt.Truncate(time.Millisecond)) {
+		t.Errorf("after the first attempt's late write: content %q, key version %d, created %v; want the takeover's",
+			got.EncryptedContent, got.KeyVersion, got.CreatedAt)
+	}
+
+	if err := s.DeleteMessage(ctx, channelID, messageID); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteReplyIndex(ctx, channelID, replyTo, messageID); err != nil {
+		t.Fatal(err)
+	}
+	// Either attempt landing after the delete changes nothing.
+	for _, late := range []*models.Message{first, takeover} {
+		if err := s.InsertMessage(ctx, late); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.InsertReplyIndex(ctx, channelID, replyTo, messageID, "author", late.CreatedAt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err = s.GetMessage(ctx, channelID, messageID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.Deleted || len(got.EncryptedContent) != 0 {
+		t.Errorf("deleted message came back: deleted %v, content %q", got.Deleted, got.EncryptedContent)
+	}
+	if _, count, err := s.GetReplies(ctx, channelID, replyTo, 10); err != nil || count != 0 {
+		t.Errorf("reply index after delete: %d entries, %v; want none", count, err)
+	}
+}

@@ -50,6 +50,9 @@ jobs:
       APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
       APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
       APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+      # A suffixed build is the branch update test's, at a fake version
+      # (99.x) that must not linger where anyone can install it.
+      RETENTION_DAYS: ${{ inputs.artifact-suffix != '' && 1 || 30 }}
     strategy:
       fail-fast: false
       matrix:
@@ -156,10 +159,9 @@ jobs:
           # Windows code signing
           WIN_CSC_LINK: ${{ matrix.platform == 'win' && secrets.WIN_CSC_LINK || '' }}
           WIN_CSC_KEY_PASSWORD: ${{ matrix.platform == 'win' && secrets.WIN_CSC_KEY_PASSWORD || '' }}
-          # electron-builder skips signing in a pull request's run, but the
-          # branch update test runs there and needs builds signed like a
-          # release (Squirrel.Mac only installs an update signed like the app).
-          CSC_FOR_PULL_REQUEST: 'true'
+          # No CSC_FOR_PULL_REQUEST: electron-builder then never signs in a
+          # pull request's run, so a pull request can't get unreviewed code
+          # signed with the release certificates.
 
       # The installed app's app-update.yml pins publisherName, and
       # electron-updater refuses any update whose Authenticode signature
@@ -302,7 +304,7 @@ jobs:
           name: mac-feed-${{ matrix.arch }}${{ inputs.artifact-suffix }}
           path: client/packages/desktop/release/*/latest-mac.yml
           if-no-files-found: error
-          retention-days: 30
+          retention-days: ${{ env.RETENTION_DAYS }}
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
@@ -319,4 +321,4 @@ jobs:
             client/packages/desktop/release/**/latest*.yaml
             !client/packages/desktop/release/**/*.blockmap
             !client/packages/desktop/release/**/latest-mac.yml
-          retention-days: 30
+          retention-days: ${{ env.RETENTION_DAYS }}

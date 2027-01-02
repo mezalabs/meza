@@ -2668,7 +2668,8 @@ func (x *ListMembersResponse) GetUsers() []*PublicUser {
 
 // Members whose nickname, display name or username contains query, ignoring
 // case and a leading @, best matches first. An empty query lists members by
-// name. At most limit (default 25, at most 50).
+// name. At most limit (default 25, at most 50). For the server's owner only,
+// choosing who to transfer it to, and rate limited per user.
 type SearchMembersRequest struct {
 	state    protoimpl.MessageState `protogen:"open.v1"`
 	ServerId string                 `protobuf:"bytes,1,opt,name=server_id,json=serverId,proto3" json:"server_id,omitempty"`

@@ -780,6 +780,9 @@ func (s *ChatStore) RemoveMember(ctx context.Context, userID, serverID string) e
 	); err != nil {
 		return fmt.Errorf("delete member: %w", err)
 	}
+	if err := refuseOwner(ctx, tx, userID, serverID); err != nil {
+		return err
+	}
 	if err := removeChannelAccess(ctx, tx, userID, serverID); err != nil {
 		return err
 	}
@@ -1667,21 +1670,26 @@ func (s *ChatStore) UpdateServer(ctx context.Context, serverID string, name, ico
 // releasable picks the files that can be freed: those no server's icon or
 // banner, user's avatar or banner, webhook avatar, emoji or sound uses, and
 // no report holds as evidence. $1 is a server being deleted, whose own uses
-// don't count, or NULL. The links are read once, not per file. Needs the
-// attachments row aliased a. Lock the files FOR NO KEY UPDATE first, in an
-// earlier statement, so emoji and sound creates (which take the file FOR
-// SHARE) are seen. Setting a URL takes no lock, so a link set at the same
-// moment as a release can still be left dangling.
-const releasable = `a.id NOT IN (SELECT substr(url, 8) FROM (
-	        SELECT icon_url FROM servers WHERE id IS DISTINCT FROM $1
-	        UNION ALL SELECT banner_url FROM servers WHERE id IS DISTINCT FROM $1
-	        UNION ALL SELECT avatar_url FROM users
-	        UNION ALL SELECT banner_url FROM users
-	        UNION ALL SELECT avatar_url FROM webhooks WHERE server_id IS DISTINCT FROM $1
-	    ) linked(url) WHERE url LIKE '/media/%')
+// don't count, or NULL. Needs the attachments row aliased a. Lock the files
+// FOR NO KEY UPDATE first, in an earlier statement, so emoji and sound
+// creates (which take the file FOR SHARE) are seen. Setting a URL takes no
+// lock, so a link set at the same moment as a release can still be left
+// dangling.
+var releasable = `NOT EXISTS (SELECT 1 FROM servers s WHERE ` + linksFile("s.icon_url") + ` AND s.id IS DISTINCT FROM $1::text)
+	AND NOT EXISTS (SELECT 1 FROM servers s WHERE ` + linksFile("s.banner_url") + ` AND s.id IS DISTINCT FROM $1::text)
+	AND NOT EXISTS (SELECT 1 FROM users u WHERE ` + linksFile("u.avatar_url") + `)
+	AND NOT EXISTS (SELECT 1 FROM users u WHERE ` + linksFile("u.banner_url") + `)
+	AND NOT EXISTS (SELECT 1 FROM webhooks w WHERE ` + linksFile("w.avatar_url") + ` AND w.server_id IS DISTINCT FROM $1::text)
 	AND NOT EXISTS (SELECT 1 FROM server_emojis e WHERE e.attachment_id = a.id AND ($1::text IS NULL OR e.server_id IS DISTINCT FROM $1))
 	AND NOT EXISTS (SELECT 1 FROM soundboard_sounds x WHERE x.attachment_id = a.id AND ($1::text IS NULL OR x.server_id IS DISTINCT FROM $1))
 	AND ` + notReportEvidence
+
+// linksFile is whether the URL column links attachment a, as /media/<id> or
+// its thumbnail, /media/<id>/thumb. It matches the column's partial index on
+// the URL's ID part (migration media_url_indexes) word for word.
+func linksFile(column string) string {
+	return `split_part(` + column + `, '/', 3) = a.id AND ` + column + ` LIKE '/media/%'`
+}
 
 func (s *ChatStore) DeleteServer(ctx context.Context, serverID, ownerID string) error {
 	ctx, cancel := context.WithTimeout(ctx, defaultQueryTimeout)
@@ -1711,7 +1719,7 @@ func (s *ChatStore) DeleteServer(ctx context.Context, serverID, ownerID string) 
 			`SELECT a.id FROM attachments a
 			  WHERE a.id IN (SELECT attachment_id FROM server_emojis WHERE server_id = $1
 			                 UNION SELECT attachment_id FROM soundboard_sounds WHERE server_id = $1
-			                 UNION SELECT substr(u, 8) FROM servers s, unnest(ARRAY[s.icon_url, s.banner_url]) u
+			                 UNION SELECT split_part(u, '/', 3) FROM servers s, unnest(ARRAY[s.icon_url, s.banner_url]) u
 			                        WHERE s.id = $1 AND u LIKE '/media/%')
 			  ORDER BY a.id FOR NO KEY UPDATE`,
 			serverID); err != nil {
@@ -1732,7 +1740,7 @@ func (s *ChatStore) DeleteServer(ctx context.Context, serverID, ownerID string) 
 		}
 		if _, err := tx.Exec(ctx,
 			`UPDATE attachments a SET status = 'deleting', updated_at = now()
-			  WHERE a.id IN (SELECT substr(u, 8) FROM servers s, unnest(ARRAY[s.icon_url, s.banner_url]) u
+			  WHERE a.id IN (SELECT split_part(u, '/', 3) FROM servers s, unnest(ARRAY[s.icon_url, s.banner_url]) u
 			                  WHERE s.id = $1 AND u LIKE '/media/%')
 			    AND a.status = 'completed'
 			    AND a.upload_purpose IN ('server_icon', 'server_banner')
@@ -1763,20 +1771,67 @@ func (s *ChatStore) TransferServerOwnership(ctx context.Context, serverID, fromO
 	ctx, cancel := context.WithTimeout(ctx, defaultQueryTimeout)
 	defer cancel()
 
-	srv, err := scanServer(s.pool.QueryRow(ctx,
-		`UPDATE servers SET owner_id = $3, updated_at = now()
-		  WHERE id = $1 AND owner_id = $2
-		    AND EXISTS (SELECT 1 FROM members m JOIN users u ON u.id = m.user_id
-		                 WHERE m.server_id = $1 AND m.user_id = $3 AND NOT u.is_federated)
-		 RETURNING `+serverColumns,
-		serverID, fromOwnerID, newOwnerID))
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, ErrOwnershipChanged
-	}
+	var srv *models.Server
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		// In the lock order given at refuseOwner.
+		for _, q := range []struct {
+			sql  string
+			args []any
+		}{
+			{`SELECT 1 FROM users WHERE id = $1 AND NOT is_federated FOR SHARE`, []any{newOwnerID}},
+			{`SELECT 1 FROM members WHERE server_id = $1 AND user_id = $2 FOR KEY SHARE`, []any{serverID, newOwnerID}},
+		} {
+			err := tx.QueryRow(ctx, q.sql, q.args...).Scan(new(int))
+			if errors.Is(err, pgx.ErrNoRows) {
+				return ErrOwnershipChanged
+			}
+			if err != nil {
+				return fmt.Errorf("lock new owner: %w", err)
+			}
+		}
+		var err error
+		srv, err = scanServer(tx.QueryRow(ctx,
+			`UPDATE servers SET owner_id = $3, updated_at = now()
+			  WHERE id = $1 AND owner_id = $2
+			 RETURNING `+serverColumns,
+			serverID, fromOwnerID, newOwnerID))
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrOwnershipChanged
+		}
+		if err != nil {
+			return fmt.Errorf("transfer server ownership: %w", err)
+		}
+		return nil
+	})
 	if err != nil {
-		return nil, fmt.Errorf("transfer server ownership: %w", err)
+		return nil, err
 	}
 	return srv, nil
+}
+
+// refuseOwner returns ErrMemberIsOwner if userID owns the server, after a
+// transaction deleted their membership, so it rolls back. A transfer locks
+// the new owner's membership FOR KEY SHARE before taking the server
+// (TransferServerOwnership): a removal either deleted it first, and the
+// transfer finds no member, or its delete waited out the transfer, and this
+// statement, reading after it, sees the new owner. Nothing locks the server
+// row, which every leave, kick and ban would otherwise queue on.
+//
+// Lock order around a server's owner: the new owner's users row (FOR SHARE,
+// which DeleteAccount's session lock conflicts with, and which the owner_id
+// trigger takes too late to set the order), then their members row, then
+// the servers row.
+func refuseOwner(ctx context.Context, tx pgx.Tx, userID, serverID string) error {
+	var owns bool
+	if err := tx.QueryRow(ctx,
+		`SELECT EXISTS (SELECT 1 FROM servers WHERE id = $1 AND owner_id = $2)`,
+		serverID, userID).Scan(&owns); err != nil {
+		return fmt.Errorf("check owner: %w", err)
+	}
+	if owns {
+		return ErrMemberIsOwner
+	}
+	return nil
 }
 
 func (s *ChatStore) AcknowledgeRules(ctx context.Context, userID, serverID string) (time.Time, error) {

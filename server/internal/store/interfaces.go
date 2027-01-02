@@ -30,6 +30,11 @@ var ErrUnknownRole = errors.New("unknown role")
 // is no longer a member with a local account.
 var ErrOwnershipChanged = errors.New("server ownership changed")
 
+// ErrMemberIsOwner is returned by RemoveMember and CreateBanAndRemoveMember
+// when the user to remove owns the server, as they may since a transfer the
+// caller's own check didn't see.
+var ErrMemberIsOwner = errors.New("member owns the server")
+
 // ErrRolesChanged is returned by SetMemberRoles when it loses a lock conflict
 // with a concurrent change; retrying is safe.
 var ErrRolesChanged = errors.New("roles changed concurrently")
@@ -124,9 +129,10 @@ type ChatStorer interface {
 	// ErrOwnershipChanged unless ownerID owns serverID.
 	DeleteServer(ctx context.Context, serverID, ownerID string) error
 	// TransferServerOwnership makes newOwnerID the owner of fromOwnerID's
-	// server, in one statement: it returns ErrOwnershipChanged unless
-	// fromOwnerID owns the server and newOwnerID is a member with a local
-	// (non-federated) account at that moment.
+	// server: it returns ErrOwnershipChanged unless fromOwnerID owns the
+	// server and newOwnerID is a member with a local (non-federated) account
+	// at that moment. A removal of newOwnerID racing it either goes first,
+	// or returns ErrMemberIsOwner (see refuseOwner).
 	TransferServerOwnership(ctx context.Context, serverID, fromOwnerID, newOwnerID string) (*models.Server, error)
 	ListServers(ctx context.Context, userID string) ([]*models.Server, error)
 	ListAllServers(ctx context.Context) ([]*models.Server, error)

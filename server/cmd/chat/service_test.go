@@ -581,6 +581,8 @@ type mockMessageStore struct {
 	// failInsert, when set, is what InsertMessage reports after storing the
 	// message anyway, as a write that timed out may have been.
 	failInsert error
+	// onInsert, when set, runs as InsertMessage starts.
+	onInsert func(*models.Message)
 }
 
 func nonceKey(n *models.SendNonce) [2]string { return [2]string{n.AuthorID, n.Nonce} }
@@ -649,6 +651,9 @@ func newMockMessageStore() *mockMessageStore {
 }
 
 func (m *mockMessageStore) InsertMessage(_ context.Context, msg *models.Message) error {
+	if m.onInsert != nil {
+		m.onInsert(msg)
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -3850,15 +3855,16 @@ func setupAttachmentTest(t *testing.T, numAttachments int) (mezav1connect.ChatSe
 	var attachmentIDs []string
 	for i := 0; i < numAttachments; i++ {
 		att := &models.Attachment{
-			ID:          models.NewID(),
-			UploaderID:  userID,
-			Filename:    fmt.Sprintf("file%d.png", i),
-			ContentType: "image/png",
-			SizeBytes:   1024,
-			Width:       100,
-			Height:      100,
-			Status:      models.AttachmentStatusCompleted,
-			CreatedAt:   time.Now(),
+			ID:            models.NewID(),
+			UploaderID:    userID,
+			UploadPurpose: "chat_attachment",
+			Filename:      fmt.Sprintf("file%d.png", i),
+			ContentType:   "image/png",
+			SizeBytes:     1024,
+			Width:         100,
+			Height:        100,
+			Status:        models.AttachmentStatusCompleted,
+			CreatedAt:     time.Now(),
 		}
 		mediaStore.CreateAttachment(context.Background(), att)
 		attachmentIDs = append(attachmentIDs, att.ID)
@@ -3896,6 +3902,26 @@ func TestSendMessageWithNonExistentAttachment(t *testing.T) {
 	}
 	if connect.CodeOf(err) != connect.CodeInvalidArgument {
 		t.Errorf("code = %v, want InvalidArgument", connect.CodeOf(err))
+	}
+}
+
+// An upload made for something else (an emoji, a sound, an avatar) can't be
+// attached: it is freed with what it was made for, breaking the message, and
+// deleting the message would free it from under that.
+func TestSendMessageRefusesOtherUploads(t *testing.T) {
+	client, _, _, mediaStore, userID, channelID, attachmentIDs := setupAttachmentTest(t, 1)
+	mediaStore.attachments[attachmentIDs[0]].UploadPurpose = "server_emoji"
+
+	_, err := client.SendMessage(context.Background(), testutil.AuthedRequest(t, userID, &v1.SendMessageRequest{
+		ChannelId:        channelID,
+		EncryptedContent: []byte("message with an emoji's file"),
+		AttachmentIds:    attachmentIDs,
+	}))
+	if connect.CodeOf(err) != connect.CodeInvalidArgument {
+		t.Errorf("err = %v, want InvalidArgument", err)
+	}
+	if mediaStore.attachments[attachmentIDs[0]].LinkedAt != nil {
+		t.Error("the emoji's file was linked to a message")
 	}
 }
 

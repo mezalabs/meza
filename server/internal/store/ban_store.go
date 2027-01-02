@@ -74,6 +74,9 @@ func (s *BanStore) CreateBanAndRemoveMember(ctx context.Context, ban *models.Ban
 	if err != nil {
 		return fmt.Errorf("delete member: %w", err)
 	}
+	if err := refuseOwner(ctx, tx, ban.UserID, ban.ServerID); err != nil {
+		return err
+	}
 	if err := removeChannelAccess(ctx, tx, ban.UserID, ban.ServerID); err != nil {
 		return err
 	}

@@ -12,21 +12,17 @@ name: Desktop Update E2E (branch)
 #   quit:    quitting with the update ready installs it, and nothing reopens.
 # Linux only tells users of an update: its check is that 99.0.1 is offered.
 #
-# Builds stay artifacts of this run. Nothing is released, tagged or uploaded
-# to the update feed.
+# Builds stay artifacts of this run, for a day. Nothing is released, tagged
+# or uploaded to the update feed.
+#
+# Run it by hand (Actions > Desktop Update E2E (branch) > Run workflow, or
+# `gh workflow run desktop-update-e2e-branch.yml -f ref=<branch>`) before
+# merging a change to the updater, the installer or desktop-build.yml. It
+# doesn't run on pull requests: its builds carry the release certificates'
+# signatures, and a pull request's run would sign code nobody has reviewed
+# and leave it downloadable by anyone. Only people with write access can
+# dispatch it.
 on:
-  pull_request:
-    paths:
-      - .github/workflows/desktop-update-e2e-branch.yml
-      - .github/workflows/desktop-build.yml
-      - scripts/release/update-e2e/**
-      - client/packages/desktop/electron-builder.yml
-      - client/packages/desktop/build/installer.nsh
-      - client/packages/desktop/package.json
-      - client/packages/desktop/src/main/updat*.ts
-      - client/packages/desktop/src/main/quitting.ts
-      - client/packages/desktop/src/main/index.ts
-      - client/packages/desktop/src/preload/updateBox.ts
   workflow_dispatch:
     inputs:
       ref:
@@ -34,7 +30,7 @@ on:
         required: true
 
 concurrency:
-  group: desktop-update-e2e-branch-${{ github.event.pull_request.number || inputs.ref }}
+  group: desktop-update-e2e-branch-${{ inputs.ref }}
   cancel-in-progress: true
 
 permissions:

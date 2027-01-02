@@ -96,3 +96,26 @@ func (f *fixture) releasedAt(t *testing.T, id string) *time.Time {
 	}
 	return ts
 }
+
+// awaitLockWait returns once a session on the test database waits on a lock,
+// as the operation reporting on done (what) should; it fails if done reports
+// first.
+func (f *fixture) awaitLockWait(t *testing.T, done <-chan error, what string) {
+	t.Helper()
+	for {
+		var waiting bool
+		if err := f.pool.QueryRow(context.Background(),
+			`SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+			                 WHERE datname = current_database() AND wait_event_type = 'Lock')`).Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+		if waiting {
+			return
+		}
+		select {
+		case err := <-done:
+			t.Fatalf("%s didn't wait on a lock: %v", what, err)
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+}
