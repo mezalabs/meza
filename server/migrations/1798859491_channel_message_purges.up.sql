@@ -48,7 +48,17 @@ BEGIN
      WHERE r.target_channel_id = OLD.id
        AND r.target_message_id IS NOT NULL
        AND r.snapshot_purged_at IS NULL
-    ON CONFLICT (channel_id) DO NOTHING;
+    -- Queued already: it was restored (the job parks a queued channel that
+    -- exists) and is deleted again. Start over, an hour from now, keeping
+    -- every message held then or now.
+    ON CONFLICT (channel_id) DO UPDATE SET
+        deleted_at       = now(),
+        due_at           = EXCLUDED.due_at,
+        held_message_ids = ARRAY(SELECT DISTINCT unnest(channel_message_purges.held_message_ids
+                                                        || EXCLUDED.held_message_ids)),
+        scan_cursor      = '',
+        replies_done     = false,
+        messages_done    = false;
     RETURN OLD;
 END;
 $$ LANGUAGE plpgsql;

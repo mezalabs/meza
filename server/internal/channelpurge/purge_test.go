@@ -346,6 +346,57 @@ func TestPurgeNeverTouchesExistingChannel(t *testing.T) {
 	}
 }
 
+// A queued channel that is restored, then deleted again, starts over, with
+// what was reported while it was back kept too.
+func TestPurgeRequeuesChannelDeletedAgain(t *testing.T) {
+	e := newEnv(t)
+	ch := e.channel()
+	ids := e.thread(ch)
+	// What the job leaves of a channel it had scanned, found restored and
+	// parked.
+	e.exec(`INSERT INTO channel_message_purges (channel_id, due_at, held_message_ids, scan_cursor, replies_done, messages_done)
+	        VALUES ($1, now() + interval '1 day', ARRAY[$2], $3, true, true)`, ch, ids[0], ids[3])
+	e.report(ids[5], ch)
+
+	if err := e.chat.DeleteChannel(e.ctx, ch); err != nil {
+		t.Fatalf("DeleteChannel: %v", err)
+	}
+	var held []string
+	var cursor string
+	var repliesDone, messagesDone bool
+	var dueIn float64
+	if err := e.pool.QueryRow(e.ctx,
+		`SELECT held_message_ids, scan_cursor, replies_done, messages_done, EXTRACT(EPOCH FROM due_at - now())
+		   FROM channel_message_purges WHERE channel_id = $1`, ch,
+	).Scan(&held, &cursor, &repliesDone, &messagesDone, &dueIn); err != nil {
+		t.Fatalf("read queue row: %v", err)
+	}
+	slices.Sort(held)
+	if want := []string{ids[0], ids[5]}; !slices.Equal(held, want) {
+		t.Errorf("held = %v, want %v", held, want)
+	}
+	if cursor != "" || repliesDone || messagesDone {
+		t.Errorf("progress = (%q, %v, %v), want reset", cursor, repliesDone, messagesDone)
+	}
+	if dueIn < 50*60 || dueIn > 70*60 {
+		t.Errorf("due in %.0fs, want an hour", dueIn)
+	}
+
+	e.report(ids[0], "") // the old list held it; a report must too (the channel is gone, so none names it)
+	e.due()
+	e.drain(e.worker(e.queue, e.messages))
+	want := []string{ids[0], ids[5]}
+	slices.Sort(want)
+	if got := e.remaining(ch); !slices.Equal(got, want) {
+		t.Errorf("messages left = %v, want %v", got, want)
+	}
+	for _, id := range ids {
+		if n := e.replies(ch, id); n != 0 {
+			t.Errorf("reply index of %s has %d entries left: the scan didn't start over", id, n)
+		}
+	}
+}
+
 // existsAfter reports the channel as existing from its nth check on: it
 // stands in for a channel appearing between one delete and the next.
 type existsAfter struct {
