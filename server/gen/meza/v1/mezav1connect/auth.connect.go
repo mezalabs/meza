@@ -64,6 +64,9 @@ const (
 	// AuthServiceDeleteAccountProcedure is the fully-qualified name of the AuthService's DeleteAccount
 	// RPC.
 	AuthServiceDeleteAccountProcedure = "/meza.v1.AuthService/DeleteAccount"
+	// AuthServiceCheckAccountDeletionProcedure is the fully-qualified name of the AuthService's
+	// CheckAccountDeletion RPC.
+	AuthServiceCheckAccountDeletionProcedure = "/meza.v1.AuthService/CheckAccountDeletion"
 	// AuthServiceGetKeyBundleProcedure is the fully-qualified name of the AuthService's GetKeyBundle
 	// RPC.
 	AuthServiceGetKeyBundleProcedure = "/meza.v1.AuthService/GetKeyBundle"
@@ -114,6 +117,12 @@ type AuthServiceClient interface {
 	// Deletes the caller's account and signs them out everywhere. Refused while
 	// they own a server.
 	DeleteAccount(context.Context, *connect.Request[v1.DeleteAccountRequest]) (*connect.Response[v1.DeleteAccountResponse], error)
+	// Refuses as DeleteAccount would (wrong password, servers still owned) or
+	// succeeds, deleting nothing. Apps check first, then leave the user's
+	// federated servers while the account can still vouch for them, then
+	// delete. A separate RPC, so a server without it answers UNIMPLEMENTED
+	// rather than deleting.
+	CheckAccountDeletion(context.Context, *connect.Request[v1.CheckAccountDeletionRequest]) (*connect.Response[v1.CheckAccountDeletionResponse], error)
 	GetKeyBundle(context.Context, *connect.Request[v1.GetKeyBundleRequest]) (*connect.Response[v1.GetKeyBundleResponse], error)
 	GetProfile(context.Context, *connect.Request[v1.GetProfileRequest]) (*connect.Response[v1.GetProfileResponse], error)
 	// A token for media URLs (<img src>, <video src>) that only the media
@@ -215,6 +224,12 @@ func NewAuthServiceClient(httpClient connect.HTTPClient, baseURL string, opts ..
 			connect.WithSchema(authServiceMethods.ByName("DeleteAccount")),
 			connect.WithClientOptions(opts...),
 		),
+		checkAccountDeletion: connect.NewClient[v1.CheckAccountDeletionRequest, v1.CheckAccountDeletionResponse](
+			httpClient,
+			baseURL+AuthServiceCheckAccountDeletionProcedure,
+			connect.WithSchema(authServiceMethods.ByName("CheckAccountDeletion")),
+			connect.WithClientOptions(opts...),
+		),
 		getKeyBundle: connect.NewClient[v1.GetKeyBundleRequest, v1.GetKeyBundleResponse](
 			httpClient,
 			baseURL+AuthServiceGetKeyBundleProcedure,
@@ -298,6 +313,7 @@ type authServiceClient struct {
 	updateProfile             *connect.Client[v1.UpdateProfileRequest, v1.UpdateProfileResponse]
 	changePassword            *connect.Client[v1.ChangePasswordRequest, v1.ChangePasswordResponse]
 	deleteAccount             *connect.Client[v1.DeleteAccountRequest, v1.DeleteAccountResponse]
+	checkAccountDeletion      *connect.Client[v1.CheckAccountDeletionRequest, v1.CheckAccountDeletionResponse]
 	getKeyBundle              *connect.Client[v1.GetKeyBundleRequest, v1.GetKeyBundleResponse]
 	getProfile                *connect.Client[v1.GetProfileRequest, v1.GetProfileResponse]
 	getMediaToken             *connect.Client[v1.GetMediaTokenRequest, v1.GetMediaTokenResponse]
@@ -371,6 +387,11 @@ func (c *authServiceClient) DeleteAccount(ctx context.Context, req *connect.Requ
 	return c.deleteAccount.CallUnary(ctx, req)
 }
 
+// CheckAccountDeletion calls meza.v1.AuthService.CheckAccountDeletion.
+func (c *authServiceClient) CheckAccountDeletion(ctx context.Context, req *connect.Request[v1.CheckAccountDeletionRequest]) (*connect.Response[v1.CheckAccountDeletionResponse], error) {
+	return c.checkAccountDeletion.CallUnary(ctx, req)
+}
+
 // GetKeyBundle calls meza.v1.AuthService.GetKeyBundle.
 func (c *authServiceClient) GetKeyBundle(ctx context.Context, req *connect.Request[v1.GetKeyBundleRequest]) (*connect.Response[v1.GetKeyBundleResponse], error) {
 	return c.getKeyBundle.CallUnary(ctx, req)
@@ -442,6 +463,12 @@ type AuthServiceHandler interface {
 	// Deletes the caller's account and signs them out everywhere. Refused while
 	// they own a server.
 	DeleteAccount(context.Context, *connect.Request[v1.DeleteAccountRequest]) (*connect.Response[v1.DeleteAccountResponse], error)
+	// Refuses as DeleteAccount would (wrong password, servers still owned) or
+	// succeeds, deleting nothing. Apps check first, then leave the user's
+	// federated servers while the account can still vouch for them, then
+	// delete. A separate RPC, so a server without it answers UNIMPLEMENTED
+	// rather than deleting.
+	CheckAccountDeletion(context.Context, *connect.Request[v1.CheckAccountDeletionRequest]) (*connect.Response[v1.CheckAccountDeletionResponse], error)
 	GetKeyBundle(context.Context, *connect.Request[v1.GetKeyBundleRequest]) (*connect.Response[v1.GetKeyBundleResponse], error)
 	GetProfile(context.Context, *connect.Request[v1.GetProfileRequest]) (*connect.Response[v1.GetProfileResponse], error)
 	// A token for media URLs (<img src>, <video src>) that only the media
@@ -539,6 +566,12 @@ func NewAuthServiceHandler(svc AuthServiceHandler, opts ...connect.HandlerOption
 		connect.WithSchema(authServiceMethods.ByName("DeleteAccount")),
 		connect.WithHandlerOptions(opts...),
 	)
+	authServiceCheckAccountDeletionHandler := connect.NewUnaryHandler(
+		AuthServiceCheckAccountDeletionProcedure,
+		svc.CheckAccountDeletion,
+		connect.WithSchema(authServiceMethods.ByName("CheckAccountDeletion")),
+		connect.WithHandlerOptions(opts...),
+	)
 	authServiceGetKeyBundleHandler := connect.NewUnaryHandler(
 		AuthServiceGetKeyBundleProcedure,
 		svc.GetKeyBundle,
@@ -631,6 +664,8 @@ func NewAuthServiceHandler(svc AuthServiceHandler, opts ...connect.HandlerOption
 			authServiceChangePasswordHandler.ServeHTTP(w, r)
 		case AuthServiceDeleteAccountProcedure:
 			authServiceDeleteAccountHandler.ServeHTTP(w, r)
+		case AuthServiceCheckAccountDeletionProcedure:
+			authServiceCheckAccountDeletionHandler.ServeHTTP(w, r)
 		case AuthServiceGetKeyBundleProcedure:
 			authServiceGetKeyBundleHandler.ServeHTTP(w, r)
 		case AuthServiceGetProfileProcedure:
@@ -708,6 +743,10 @@ func (UnimplementedAuthServiceHandler) ChangePassword(context.Context, *connect.
 
 func (UnimplementedAuthServiceHandler) DeleteAccount(context.Context, *connect.Request[v1.DeleteAccountRequest]) (*connect.Response[v1.DeleteAccountResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("meza.v1.AuthService.DeleteAccount is not implemented"))
+}
+
+func (UnimplementedAuthServiceHandler) CheckAccountDeletion(context.Context, *connect.Request[v1.CheckAccountDeletionRequest]) (*connect.Response[v1.CheckAccountDeletionResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("meza.v1.AuthService.CheckAccountDeletion is not implemented"))
 }
 
 func (UnimplementedAuthServiceHandler) GetKeyBundle(context.Context, *connect.Request[v1.GetKeyBundleRequest]) (*connect.Response[v1.GetKeyBundleResponse], error) {

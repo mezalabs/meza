@@ -19,6 +19,12 @@ service AuthService {
   // Deletes the caller's account and signs them out everywhere. Refused while
   // they own a server.
   rpc DeleteAccount(DeleteAccountRequest) returns (DeleteAccountResponse);
+  // Refuses as DeleteAccount would (wrong password, servers still owned) or
+  // succeeds, deleting nothing. Apps check first, then leave the user's
+  // federated servers while the account can still vouch for them, then
+  // delete. A separate RPC, so a server without it answers UNIMPLEMENTED
+  // rather than deleting.
+  rpc CheckAccountDeletion(CheckAccountDeletionRequest) returns (CheckAccountDeletionResponse);
   rpc GetKeyBundle(GetKeyBundleRequest) returns (GetKeyBundleResponse);
   rpc GetProfile(GetProfileRequest) returns (GetProfileResponse);
   // A token for media URLs (<img src>, <video src>) that only the media
@@ -192,19 +198,15 @@ message ChangePasswordResponse {
 // people's servers stay. See docs/SERVER.md (Account deletion).
 message DeleteAccountRequest {
   bytes auth_key = 1;
-  // Only check: refuse as the deletion would (wrong password, servers still
-  // owned) or succeed, deleting nothing. Apps check first, then leave the
-  // user's federated servers while the account can still vouch for them,
-  // then delete.
-  bool check_only = 2;
 }
 
-message DeleteAccountResponse {
-  // Set when check_only was honoured and nothing was deleted. A server from
-  // before check_only ignores it and deletes the account: without this, the
-  // app takes the account as gone.
-  bool checked_only = 1;
+message DeleteAccountResponse {}
+
+message CheckAccountDeletionRequest {
+  bytes auth_key = 1;
 }
+
+message CheckAccountDeletionResponse {}
 
 message GetKeyBundleRequest {}
 

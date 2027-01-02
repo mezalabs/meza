@@ -26,13 +26,6 @@ func (s *authService) DeleteAccount(ctx context.Context, req *connect.Request[v1
 		return nil, err
 	}
 
-	if req.Msg.CheckOnly {
-		if err := s.store.CheckAccountDeletable(ctx, userID); err != nil {
-			return nil, deleteAccountRefusal(userID, err)
-		}
-		return connect.NewResponse(&v1.DeleteAccountResponse{CheckedOnly: true}), nil
-	}
-
 	deleted, err := s.store.DeleteAccount(ctx, userID, authKeyHash)
 	if err != nil {
 		return nil, deleteAccountRefusal(userID, err)
@@ -62,6 +55,21 @@ func (s *authService) DeleteAccount(ctx context.Context, req *connect.Request[v1
 	slog.Info("account deleted", "user", userID,
 		"servers_left", len(deleted.LeftServers), "ended_devices", len(deleted.EndedDevices), "blocked", blocked)
 	return connect.NewResponse(&v1.DeleteAccountResponse{}), nil
+}
+
+// CheckAccountDeletion refuses as DeleteAccount would, deleting nothing.
+func (s *authService) CheckAccountDeletion(ctx context.Context, req *connect.Request[v1.CheckAccountDeletionRequest]) (*connect.Response[v1.CheckAccountDeletionResponse], error) {
+	userID, ok := auth.UserIDFromContext(ctx)
+	if !ok {
+		return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("authentication required"))
+	}
+	if _, err := auth.ConfirmPassword(ctx, s.redisClient, s.store, userID, req.Msg.AuthKey); err != nil {
+		return nil, err
+	}
+	if err := s.store.CheckAccountDeletable(ctx, userID); err != nil {
+		return nil, deleteAccountRefusal(userID, err)
+	}
+	return connect.NewResponse(&v1.CheckAccountDeletionResponse{}), nil
 }
 
 // deleteAccountRefusal is the answer to a DeleteAccount or

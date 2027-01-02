@@ -2,12 +2,16 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const calls = vi.hoisted(() => [] as string[]);
 const deleteAccountRpc = vi.hoisted(() => vi.fn());
+const checkAccountDeletion = vi.hoisted(() => vi.fn());
 const federationLeave = vi.hoisted(() => vi.fn());
 const clearAuth = vi.hoisted(() => vi.fn());
 
 vi.mock('@connectrpc/connect', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@connectrpc/connect')>()),
-  createClient: () => ({ deleteAccount: deleteAccountRpc }),
+  createClient: () => ({
+    deleteAccount: deleteAccountRpc,
+    checkAccountDeletion,
+  }),
 }));
 vi.mock('./client.ts', () => ({ transport: {} }));
 vi.mock('./auth.ts', () => ({ LOGOUT_NOTIFY_TIMEOUT_MS: 1000 }));
@@ -30,6 +34,7 @@ vi.mock('../store/federation.ts', () => ({
   },
 }));
 
+import { Code, ConnectError } from '@connectrpc/connect';
 import { deleteAccount } from './account.ts';
 
 describe('deleteAccount', () => {
@@ -38,9 +43,14 @@ describe('deleteAccount', () => {
     deleteAccountRpc.mockReset();
     federationLeave.mockReset();
     clearAuth.mockReset();
-    deleteAccountRpc.mockImplementation(async ({ checkOnly }) => {
-      calls.push(checkOnly ? 'check' : 'delete');
-      return { checkedOnly: !!checkOnly };
+    checkAccountDeletion.mockReset();
+    checkAccountDeletion.mockImplementation(async () => {
+      calls.push('check');
+      return {};
+    });
+    deleteAccountRpc.mockImplementation(async () => {
+      calls.push('delete');
+      return {};
     });
     federationLeave.mockImplementation(async (url: string, id: string) => {
       calls.push(`leave ${url} ${id}`);
@@ -60,18 +70,19 @@ describe('deleteAccount', () => {
   });
 
   it('leaves nothing when the check refuses', async () => {
-    deleteAccountRpc.mockRejectedValueOnce(new Error('incorrect password'));
+    checkAccountDeletion.mockRejectedValueOnce(new Error('incorrect password'));
     await expect(deleteAccount('typo')).rejects.toThrow('incorrect password');
     expect(federationLeave).not.toHaveBeenCalled();
-    expect(deleteAccountRpc).toHaveBeenCalledTimes(1);
+    expect(deleteAccountRpc).not.toHaveBeenCalled();
     expect(clearAuth).not.toHaveBeenCalled();
   });
 
-  it('signs out after a server too old to only check deleted it', async () => {
-    deleteAccountRpc.mockResolvedValueOnce({ checkedOnly: false });
+  it('deletes, then leaves, on a server without the check', async () => {
+    checkAccountDeletion.mockRejectedValueOnce(
+      new ConnectError('unimplemented', Code.Unimplemented),
+    );
     await deleteAccount('pw');
-    expect(deleteAccountRpc).toHaveBeenCalledTimes(1);
-    expect(federationLeave).not.toHaveBeenCalled();
+    expect(calls).toEqual(['delete', 'leave https://spoke.example s1']);
     expect(clearAuth).toHaveBeenCalledWith('me');
   });
 });

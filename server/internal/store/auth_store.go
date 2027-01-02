@@ -251,13 +251,12 @@ func (s *AuthStore) UpdateUser(ctx context.Context, params UpdateUserParams) (*m
 		}
 		return releaseFiles(ctx, tx, own)
 	})
-	if errors.Is(err, ErrFileUnavailable) {
+	switch {
+	case errors.Is(err, ErrFileUnavailable):
 		return nil, err
-	}
-	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, fmt.Errorf("user not found")
-		}
+	case errors.Is(err, pgx.ErrNoRows):
+		return nil, fmt.Errorf("user not found")
+	case err != nil:
 		return nil, fmt.Errorf("update user: %w", err)
 	}
 	u.AudioPreferences = models.DefaultAudioPreferences()

@@ -19,12 +19,15 @@ import (
 	"github.com/mezalabs/meza/internal/testutil"
 )
 
-func (o *outage) deleteAccount(access, authKey string) error {
-	return o.deleteAccountRequest(access, &v1.DeleteAccountRequest{AuthKey: []byte(authKey)})
+func (o *outage) checkAccountDeletion(access, authKey string) error {
+	req := connect.NewRequest(&v1.CheckAccountDeletionRequest{AuthKey: []byte(authKey)})
+	req.Header().Set("Authorization", "Bearer "+access)
+	_, err := o.client.CheckAccountDeletion(context.Background(), req)
+	return err
 }
 
-func (o *outage) deleteAccountRequest(access string, msg *v1.DeleteAccountRequest) error {
-	req := connect.NewRequest(msg)
+func (o *outage) deleteAccount(access, authKey string) error {
+	req := connect.NewRequest(&v1.DeleteAccountRequest{AuthKey: []byte(authKey)})
 	req.Header().Set("Authorization", "Bearer "+access)
 	_, err := o.client.DeleteAccount(context.Background(), req)
 	return err
@@ -115,9 +118,7 @@ func TestDeleteAccountRefusals(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	check := func(authKey string) error {
-		return o.deleteAccountRequest(o.access, &v1.DeleteAccountRequest{AuthKey: []byte(authKey), CheckOnly: true})
-	}
+	check := func(authKey string) error { return o.checkAccountDeletion(o.access, authKey) }
 	for name, err := range map[string]error{"delete": o.deleteAccount(o.access, "password"), "check": check("password")} {
 		wantCode(t, name+": owns servers", err, connect.CodeFailedPrecondition)
 		var refusal *connect.Error
@@ -140,14 +141,11 @@ func TestDeleteAccountRefusals(t *testing.T) {
 
 // A check deletes nothing: apps check, leave their federated servers, then
 // delete.
-func TestDeleteAccountCheckOnly(t *testing.T) {
+func TestCheckAccountDeletion(t *testing.T) {
 	o := newOutage(t)
 	o.setPassword(t, "password")
-	req := connect.NewRequest(&v1.DeleteAccountRequest{AuthKey: []byte("password"), CheckOnly: true})
-	req.Header().Set("Authorization", "Bearer "+o.access)
-	res, err := o.client.DeleteAccount(context.Background(), req)
-	if err != nil || !res.Msg.CheckedOnly {
-		t.Fatalf("check: %v, %v; want checked_only", res, err)
+	if err := o.checkAccountDeletion(o.access, "password"); err != nil {
+		t.Fatalf("check: %v", err)
 	}
 	o.wantSession(t, "own device", o.access, o.refresh)
 	var deletedAt *time.Time
