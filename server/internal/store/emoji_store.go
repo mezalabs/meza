@@ -40,6 +40,7 @@ func (s *EmojiStore) CreateEmoji(ctx context.Context, emoji *models.Emoji, maxPe
 			  AND a.uploader_id = $2
 			  AND a.upload_purpose = 'server_emoji'
 			  AND (SELECT COUNT(*) FROM server_emojis WHERE user_id = $2 AND server_id IS NULL) < $5
+			FOR SHARE OF a
 			RETURNING id, server_id, user_id, name, attachment_id, animated, creator_id, created_at`
 		args = []any{emoji.ID, emoji.UserID, emoji.Name, emoji.AttachmentID, maxPersonal, emoji.CreatedAt}
 	} else {
@@ -52,6 +53,7 @@ func (s *EmojiStore) CreateEmoji(ctx context.Context, emoji *models.Emoji, maxPe
 			  AND a.uploader_id = $3
 			  AND a.upload_purpose = 'server_emoji'
 			  AND (SELECT COUNT(*) FROM server_emojis WHERE server_id = $2) < $6
+			FOR SHARE OF a
 			RETURNING id, server_id, user_id, name, attachment_id, animated, creator_id, created_at`
 		args = []any{emoji.ID, emoji.ServerID, emoji.UserID, emoji.Name, emoji.AttachmentID, maxServer, emoji.CreatedAt}
 	}
@@ -194,12 +196,38 @@ func (s *EmojiStore) DeleteEmoji(ctx context.Context, emojiID string) error {
 	ctx, cancel := context.WithTimeout(ctx, defaultQueryTimeout)
 	defer cancel()
 
-	result, err := s.pool.Exec(ctx, `DELETE FROM server_emojis WHERE id = $1`, emojiID)
-	if err != nil {
-		return fmt.Errorf("delete emoji: %w", err)
+	return deleteReleasingFile(ctx, s.pool, "emoji", "server_emojis", emojiID)
+}
+
+// deleteReleasingFile deletes one emoji or sound (what) from table by ID,
+// then frees its file as DeleteServer frees a deleted server's: unless
+// releasable finds something still using it. table is a constant.
+func deleteReleasingFile(ctx context.Context, pool *pgxpool.Pool, what, table, id string) error {
+	err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		// The file is locked with the delete, so this waits out other
+		// deletes and creates on it (creates take it FOR SHARE) and the
+		// release, a statement of its own, sees their rows.
+		var attachmentID string
+		if err := tx.QueryRow(ctx,
+			`WITH d AS (DELETE FROM `+table+` WHERE id = $1 RETURNING attachment_id)
+			 SELECT a.id FROM attachments a JOIN d ON a.id = d.attachment_id FOR NO KEY UPDATE OF a`,
+			id).Scan(&attachmentID); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx,
+			`UPDATE attachments a SET status = 'deleting', updated_at = now()
+			  WHERE a.id = $2 AND a.status = 'completed'
+			    AND `+releasable,
+			nil, attachmentID); err != nil {
+			return fmt.Errorf("release file: %w", err)
+		}
+		return nil
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return fmt.Errorf("%s not found", what)
 	}
-	if result.RowsAffected() == 0 {
-		return fmt.Errorf("emoji not found")
+	if err != nil {
+		return fmt.Errorf("delete %s: %w", what, err)
 	}
 	return nil
 }

@@ -848,7 +848,7 @@ func (s *ChatStore) GetMember(ctx context.Context, userID, serverID string) (*mo
 	var m models.Member
 	err := s.pool.QueryRow(ctx,
 		`SELECT m.user_id, m.server_id, m.joined_at, m.timed_out_until,
-		        COALESCE(NULLIF(m.nickname, ''), NULLIF(u.display_name, ''), u.username, '') AS nickname,
+		        `+memberShownName+` AS nickname,
 		        COALESCE(ARRAY_AGG(mr.role_id) FILTER (WHERE mr.role_id IS NOT NULL), '{}'),
 		        m.onboarding_completed_at, m.rules_acknowledged_at
 		 FROM members m
@@ -879,7 +879,7 @@ func (s *ChatStore) ListMembers(ctx context.Context, serverID string, after stri
 
 	rows, err := s.pool.Query(ctx,
 		`SELECT m.user_id, m.server_id, m.joined_at, m.timed_out_until,
-		        COALESCE(NULLIF(m.nickname, ''), NULLIF(u.display_name, ''), u.username, '') AS nickname,
+		        `+memberShownName+` AS nickname,
 		        COALESCE(ARRAY_AGG(mr.role_id) FILTER (WHERE mr.role_id IS NOT NULL), '{}'),
 		        m.onboarding_completed_at, m.rules_acknowledged_at
 		 FROM members m
@@ -895,8 +895,12 @@ func (s *ChatStore) ListMembers(ctx context.Context, serverID string, after stri
 	if err != nil {
 		return nil, fmt.Errorf("query members: %w", err)
 	}
-	defer rows.Close()
+	return scanMemberList(rows)
+}
 
+// scanMemberList reads ListMembers' and SearchMembers' rows.
+func scanMemberList(rows pgx.Rows) ([]*models.Member, error) {
+	defer rows.Close()
 	var members []*models.Member
 	for rows.Next() {
 		var m models.Member
@@ -907,6 +911,54 @@ func (s *ChatStore) ListMembers(ctx context.Context, serverID string, after stri
 		members = append(members, &m)
 	}
 	return members, rows.Err()
+}
+
+// SearchMembers returns DefaultMemberSearchResults when asked for none, and
+// never more than MaxMemberSearchResults.
+const (
+	DefaultMemberSearchResults = 25
+	MaxMemberSearchResults     = 50
+)
+
+// memberShownName is the name a member is shown by: their nickname, else
+// their display name, else their username. Needs members m and users u.
+const memberShownName = `COALESCE(NULLIF(m.nickname, ''), NULLIF(u.display_name, ''), u.username, '')`
+
+var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+
+// SearchMembers returns up to limit of a server's members whose nickname,
+// display name or username contains query, ignoring case: those one of them
+// begins with first, then by the name they are shown by. An empty query
+// matches everyone. localOnly leaves out federated members.
+func (s *ChatStore) SearchMembers(ctx context.Context, serverID, query string, limit int, localOnly bool) ([]*models.Member, error) {
+	ctx, cancel := context.WithTimeout(ctx, defaultQueryTimeout)
+	defer cancel()
+
+	if limit <= 0 {
+		limit = DefaultMemberSearchResults
+	}
+	limit = min(limit, MaxMemberSearchResults)
+	prefix := likeEscaper.Replace(query) + "%"
+
+	// The roles subquery runs after the sort and limit, for the page only.
+	rows, err := s.pool.Query(ctx,
+		`SELECT m.user_id, m.server_id, m.joined_at, m.timed_out_until, n.shown,
+		        ARRAY(SELECT mr.role_id FROM member_roles mr WHERE mr.user_id = m.user_id AND mr.server_id = m.server_id),
+		        m.onboarding_completed_at, m.rules_acknowledged_at
+		   FROM members m
+		   JOIN users u ON u.id = m.user_id
+		  CROSS JOIN LATERAL (SELECT `+memberShownName+` AS shown) n
+		  WHERE m.server_id = $1 AND NOT (u.is_federated AND $4)
+		    AND (m.nickname ILIKE '%' || $2 OR u.display_name ILIKE '%' || $2 OR u.username ILIKE '%' || $2)
+		  ORDER BY COALESCE(m.nickname ILIKE $2 OR u.display_name ILIKE $2 OR u.username ILIKE $2, false) DESC,
+		           lower(n.shown), m.user_id
+		  LIMIT $3`,
+		serverID, prefix, limit, localOnly,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("search members: %w", err)
+	}
+	return scanMemberList(rows)
 }
 
 // ListChannelAudienceUserIDs returns the server members with channel access
@@ -1074,7 +1126,7 @@ func (s *ChatStore) ListChannelMembers(ctx context.Context, channelID string) ([
 	// Get channel's server_id first, then join with members to return full Member data.
 	rows, err := s.pool.Query(ctx,
 		`SELECT m.user_id, m.server_id, m.joined_at, m.timed_out_until,
-		        COALESCE(NULLIF(m.nickname, ''), NULLIF(u.display_name, ''), u.username, '') AS nickname,
+		        `+memberShownName+` AS nickname,
 		        COALESCE(ARRAY_AGG(mr.role_id) FILTER (WHERE mr.role_id IS NOT NULL), '{}'),
 		        m.onboarding_completed_at, m.rules_acknowledged_at
 		 FROM channel_members cm
@@ -1611,18 +1663,23 @@ func (s *ChatStore) UpdateServer(ctx context.Context, serverID string, name, ico
 	return srv, nil
 }
 
-// releasable picks, of the files a deleted server used, those it can free:
-// those no other server's icon or banner, user's avatar or banner, or other
-// server's webhook avatar links to, and no report holds as evidence. The
-// links are read once, not per file. Needs the attachments row aliased a and
-// the deleted server's ID as $1.
+// releasable picks the files that can be freed: those no server's icon or
+// banner, user's avatar or banner, webhook avatar, emoji or sound uses, and
+// no report holds as evidence. $1 is a server being deleted, whose own uses
+// don't count, or NULL. The links are read once, not per file. Needs the
+// attachments row aliased a. Lock the files FOR NO KEY UPDATE first, in an
+// earlier statement, so emoji and sound creates (which take the file FOR
+// SHARE) are seen. Setting a URL takes no lock, so a link set at the same
+// moment as a release can still be left dangling.
 const releasable = `a.id NOT IN (SELECT substr(url, 8) FROM (
-	        SELECT icon_url FROM servers WHERE id <> $1
-	        UNION ALL SELECT banner_url FROM servers WHERE id <> $1
+	        SELECT icon_url FROM servers WHERE id IS DISTINCT FROM $1
+	        UNION ALL SELECT banner_url FROM servers WHERE id IS DISTINCT FROM $1
 	        UNION ALL SELECT avatar_url FROM users
 	        UNION ALL SELECT banner_url FROM users
-	        UNION ALL SELECT avatar_url FROM webhooks WHERE server_id <> $1
+	        UNION ALL SELECT avatar_url FROM webhooks WHERE server_id IS DISTINCT FROM $1
 	    ) linked(url) WHERE url LIKE '/media/%')
+	AND NOT EXISTS (SELECT 1 FROM server_emojis e WHERE e.attachment_id = a.id AND ($1::text IS NULL OR e.server_id IS DISTINCT FROM $1))
+	AND NOT EXISTS (SELECT 1 FROM soundboard_sounds x WHERE x.attachment_id = a.id AND ($1::text IS NULL OR x.server_id IS DISTINCT FROM $1))
 	AND ` + notReportEvidence
 
 func (s *ChatStore) DeleteServer(ctx context.Context, serverID, ownerID string) error {
@@ -1647,6 +1704,19 @@ func (s *ChatStore) DeleteServer(ctx context.Context, serverID, ownerID string) 
 			return err
 		}
 
+		// Lock the server's own files, so releasable sees any emoji or sound
+		// made from them elsewhere meanwhile (see releasable).
+		if _, err := tx.Exec(ctx,
+			`SELECT a.id FROM attachments a
+			  WHERE a.id IN (SELECT attachment_id FROM server_emojis WHERE server_id = $1
+			                 UNION SELECT attachment_id FROM soundboard_sounds WHERE server_id = $1
+			                 UNION SELECT substr(u, 8) FROM servers s, unnest(ARRAY[s.icon_url, s.banner_url]) u
+			                        WHERE s.id = $1 AND u LIKE '/media/%')
+			  ORDER BY a.id FOR NO KEY UPDATE`,
+			serverID); err != nil {
+			return fmt.Errorf("lock server files: %w", err)
+		}
+
 		// The server's own files, which nothing else releases. Only those
 		// nothing outside the server still uses: a URL can be set to any
 		// file, and a file isn't owned by the server it is set on.
@@ -1655,8 +1725,6 @@ func (s *ChatStore) DeleteServer(ctx context.Context, serverID, ownerID string) 
 			  WHERE a.status = 'completed'
 			    AND a.id IN (SELECT attachment_id FROM server_emojis WHERE server_id = $1
 			                 UNION SELECT attachment_id FROM soundboard_sounds WHERE server_id = $1)
-			    AND NOT EXISTS (SELECT 1 FROM server_emojis e WHERE e.attachment_id = a.id AND e.server_id IS DISTINCT FROM $1)
-			    AND NOT EXISTS (SELECT 1 FROM soundboard_sounds x WHERE x.attachment_id = a.id AND x.server_id IS DISTINCT FROM $1)
 			    AND `+releasable,
 			serverID); err != nil {
 			return fmt.Errorf("release emoji and sounds: %w", err)

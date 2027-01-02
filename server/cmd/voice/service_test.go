@@ -120,6 +120,9 @@ func (m *mockChatStore) GetMemberCount(context.Context, string) (int, error) {
 func (m *mockChatStore) ListMembers(context.Context, string, string, int) ([]*models.Member, error) {
 	panic("not implemented")
 }
+func (m *mockChatStore) SearchMembers(context.Context, string, string, int, bool) ([]*models.Member, error) {
+	panic("not implemented")
+}
 func (m *mockChatStore) GetMember(context.Context, string, string) (*models.Member, error) {
 	panic("not implemented")
 }

@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"sort"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -36,6 +37,7 @@ type mockChatStore struct {
 	lastMove  *mockMove
 	// lastTemplate is what the last CreateServerFromTemplate asked for.
 	lastTemplate *store.CreateServerFromTemplateParams
+	lastSearch   memberSearch
 }
 
 type mockMove struct {
@@ -238,6 +240,28 @@ func (m *mockChatStore) ListMembers(_ context.Context, serverID, after string, l
 		}
 	}
 	return members, nil
+}
+
+// SearchMembers matches on user IDs, which the mock's members are, and
+// records what it was asked.
+func (m *mockChatStore) SearchMembers(ctx context.Context, serverID, query string, limit int, localOnly bool) ([]*models.Member, error) {
+	m.mu.Lock()
+	m.lastSearch = memberSearch{serverID, query, limit, localOnly}
+	m.mu.Unlock()
+	all, err := m.ListMembers(ctx, serverID, "", 0)
+	var hits []*models.Member
+	for _, mem := range all {
+		if strings.Contains(mem.UserID, query) && (limit <= 0 || len(hits) < limit) {
+			hits = append(hits, mem)
+		}
+	}
+	return hits, err
+}
+
+type memberSearch struct {
+	serverID, query string
+	limit           int
+	localOnly       bool
 }
 
 func (m *mockChatStore) GetChannelAndCheckMembership(_ context.Context, channelID, userID string) (*models.Channel, bool, error) {

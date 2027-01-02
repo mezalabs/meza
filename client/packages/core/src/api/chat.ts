@@ -14,6 +14,7 @@ import {
   type DMChannel,
   type Member,
   MessageSchema,
+  type PublicUser,
 } from '@meza/gen/meza/v1/models_pb.ts';
 import { hmac } from '@noble/hashes/hmac.js';
 import { sha256 } from '@noble/hashes/sha2.js';
@@ -399,6 +400,13 @@ export async function listMembers(
   );
 }
 
+/** Put a member list's profile sidecar in the users store (no N+1 getProfile). */
+function mergeMemberUsers(users: PublicUser[] | undefined) {
+  if (users?.length) {
+    useUsersStore.getState().mergeMemberProfiles(users.map(publicUserToStored));
+  }
+}
+
 /** One page of members, their profiles put in the users store. */
 async function fetchMemberPage(
   serverId: string,
@@ -409,28 +417,32 @@ async function fetchMemberPage(
     after: opts?.after ?? '',
     limit: opts?.limit ?? MEMBER_PAGE_SIZE,
   });
-  // Bulk-hydrate user profiles from the sidecar (avoids N+1 getProfile calls).
-  if (res.users?.length > 0) {
-    useUsersStore
-      .getState()
-      .mergeMemberProfiles(res.users.map(publicUserToStored));
-  }
+  mergeMemberUsers(res.users);
   return res.members;
 }
 
 /**
- * Every member of a server, page by page, where listMembers loads the first
- * page only. The member store, which holds that first page, is left as it is.
+ * Members whose nickname, display name or username contains the query, best
+ * matches first, found by the server; an empty query lists them by name. At
+ * most `limit` (the server's default is 25, its cap 50). `localOnly` leaves
+ * out members from other instances. `signal` cancels the request. The member
+ * store is left as it is.
  */
-export async function listEveryMember(serverId: string): Promise<Member[]> {
-  const all: Member[] = [];
-  for (let after = ''; ; ) {
-    const page = await fetchMemberPage(serverId, { after }).catch((err) => {
-      throw new Error(mapChatError(err), { cause: err });
-    });
-    all.push(...page);
-    if (page.length < MEMBER_PAGE_SIZE) return all;
-    after = page[page.length - 1].userId;
+export async function searchMembers(
+  serverId: string,
+  query: string,
+  opts?: { limit?: number; localOnly?: boolean; signal?: AbortSignal },
+): Promise<Member[]> {
+  const { signal, ...rest } = opts ?? {};
+  try {
+    const res = await chatClient.searchMembers(
+      { serverId, query, ...rest },
+      { signal },
+    );
+    mergeMemberUsers(res.users);
+    return res.members;
+  } catch (err) {
+    throw new Error(mapChatError(err), { cause: err });
   }
 }
 

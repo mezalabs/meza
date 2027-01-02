@@ -2666,6 +2666,130 @@ func (x *ListMembersResponse) GetUsers() []*PublicUser {
 	return nil
 }
 
+// Members whose nickname, display name or username contains query, ignoring
+// case and a leading @, best matches first. An empty query lists members by
+// name. At most limit (default 25, at most 50).
+type SearchMembersRequest struct {
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	ServerId string                 `protobuf:"bytes,1,opt,name=server_id,json=serverId,proto3" json:"server_id,omitempty"`
+	Query    string                 `protobuf:"bytes,2,opt,name=query,proto3" json:"query,omitempty"`
+	Limit    int32                  `protobuf:"varint,3,opt,name=limit,proto3" json:"limit,omitempty"`
+	// Only members with an account on this instance, leaving out federated ones.
+	LocalOnly     bool `protobuf:"varint,4,opt,name=local_only,json=localOnly,proto3" json:"local_only,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SearchMembersRequest) Reset() {
+	*x = SearchMembersRequest{}
+	mi := &file_meza_v1_chat_proto_msgTypes[36]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SearchMembersRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SearchMembersRequest) ProtoMessage() {}
+
+func (x *SearchMembersRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_meza_v1_chat_proto_msgTypes[36]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SearchMembersRequest.ProtoReflect.Descriptor instead.
+func (*SearchMembersRequest) Descriptor() ([]byte, []int) {
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{36}
+}
+
+func (x *SearchMembersRequest) GetServerId() string {
+	if x != nil {
+		return x.ServerId
+	}
+	return ""
+}
+
+func (x *SearchMembersRequest) GetQuery() string {
+	if x != nil {
+		return x.Query
+	}
+	return ""
+}
+
+func (x *SearchMembersRequest) GetLimit() int32 {
+	if x != nil {
+		return x.Limit
+	}
+	return 0
+}
+
+func (x *SearchMembersRequest) GetLocalOnly() bool {
+	if x != nil {
+		return x.LocalOnly
+	}
+	return false
+}
+
+type SearchMembersResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Members       []*Member              `protobuf:"bytes,1,rep,name=members,proto3" json:"members,omitempty"`
+	Users         []*PublicUser          `protobuf:"bytes,2,rep,name=users,proto3" json:"users,omitempty"` // Profile sidecar, as in ListMembersResponse
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SearchMembersResponse) Reset() {
+	*x = SearchMembersResponse{}
+	mi := &file_meza_v1_chat_proto_msgTypes[37]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SearchMembersResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SearchMembersResponse) ProtoMessage() {}
+
+func (x *SearchMembersResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_meza_v1_chat_proto_msgTypes[37]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SearchMembersResponse.ProtoReflect.Descriptor instead.
+func (*SearchMembersResponse) Descriptor() ([]byte, []int) {
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{37}
+}
+
+func (x *SearchMembersResponse) GetMembers() []*Member {
+	if x != nil {
+		return x.Members
+	}
+	return nil
+}
+
+func (x *SearchMembersResponse) GetUsers() []*PublicUser {
+	if x != nil {
+		return x.Users
+	}
+	return nil
+}
+
 type UpdateMemberRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	ServerId      string                 `protobuf:"bytes,1,opt,name=server_id,json=serverId,proto3" json:"server_id,omitempty"`
@@ -2677,7 +2801,7 @@ type UpdateMemberRequest struct {
 
 func (x *UpdateMemberRequest) Reset() {
 	*x = UpdateMemberRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[36]
+	mi := &file_meza_v1_chat_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2689,7 +2813,7 @@ func (x *UpdateMemberRequest) String() string {
 func (*UpdateMemberRequest) ProtoMessage() {}
 
 func (x *UpdateMemberRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[36]
+	mi := &file_meza_v1_chat_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2702,7 +2826,7 @@ func (x *UpdateMemberRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateMemberRequest.ProtoReflect.Descriptor instead.
 func (*UpdateMemberRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{36}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *UpdateMemberRequest) GetServerId() string {
@@ -2735,7 +2859,7 @@ type UpdateMemberResponse struct {
 
 func (x *UpdateMemberResponse) Reset() {
 	*x = UpdateMemberResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[37]
+	mi := &file_meza_v1_chat_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2747,7 +2871,7 @@ func (x *UpdateMemberResponse) String() string {
 func (*UpdateMemberResponse) ProtoMessage() {}
 
 func (x *UpdateMemberResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[37]
+	mi := &file_meza_v1_chat_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2760,7 +2884,7 @@ func (x *UpdateMemberResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateMemberResponse.ProtoReflect.Descriptor instead.
 func (*UpdateMemberResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{37}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *UpdateMemberResponse) GetMember() *Member {
@@ -2781,7 +2905,7 @@ type SetMemberRolesRequest struct {
 
 func (x *SetMemberRolesRequest) Reset() {
 	*x = SetMemberRolesRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[38]
+	mi := &file_meza_v1_chat_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2793,7 +2917,7 @@ func (x *SetMemberRolesRequest) String() string {
 func (*SetMemberRolesRequest) ProtoMessage() {}
 
 func (x *SetMemberRolesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[38]
+	mi := &file_meza_v1_chat_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2806,7 +2930,7 @@ func (x *SetMemberRolesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetMemberRolesRequest.ProtoReflect.Descriptor instead.
 func (*SetMemberRolesRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{38}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *SetMemberRolesRequest) GetServerId() string {
@@ -2839,7 +2963,7 @@ type SetMemberRolesResponse struct {
 
 func (x *SetMemberRolesResponse) Reset() {
 	*x = SetMemberRolesResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[39]
+	mi := &file_meza_v1_chat_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2851,7 +2975,7 @@ func (x *SetMemberRolesResponse) String() string {
 func (*SetMemberRolesResponse) ProtoMessage() {}
 
 func (x *SetMemberRolesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[39]
+	mi := &file_meza_v1_chat_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2864,7 +2988,7 @@ func (x *SetMemberRolesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetMemberRolesResponse.ProtoReflect.Descriptor instead.
 func (*SetMemberRolesResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{39}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *SetMemberRolesResponse) GetMember() *Member {
@@ -2884,7 +3008,7 @@ type KickMemberRequest struct {
 
 func (x *KickMemberRequest) Reset() {
 	*x = KickMemberRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[40]
+	mi := &file_meza_v1_chat_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2896,7 +3020,7 @@ func (x *KickMemberRequest) String() string {
 func (*KickMemberRequest) ProtoMessage() {}
 
 func (x *KickMemberRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[40]
+	mi := &file_meza_v1_chat_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2909,7 +3033,7 @@ func (x *KickMemberRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use KickMemberRequest.ProtoReflect.Descriptor instead.
 func (*KickMemberRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{40}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *KickMemberRequest) GetServerId() string {
@@ -2934,7 +3058,7 @@ type KickMemberResponse struct {
 
 func (x *KickMemberResponse) Reset() {
 	*x = KickMemberResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[41]
+	mi := &file_meza_v1_chat_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2946,7 +3070,7 @@ func (x *KickMemberResponse) String() string {
 func (*KickMemberResponse) ProtoMessage() {}
 
 func (x *KickMemberResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[41]
+	mi := &file_meza_v1_chat_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2959,7 +3083,7 @@ func (x *KickMemberResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use KickMemberResponse.ProtoReflect.Descriptor instead.
 func (*KickMemberResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{41}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{43}
 }
 
 type BanMemberRequest struct {
@@ -2973,7 +3097,7 @@ type BanMemberRequest struct {
 
 func (x *BanMemberRequest) Reset() {
 	*x = BanMemberRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[42]
+	mi := &file_meza_v1_chat_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2985,7 +3109,7 @@ func (x *BanMemberRequest) String() string {
 func (*BanMemberRequest) ProtoMessage() {}
 
 func (x *BanMemberRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[42]
+	mi := &file_meza_v1_chat_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2998,7 +3122,7 @@ func (x *BanMemberRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BanMemberRequest.ProtoReflect.Descriptor instead.
 func (*BanMemberRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{42}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *BanMemberRequest) GetServerId() string {
@@ -3030,7 +3154,7 @@ type BanMemberResponse struct {
 
 func (x *BanMemberResponse) Reset() {
 	*x = BanMemberResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[43]
+	mi := &file_meza_v1_chat_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3042,7 +3166,7 @@ func (x *BanMemberResponse) String() string {
 func (*BanMemberResponse) ProtoMessage() {}
 
 func (x *BanMemberResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[43]
+	mi := &file_meza_v1_chat_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3055,7 +3179,7 @@ func (x *BanMemberResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BanMemberResponse.ProtoReflect.Descriptor instead.
 func (*BanMemberResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{43}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{45}
 }
 
 type CreateRoleRequest struct {
@@ -3071,7 +3195,7 @@ type CreateRoleRequest struct {
 
 func (x *CreateRoleRequest) Reset() {
 	*x = CreateRoleRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[44]
+	mi := &file_meza_v1_chat_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3083,7 +3207,7 @@ func (x *CreateRoleRequest) String() string {
 func (*CreateRoleRequest) ProtoMessage() {}
 
 func (x *CreateRoleRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[44]
+	mi := &file_meza_v1_chat_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3096,7 +3220,7 @@ func (x *CreateRoleRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateRoleRequest.ProtoReflect.Descriptor instead.
 func (*CreateRoleRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{44}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{46}
 }
 
 func (x *CreateRoleRequest) GetServerId() string {
@@ -3143,7 +3267,7 @@ type CreateRoleResponse struct {
 
 func (x *CreateRoleResponse) Reset() {
 	*x = CreateRoleResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[45]
+	mi := &file_meza_v1_chat_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3155,7 +3279,7 @@ func (x *CreateRoleResponse) String() string {
 func (*CreateRoleResponse) ProtoMessage() {}
 
 func (x *CreateRoleResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[45]
+	mi := &file_meza_v1_chat_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3168,7 +3292,7 @@ func (x *CreateRoleResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateRoleResponse.ProtoReflect.Descriptor instead.
 func (*CreateRoleResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{45}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{47}
 }
 
 func (x *CreateRoleResponse) GetRole() *Role {
@@ -3191,7 +3315,7 @@ type UpdateRoleRequest struct {
 
 func (x *UpdateRoleRequest) Reset() {
 	*x = UpdateRoleRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[46]
+	mi := &file_meza_v1_chat_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3203,7 +3327,7 @@ func (x *UpdateRoleRequest) String() string {
 func (*UpdateRoleRequest) ProtoMessage() {}
 
 func (x *UpdateRoleRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[46]
+	mi := &file_meza_v1_chat_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3216,7 +3340,7 @@ func (x *UpdateRoleRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateRoleRequest.ProtoReflect.Descriptor instead.
 func (*UpdateRoleRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{46}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{48}
 }
 
 func (x *UpdateRoleRequest) GetRoleId() string {
@@ -3263,7 +3387,7 @@ type UpdateRoleResponse struct {
 
 func (x *UpdateRoleResponse) Reset() {
 	*x = UpdateRoleResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[47]
+	mi := &file_meza_v1_chat_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3275,7 +3399,7 @@ func (x *UpdateRoleResponse) String() string {
 func (*UpdateRoleResponse) ProtoMessage() {}
 
 func (x *UpdateRoleResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[47]
+	mi := &file_meza_v1_chat_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3288,7 +3412,7 @@ func (x *UpdateRoleResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateRoleResponse.ProtoReflect.Descriptor instead.
 func (*UpdateRoleResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{47}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{49}
 }
 
 func (x *UpdateRoleResponse) GetRole() *Role {
@@ -3307,7 +3431,7 @@ type DeleteRoleRequest struct {
 
 func (x *DeleteRoleRequest) Reset() {
 	*x = DeleteRoleRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[48]
+	mi := &file_meza_v1_chat_proto_msgTypes[50]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3319,7 +3443,7 @@ func (x *DeleteRoleRequest) String() string {
 func (*DeleteRoleRequest) ProtoMessage() {}
 
 func (x *DeleteRoleRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[48]
+	mi := &file_meza_v1_chat_proto_msgTypes[50]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3332,7 +3456,7 @@ func (x *DeleteRoleRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteRoleRequest.ProtoReflect.Descriptor instead.
 func (*DeleteRoleRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{48}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{50}
 }
 
 func (x *DeleteRoleRequest) GetRoleId() string {
@@ -3350,7 +3474,7 @@ type DeleteRoleResponse struct {
 
 func (x *DeleteRoleResponse) Reset() {
 	*x = DeleteRoleResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[49]
+	mi := &file_meza_v1_chat_proto_msgTypes[51]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3362,7 +3486,7 @@ func (x *DeleteRoleResponse) String() string {
 func (*DeleteRoleResponse) ProtoMessage() {}
 
 func (x *DeleteRoleResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[49]
+	mi := &file_meza_v1_chat_proto_msgTypes[51]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3375,7 +3499,7 @@ func (x *DeleteRoleResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteRoleResponse.ProtoReflect.Descriptor instead.
 func (*DeleteRoleResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{49}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{51}
 }
 
 type ReorderRolesRequest struct {
@@ -3388,7 +3512,7 @@ type ReorderRolesRequest struct {
 
 func (x *ReorderRolesRequest) Reset() {
 	*x = ReorderRolesRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[50]
+	mi := &file_meza_v1_chat_proto_msgTypes[52]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3400,7 +3524,7 @@ func (x *ReorderRolesRequest) String() string {
 func (*ReorderRolesRequest) ProtoMessage() {}
 
 func (x *ReorderRolesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[50]
+	mi := &file_meza_v1_chat_proto_msgTypes[52]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3413,7 +3537,7 @@ func (x *ReorderRolesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReorderRolesRequest.ProtoReflect.Descriptor instead.
 func (*ReorderRolesRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{50}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{52}
 }
 
 func (x *ReorderRolesRequest) GetServerId() string {
@@ -3438,7 +3562,7 @@ type ReorderRolesResponse struct {
 
 func (x *ReorderRolesResponse) Reset() {
 	*x = ReorderRolesResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[51]
+	mi := &file_meza_v1_chat_proto_msgTypes[53]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3450,7 +3574,7 @@ func (x *ReorderRolesResponse) String() string {
 func (*ReorderRolesResponse) ProtoMessage() {}
 
 func (x *ReorderRolesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[51]
+	mi := &file_meza_v1_chat_proto_msgTypes[53]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3463,7 +3587,7 @@ func (x *ReorderRolesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReorderRolesResponse.ProtoReflect.Descriptor instead.
 func (*ReorderRolesResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{51}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{53}
 }
 
 type CreateInviteRequest struct {
@@ -3479,7 +3603,7 @@ type CreateInviteRequest struct {
 
 func (x *CreateInviteRequest) Reset() {
 	*x = CreateInviteRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[52]
+	mi := &file_meza_v1_chat_proto_msgTypes[54]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3491,7 +3615,7 @@ func (x *CreateInviteRequest) String() string {
 func (*CreateInviteRequest) ProtoMessage() {}
 
 func (x *CreateInviteRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[52]
+	mi := &file_meza_v1_chat_proto_msgTypes[54]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3504,7 +3628,7 @@ func (x *CreateInviteRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateInviteRequest.ProtoReflect.Descriptor instead.
 func (*CreateInviteRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{52}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{54}
 }
 
 func (x *CreateInviteRequest) GetServerId() string {
@@ -3551,7 +3675,7 @@ type CreateInviteResponse struct {
 
 func (x *CreateInviteResponse) Reset() {
 	*x = CreateInviteResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[53]
+	mi := &file_meza_v1_chat_proto_msgTypes[55]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3563,7 +3687,7 @@ func (x *CreateInviteResponse) String() string {
 func (*CreateInviteResponse) ProtoMessage() {}
 
 func (x *CreateInviteResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[53]
+	mi := &file_meza_v1_chat_proto_msgTypes[55]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3576,7 +3700,7 @@ func (x *CreateInviteResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateInviteResponse.ProtoReflect.Descriptor instead.
 func (*CreateInviteResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{53}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{55}
 }
 
 func (x *CreateInviteResponse) GetInvite() *Invite {
@@ -3595,7 +3719,7 @@ type ResolveInviteRequest struct {
 
 func (x *ResolveInviteRequest) Reset() {
 	*x = ResolveInviteRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[54]
+	mi := &file_meza_v1_chat_proto_msgTypes[56]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3607,7 +3731,7 @@ func (x *ResolveInviteRequest) String() string {
 func (*ResolveInviteRequest) ProtoMessage() {}
 
 func (x *ResolveInviteRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[54]
+	mi := &file_meza_v1_chat_proto_msgTypes[56]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3620,7 +3744,7 @@ func (x *ResolveInviteRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResolveInviteRequest.ProtoReflect.Descriptor instead.
 func (*ResolveInviteRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{54}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{56}
 }
 
 func (x *ResolveInviteRequest) GetCode() string {
@@ -3641,7 +3765,7 @@ type ResolveInviteResponse struct {
 
 func (x *ResolveInviteResponse) Reset() {
 	*x = ResolveInviteResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[55]
+	mi := &file_meza_v1_chat_proto_msgTypes[57]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3653,7 +3777,7 @@ func (x *ResolveInviteResponse) String() string {
 func (*ResolveInviteResponse) ProtoMessage() {}
 
 func (x *ResolveInviteResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[55]
+	mi := &file_meza_v1_chat_proto_msgTypes[57]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3666,7 +3790,7 @@ func (x *ResolveInviteResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResolveInviteResponse.ProtoReflect.Descriptor instead.
 func (*ResolveInviteResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{55}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{57}
 }
 
 func (x *ResolveInviteResponse) GetServer() *Server {
@@ -3699,7 +3823,7 @@ type RevokeInviteRequest struct {
 
 func (x *RevokeInviteRequest) Reset() {
 	*x = RevokeInviteRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[56]
+	mi := &file_meza_v1_chat_proto_msgTypes[58]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3711,7 +3835,7 @@ func (x *RevokeInviteRequest) String() string {
 func (*RevokeInviteRequest) ProtoMessage() {}
 
 func (x *RevokeInviteRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[56]
+	mi := &file_meza_v1_chat_proto_msgTypes[58]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3724,7 +3848,7 @@ func (x *RevokeInviteRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RevokeInviteRequest.ProtoReflect.Descriptor instead.
 func (*RevokeInviteRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{56}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{58}
 }
 
 func (x *RevokeInviteRequest) GetCode() string {
@@ -3742,7 +3866,7 @@ type RevokeInviteResponse struct {
 
 func (x *RevokeInviteResponse) Reset() {
 	*x = RevokeInviteResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[57]
+	mi := &file_meza_v1_chat_proto_msgTypes[59]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3754,7 +3878,7 @@ func (x *RevokeInviteResponse) String() string {
 func (*RevokeInviteResponse) ProtoMessage() {}
 
 func (x *RevokeInviteResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[57]
+	mi := &file_meza_v1_chat_proto_msgTypes[59]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3767,7 +3891,7 @@ func (x *RevokeInviteResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RevokeInviteResponse.ProtoReflect.Descriptor instead.
 func (*RevokeInviteResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{57}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{59}
 }
 
 type ListInvitesRequest struct {
@@ -3779,7 +3903,7 @@ type ListInvitesRequest struct {
 
 func (x *ListInvitesRequest) Reset() {
 	*x = ListInvitesRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[58]
+	mi := &file_meza_v1_chat_proto_msgTypes[60]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3791,7 +3915,7 @@ func (x *ListInvitesRequest) String() string {
 func (*ListInvitesRequest) ProtoMessage() {}
 
 func (x *ListInvitesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[58]
+	mi := &file_meza_v1_chat_proto_msgTypes[60]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3804,7 +3928,7 @@ func (x *ListInvitesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListInvitesRequest.ProtoReflect.Descriptor instead.
 func (*ListInvitesRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{58}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{60}
 }
 
 func (x *ListInvitesRequest) GetServerId() string {
@@ -3823,7 +3947,7 @@ type ListInvitesResponse struct {
 
 func (x *ListInvitesResponse) Reset() {
 	*x = ListInvitesResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[59]
+	mi := &file_meza_v1_chat_proto_msgTypes[61]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3835,7 +3959,7 @@ func (x *ListInvitesResponse) String() string {
 func (*ListInvitesResponse) ProtoMessage() {}
 
 func (x *ListInvitesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[59]
+	mi := &file_meza_v1_chat_proto_msgTypes[61]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3848,7 +3972,7 @@ func (x *ListInvitesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListInvitesResponse.ProtoReflect.Descriptor instead.
 func (*ListInvitesResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{59}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{61}
 }
 
 func (x *ListInvitesResponse) GetInvites() []*Invite {
@@ -3868,7 +3992,7 @@ type AddChannelMemberRequest struct {
 
 func (x *AddChannelMemberRequest) Reset() {
 	*x = AddChannelMemberRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[60]
+	mi := &file_meza_v1_chat_proto_msgTypes[62]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3880,7 +4004,7 @@ func (x *AddChannelMemberRequest) String() string {
 func (*AddChannelMemberRequest) ProtoMessage() {}
 
 func (x *AddChannelMemberRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[60]
+	mi := &file_meza_v1_chat_proto_msgTypes[62]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3893,7 +4017,7 @@ func (x *AddChannelMemberRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AddChannelMemberRequest.ProtoReflect.Descriptor instead.
 func (*AddChannelMemberRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{60}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{62}
 }
 
 func (x *AddChannelMemberRequest) GetChannelId() string {
@@ -3918,7 +4042,7 @@ type AddChannelMemberResponse struct {
 
 func (x *AddChannelMemberResponse) Reset() {
 	*x = AddChannelMemberResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[61]
+	mi := &file_meza_v1_chat_proto_msgTypes[63]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3930,7 +4054,7 @@ func (x *AddChannelMemberResponse) String() string {
 func (*AddChannelMemberResponse) ProtoMessage() {}
 
 func (x *AddChannelMemberResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[61]
+	mi := &file_meza_v1_chat_proto_msgTypes[63]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3943,7 +4067,7 @@ func (x *AddChannelMemberResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AddChannelMemberResponse.ProtoReflect.Descriptor instead.
 func (*AddChannelMemberResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{61}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{63}
 }
 
 type RemoveChannelMemberRequest struct {
@@ -3956,7 +4080,7 @@ type RemoveChannelMemberRequest struct {
 
 func (x *RemoveChannelMemberRequest) Reset() {
 	*x = RemoveChannelMemberRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[62]
+	mi := &file_meza_v1_chat_proto_msgTypes[64]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3968,7 +4092,7 @@ func (x *RemoveChannelMemberRequest) String() string {
 func (*RemoveChannelMemberRequest) ProtoMessage() {}
 
 func (x *RemoveChannelMemberRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[62]
+	mi := &file_meza_v1_chat_proto_msgTypes[64]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3981,7 +4105,7 @@ func (x *RemoveChannelMemberRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveChannelMemberRequest.ProtoReflect.Descriptor instead.
 func (*RemoveChannelMemberRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{62}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{64}
 }
 
 func (x *RemoveChannelMemberRequest) GetChannelId() string {
@@ -4006,7 +4130,7 @@ type RemoveChannelMemberResponse struct {
 
 func (x *RemoveChannelMemberResponse) Reset() {
 	*x = RemoveChannelMemberResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[63]
+	mi := &file_meza_v1_chat_proto_msgTypes[65]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4018,7 +4142,7 @@ func (x *RemoveChannelMemberResponse) String() string {
 func (*RemoveChannelMemberResponse) ProtoMessage() {}
 
 func (x *RemoveChannelMemberResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[63]
+	mi := &file_meza_v1_chat_proto_msgTypes[65]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4031,7 +4155,7 @@ func (x *RemoveChannelMemberResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveChannelMemberResponse.ProtoReflect.Descriptor instead.
 func (*RemoveChannelMemberResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{63}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{65}
 }
 
 type ListChannelMembersRequest struct {
@@ -4043,7 +4167,7 @@ type ListChannelMembersRequest struct {
 
 func (x *ListChannelMembersRequest) Reset() {
 	*x = ListChannelMembersRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[64]
+	mi := &file_meza_v1_chat_proto_msgTypes[66]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4055,7 +4179,7 @@ func (x *ListChannelMembersRequest) String() string {
 func (*ListChannelMembersRequest) ProtoMessage() {}
 
 func (x *ListChannelMembersRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[64]
+	mi := &file_meza_v1_chat_proto_msgTypes[66]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4068,7 +4192,7 @@ func (x *ListChannelMembersRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListChannelMembersRequest.ProtoReflect.Descriptor instead.
 func (*ListChannelMembersRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{64}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{66}
 }
 
 func (x *ListChannelMembersRequest) GetChannelId() string {
@@ -4087,7 +4211,7 @@ type ListChannelMembersResponse struct {
 
 func (x *ListChannelMembersResponse) Reset() {
 	*x = ListChannelMembersResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[65]
+	mi := &file_meza_v1_chat_proto_msgTypes[67]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4099,7 +4223,7 @@ func (x *ListChannelMembersResponse) String() string {
 func (*ListChannelMembersResponse) ProtoMessage() {}
 
 func (x *ListChannelMembersResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[65]
+	mi := &file_meza_v1_chat_proto_msgTypes[67]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4112,7 +4236,7 @@ func (x *ListChannelMembersResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListChannelMembersResponse.ProtoReflect.Descriptor instead.
 func (*ListChannelMembersResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{65}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{67}
 }
 
 func (x *ListChannelMembersResponse) GetMembers() []*Member {
@@ -4190,7 +4314,7 @@ type Event struct {
 
 func (x *Event) Reset() {
 	*x = Event{}
-	mi := &file_meza_v1_chat_proto_msgTypes[66]
+	mi := &file_meza_v1_chat_proto_msgTypes[68]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4202,7 +4326,7 @@ func (x *Event) String() string {
 func (*Event) ProtoMessage() {}
 
 func (x *Event) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[66]
+	mi := &file_meza_v1_chat_proto_msgTypes[68]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4215,7 +4339,7 @@ func (x *Event) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Event.ProtoReflect.Descriptor instead.
 func (*Event) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{66}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{68}
 }
 
 func (x *Event) GetId() string {
@@ -5073,7 +5197,7 @@ type MessageDeleteEvent struct {
 
 func (x *MessageDeleteEvent) Reset() {
 	*x = MessageDeleteEvent{}
-	mi := &file_meza_v1_chat_proto_msgTypes[67]
+	mi := &file_meza_v1_chat_proto_msgTypes[69]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5085,7 +5209,7 @@ func (x *MessageDeleteEvent) String() string {
 func (*MessageDeleteEvent) ProtoMessage() {}
 
 func (x *MessageDeleteEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[67]
+	mi := &file_meza_v1_chat_proto_msgTypes[69]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5098,7 +5222,7 @@ func (x *MessageDeleteEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MessageDeleteEvent.ProtoReflect.Descriptor instead.
 func (*MessageDeleteEvent) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{67}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{69}
 }
 
 func (x *MessageDeleteEvent) GetChannelId() string {
@@ -5132,7 +5256,7 @@ type ChannelDeleteEvent struct {
 
 func (x *ChannelDeleteEvent) Reset() {
 	*x = ChannelDeleteEvent{}
-	mi := &file_meza_v1_chat_proto_msgTypes[68]
+	mi := &file_meza_v1_chat_proto_msgTypes[70]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5144,7 +5268,7 @@ func (x *ChannelDeleteEvent) String() string {
 func (*ChannelDeleteEvent) ProtoMessage() {}
 
 func (x *ChannelDeleteEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[68]
+	mi := &file_meza_v1_chat_proto_msgTypes[70]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5157,7 +5281,7 @@ func (x *ChannelDeleteEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ChannelDeleteEvent.ProtoReflect.Descriptor instead.
 func (*ChannelDeleteEvent) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{68}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{70}
 }
 
 func (x *ChannelDeleteEvent) GetChannelId() string {
@@ -5184,7 +5308,7 @@ type ChannelGroupDeleteEvent struct {
 
 func (x *ChannelGroupDeleteEvent) Reset() {
 	*x = ChannelGroupDeleteEvent{}
-	mi := &file_meza_v1_chat_proto_msgTypes[69]
+	mi := &file_meza_v1_chat_proto_msgTypes[71]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5196,7 +5320,7 @@ func (x *ChannelGroupDeleteEvent) String() string {
 func (*ChannelGroupDeleteEvent) ProtoMessage() {}
 
 func (x *ChannelGroupDeleteEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[69]
+	mi := &file_meza_v1_chat_proto_msgTypes[71]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5209,7 +5333,7 @@ func (x *ChannelGroupDeleteEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ChannelGroupDeleteEvent.ProtoReflect.Descriptor instead.
 func (*ChannelGroupDeleteEvent) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{69}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{71}
 }
 
 func (x *ChannelGroupDeleteEvent) GetServerId() string {
@@ -5236,7 +5360,7 @@ type MemberRemoveEvent struct {
 
 func (x *MemberRemoveEvent) Reset() {
 	*x = MemberRemoveEvent{}
-	mi := &file_meza_v1_chat_proto_msgTypes[70]
+	mi := &file_meza_v1_chat_proto_msgTypes[72]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5248,7 +5372,7 @@ func (x *MemberRemoveEvent) String() string {
 func (*MemberRemoveEvent) ProtoMessage() {}
 
 func (x *MemberRemoveEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[70]
+	mi := &file_meza_v1_chat_proto_msgTypes[72]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5261,7 +5385,7 @@ func (x *MemberRemoveEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MemberRemoveEvent.ProtoReflect.Descriptor instead.
 func (*MemberRemoveEvent) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{70}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{72}
 }
 
 func (x *MemberRemoveEvent) GetServerId() string {
@@ -5288,7 +5412,7 @@ type TypingEvent struct {
 
 func (x *TypingEvent) Reset() {
 	*x = TypingEvent{}
-	mi := &file_meza_v1_chat_proto_msgTypes[71]
+	mi := &file_meza_v1_chat_proto_msgTypes[73]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5300,7 +5424,7 @@ func (x *TypingEvent) String() string {
 func (*TypingEvent) ProtoMessage() {}
 
 func (x *TypingEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[71]
+	mi := &file_meza_v1_chat_proto_msgTypes[73]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5313,7 +5437,7 @@ func (x *TypingEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TypingEvent.ProtoReflect.Descriptor instead.
 func (*TypingEvent) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{71}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{73}
 }
 
 func (x *TypingEvent) GetChannelId() string {
@@ -5340,7 +5464,7 @@ type KeyRequestEvent struct {
 
 func (x *KeyRequestEvent) Reset() {
 	*x = KeyRequestEvent{}
-	mi := &file_meza_v1_chat_proto_msgTypes[72]
+	mi := &file_meza_v1_chat_proto_msgTypes[74]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5352,7 +5476,7 @@ func (x *KeyRequestEvent) String() string {
 func (*KeyRequestEvent) ProtoMessage() {}
 
 func (x *KeyRequestEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[72]
+	mi := &file_meza_v1_chat_proto_msgTypes[74]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5365,7 +5489,7 @@ func (x *KeyRequestEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use KeyRequestEvent.ProtoReflect.Descriptor instead.
 func (*KeyRequestEvent) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{72}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{74}
 }
 
 func (x *KeyRequestEvent) GetChannelId() string {
@@ -5392,7 +5516,7 @@ type DeviceRecoveryRequestEvent struct {
 
 func (x *DeviceRecoveryRequestEvent) Reset() {
 	*x = DeviceRecoveryRequestEvent{}
-	mi := &file_meza_v1_chat_proto_msgTypes[73]
+	mi := &file_meza_v1_chat_proto_msgTypes[75]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5404,7 +5528,7 @@ func (x *DeviceRecoveryRequestEvent) String() string {
 func (*DeviceRecoveryRequestEvent) ProtoMessage() {}
 
 func (x *DeviceRecoveryRequestEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[73]
+	mi := &file_meza_v1_chat_proto_msgTypes[75]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5417,7 +5541,7 @@ func (x *DeviceRecoveryRequestEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeviceRecoveryRequestEvent.ProtoReflect.Descriptor instead.
 func (*DeviceRecoveryRequestEvent) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{73}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{75}
 }
 
 func (x *DeviceRecoveryRequestEvent) GetSessionId() string {
@@ -5444,7 +5568,7 @@ type RoleDeleteEvent struct {
 
 func (x *RoleDeleteEvent) Reset() {
 	*x = RoleDeleteEvent{}
-	mi := &file_meza_v1_chat_proto_msgTypes[74]
+	mi := &file_meza_v1_chat_proto_msgTypes[76]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5456,7 +5580,7 @@ func (x *RoleDeleteEvent) String() string {
 func (*RoleDeleteEvent) ProtoMessage() {}
 
 func (x *RoleDeleteEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[74]
+	mi := &file_meza_v1_chat_proto_msgTypes[76]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5469,7 +5593,7 @@ func (x *RoleDeleteEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RoleDeleteEvent.ProtoReflect.Descriptor instead.
 func (*RoleDeleteEvent) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{74}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{76}
 }
 
 func (x *RoleDeleteEvent) GetServerId() string {
@@ -5496,7 +5620,7 @@ type RolesReorderedEvent struct {
 
 func (x *RolesReorderedEvent) Reset() {
 	*x = RolesReorderedEvent{}
-	mi := &file_meza_v1_chat_proto_msgTypes[75]
+	mi := &file_meza_v1_chat_proto_msgTypes[77]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5508,7 +5632,7 @@ func (x *RolesReorderedEvent) String() string {
 func (*RolesReorderedEvent) ProtoMessage() {}
 
 func (x *RolesReorderedEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[75]
+	mi := &file_meza_v1_chat_proto_msgTypes[77]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5521,7 +5645,7 @@ func (x *RolesReorderedEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RolesReorderedEvent.ProtoReflect.Descriptor instead.
 func (*RolesReorderedEvent) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{75}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{77}
 }
 
 func (x *RolesReorderedEvent) GetServerId() string {
@@ -5550,7 +5674,7 @@ type ChannelMemberEvent struct {
 
 func (x *ChannelMemberEvent) Reset() {
 	*x = ChannelMemberEvent{}
-	mi := &file_meza_v1_chat_proto_msgTypes[76]
+	mi := &file_meza_v1_chat_proto_msgTypes[78]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5562,7 +5686,7 @@ func (x *ChannelMemberEvent) String() string {
 func (*ChannelMemberEvent) ProtoMessage() {}
 
 func (x *ChannelMemberEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[76]
+	mi := &file_meza_v1_chat_proto_msgTypes[78]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5575,7 +5699,7 @@ func (x *ChannelMemberEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ChannelMemberEvent.ProtoReflect.Descriptor instead.
 func (*ChannelMemberEvent) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{76}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{78}
 }
 
 func (x *ChannelMemberEvent) GetChannelId() string {
@@ -5616,7 +5740,7 @@ type UnbanMemberRequest struct {
 
 func (x *UnbanMemberRequest) Reset() {
 	*x = UnbanMemberRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[77]
+	mi := &file_meza_v1_chat_proto_msgTypes[79]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5628,7 +5752,7 @@ func (x *UnbanMemberRequest) String() string {
 func (*UnbanMemberRequest) ProtoMessage() {}
 
 func (x *UnbanMemberRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[77]
+	mi := &file_meza_v1_chat_proto_msgTypes[79]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5641,7 +5765,7 @@ func (x *UnbanMemberRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UnbanMemberRequest.ProtoReflect.Descriptor instead.
 func (*UnbanMemberRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{77}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{79}
 }
 
 func (x *UnbanMemberRequest) GetServerId() string {
@@ -5666,7 +5790,7 @@ type UnbanMemberResponse struct {
 
 func (x *UnbanMemberResponse) Reset() {
 	*x = UnbanMemberResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[78]
+	mi := &file_meza_v1_chat_proto_msgTypes[80]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5678,7 +5802,7 @@ func (x *UnbanMemberResponse) String() string {
 func (*UnbanMemberResponse) ProtoMessage() {}
 
 func (x *UnbanMemberResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[78]
+	mi := &file_meza_v1_chat_proto_msgTypes[80]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5691,7 +5815,7 @@ func (x *UnbanMemberResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UnbanMemberResponse.ProtoReflect.Descriptor instead.
 func (*UnbanMemberResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{78}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{80}
 }
 
 type ListBansRequest struct {
@@ -5703,7 +5827,7 @@ type ListBansRequest struct {
 
 func (x *ListBansRequest) Reset() {
 	*x = ListBansRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[79]
+	mi := &file_meza_v1_chat_proto_msgTypes[81]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5715,7 +5839,7 @@ func (x *ListBansRequest) String() string {
 func (*ListBansRequest) ProtoMessage() {}
 
 func (x *ListBansRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[79]
+	mi := &file_meza_v1_chat_proto_msgTypes[81]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5728,7 +5852,7 @@ func (x *ListBansRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListBansRequest.ProtoReflect.Descriptor instead.
 func (*ListBansRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{79}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{81}
 }
 
 func (x *ListBansRequest) GetServerId() string {
@@ -5747,7 +5871,7 @@ type ListBansResponse struct {
 
 func (x *ListBansResponse) Reset() {
 	*x = ListBansResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[80]
+	mi := &file_meza_v1_chat_proto_msgTypes[82]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5759,7 +5883,7 @@ func (x *ListBansResponse) String() string {
 func (*ListBansResponse) ProtoMessage() {}
 
 func (x *ListBansResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[80]
+	mi := &file_meza_v1_chat_proto_msgTypes[82]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5772,7 +5896,7 @@ func (x *ListBansResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListBansResponse.ProtoReflect.Descriptor instead.
 func (*ListBansResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{80}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{82}
 }
 
 func (x *ListBansResponse) GetBans() []*Ban {
@@ -5791,7 +5915,7 @@ type ListRolesRequest struct {
 
 func (x *ListRolesRequest) Reset() {
 	*x = ListRolesRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[81]
+	mi := &file_meza_v1_chat_proto_msgTypes[83]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5803,7 +5927,7 @@ func (x *ListRolesRequest) String() string {
 func (*ListRolesRequest) ProtoMessage() {}
 
 func (x *ListRolesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[81]
+	mi := &file_meza_v1_chat_proto_msgTypes[83]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5816,7 +5940,7 @@ func (x *ListRolesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListRolesRequest.ProtoReflect.Descriptor instead.
 func (*ListRolesRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{81}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{83}
 }
 
 func (x *ListRolesRequest) GetServerId() string {
@@ -5835,7 +5959,7 @@ type ListRolesResponse struct {
 
 func (x *ListRolesResponse) Reset() {
 	*x = ListRolesResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[82]
+	mi := &file_meza_v1_chat_proto_msgTypes[84]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5847,7 +5971,7 @@ func (x *ListRolesResponse) String() string {
 func (*ListRolesResponse) ProtoMessage() {}
 
 func (x *ListRolesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[82]
+	mi := &file_meza_v1_chat_proto_msgTypes[84]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5860,7 +5984,7 @@ func (x *ListRolesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListRolesResponse.ProtoReflect.Descriptor instead.
 func (*ListRolesResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{82}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{84}
 }
 
 func (x *ListRolesResponse) GetRoles() []*Role {
@@ -5880,7 +6004,7 @@ type PinMessageRequest struct {
 
 func (x *PinMessageRequest) Reset() {
 	*x = PinMessageRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[83]
+	mi := &file_meza_v1_chat_proto_msgTypes[85]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5892,7 +6016,7 @@ func (x *PinMessageRequest) String() string {
 func (*PinMessageRequest) ProtoMessage() {}
 
 func (x *PinMessageRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[83]
+	mi := &file_meza_v1_chat_proto_msgTypes[85]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5905,7 +6029,7 @@ func (x *PinMessageRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PinMessageRequest.ProtoReflect.Descriptor instead.
 func (*PinMessageRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{83}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{85}
 }
 
 func (x *PinMessageRequest) GetChannelId() string {
@@ -5931,7 +6055,7 @@ type PinMessageResponse struct {
 
 func (x *PinMessageResponse) Reset() {
 	*x = PinMessageResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[84]
+	mi := &file_meza_v1_chat_proto_msgTypes[86]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5943,7 +6067,7 @@ func (x *PinMessageResponse) String() string {
 func (*PinMessageResponse) ProtoMessage() {}
 
 func (x *PinMessageResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[84]
+	mi := &file_meza_v1_chat_proto_msgTypes[86]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5956,7 +6080,7 @@ func (x *PinMessageResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PinMessageResponse.ProtoReflect.Descriptor instead.
 func (*PinMessageResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{84}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{86}
 }
 
 func (x *PinMessageResponse) GetPinnedMessage() *PinnedMessage {
@@ -5976,7 +6100,7 @@ type UnpinMessageRequest struct {
 
 func (x *UnpinMessageRequest) Reset() {
 	*x = UnpinMessageRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[85]
+	mi := &file_meza_v1_chat_proto_msgTypes[87]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5988,7 +6112,7 @@ func (x *UnpinMessageRequest) String() string {
 func (*UnpinMessageRequest) ProtoMessage() {}
 
 func (x *UnpinMessageRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[85]
+	mi := &file_meza_v1_chat_proto_msgTypes[87]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6001,7 +6125,7 @@ func (x *UnpinMessageRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UnpinMessageRequest.ProtoReflect.Descriptor instead.
 func (*UnpinMessageRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{85}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{87}
 }
 
 func (x *UnpinMessageRequest) GetChannelId() string {
@@ -6026,7 +6150,7 @@ type UnpinMessageResponse struct {
 
 func (x *UnpinMessageResponse) Reset() {
 	*x = UnpinMessageResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[86]
+	mi := &file_meza_v1_chat_proto_msgTypes[88]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6038,7 +6162,7 @@ func (x *UnpinMessageResponse) String() string {
 func (*UnpinMessageResponse) ProtoMessage() {}
 
 func (x *UnpinMessageResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[86]
+	mi := &file_meza_v1_chat_proto_msgTypes[88]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6051,7 +6175,7 @@ func (x *UnpinMessageResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UnpinMessageResponse.ProtoReflect.Descriptor instead.
 func (*UnpinMessageResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{86}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{88}
 }
 
 type GetPinnedMessagesRequest struct {
@@ -6065,7 +6189,7 @@ type GetPinnedMessagesRequest struct {
 
 func (x *GetPinnedMessagesRequest) Reset() {
 	*x = GetPinnedMessagesRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[87]
+	mi := &file_meza_v1_chat_proto_msgTypes[89]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6077,7 +6201,7 @@ func (x *GetPinnedMessagesRequest) String() string {
 func (*GetPinnedMessagesRequest) ProtoMessage() {}
 
 func (x *GetPinnedMessagesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[87]
+	mi := &file_meza_v1_chat_proto_msgTypes[89]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6090,7 +6214,7 @@ func (x *GetPinnedMessagesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetPinnedMessagesRequest.ProtoReflect.Descriptor instead.
 func (*GetPinnedMessagesRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{87}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{89}
 }
 
 func (x *GetPinnedMessagesRequest) GetChannelId() string {
@@ -6124,7 +6248,7 @@ type GetPinnedMessagesResponse struct {
 
 func (x *GetPinnedMessagesResponse) Reset() {
 	*x = GetPinnedMessagesResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[88]
+	mi := &file_meza_v1_chat_proto_msgTypes[90]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6136,7 +6260,7 @@ func (x *GetPinnedMessagesResponse) String() string {
 func (*GetPinnedMessagesResponse) ProtoMessage() {}
 
 func (x *GetPinnedMessagesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[88]
+	mi := &file_meza_v1_chat_proto_msgTypes[90]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6149,7 +6273,7 @@ func (x *GetPinnedMessagesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetPinnedMessagesResponse.ProtoReflect.Descriptor instead.
 func (*GetPinnedMessagesResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{88}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{90}
 }
 
 func (x *GetPinnedMessagesResponse) GetPinnedMessages() []*PinnedMessage {
@@ -6176,7 +6300,7 @@ type PinRemoveEvent struct {
 
 func (x *PinRemoveEvent) Reset() {
 	*x = PinRemoveEvent{}
-	mi := &file_meza_v1_chat_proto_msgTypes[89]
+	mi := &file_meza_v1_chat_proto_msgTypes[91]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6188,7 +6312,7 @@ func (x *PinRemoveEvent) String() string {
 func (*PinRemoveEvent) ProtoMessage() {}
 
 func (x *PinRemoveEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[89]
+	mi := &file_meza_v1_chat_proto_msgTypes[91]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6201,7 +6325,7 @@ func (x *PinRemoveEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PinRemoveEvent.ProtoReflect.Descriptor instead.
 func (*PinRemoveEvent) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{89}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{91}
 }
 
 func (x *PinRemoveEvent) GetChannelId() string {
@@ -6229,7 +6353,7 @@ type CreateEmojiRequest struct {
 
 func (x *CreateEmojiRequest) Reset() {
 	*x = CreateEmojiRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[90]
+	mi := &file_meza_v1_chat_proto_msgTypes[92]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6241,7 +6365,7 @@ func (x *CreateEmojiRequest) String() string {
 func (*CreateEmojiRequest) ProtoMessage() {}
 
 func (x *CreateEmojiRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[90]
+	mi := &file_meza_v1_chat_proto_msgTypes[92]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6254,7 +6378,7 @@ func (x *CreateEmojiRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateEmojiRequest.ProtoReflect.Descriptor instead.
 func (*CreateEmojiRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{90}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{92}
 }
 
 func (x *CreateEmojiRequest) GetServerId() string {
@@ -6287,7 +6411,7 @@ type CreateEmojiResponse struct {
 
 func (x *CreateEmojiResponse) Reset() {
 	*x = CreateEmojiResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[91]
+	mi := &file_meza_v1_chat_proto_msgTypes[93]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6299,7 +6423,7 @@ func (x *CreateEmojiResponse) String() string {
 func (*CreateEmojiResponse) ProtoMessage() {}
 
 func (x *CreateEmojiResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[91]
+	mi := &file_meza_v1_chat_proto_msgTypes[93]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6312,7 +6436,7 @@ func (x *CreateEmojiResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateEmojiResponse.ProtoReflect.Descriptor instead.
 func (*CreateEmojiResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{91}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{93}
 }
 
 func (x *CreateEmojiResponse) GetEmoji() *CustomEmoji {
@@ -6331,7 +6455,7 @@ type DeleteEmojiRequest struct {
 
 func (x *DeleteEmojiRequest) Reset() {
 	*x = DeleteEmojiRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[92]
+	mi := &file_meza_v1_chat_proto_msgTypes[94]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6343,7 +6467,7 @@ func (x *DeleteEmojiRequest) String() string {
 func (*DeleteEmojiRequest) ProtoMessage() {}
 
 func (x *DeleteEmojiRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[92]
+	mi := &file_meza_v1_chat_proto_msgTypes[94]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6356,7 +6480,7 @@ func (x *DeleteEmojiRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteEmojiRequest.ProtoReflect.Descriptor instead.
 func (*DeleteEmojiRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{92}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{94}
 }
 
 func (x *DeleteEmojiRequest) GetEmojiId() string {
@@ -6374,7 +6498,7 @@ type DeleteEmojiResponse struct {
 
 func (x *DeleteEmojiResponse) Reset() {
 	*x = DeleteEmojiResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[93]
+	mi := &file_meza_v1_chat_proto_msgTypes[95]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6386,7 +6510,7 @@ func (x *DeleteEmojiResponse) String() string {
 func (*DeleteEmojiResponse) ProtoMessage() {}
 
 func (x *DeleteEmojiResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[93]
+	mi := &file_meza_v1_chat_proto_msgTypes[95]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6399,7 +6523,7 @@ func (x *DeleteEmojiResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteEmojiResponse.ProtoReflect.Descriptor instead.
 func (*DeleteEmojiResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{93}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{95}
 }
 
 type UpdateEmojiRequest struct {
@@ -6412,7 +6536,7 @@ type UpdateEmojiRequest struct {
 
 func (x *UpdateEmojiRequest) Reset() {
 	*x = UpdateEmojiRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[94]
+	mi := &file_meza_v1_chat_proto_msgTypes[96]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6424,7 +6548,7 @@ func (x *UpdateEmojiRequest) String() string {
 func (*UpdateEmojiRequest) ProtoMessage() {}
 
 func (x *UpdateEmojiRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[94]
+	mi := &file_meza_v1_chat_proto_msgTypes[96]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6437,7 +6561,7 @@ func (x *UpdateEmojiRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateEmojiRequest.ProtoReflect.Descriptor instead.
 func (*UpdateEmojiRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{94}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{96}
 }
 
 func (x *UpdateEmojiRequest) GetEmojiId() string {
@@ -6463,7 +6587,7 @@ type UpdateEmojiResponse struct {
 
 func (x *UpdateEmojiResponse) Reset() {
 	*x = UpdateEmojiResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[95]
+	mi := &file_meza_v1_chat_proto_msgTypes[97]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6475,7 +6599,7 @@ func (x *UpdateEmojiResponse) String() string {
 func (*UpdateEmojiResponse) ProtoMessage() {}
 
 func (x *UpdateEmojiResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[95]
+	mi := &file_meza_v1_chat_proto_msgTypes[97]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6488,7 +6612,7 @@ func (x *UpdateEmojiResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateEmojiResponse.ProtoReflect.Descriptor instead.
 func (*UpdateEmojiResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{95}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{97}
 }
 
 func (x *UpdateEmojiResponse) GetEmoji() *CustomEmoji {
@@ -6507,7 +6631,7 @@ type ListEmojisRequest struct {
 
 func (x *ListEmojisRequest) Reset() {
 	*x = ListEmojisRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[96]
+	mi := &file_meza_v1_chat_proto_msgTypes[98]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6519,7 +6643,7 @@ func (x *ListEmojisRequest) String() string {
 func (*ListEmojisRequest) ProtoMessage() {}
 
 func (x *ListEmojisRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[96]
+	mi := &file_meza_v1_chat_proto_msgTypes[98]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6532,7 +6656,7 @@ func (x *ListEmojisRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListEmojisRequest.ProtoReflect.Descriptor instead.
 func (*ListEmojisRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{96}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{98}
 }
 
 func (x *ListEmojisRequest) GetServerId() string {
@@ -6551,7 +6675,7 @@ type ListEmojisResponse struct {
 
 func (x *ListEmojisResponse) Reset() {
 	*x = ListEmojisResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[97]
+	mi := &file_meza_v1_chat_proto_msgTypes[99]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6563,7 +6687,7 @@ func (x *ListEmojisResponse) String() string {
 func (*ListEmojisResponse) ProtoMessage() {}
 
 func (x *ListEmojisResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[97]
+	mi := &file_meza_v1_chat_proto_msgTypes[99]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6576,7 +6700,7 @@ func (x *ListEmojisResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListEmojisResponse.ProtoReflect.Descriptor instead.
 func (*ListEmojisResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{97}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{99}
 }
 
 func (x *ListEmojisResponse) GetEmojis() []*CustomEmoji {
@@ -6594,7 +6718,7 @@ type ListUserEmojisRequest struct {
 
 func (x *ListUserEmojisRequest) Reset() {
 	*x = ListUserEmojisRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[98]
+	mi := &file_meza_v1_chat_proto_msgTypes[100]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6606,7 +6730,7 @@ func (x *ListUserEmojisRequest) String() string {
 func (*ListUserEmojisRequest) ProtoMessage() {}
 
 func (x *ListUserEmojisRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[98]
+	mi := &file_meza_v1_chat_proto_msgTypes[100]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6619,7 +6743,7 @@ func (x *ListUserEmojisRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListUserEmojisRequest.ProtoReflect.Descriptor instead.
 func (*ListUserEmojisRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{98}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{100}
 }
 
 type ListUserEmojisResponse struct {
@@ -6631,7 +6755,7 @@ type ListUserEmojisResponse struct {
 
 func (x *ListUserEmojisResponse) Reset() {
 	*x = ListUserEmojisResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[99]
+	mi := &file_meza_v1_chat_proto_msgTypes[101]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6643,7 +6767,7 @@ func (x *ListUserEmojisResponse) String() string {
 func (*ListUserEmojisResponse) ProtoMessage() {}
 
 func (x *ListUserEmojisResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[99]
+	mi := &file_meza_v1_chat_proto_msgTypes[101]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6656,7 +6780,7 @@ func (x *ListUserEmojisResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListUserEmojisResponse.ProtoReflect.Descriptor instead.
 func (*ListUserEmojisResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{99}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{101}
 }
 
 func (x *ListUserEmojisResponse) GetEmojis() []*CustomEmoji {
@@ -6676,7 +6800,7 @@ type EmojiDeleteEvent struct {
 
 func (x *EmojiDeleteEvent) Reset() {
 	*x = EmojiDeleteEvent{}
-	mi := &file_meza_v1_chat_proto_msgTypes[100]
+	mi := &file_meza_v1_chat_proto_msgTypes[102]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6688,7 +6812,7 @@ func (x *EmojiDeleteEvent) String() string {
 func (*EmojiDeleteEvent) ProtoMessage() {}
 
 func (x *EmojiDeleteEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[100]
+	mi := &file_meza_v1_chat_proto_msgTypes[102]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6701,7 +6825,7 @@ func (x *EmojiDeleteEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EmojiDeleteEvent.ProtoReflect.Descriptor instead.
 func (*EmojiDeleteEvent) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{100}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{102}
 }
 
 func (x *EmojiDeleteEvent) GetServerId() string {
@@ -6729,7 +6853,7 @@ type BulkDeleteMessagesRequest struct {
 
 func (x *BulkDeleteMessagesRequest) Reset() {
 	*x = BulkDeleteMessagesRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[101]
+	mi := &file_meza_v1_chat_proto_msgTypes[103]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6741,7 +6865,7 @@ func (x *BulkDeleteMessagesRequest) String() string {
 func (*BulkDeleteMessagesRequest) ProtoMessage() {}
 
 func (x *BulkDeleteMessagesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[101]
+	mi := &file_meza_v1_chat_proto_msgTypes[103]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6754,7 +6878,7 @@ func (x *BulkDeleteMessagesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BulkDeleteMessagesRequest.ProtoReflect.Descriptor instead.
 func (*BulkDeleteMessagesRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{101}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{103}
 }
 
 func (x *BulkDeleteMessagesRequest) GetChannelId() string {
@@ -6787,7 +6911,7 @@ type BulkDeleteMessagesResponse struct {
 
 func (x *BulkDeleteMessagesResponse) Reset() {
 	*x = BulkDeleteMessagesResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[102]
+	mi := &file_meza_v1_chat_proto_msgTypes[104]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6799,7 +6923,7 @@ func (x *BulkDeleteMessagesResponse) String() string {
 func (*BulkDeleteMessagesResponse) ProtoMessage() {}
 
 func (x *BulkDeleteMessagesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[102]
+	mi := &file_meza_v1_chat_proto_msgTypes[104]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6812,7 +6936,7 @@ func (x *BulkDeleteMessagesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BulkDeleteMessagesResponse.ProtoReflect.Descriptor instead.
 func (*BulkDeleteMessagesResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{102}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{104}
 }
 
 func (x *BulkDeleteMessagesResponse) GetDeletedMessageIds() []string {
@@ -6833,7 +6957,7 @@ type MessageBulkDeleteEvent struct {
 
 func (x *MessageBulkDeleteEvent) Reset() {
 	*x = MessageBulkDeleteEvent{}
-	mi := &file_meza_v1_chat_proto_msgTypes[103]
+	mi := &file_meza_v1_chat_proto_msgTypes[105]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6845,7 +6969,7 @@ func (x *MessageBulkDeleteEvent) String() string {
 func (*MessageBulkDeleteEvent) ProtoMessage() {}
 
 func (x *MessageBulkDeleteEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[103]
+	mi := &file_meza_v1_chat_proto_msgTypes[105]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6858,7 +6982,7 @@ func (x *MessageBulkDeleteEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MessageBulkDeleteEvent.ProtoReflect.Descriptor instead.
 func (*MessageBulkDeleteEvent) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{103}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{105}
 }
 
 func (x *MessageBulkDeleteEvent) GetChannelId() string {
@@ -6893,7 +7017,7 @@ type TimeoutMemberRequest struct {
 
 func (x *TimeoutMemberRequest) Reset() {
 	*x = TimeoutMemberRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[104]
+	mi := &file_meza_v1_chat_proto_msgTypes[106]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6905,7 +7029,7 @@ func (x *TimeoutMemberRequest) String() string {
 func (*TimeoutMemberRequest) ProtoMessage() {}
 
 func (x *TimeoutMemberRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[104]
+	mi := &file_meza_v1_chat_proto_msgTypes[106]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6918,7 +7042,7 @@ func (x *TimeoutMemberRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TimeoutMemberRequest.ProtoReflect.Descriptor instead.
 func (*TimeoutMemberRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{104}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{106}
 }
 
 func (x *TimeoutMemberRequest) GetServerId() string {
@@ -6951,7 +7075,7 @@ type TimeoutMemberResponse struct {
 
 func (x *TimeoutMemberResponse) Reset() {
 	*x = TimeoutMemberResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[105]
+	mi := &file_meza_v1_chat_proto_msgTypes[107]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6963,7 +7087,7 @@ func (x *TimeoutMemberResponse) String() string {
 func (*TimeoutMemberResponse) ProtoMessage() {}
 
 func (x *TimeoutMemberResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[105]
+	mi := &file_meza_v1_chat_proto_msgTypes[107]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6976,7 +7100,7 @@ func (x *TimeoutMemberResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TimeoutMemberResponse.ProtoReflect.Descriptor instead.
 func (*TimeoutMemberResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{105}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{107}
 }
 
 func (x *TimeoutMemberResponse) GetMember() *Member {
@@ -6996,7 +7120,7 @@ type RemoveTimeoutRequest struct {
 
 func (x *RemoveTimeoutRequest) Reset() {
 	*x = RemoveTimeoutRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[106]
+	mi := &file_meza_v1_chat_proto_msgTypes[108]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7008,7 +7132,7 @@ func (x *RemoveTimeoutRequest) String() string {
 func (*RemoveTimeoutRequest) ProtoMessage() {}
 
 func (x *RemoveTimeoutRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[106]
+	mi := &file_meza_v1_chat_proto_msgTypes[108]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7021,7 +7145,7 @@ func (x *RemoveTimeoutRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveTimeoutRequest.ProtoReflect.Descriptor instead.
 func (*RemoveTimeoutRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{106}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{108}
 }
 
 func (x *RemoveTimeoutRequest) GetServerId() string {
@@ -7047,7 +7171,7 @@ type RemoveTimeoutResponse struct {
 
 func (x *RemoveTimeoutResponse) Reset() {
 	*x = RemoveTimeoutResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[107]
+	mi := &file_meza_v1_chat_proto_msgTypes[109]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7059,7 +7183,7 @@ func (x *RemoveTimeoutResponse) String() string {
 func (*RemoveTimeoutResponse) ProtoMessage() {}
 
 func (x *RemoveTimeoutResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[107]
+	mi := &file_meza_v1_chat_proto_msgTypes[109]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7072,7 +7196,7 @@ func (x *RemoveTimeoutResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveTimeoutResponse.ProtoReflect.Descriptor instead.
 func (*RemoveTimeoutResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{107}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{109}
 }
 
 func (x *RemoveTimeoutResponse) GetMember() *Member {
@@ -7095,7 +7219,7 @@ type ListAuditLogRequest struct {
 
 func (x *ListAuditLogRequest) Reset() {
 	*x = ListAuditLogRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[108]
+	mi := &file_meza_v1_chat_proto_msgTypes[110]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7107,7 +7231,7 @@ func (x *ListAuditLogRequest) String() string {
 func (*ListAuditLogRequest) ProtoMessage() {}
 
 func (x *ListAuditLogRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[108]
+	mi := &file_meza_v1_chat_proto_msgTypes[110]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7120,7 +7244,7 @@ func (x *ListAuditLogRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListAuditLogRequest.ProtoReflect.Descriptor instead.
 func (*ListAuditLogRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{108}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{110}
 }
 
 func (x *ListAuditLogRequest) GetServerId() string {
@@ -7168,7 +7292,7 @@ type ListAuditLogResponse struct {
 
 func (x *ListAuditLogResponse) Reset() {
 	*x = ListAuditLogResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[109]
+	mi := &file_meza_v1_chat_proto_msgTypes[111]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7180,7 +7304,7 @@ func (x *ListAuditLogResponse) String() string {
 func (*ListAuditLogResponse) ProtoMessage() {}
 
 func (x *ListAuditLogResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[109]
+	mi := &file_meza_v1_chat_proto_msgTypes[111]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7193,7 +7317,7 @@ func (x *ListAuditLogResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListAuditLogResponse.ProtoReflect.Descriptor instead.
 func (*ListAuditLogResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{109}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{111}
 }
 
 func (x *ListAuditLogResponse) GetEntries() []*AuditLogEntry {
@@ -7223,7 +7347,7 @@ type CreateSoundRequest struct {
 
 func (x *CreateSoundRequest) Reset() {
 	*x = CreateSoundRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[110]
+	mi := &file_meza_v1_chat_proto_msgTypes[112]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7235,7 +7359,7 @@ func (x *CreateSoundRequest) String() string {
 func (*CreateSoundRequest) ProtoMessage() {}
 
 func (x *CreateSoundRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[110]
+	mi := &file_meza_v1_chat_proto_msgTypes[112]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7248,7 +7372,7 @@ func (x *CreateSoundRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateSoundRequest.ProtoReflect.Descriptor instead.
 func (*CreateSoundRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{110}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{112}
 }
 
 func (x *CreateSoundRequest) GetName() string {
@@ -7295,7 +7419,7 @@ type CreateSoundResponse struct {
 
 func (x *CreateSoundResponse) Reset() {
 	*x = CreateSoundResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[111]
+	mi := &file_meza_v1_chat_proto_msgTypes[113]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7307,7 +7431,7 @@ func (x *CreateSoundResponse) String() string {
 func (*CreateSoundResponse) ProtoMessage() {}
 
 func (x *CreateSoundResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[111]
+	mi := &file_meza_v1_chat_proto_msgTypes[113]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7320,7 +7444,7 @@ func (x *CreateSoundResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateSoundResponse.ProtoReflect.Descriptor instead.
 func (*CreateSoundResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{111}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{113}
 }
 
 func (x *CreateSoundResponse) GetSound() *SoundboardSound {
@@ -7339,7 +7463,7 @@ type DeleteSoundRequest struct {
 
 func (x *DeleteSoundRequest) Reset() {
 	*x = DeleteSoundRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[112]
+	mi := &file_meza_v1_chat_proto_msgTypes[114]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7351,7 +7475,7 @@ func (x *DeleteSoundRequest) String() string {
 func (*DeleteSoundRequest) ProtoMessage() {}
 
 func (x *DeleteSoundRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[112]
+	mi := &file_meza_v1_chat_proto_msgTypes[114]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7364,7 +7488,7 @@ func (x *DeleteSoundRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteSoundRequest.ProtoReflect.Descriptor instead.
 func (*DeleteSoundRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{112}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{114}
 }
 
 func (x *DeleteSoundRequest) GetSoundId() string {
@@ -7382,7 +7506,7 @@ type DeleteSoundResponse struct {
 
 func (x *DeleteSoundResponse) Reset() {
 	*x = DeleteSoundResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[113]
+	mi := &file_meza_v1_chat_proto_msgTypes[115]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7394,7 +7518,7 @@ func (x *DeleteSoundResponse) String() string {
 func (*DeleteSoundResponse) ProtoMessage() {}
 
 func (x *DeleteSoundResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[113]
+	mi := &file_meza_v1_chat_proto_msgTypes[115]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7407,7 +7531,7 @@ func (x *DeleteSoundResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteSoundResponse.ProtoReflect.Descriptor instead.
 func (*DeleteSoundResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{113}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{115}
 }
 
 // Sets the fields given, at least one; the audio itself never changes.
@@ -7423,7 +7547,7 @@ type UpdateSoundRequest struct {
 
 func (x *UpdateSoundRequest) Reset() {
 	*x = UpdateSoundRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[114]
+	mi := &file_meza_v1_chat_proto_msgTypes[116]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7435,7 +7559,7 @@ func (x *UpdateSoundRequest) String() string {
 func (*UpdateSoundRequest) ProtoMessage() {}
 
 func (x *UpdateSoundRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[114]
+	mi := &file_meza_v1_chat_proto_msgTypes[116]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7448,7 +7572,7 @@ func (x *UpdateSoundRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateSoundRequest.ProtoReflect.Descriptor instead.
 func (*UpdateSoundRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{114}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{116}
 }
 
 func (x *UpdateSoundRequest) GetSoundId() string {
@@ -7488,7 +7612,7 @@ type UpdateSoundResponse struct {
 
 func (x *UpdateSoundResponse) Reset() {
 	*x = UpdateSoundResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[115]
+	mi := &file_meza_v1_chat_proto_msgTypes[117]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7500,7 +7624,7 @@ func (x *UpdateSoundResponse) String() string {
 func (*UpdateSoundResponse) ProtoMessage() {}
 
 func (x *UpdateSoundResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[115]
+	mi := &file_meza_v1_chat_proto_msgTypes[117]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7513,7 +7637,7 @@ func (x *UpdateSoundResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateSoundResponse.ProtoReflect.Descriptor instead.
 func (*UpdateSoundResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{115}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{117}
 }
 
 func (x *UpdateSoundResponse) GetSound() *SoundboardSound {
@@ -7531,7 +7655,7 @@ type ListUserSoundsRequest struct {
 
 func (x *ListUserSoundsRequest) Reset() {
 	*x = ListUserSoundsRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[116]
+	mi := &file_meza_v1_chat_proto_msgTypes[118]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7543,7 +7667,7 @@ func (x *ListUserSoundsRequest) String() string {
 func (*ListUserSoundsRequest) ProtoMessage() {}
 
 func (x *ListUserSoundsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[116]
+	mi := &file_meza_v1_chat_proto_msgTypes[118]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7556,7 +7680,7 @@ func (x *ListUserSoundsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListUserSoundsRequest.ProtoReflect.Descriptor instead.
 func (*ListUserSoundsRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{116}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{118}
 }
 
 type ListUserSoundsResponse struct {
@@ -7568,7 +7692,7 @@ type ListUserSoundsResponse struct {
 
 func (x *ListUserSoundsResponse) Reset() {
 	*x = ListUserSoundsResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[117]
+	mi := &file_meza_v1_chat_proto_msgTypes[119]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7580,7 +7704,7 @@ func (x *ListUserSoundsResponse) String() string {
 func (*ListUserSoundsResponse) ProtoMessage() {}
 
 func (x *ListUserSoundsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[117]
+	mi := &file_meza_v1_chat_proto_msgTypes[119]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7593,7 +7717,7 @@ func (x *ListUserSoundsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListUserSoundsResponse.ProtoReflect.Descriptor instead.
 func (*ListUserSoundsResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{117}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{119}
 }
 
 func (x *ListUserSoundsResponse) GetSounds() []*SoundboardSound {
@@ -7612,7 +7736,7 @@ type ListServerSoundsRequest struct {
 
 func (x *ListServerSoundsRequest) Reset() {
 	*x = ListServerSoundsRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[118]
+	mi := &file_meza_v1_chat_proto_msgTypes[120]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7624,7 +7748,7 @@ func (x *ListServerSoundsRequest) String() string {
 func (*ListServerSoundsRequest) ProtoMessage() {}
 
 func (x *ListServerSoundsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[118]
+	mi := &file_meza_v1_chat_proto_msgTypes[120]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7637,7 +7761,7 @@ func (x *ListServerSoundsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListServerSoundsRequest.ProtoReflect.Descriptor instead.
 func (*ListServerSoundsRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{118}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{120}
 }
 
 func (x *ListServerSoundsRequest) GetServerId() string {
@@ -7656,7 +7780,7 @@ type ListServerSoundsResponse struct {
 
 func (x *ListServerSoundsResponse) Reset() {
 	*x = ListServerSoundsResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[119]
+	mi := &file_meza_v1_chat_proto_msgTypes[121]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7668,7 +7792,7 @@ func (x *ListServerSoundsResponse) String() string {
 func (*ListServerSoundsResponse) ProtoMessage() {}
 
 func (x *ListServerSoundsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[119]
+	mi := &file_meza_v1_chat_proto_msgTypes[121]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7681,7 +7805,7 @@ func (x *ListServerSoundsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListServerSoundsResponse.ProtoReflect.Descriptor instead.
 func (*ListServerSoundsResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{119}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{121}
 }
 
 func (x *ListServerSoundsResponse) GetSounds() []*SoundboardSound {
@@ -7701,7 +7825,7 @@ type SoundDeleteEvent struct {
 
 func (x *SoundDeleteEvent) Reset() {
 	*x = SoundDeleteEvent{}
-	mi := &file_meza_v1_chat_proto_msgTypes[120]
+	mi := &file_meza_v1_chat_proto_msgTypes[122]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7713,7 +7837,7 @@ func (x *SoundDeleteEvent) String() string {
 func (*SoundDeleteEvent) ProtoMessage() {}
 
 func (x *SoundDeleteEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[120]
+	mi := &file_meza_v1_chat_proto_msgTypes[122]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7726,7 +7850,7 @@ func (x *SoundDeleteEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SoundDeleteEvent.ProtoReflect.Descriptor instead.
 func (*SoundDeleteEvent) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{120}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{122}
 }
 
 func (x *SoundDeleteEvent) GetSoundId() string {
@@ -7754,7 +7878,7 @@ type AddReactionRequest struct {
 
 func (x *AddReactionRequest) Reset() {
 	*x = AddReactionRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[121]
+	mi := &file_meza_v1_chat_proto_msgTypes[123]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7766,7 +7890,7 @@ func (x *AddReactionRequest) String() string {
 func (*AddReactionRequest) ProtoMessage() {}
 
 func (x *AddReactionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[121]
+	mi := &file_meza_v1_chat_proto_msgTypes[123]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7779,7 +7903,7 @@ func (x *AddReactionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AddReactionRequest.ProtoReflect.Descriptor instead.
 func (*AddReactionRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{121}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{123}
 }
 
 func (x *AddReactionRequest) GetChannelId() string {
@@ -7811,7 +7935,7 @@ type AddReactionResponse struct {
 
 func (x *AddReactionResponse) Reset() {
 	*x = AddReactionResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[122]
+	mi := &file_meza_v1_chat_proto_msgTypes[124]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7823,7 +7947,7 @@ func (x *AddReactionResponse) String() string {
 func (*AddReactionResponse) ProtoMessage() {}
 
 func (x *AddReactionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[122]
+	mi := &file_meza_v1_chat_proto_msgTypes[124]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7836,7 +7960,7 @@ func (x *AddReactionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AddReactionResponse.ProtoReflect.Descriptor instead.
 func (*AddReactionResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{122}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{124}
 }
 
 type RemoveReactionRequest struct {
@@ -7850,7 +7974,7 @@ type RemoveReactionRequest struct {
 
 func (x *RemoveReactionRequest) Reset() {
 	*x = RemoveReactionRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[123]
+	mi := &file_meza_v1_chat_proto_msgTypes[125]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7862,7 +7986,7 @@ func (x *RemoveReactionRequest) String() string {
 func (*RemoveReactionRequest) ProtoMessage() {}
 
 func (x *RemoveReactionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[123]
+	mi := &file_meza_v1_chat_proto_msgTypes[125]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7875,7 +7999,7 @@ func (x *RemoveReactionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveReactionRequest.ProtoReflect.Descriptor instead.
 func (*RemoveReactionRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{123}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{125}
 }
 
 func (x *RemoveReactionRequest) GetChannelId() string {
@@ -7907,7 +8031,7 @@ type RemoveReactionResponse struct {
 
 func (x *RemoveReactionResponse) Reset() {
 	*x = RemoveReactionResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[124]
+	mi := &file_meza_v1_chat_proto_msgTypes[126]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7919,7 +8043,7 @@ func (x *RemoveReactionResponse) String() string {
 func (*RemoveReactionResponse) ProtoMessage() {}
 
 func (x *RemoveReactionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[124]
+	mi := &file_meza_v1_chat_proto_msgTypes[126]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7932,7 +8056,7 @@ func (x *RemoveReactionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveReactionResponse.ProtoReflect.Descriptor instead.
 func (*RemoveReactionResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{124}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{126}
 }
 
 type GetReactionsRequest struct {
@@ -7945,7 +8069,7 @@ type GetReactionsRequest struct {
 
 func (x *GetReactionsRequest) Reset() {
 	*x = GetReactionsRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[125]
+	mi := &file_meza_v1_chat_proto_msgTypes[127]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7957,7 +8081,7 @@ func (x *GetReactionsRequest) String() string {
 func (*GetReactionsRequest) ProtoMessage() {}
 
 func (x *GetReactionsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[125]
+	mi := &file_meza_v1_chat_proto_msgTypes[127]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7970,7 +8094,7 @@ func (x *GetReactionsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetReactionsRequest.ProtoReflect.Descriptor instead.
 func (*GetReactionsRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{125}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{127}
 }
 
 func (x *GetReactionsRequest) GetChannelId() string {
@@ -7997,7 +8121,7 @@ type GetReactionsResponse struct {
 
 func (x *GetReactionsResponse) Reset() {
 	*x = GetReactionsResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[126]
+	mi := &file_meza_v1_chat_proto_msgTypes[128]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8009,7 +8133,7 @@ func (x *GetReactionsResponse) String() string {
 func (*GetReactionsResponse) ProtoMessage() {}
 
 func (x *GetReactionsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[126]
+	mi := &file_meza_v1_chat_proto_msgTypes[128]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8022,7 +8146,7 @@ func (x *GetReactionsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetReactionsResponse.ProtoReflect.Descriptor instead.
 func (*GetReactionsResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{126}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{128}
 }
 
 func (x *GetReactionsResponse) GetReactions() map[string]*ReactionGroupList {
@@ -8048,7 +8172,7 @@ type ReactionGroupList struct {
 
 func (x *ReactionGroupList) Reset() {
 	*x = ReactionGroupList{}
-	mi := &file_meza_v1_chat_proto_msgTypes[127]
+	mi := &file_meza_v1_chat_proto_msgTypes[129]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8060,7 +8184,7 @@ func (x *ReactionGroupList) String() string {
 func (*ReactionGroupList) ProtoMessage() {}
 
 func (x *ReactionGroupList) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[127]
+	mi := &file_meza_v1_chat_proto_msgTypes[129]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8073,7 +8197,7 @@ func (x *ReactionGroupList) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReactionGroupList.ProtoReflect.Descriptor instead.
 func (*ReactionGroupList) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{127}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{129}
 }
 
 func (x *ReactionGroupList) GetGroups() []*ReactionGroup {
@@ -8094,7 +8218,7 @@ type AckMessageRequest struct {
 
 func (x *AckMessageRequest) Reset() {
 	*x = AckMessageRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[128]
+	mi := &file_meza_v1_chat_proto_msgTypes[130]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8106,7 +8230,7 @@ func (x *AckMessageRequest) String() string {
 func (*AckMessageRequest) ProtoMessage() {}
 
 func (x *AckMessageRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[128]
+	mi := &file_meza_v1_chat_proto_msgTypes[130]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8119,7 +8243,7 @@ func (x *AckMessageRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AckMessageRequest.ProtoReflect.Descriptor instead.
 func (*AckMessageRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{128}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{130}
 }
 
 func (x *AckMessageRequest) GetChannelId() string {
@@ -8145,7 +8269,7 @@ type AckMessageResponse struct {
 
 func (x *AckMessageResponse) Reset() {
 	*x = AckMessageResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[129]
+	mi := &file_meza_v1_chat_proto_msgTypes[131]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8157,7 +8281,7 @@ func (x *AckMessageResponse) String() string {
 func (*AckMessageResponse) ProtoMessage() {}
 
 func (x *AckMessageResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[129]
+	mi := &file_meza_v1_chat_proto_msgTypes[131]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8170,7 +8294,7 @@ func (x *AckMessageResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AckMessageResponse.ProtoReflect.Descriptor instead.
 func (*AckMessageResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{129}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{131}
 }
 
 func (x *AckMessageResponse) GetReadState() *ReadState {
@@ -8189,7 +8313,7 @@ type CreateOrGetDMChannelRequest struct {
 
 func (x *CreateOrGetDMChannelRequest) Reset() {
 	*x = CreateOrGetDMChannelRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[130]
+	mi := &file_meza_v1_chat_proto_msgTypes[132]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8201,7 +8325,7 @@ func (x *CreateOrGetDMChannelRequest) String() string {
 func (*CreateOrGetDMChannelRequest) ProtoMessage() {}
 
 func (x *CreateOrGetDMChannelRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[130]
+	mi := &file_meza_v1_chat_proto_msgTypes[132]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8214,7 +8338,7 @@ func (x *CreateOrGetDMChannelRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateOrGetDMChannelRequest.ProtoReflect.Descriptor instead.
 func (*CreateOrGetDMChannelRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{130}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{132}
 }
 
 func (x *CreateOrGetDMChannelRequest) GetRecipientId() string {
@@ -8234,7 +8358,7 @@ type CreateOrGetDMChannelResponse struct {
 
 func (x *CreateOrGetDMChannelResponse) Reset() {
 	*x = CreateOrGetDMChannelResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[131]
+	mi := &file_meza_v1_chat_proto_msgTypes[133]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8246,7 +8370,7 @@ func (x *CreateOrGetDMChannelResponse) String() string {
 func (*CreateOrGetDMChannelResponse) ProtoMessage() {}
 
 func (x *CreateOrGetDMChannelResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[131]
+	mi := &file_meza_v1_chat_proto_msgTypes[133]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8259,7 +8383,7 @@ func (x *CreateOrGetDMChannelResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateOrGetDMChannelResponse.ProtoReflect.Descriptor instead.
 func (*CreateOrGetDMChannelResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{131}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{133}
 }
 
 func (x *CreateOrGetDMChannelResponse) GetDmChannel() *DMChannel {
@@ -8286,7 +8410,7 @@ type CreateGroupDMChannelRequest struct {
 
 func (x *CreateGroupDMChannelRequest) Reset() {
 	*x = CreateGroupDMChannelRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[132]
+	mi := &file_meza_v1_chat_proto_msgTypes[134]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8298,7 +8422,7 @@ func (x *CreateGroupDMChannelRequest) String() string {
 func (*CreateGroupDMChannelRequest) ProtoMessage() {}
 
 func (x *CreateGroupDMChannelRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[132]
+	mi := &file_meza_v1_chat_proto_msgTypes[134]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8311,7 +8435,7 @@ func (x *CreateGroupDMChannelRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateGroupDMChannelRequest.ProtoReflect.Descriptor instead.
 func (*CreateGroupDMChannelRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{132}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{134}
 }
 
 func (x *CreateGroupDMChannelRequest) GetParticipantIds() []string {
@@ -8338,7 +8462,7 @@ type CreateGroupDMChannelResponse struct {
 
 func (x *CreateGroupDMChannelResponse) Reset() {
 	*x = CreateGroupDMChannelResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[133]
+	mi := &file_meza_v1_chat_proto_msgTypes[135]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8350,7 +8474,7 @@ func (x *CreateGroupDMChannelResponse) String() string {
 func (*CreateGroupDMChannelResponse) ProtoMessage() {}
 
 func (x *CreateGroupDMChannelResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[133]
+	mi := &file_meza_v1_chat_proto_msgTypes[135]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8363,7 +8487,7 @@ func (x *CreateGroupDMChannelResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateGroupDMChannelResponse.ProtoReflect.Descriptor instead.
 func (*CreateGroupDMChannelResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{133}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{135}
 }
 
 func (x *CreateGroupDMChannelResponse) GetDmChannel() *DMChannel {
@@ -8388,7 +8512,7 @@ type ListDMChannelsRequest struct {
 
 func (x *ListDMChannelsRequest) Reset() {
 	*x = ListDMChannelsRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[134]
+	mi := &file_meza_v1_chat_proto_msgTypes[136]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8400,7 +8524,7 @@ func (x *ListDMChannelsRequest) String() string {
 func (*ListDMChannelsRequest) ProtoMessage() {}
 
 func (x *ListDMChannelsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[134]
+	mi := &file_meza_v1_chat_proto_msgTypes[136]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8413,7 +8537,7 @@ func (x *ListDMChannelsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListDMChannelsRequest.ProtoReflect.Descriptor instead.
 func (*ListDMChannelsRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{134}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{136}
 }
 
 type ListDMChannelsResponse struct {
@@ -8425,7 +8549,7 @@ type ListDMChannelsResponse struct {
 
 func (x *ListDMChannelsResponse) Reset() {
 	*x = ListDMChannelsResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[135]
+	mi := &file_meza_v1_chat_proto_msgTypes[137]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8437,7 +8561,7 @@ func (x *ListDMChannelsResponse) String() string {
 func (*ListDMChannelsResponse) ProtoMessage() {}
 
 func (x *ListDMChannelsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[135]
+	mi := &file_meza_v1_chat_proto_msgTypes[137]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8450,7 +8574,7 @@ func (x *ListDMChannelsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListDMChannelsResponse.ProtoReflect.Descriptor instead.
 func (*ListDMChannelsResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{135}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{137}
 }
 
 func (x *ListDMChannelsResponse) GetDmChannels() []*DMChannel {
@@ -8471,7 +8595,7 @@ type GetRepliesRequest struct {
 
 func (x *GetRepliesRequest) Reset() {
 	*x = GetRepliesRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[136]
+	mi := &file_meza_v1_chat_proto_msgTypes[138]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8483,7 +8607,7 @@ func (x *GetRepliesRequest) String() string {
 func (*GetRepliesRequest) ProtoMessage() {}
 
 func (x *GetRepliesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[136]
+	mi := &file_meza_v1_chat_proto_msgTypes[138]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8496,7 +8620,7 @@ func (x *GetRepliesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetRepliesRequest.ProtoReflect.Descriptor instead.
 func (*GetRepliesRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{136}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{138}
 }
 
 func (x *GetRepliesRequest) GetChannelId() string {
@@ -8531,7 +8655,7 @@ type ReplyEntry struct {
 
 func (x *ReplyEntry) Reset() {
 	*x = ReplyEntry{}
-	mi := &file_meza_v1_chat_proto_msgTypes[137]
+	mi := &file_meza_v1_chat_proto_msgTypes[139]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8543,7 +8667,7 @@ func (x *ReplyEntry) String() string {
 func (*ReplyEntry) ProtoMessage() {}
 
 func (x *ReplyEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[137]
+	mi := &file_meza_v1_chat_proto_msgTypes[139]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8556,7 +8680,7 @@ func (x *ReplyEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReplyEntry.ProtoReflect.Descriptor instead.
 func (*ReplyEntry) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{137}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{139}
 }
 
 func (x *ReplyEntry) GetMessageId() string {
@@ -8590,7 +8714,7 @@ type GetRepliesResponse struct {
 
 func (x *GetRepliesResponse) Reset() {
 	*x = GetRepliesResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[138]
+	mi := &file_meza_v1_chat_proto_msgTypes[140]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8602,7 +8726,7 @@ func (x *GetRepliesResponse) String() string {
 func (*GetRepliesResponse) ProtoMessage() {}
 
 func (x *GetRepliesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[138]
+	mi := &file_meza_v1_chat_proto_msgTypes[140]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8615,7 +8739,7 @@ func (x *GetRepliesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetRepliesResponse.ProtoReflect.Descriptor instead.
 func (*GetRepliesResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{138}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{140}
 }
 
 func (x *GetRepliesResponse) GetReplies() []*ReplyEntry {
@@ -8642,7 +8766,7 @@ type GetMessagesByIDsRequest struct {
 
 func (x *GetMessagesByIDsRequest) Reset() {
 	*x = GetMessagesByIDsRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[139]
+	mi := &file_meza_v1_chat_proto_msgTypes[141]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8654,7 +8778,7 @@ func (x *GetMessagesByIDsRequest) String() string {
 func (*GetMessagesByIDsRequest) ProtoMessage() {}
 
 func (x *GetMessagesByIDsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[139]
+	mi := &file_meza_v1_chat_proto_msgTypes[141]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8667,7 +8791,7 @@ func (x *GetMessagesByIDsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetMessagesByIDsRequest.ProtoReflect.Descriptor instead.
 func (*GetMessagesByIDsRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{139}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{141}
 }
 
 func (x *GetMessagesByIDsRequest) GetChannelId() string {
@@ -8693,7 +8817,7 @@ type GetMessagesByIDsResponse struct {
 
 func (x *GetMessagesByIDsResponse) Reset() {
 	*x = GetMessagesByIDsResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[140]
+	mi := &file_meza_v1_chat_proto_msgTypes[142]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8705,7 +8829,7 @@ func (x *GetMessagesByIDsResponse) String() string {
 func (*GetMessagesByIDsResponse) ProtoMessage() {}
 
 func (x *GetMessagesByIDsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[140]
+	mi := &file_meza_v1_chat_proto_msgTypes[142]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8718,7 +8842,7 @@ func (x *GetMessagesByIDsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetMessagesByIDsResponse.ProtoReflect.Descriptor instead.
 func (*GetMessagesByIDsResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{140}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{142}
 }
 
 func (x *GetMessagesByIDsResponse) GetMessages() []*Message {
@@ -8737,7 +8861,7 @@ type AcknowledgeRulesRequest struct {
 
 func (x *AcknowledgeRulesRequest) Reset() {
 	*x = AcknowledgeRulesRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[141]
+	mi := &file_meza_v1_chat_proto_msgTypes[143]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8749,7 +8873,7 @@ func (x *AcknowledgeRulesRequest) String() string {
 func (*AcknowledgeRulesRequest) ProtoMessage() {}
 
 func (x *AcknowledgeRulesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[141]
+	mi := &file_meza_v1_chat_proto_msgTypes[143]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8762,7 +8886,7 @@ func (x *AcknowledgeRulesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AcknowledgeRulesRequest.ProtoReflect.Descriptor instead.
 func (*AcknowledgeRulesRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{141}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{143}
 }
 
 func (x *AcknowledgeRulesRequest) GetServerId() string {
@@ -8781,7 +8905,7 @@ type AcknowledgeRulesResponse struct {
 
 func (x *AcknowledgeRulesResponse) Reset() {
 	*x = AcknowledgeRulesResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[142]
+	mi := &file_meza_v1_chat_proto_msgTypes[144]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8793,7 +8917,7 @@ func (x *AcknowledgeRulesResponse) String() string {
 func (*AcknowledgeRulesResponse) ProtoMessage() {}
 
 func (x *AcknowledgeRulesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[142]
+	mi := &file_meza_v1_chat_proto_msgTypes[144]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8806,7 +8930,7 @@ func (x *AcknowledgeRulesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AcknowledgeRulesResponse.ProtoReflect.Descriptor instead.
 func (*AcknowledgeRulesResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{142}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{144}
 }
 
 func (x *AcknowledgeRulesResponse) GetAcknowledgedAt() *timestamppb.Timestamp {
@@ -8827,7 +8951,7 @@ type CompleteOnboardingRequest struct {
 
 func (x *CompleteOnboardingRequest) Reset() {
 	*x = CompleteOnboardingRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[143]
+	mi := &file_meza_v1_chat_proto_msgTypes[145]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8839,7 +8963,7 @@ func (x *CompleteOnboardingRequest) String() string {
 func (*CompleteOnboardingRequest) ProtoMessage() {}
 
 func (x *CompleteOnboardingRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[143]
+	mi := &file_meza_v1_chat_proto_msgTypes[145]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8852,7 +8976,7 @@ func (x *CompleteOnboardingRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CompleteOnboardingRequest.ProtoReflect.Descriptor instead.
 func (*CompleteOnboardingRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{143}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{145}
 }
 
 func (x *CompleteOnboardingRequest) GetServerId() string {
@@ -8887,7 +9011,7 @@ type CompleteOnboardingResponse struct {
 
 func (x *CompleteOnboardingResponse) Reset() {
 	*x = CompleteOnboardingResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[144]
+	mi := &file_meza_v1_chat_proto_msgTypes[146]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8899,7 +9023,7 @@ func (x *CompleteOnboardingResponse) String() string {
 func (*CompleteOnboardingResponse) ProtoMessage() {}
 
 func (x *CompleteOnboardingResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[144]
+	mi := &file_meza_v1_chat_proto_msgTypes[146]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8912,7 +9036,7 @@ func (x *CompleteOnboardingResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CompleteOnboardingResponse.ProtoReflect.Descriptor instead.
 func (*CompleteOnboardingResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{144}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{146}
 }
 
 func (x *CompleteOnboardingResponse) GetCompletedAt() *timestamppb.Timestamp {
@@ -8947,7 +9071,7 @@ type EmbedsUpdateEvent struct {
 
 func (x *EmbedsUpdateEvent) Reset() {
 	*x = EmbedsUpdateEvent{}
-	mi := &file_meza_v1_chat_proto_msgTypes[145]
+	mi := &file_meza_v1_chat_proto_msgTypes[147]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8959,7 +9083,7 @@ func (x *EmbedsUpdateEvent) String() string {
 func (*EmbedsUpdateEvent) ProtoMessage() {}
 
 func (x *EmbedsUpdateEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[145]
+	mi := &file_meza_v1_chat_proto_msgTypes[147]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8972,7 +9096,7 @@ func (x *EmbedsUpdateEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EmbedsUpdateEvent.ProtoReflect.Descriptor instead.
 func (*EmbedsUpdateEvent) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{145}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{147}
 }
 
 func (x *EmbedsUpdateEvent) GetChannelId() string {
@@ -9006,7 +9130,7 @@ type CreateChannelGroupRequest struct {
 
 func (x *CreateChannelGroupRequest) Reset() {
 	*x = CreateChannelGroupRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[146]
+	mi := &file_meza_v1_chat_proto_msgTypes[148]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9018,7 +9142,7 @@ func (x *CreateChannelGroupRequest) String() string {
 func (*CreateChannelGroupRequest) ProtoMessage() {}
 
 func (x *CreateChannelGroupRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[146]
+	mi := &file_meza_v1_chat_proto_msgTypes[148]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9031,7 +9155,7 @@ func (x *CreateChannelGroupRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateChannelGroupRequest.ProtoReflect.Descriptor instead.
 func (*CreateChannelGroupRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{146}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{148}
 }
 
 func (x *CreateChannelGroupRequest) GetServerId() string {
@@ -9057,7 +9181,7 @@ type CreateChannelGroupResponse struct {
 
 func (x *CreateChannelGroupResponse) Reset() {
 	*x = CreateChannelGroupResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[147]
+	mi := &file_meza_v1_chat_proto_msgTypes[149]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9069,7 +9193,7 @@ func (x *CreateChannelGroupResponse) String() string {
 func (*CreateChannelGroupResponse) ProtoMessage() {}
 
 func (x *CreateChannelGroupResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[147]
+	mi := &file_meza_v1_chat_proto_msgTypes[149]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9082,7 +9206,7 @@ func (x *CreateChannelGroupResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateChannelGroupResponse.ProtoReflect.Descriptor instead.
 func (*CreateChannelGroupResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{147}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{149}
 }
 
 func (x *CreateChannelGroupResponse) GetChannelGroup() *ChannelGroup {
@@ -9103,7 +9227,7 @@ type UpdateChannelGroupRequest struct {
 
 func (x *UpdateChannelGroupRequest) Reset() {
 	*x = UpdateChannelGroupRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[148]
+	mi := &file_meza_v1_chat_proto_msgTypes[150]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9115,7 +9239,7 @@ func (x *UpdateChannelGroupRequest) String() string {
 func (*UpdateChannelGroupRequest) ProtoMessage() {}
 
 func (x *UpdateChannelGroupRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[148]
+	mi := &file_meza_v1_chat_proto_msgTypes[150]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9128,7 +9252,7 @@ func (x *UpdateChannelGroupRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateChannelGroupRequest.ProtoReflect.Descriptor instead.
 func (*UpdateChannelGroupRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{148}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{150}
 }
 
 func (x *UpdateChannelGroupRequest) GetChannelGroupId() string {
@@ -9161,7 +9285,7 @@ type UpdateChannelGroupResponse struct {
 
 func (x *UpdateChannelGroupResponse) Reset() {
 	*x = UpdateChannelGroupResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[149]
+	mi := &file_meza_v1_chat_proto_msgTypes[151]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9173,7 +9297,7 @@ func (x *UpdateChannelGroupResponse) String() string {
 func (*UpdateChannelGroupResponse) ProtoMessage() {}
 
 func (x *UpdateChannelGroupResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[149]
+	mi := &file_meza_v1_chat_proto_msgTypes[151]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9186,7 +9310,7 @@ func (x *UpdateChannelGroupResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateChannelGroupResponse.ProtoReflect.Descriptor instead.
 func (*UpdateChannelGroupResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{149}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{151}
 }
 
 func (x *UpdateChannelGroupResponse) GetChannelGroup() *ChannelGroup {
@@ -9205,7 +9329,7 @@ type DeleteChannelGroupRequest struct {
 
 func (x *DeleteChannelGroupRequest) Reset() {
 	*x = DeleteChannelGroupRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[150]
+	mi := &file_meza_v1_chat_proto_msgTypes[152]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9217,7 +9341,7 @@ func (x *DeleteChannelGroupRequest) String() string {
 func (*DeleteChannelGroupRequest) ProtoMessage() {}
 
 func (x *DeleteChannelGroupRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[150]
+	mi := &file_meza_v1_chat_proto_msgTypes[152]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9230,7 +9354,7 @@ func (x *DeleteChannelGroupRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteChannelGroupRequest.ProtoReflect.Descriptor instead.
 func (*DeleteChannelGroupRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{150}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{152}
 }
 
 func (x *DeleteChannelGroupRequest) GetChannelGroupId() string {
@@ -9248,7 +9372,7 @@ type DeleteChannelGroupResponse struct {
 
 func (x *DeleteChannelGroupResponse) Reset() {
 	*x = DeleteChannelGroupResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[151]
+	mi := &file_meza_v1_chat_proto_msgTypes[153]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9260,7 +9384,7 @@ func (x *DeleteChannelGroupResponse) String() string {
 func (*DeleteChannelGroupResponse) ProtoMessage() {}
 
 func (x *DeleteChannelGroupResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[151]
+	mi := &file_meza_v1_chat_proto_msgTypes[153]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9273,7 +9397,7 @@ func (x *DeleteChannelGroupResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteChannelGroupResponse.ProtoReflect.Descriptor instead.
 func (*DeleteChannelGroupResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{151}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{153}
 }
 
 type ListChannelGroupsRequest struct {
@@ -9285,7 +9409,7 @@ type ListChannelGroupsRequest struct {
 
 func (x *ListChannelGroupsRequest) Reset() {
 	*x = ListChannelGroupsRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[152]
+	mi := &file_meza_v1_chat_proto_msgTypes[154]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9297,7 +9421,7 @@ func (x *ListChannelGroupsRequest) String() string {
 func (*ListChannelGroupsRequest) ProtoMessage() {}
 
 func (x *ListChannelGroupsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[152]
+	mi := &file_meza_v1_chat_proto_msgTypes[154]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9310,7 +9434,7 @@ func (x *ListChannelGroupsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListChannelGroupsRequest.ProtoReflect.Descriptor instead.
 func (*ListChannelGroupsRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{152}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{154}
 }
 
 func (x *ListChannelGroupsRequest) GetServerId() string {
@@ -9329,7 +9453,7 @@ type ListChannelGroupsResponse struct {
 
 func (x *ListChannelGroupsResponse) Reset() {
 	*x = ListChannelGroupsResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[153]
+	mi := &file_meza_v1_chat_proto_msgTypes[155]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9341,7 +9465,7 @@ func (x *ListChannelGroupsResponse) String() string {
 func (*ListChannelGroupsResponse) ProtoMessage() {}
 
 func (x *ListChannelGroupsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[153]
+	mi := &file_meza_v1_chat_proto_msgTypes[155]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9354,7 +9478,7 @@ func (x *ListChannelGroupsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListChannelGroupsResponse.ProtoReflect.Descriptor instead.
 func (*ListChannelGroupsResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{153}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{155}
 }
 
 func (x *ListChannelGroupsResponse) GetChannelGroups() []*ChannelGroup {
@@ -9377,7 +9501,7 @@ type SetPermissionOverrideRequest struct {
 
 func (x *SetPermissionOverrideRequest) Reset() {
 	*x = SetPermissionOverrideRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[154]
+	mi := &file_meza_v1_chat_proto_msgTypes[156]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9389,7 +9513,7 @@ func (x *SetPermissionOverrideRequest) String() string {
 func (*SetPermissionOverrideRequest) ProtoMessage() {}
 
 func (x *SetPermissionOverrideRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[154]
+	mi := &file_meza_v1_chat_proto_msgTypes[156]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9402,7 +9526,7 @@ func (x *SetPermissionOverrideRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetPermissionOverrideRequest.ProtoReflect.Descriptor instead.
 func (*SetPermissionOverrideRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{154}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{156}
 }
 
 func (x *SetPermissionOverrideRequest) GetTargetId() string {
@@ -9449,7 +9573,7 @@ type SetPermissionOverrideResponse struct {
 
 func (x *SetPermissionOverrideResponse) Reset() {
 	*x = SetPermissionOverrideResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[155]
+	mi := &file_meza_v1_chat_proto_msgTypes[157]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9461,7 +9585,7 @@ func (x *SetPermissionOverrideResponse) String() string {
 func (*SetPermissionOverrideResponse) ProtoMessage() {}
 
 func (x *SetPermissionOverrideResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[155]
+	mi := &file_meza_v1_chat_proto_msgTypes[157]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9474,7 +9598,7 @@ func (x *SetPermissionOverrideResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetPermissionOverrideResponse.ProtoReflect.Descriptor instead.
 func (*SetPermissionOverrideResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{155}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{157}
 }
 
 func (x *SetPermissionOverrideResponse) GetPermissionOverride() *PermissionOverride {
@@ -9495,7 +9619,7 @@ type DeletePermissionOverrideRequest struct {
 
 func (x *DeletePermissionOverrideRequest) Reset() {
 	*x = DeletePermissionOverrideRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[156]
+	mi := &file_meza_v1_chat_proto_msgTypes[158]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9507,7 +9631,7 @@ func (x *DeletePermissionOverrideRequest) String() string {
 func (*DeletePermissionOverrideRequest) ProtoMessage() {}
 
 func (x *DeletePermissionOverrideRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[156]
+	mi := &file_meza_v1_chat_proto_msgTypes[158]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9520,7 +9644,7 @@ func (x *DeletePermissionOverrideRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeletePermissionOverrideRequest.ProtoReflect.Descriptor instead.
 func (*DeletePermissionOverrideRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{156}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{158}
 }
 
 func (x *DeletePermissionOverrideRequest) GetTargetId() string {
@@ -9552,7 +9676,7 @@ type DeletePermissionOverrideResponse struct {
 
 func (x *DeletePermissionOverrideResponse) Reset() {
 	*x = DeletePermissionOverrideResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[157]
+	mi := &file_meza_v1_chat_proto_msgTypes[159]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9564,7 +9688,7 @@ func (x *DeletePermissionOverrideResponse) String() string {
 func (*DeletePermissionOverrideResponse) ProtoMessage() {}
 
 func (x *DeletePermissionOverrideResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[157]
+	mi := &file_meza_v1_chat_proto_msgTypes[159]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9577,7 +9701,7 @@ func (x *DeletePermissionOverrideResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeletePermissionOverrideResponse.ProtoReflect.Descriptor instead.
 func (*DeletePermissionOverrideResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{157}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{159}
 }
 
 type ListPermissionOverridesRequest struct {
@@ -9589,7 +9713,7 @@ type ListPermissionOverridesRequest struct {
 
 func (x *ListPermissionOverridesRequest) Reset() {
 	*x = ListPermissionOverridesRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[158]
+	mi := &file_meza_v1_chat_proto_msgTypes[160]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9601,7 +9725,7 @@ func (x *ListPermissionOverridesRequest) String() string {
 func (*ListPermissionOverridesRequest) ProtoMessage() {}
 
 func (x *ListPermissionOverridesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[158]
+	mi := &file_meza_v1_chat_proto_msgTypes[160]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9614,7 +9738,7 @@ func (x *ListPermissionOverridesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListPermissionOverridesRequest.ProtoReflect.Descriptor instead.
 func (*ListPermissionOverridesRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{158}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{160}
 }
 
 func (x *ListPermissionOverridesRequest) GetTargetId() string {
@@ -9633,7 +9757,7 @@ type ListPermissionOverridesResponse struct {
 
 func (x *ListPermissionOverridesResponse) Reset() {
 	*x = ListPermissionOverridesResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[159]
+	mi := &file_meza_v1_chat_proto_msgTypes[161]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9645,7 +9769,7 @@ func (x *ListPermissionOverridesResponse) String() string {
 func (*ListPermissionOverridesResponse) ProtoMessage() {}
 
 func (x *ListPermissionOverridesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[159]
+	mi := &file_meza_v1_chat_proto_msgTypes[161]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9658,7 +9782,7 @@ func (x *ListPermissionOverridesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListPermissionOverridesResponse.ProtoReflect.Descriptor instead.
 func (*ListPermissionOverridesResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{159}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{161}
 }
 
 func (x *ListPermissionOverridesResponse) GetPermissionOverrides() []*PermissionOverride {
@@ -9677,7 +9801,7 @@ type SyncChannelPermissionsRequest struct {
 
 func (x *SyncChannelPermissionsRequest) Reset() {
 	*x = SyncChannelPermissionsRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[160]
+	mi := &file_meza_v1_chat_proto_msgTypes[162]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9689,7 +9813,7 @@ func (x *SyncChannelPermissionsRequest) String() string {
 func (*SyncChannelPermissionsRequest) ProtoMessage() {}
 
 func (x *SyncChannelPermissionsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[160]
+	mi := &file_meza_v1_chat_proto_msgTypes[162]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9702,7 +9826,7 @@ func (x *SyncChannelPermissionsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SyncChannelPermissionsRequest.ProtoReflect.Descriptor instead.
 func (*SyncChannelPermissionsRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{160}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{162}
 }
 
 func (x *SyncChannelPermissionsRequest) GetChannelId() string {
@@ -9721,7 +9845,7 @@ type SyncChannelPermissionsResponse struct {
 
 func (x *SyncChannelPermissionsResponse) Reset() {
 	*x = SyncChannelPermissionsResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[161]
+	mi := &file_meza_v1_chat_proto_msgTypes[163]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9733,7 +9857,7 @@ func (x *SyncChannelPermissionsResponse) String() string {
 func (*SyncChannelPermissionsResponse) ProtoMessage() {}
 
 func (x *SyncChannelPermissionsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[161]
+	mi := &file_meza_v1_chat_proto_msgTypes[163]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9746,7 +9870,7 @@ func (x *SyncChannelPermissionsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SyncChannelPermissionsResponse.ProtoReflect.Descriptor instead.
 func (*SyncChannelPermissionsResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{161}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{163}
 }
 
 func (x *SyncChannelPermissionsResponse) GetChannel() *Channel {
@@ -9768,7 +9892,7 @@ type GetEffectivePermissionsRequest struct {
 
 func (x *GetEffectivePermissionsRequest) Reset() {
 	*x = GetEffectivePermissionsRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[162]
+	mi := &file_meza_v1_chat_proto_msgTypes[164]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9780,7 +9904,7 @@ func (x *GetEffectivePermissionsRequest) String() string {
 func (*GetEffectivePermissionsRequest) ProtoMessage() {}
 
 func (x *GetEffectivePermissionsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[162]
+	mi := &file_meza_v1_chat_proto_msgTypes[164]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9793,7 +9917,7 @@ func (x *GetEffectivePermissionsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetEffectivePermissionsRequest.ProtoReflect.Descriptor instead.
 func (*GetEffectivePermissionsRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{162}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{164}
 }
 
 func (x *GetEffectivePermissionsRequest) GetServerId() string {
@@ -9834,7 +9958,7 @@ type GetEffectivePermissionsResponse struct {
 
 func (x *GetEffectivePermissionsResponse) Reset() {
 	*x = GetEffectivePermissionsResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[163]
+	mi := &file_meza_v1_chat_proto_msgTypes[165]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9846,7 +9970,7 @@ func (x *GetEffectivePermissionsResponse) String() string {
 func (*GetEffectivePermissionsResponse) ProtoMessage() {}
 
 func (x *GetEffectivePermissionsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[163]
+	mi := &file_meza_v1_chat_proto_msgTypes[165]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9859,7 +9983,7 @@ func (x *GetEffectivePermissionsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetEffectivePermissionsResponse.ProtoReflect.Descriptor instead.
 func (*GetEffectivePermissionsResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{163}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{165}
 }
 
 func (x *GetEffectivePermissionsResponse) GetPermissions() int64 {
@@ -9888,7 +10012,7 @@ type PermissionSource struct {
 
 func (x *PermissionSource) Reset() {
 	*x = PermissionSource{}
-	mi := &file_meza_v1_chat_proto_msgTypes[164]
+	mi := &file_meza_v1_chat_proto_msgTypes[166]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9900,7 +10024,7 @@ func (x *PermissionSource) String() string {
 func (*PermissionSource) ProtoMessage() {}
 
 func (x *PermissionSource) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[164]
+	mi := &file_meza_v1_chat_proto_msgTypes[166]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9913,7 +10037,7 @@ func (x *PermissionSource) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PermissionSource.ProtoReflect.Descriptor instead.
 func (*PermissionSource) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{164}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{166}
 }
 
 func (x *PermissionSource) GetPermission() int64 {
@@ -9954,7 +10078,7 @@ type PermissionOverrideUpdateEvent struct {
 
 func (x *PermissionOverrideUpdateEvent) Reset() {
 	*x = PermissionOverrideUpdateEvent{}
-	mi := &file_meza_v1_chat_proto_msgTypes[165]
+	mi := &file_meza_v1_chat_proto_msgTypes[167]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9966,7 +10090,7 @@ func (x *PermissionOverrideUpdateEvent) String() string {
 func (*PermissionOverrideUpdateEvent) ProtoMessage() {}
 
 func (x *PermissionOverrideUpdateEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[165]
+	mi := &file_meza_v1_chat_proto_msgTypes[167]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9979,7 +10103,7 @@ func (x *PermissionOverrideUpdateEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PermissionOverrideUpdateEvent.ProtoReflect.Descriptor instead.
 func (*PermissionOverrideUpdateEvent) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{165}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{167}
 }
 
 func (x *PermissionOverrideUpdateEvent) GetOverride() *PermissionOverride {
@@ -10007,7 +10131,7 @@ type PermissionOverrideDeleteEvent struct {
 
 func (x *PermissionOverrideDeleteEvent) Reset() {
 	*x = PermissionOverrideDeleteEvent{}
-	mi := &file_meza_v1_chat_proto_msgTypes[166]
+	mi := &file_meza_v1_chat_proto_msgTypes[168]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10019,7 +10143,7 @@ func (x *PermissionOverrideDeleteEvent) String() string {
 func (*PermissionOverrideDeleteEvent) ProtoMessage() {}
 
 func (x *PermissionOverrideDeleteEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[166]
+	mi := &file_meza_v1_chat_proto_msgTypes[168]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10032,7 +10156,7 @@ func (x *PermissionOverrideDeleteEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PermissionOverrideDeleteEvent.ProtoReflect.Descriptor instead.
 func (*PermissionOverrideDeleteEvent) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{166}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{168}
 }
 
 func (x *PermissionOverrideDeleteEvent) GetOverrideId() string {
@@ -10066,7 +10190,7 @@ type PermissionsUpdatedEvent struct {
 
 func (x *PermissionsUpdatedEvent) Reset() {
 	*x = PermissionsUpdatedEvent{}
-	mi := &file_meza_v1_chat_proto_msgTypes[167]
+	mi := &file_meza_v1_chat_proto_msgTypes[169]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10078,7 +10202,7 @@ func (x *PermissionsUpdatedEvent) String() string {
 func (*PermissionsUpdatedEvent) ProtoMessage() {}
 
 func (x *PermissionsUpdatedEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[167]
+	mi := &file_meza_v1_chat_proto_msgTypes[169]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10091,7 +10215,7 @@ func (x *PermissionsUpdatedEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PermissionsUpdatedEvent.ProtoReflect.Descriptor instead.
 func (*PermissionsUpdatedEvent) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{167}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{169}
 }
 
 func (x *PermissionsUpdatedEvent) GetServerId() string {
@@ -10124,7 +10248,7 @@ type ChannelSpec struct {
 
 func (x *ChannelSpec) Reset() {
 	*x = ChannelSpec{}
-	mi := &file_meza_v1_chat_proto_msgTypes[168]
+	mi := &file_meza_v1_chat_proto_msgTypes[170]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10136,7 +10260,7 @@ func (x *ChannelSpec) String() string {
 func (*ChannelSpec) ProtoMessage() {}
 
 func (x *ChannelSpec) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[168]
+	mi := &file_meza_v1_chat_proto_msgTypes[170]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10149,7 +10273,7 @@ func (x *ChannelSpec) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ChannelSpec.ProtoReflect.Descriptor instead.
 func (*ChannelSpec) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{168}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{170}
 }
 
 func (x *ChannelSpec) GetName() string {
@@ -10207,7 +10331,7 @@ type ChannelGroupSpec struct {
 
 func (x *ChannelGroupSpec) Reset() {
 	*x = ChannelGroupSpec{}
-	mi := &file_meza_v1_chat_proto_msgTypes[169]
+	mi := &file_meza_v1_chat_proto_msgTypes[171]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10219,7 +10343,7 @@ func (x *ChannelGroupSpec) String() string {
 func (*ChannelGroupSpec) ProtoMessage() {}
 
 func (x *ChannelGroupSpec) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[169]
+	mi := &file_meza_v1_chat_proto_msgTypes[171]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10232,7 +10356,7 @@ func (x *ChannelGroupSpec) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ChannelGroupSpec.ProtoReflect.Descriptor instead.
 func (*ChannelGroupSpec) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{169}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{171}
 }
 
 func (x *ChannelGroupSpec) GetName() string {
@@ -10261,7 +10385,7 @@ type RoleSpec struct {
 
 func (x *RoleSpec) Reset() {
 	*x = RoleSpec{}
-	mi := &file_meza_v1_chat_proto_msgTypes[170]
+	mi := &file_meza_v1_chat_proto_msgTypes[172]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10273,7 +10397,7 @@ func (x *RoleSpec) String() string {
 func (*RoleSpec) ProtoMessage() {}
 
 func (x *RoleSpec) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[170]
+	mi := &file_meza_v1_chat_proto_msgTypes[172]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10286,7 +10410,7 @@ func (x *RoleSpec) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RoleSpec.ProtoReflect.Descriptor instead.
 func (*RoleSpec) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{170}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{172}
 }
 
 func (x *RoleSpec) GetName() string {
@@ -10338,7 +10462,7 @@ type CreateServerFromTemplateRequest struct {
 
 func (x *CreateServerFromTemplateRequest) Reset() {
 	*x = CreateServerFromTemplateRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[171]
+	mi := &file_meza_v1_chat_proto_msgTypes[173]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10350,7 +10474,7 @@ func (x *CreateServerFromTemplateRequest) String() string {
 func (*CreateServerFromTemplateRequest) ProtoMessage() {}
 
 func (x *CreateServerFromTemplateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[171]
+	mi := &file_meza_v1_chat_proto_msgTypes[173]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10363,7 +10487,7 @@ func (x *CreateServerFromTemplateRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateServerFromTemplateRequest.ProtoReflect.Descriptor instead.
 func (*CreateServerFromTemplateRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{171}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{173}
 }
 
 func (x *CreateServerFromTemplateRequest) GetName() string {
@@ -10449,7 +10573,7 @@ type CreateServerFromTemplateResponse struct {
 
 func (x *CreateServerFromTemplateResponse) Reset() {
 	*x = CreateServerFromTemplateResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[172]
+	mi := &file_meza_v1_chat_proto_msgTypes[174]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10461,7 +10585,7 @@ func (x *CreateServerFromTemplateResponse) String() string {
 func (*CreateServerFromTemplateResponse) ProtoMessage() {}
 
 func (x *CreateServerFromTemplateResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[172]
+	mi := &file_meza_v1_chat_proto_msgTypes[174]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10474,7 +10598,7 @@ func (x *CreateServerFromTemplateResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateServerFromTemplateResponse.ProtoReflect.Descriptor instead.
 func (*CreateServerFromTemplateResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{172}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{174}
 }
 
 func (x *CreateServerFromTemplateResponse) GetServer() *Server {
@@ -10523,7 +10647,7 @@ type FederationRemovedEvent struct {
 
 func (x *FederationRemovedEvent) Reset() {
 	*x = FederationRemovedEvent{}
-	mi := &file_meza_v1_chat_proto_msgTypes[173]
+	mi := &file_meza_v1_chat_proto_msgTypes[175]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10535,7 +10659,7 @@ func (x *FederationRemovedEvent) String() string {
 func (*FederationRemovedEvent) ProtoMessage() {}
 
 func (x *FederationRemovedEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[173]
+	mi := &file_meza_v1_chat_proto_msgTypes[175]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10548,7 +10672,7 @@ func (x *FederationRemovedEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FederationRemovedEvent.ProtoReflect.Descriptor instead.
 func (*FederationRemovedEvent) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{173}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{175}
 }
 
 func (x *FederationRemovedEvent) GetServerId() string {
@@ -10581,7 +10705,7 @@ type AcceptMessageRequestReq struct {
 
 func (x *AcceptMessageRequestReq) Reset() {
 	*x = AcceptMessageRequestReq{}
-	mi := &file_meza_v1_chat_proto_msgTypes[174]
+	mi := &file_meza_v1_chat_proto_msgTypes[176]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10593,7 +10717,7 @@ func (x *AcceptMessageRequestReq) String() string {
 func (*AcceptMessageRequestReq) ProtoMessage() {}
 
 func (x *AcceptMessageRequestReq) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[174]
+	mi := &file_meza_v1_chat_proto_msgTypes[176]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10606,7 +10730,7 @@ func (x *AcceptMessageRequestReq) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AcceptMessageRequestReq.ProtoReflect.Descriptor instead.
 func (*AcceptMessageRequestReq) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{174}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{176}
 }
 
 func (x *AcceptMessageRequestReq) GetChannelId() string {
@@ -10625,7 +10749,7 @@ type AcceptMessageRequestRes struct {
 
 func (x *AcceptMessageRequestRes) Reset() {
 	*x = AcceptMessageRequestRes{}
-	mi := &file_meza_v1_chat_proto_msgTypes[175]
+	mi := &file_meza_v1_chat_proto_msgTypes[177]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10637,7 +10761,7 @@ func (x *AcceptMessageRequestRes) String() string {
 func (*AcceptMessageRequestRes) ProtoMessage() {}
 
 func (x *AcceptMessageRequestRes) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[175]
+	mi := &file_meza_v1_chat_proto_msgTypes[177]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10650,7 +10774,7 @@ func (x *AcceptMessageRequestRes) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AcceptMessageRequestRes.ProtoReflect.Descriptor instead.
 func (*AcceptMessageRequestRes) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{175}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{177}
 }
 
 func (x *AcceptMessageRequestRes) GetDmChannel() *DMChannel {
@@ -10669,7 +10793,7 @@ type DeclineMessageRequestReq struct {
 
 func (x *DeclineMessageRequestReq) Reset() {
 	*x = DeclineMessageRequestReq{}
-	mi := &file_meza_v1_chat_proto_msgTypes[176]
+	mi := &file_meza_v1_chat_proto_msgTypes[178]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10681,7 +10805,7 @@ func (x *DeclineMessageRequestReq) String() string {
 func (*DeclineMessageRequestReq) ProtoMessage() {}
 
 func (x *DeclineMessageRequestReq) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[176]
+	mi := &file_meza_v1_chat_proto_msgTypes[178]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10694,7 +10818,7 @@ func (x *DeclineMessageRequestReq) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeclineMessageRequestReq.ProtoReflect.Descriptor instead.
 func (*DeclineMessageRequestReq) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{176}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{178}
 }
 
 func (x *DeclineMessageRequestReq) GetChannelId() string {
@@ -10712,7 +10836,7 @@ type DeclineMessageRequestRes struct {
 
 func (x *DeclineMessageRequestRes) Reset() {
 	*x = DeclineMessageRequestRes{}
-	mi := &file_meza_v1_chat_proto_msgTypes[177]
+	mi := &file_meza_v1_chat_proto_msgTypes[179]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10724,7 +10848,7 @@ func (x *DeclineMessageRequestRes) String() string {
 func (*DeclineMessageRequestRes) ProtoMessage() {}
 
 func (x *DeclineMessageRequestRes) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[177]
+	mi := &file_meza_v1_chat_proto_msgTypes[179]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10737,7 +10861,7 @@ func (x *DeclineMessageRequestRes) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeclineMessageRequestRes.ProtoReflect.Descriptor instead.
 func (*DeclineMessageRequestRes) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{177}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{179}
 }
 
 type ReverseDeclineRequest struct {
@@ -10749,7 +10873,7 @@ type ReverseDeclineRequest struct {
 
 func (x *ReverseDeclineRequest) Reset() {
 	*x = ReverseDeclineRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[178]
+	mi := &file_meza_v1_chat_proto_msgTypes[180]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10761,7 +10885,7 @@ func (x *ReverseDeclineRequest) String() string {
 func (*ReverseDeclineRequest) ProtoMessage() {}
 
 func (x *ReverseDeclineRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[178]
+	mi := &file_meza_v1_chat_proto_msgTypes[180]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10774,7 +10898,7 @@ func (x *ReverseDeclineRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReverseDeclineRequest.ProtoReflect.Descriptor instead.
 func (*ReverseDeclineRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{178}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{180}
 }
 
 func (x *ReverseDeclineRequest) GetChannelId() string {
@@ -10793,7 +10917,7 @@ type ReverseDeclineResponse struct {
 
 func (x *ReverseDeclineResponse) Reset() {
 	*x = ReverseDeclineResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[179]
+	mi := &file_meza_v1_chat_proto_msgTypes[181]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10805,7 +10929,7 @@ func (x *ReverseDeclineResponse) String() string {
 func (*ReverseDeclineResponse) ProtoMessage() {}
 
 func (x *ReverseDeclineResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[179]
+	mi := &file_meza_v1_chat_proto_msgTypes[181]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10818,7 +10942,7 @@ func (x *ReverseDeclineResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReverseDeclineResponse.ProtoReflect.Descriptor instead.
 func (*ReverseDeclineResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{179}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{181}
 }
 
 func (x *ReverseDeclineResponse) GetDmChannel() *DMChannel {
@@ -10836,7 +10960,7 @@ type ListMessageRequestsRequest struct {
 
 func (x *ListMessageRequestsRequest) Reset() {
 	*x = ListMessageRequestsRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[180]
+	mi := &file_meza_v1_chat_proto_msgTypes[182]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10848,7 +10972,7 @@ func (x *ListMessageRequestsRequest) String() string {
 func (*ListMessageRequestsRequest) ProtoMessage() {}
 
 func (x *ListMessageRequestsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[180]
+	mi := &file_meza_v1_chat_proto_msgTypes[182]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10861,7 +10985,7 @@ func (x *ListMessageRequestsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListMessageRequestsRequest.ProtoReflect.Descriptor instead.
 func (*ListMessageRequestsRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{180}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{182}
 }
 
 type ListMessageRequestsResponse struct {
@@ -10873,7 +10997,7 @@ type ListMessageRequestsResponse struct {
 
 func (x *ListMessageRequestsResponse) Reset() {
 	*x = ListMessageRequestsResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[181]
+	mi := &file_meza_v1_chat_proto_msgTypes[183]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10885,7 +11009,7 @@ func (x *ListMessageRequestsResponse) String() string {
 func (*ListMessageRequestsResponse) ProtoMessage() {}
 
 func (x *ListMessageRequestsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[181]
+	mi := &file_meza_v1_chat_proto_msgTypes[183]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10898,7 +11022,7 @@ func (x *ListMessageRequestsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListMessageRequestsResponse.ProtoReflect.Descriptor instead.
 func (*ListMessageRequestsResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{181}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{183}
 }
 
 func (x *ListMessageRequestsResponse) GetDmChannels() []*DMChannel {
@@ -10917,7 +11041,7 @@ type DMRequestDeclinedEvent struct {
 
 func (x *DMRequestDeclinedEvent) Reset() {
 	*x = DMRequestDeclinedEvent{}
-	mi := &file_meza_v1_chat_proto_msgTypes[182]
+	mi := &file_meza_v1_chat_proto_msgTypes[184]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10929,7 +11053,7 @@ func (x *DMRequestDeclinedEvent) String() string {
 func (*DMRequestDeclinedEvent) ProtoMessage() {}
 
 func (x *DMRequestDeclinedEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[182]
+	mi := &file_meza_v1_chat_proto_msgTypes[184]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10942,7 +11066,7 @@ func (x *DMRequestDeclinedEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DMRequestDeclinedEvent.ProtoReflect.Descriptor instead.
 func (*DMRequestDeclinedEvent) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{182}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{184}
 }
 
 func (x *DMRequestDeclinedEvent) GetChannelId() string {
@@ -10961,7 +11085,7 @@ type BlockUserRequest struct {
 
 func (x *BlockUserRequest) Reset() {
 	*x = BlockUserRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[183]
+	mi := &file_meza_v1_chat_proto_msgTypes[185]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10973,7 +11097,7 @@ func (x *BlockUserRequest) String() string {
 func (*BlockUserRequest) ProtoMessage() {}
 
 func (x *BlockUserRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[183]
+	mi := &file_meza_v1_chat_proto_msgTypes[185]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10986,7 +11110,7 @@ func (x *BlockUserRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BlockUserRequest.ProtoReflect.Descriptor instead.
 func (*BlockUserRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{183}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{185}
 }
 
 func (x *BlockUserRequest) GetUserId() string {
@@ -11004,7 +11128,7 @@ type BlockUserResponse struct {
 
 func (x *BlockUserResponse) Reset() {
 	*x = BlockUserResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[184]
+	mi := &file_meza_v1_chat_proto_msgTypes[186]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11016,7 +11140,7 @@ func (x *BlockUserResponse) String() string {
 func (*BlockUserResponse) ProtoMessage() {}
 
 func (x *BlockUserResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[184]
+	mi := &file_meza_v1_chat_proto_msgTypes[186]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11029,7 +11153,7 @@ func (x *BlockUserResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BlockUserResponse.ProtoReflect.Descriptor instead.
 func (*BlockUserResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{184}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{186}
 }
 
 type UnblockUserRequest struct {
@@ -11041,7 +11165,7 @@ type UnblockUserRequest struct {
 
 func (x *UnblockUserRequest) Reset() {
 	*x = UnblockUserRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[185]
+	mi := &file_meza_v1_chat_proto_msgTypes[187]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11053,7 +11177,7 @@ func (x *UnblockUserRequest) String() string {
 func (*UnblockUserRequest) ProtoMessage() {}
 
 func (x *UnblockUserRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[185]
+	mi := &file_meza_v1_chat_proto_msgTypes[187]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11066,7 +11190,7 @@ func (x *UnblockUserRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UnblockUserRequest.ProtoReflect.Descriptor instead.
 func (*UnblockUserRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{185}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{187}
 }
 
 func (x *UnblockUserRequest) GetUserId() string {
@@ -11084,7 +11208,7 @@ type UnblockUserResponse struct {
 
 func (x *UnblockUserResponse) Reset() {
 	*x = UnblockUserResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[186]
+	mi := &file_meza_v1_chat_proto_msgTypes[188]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11096,7 +11220,7 @@ func (x *UnblockUserResponse) String() string {
 func (*UnblockUserResponse) ProtoMessage() {}
 
 func (x *UnblockUserResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[186]
+	mi := &file_meza_v1_chat_proto_msgTypes[188]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11109,7 +11233,7 @@ func (x *UnblockUserResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UnblockUserResponse.ProtoReflect.Descriptor instead.
 func (*UnblockUserResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{186}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{188}
 }
 
 type ListBlocksRequest struct {
@@ -11120,7 +11244,7 @@ type ListBlocksRequest struct {
 
 func (x *ListBlocksRequest) Reset() {
 	*x = ListBlocksRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[187]
+	mi := &file_meza_v1_chat_proto_msgTypes[189]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11132,7 +11256,7 @@ func (x *ListBlocksRequest) String() string {
 func (*ListBlocksRequest) ProtoMessage() {}
 
 func (x *ListBlocksRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[187]
+	mi := &file_meza_v1_chat_proto_msgTypes[189]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11145,7 +11269,7 @@ func (x *ListBlocksRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListBlocksRequest.ProtoReflect.Descriptor instead.
 func (*ListBlocksRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{187}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{189}
 }
 
 type ListBlocksResponse struct {
@@ -11157,7 +11281,7 @@ type ListBlocksResponse struct {
 
 func (x *ListBlocksResponse) Reset() {
 	*x = ListBlocksResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[188]
+	mi := &file_meza_v1_chat_proto_msgTypes[190]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11169,7 +11293,7 @@ func (x *ListBlocksResponse) String() string {
 func (*ListBlocksResponse) ProtoMessage() {}
 
 func (x *ListBlocksResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[188]
+	mi := &file_meza_v1_chat_proto_msgTypes[190]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11182,7 +11306,7 @@ func (x *ListBlocksResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListBlocksResponse.ProtoReflect.Descriptor instead.
 func (*ListBlocksResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{188}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{190}
 }
 
 func (x *ListBlocksResponse) GetBlockedUsers() []*User {
@@ -11202,7 +11326,7 @@ type UserBlockEvent struct {
 
 func (x *UserBlockEvent) Reset() {
 	*x = UserBlockEvent{}
-	mi := &file_meza_v1_chat_proto_msgTypes[189]
+	mi := &file_meza_v1_chat_proto_msgTypes[191]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11214,7 +11338,7 @@ func (x *UserBlockEvent) String() string {
 func (*UserBlockEvent) ProtoMessage() {}
 
 func (x *UserBlockEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[189]
+	mi := &file_meza_v1_chat_proto_msgTypes[191]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11227,7 +11351,7 @@ func (x *UserBlockEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UserBlockEvent.ProtoReflect.Descriptor instead.
 func (*UserBlockEvent) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{189}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{191}
 }
 
 func (x *UserBlockEvent) GetUserId() string {
@@ -11253,7 +11377,7 @@ type FriendEvent struct {
 
 func (x *FriendEvent) Reset() {
 	*x = FriendEvent{}
-	mi := &file_meza_v1_chat_proto_msgTypes[190]
+	mi := &file_meza_v1_chat_proto_msgTypes[192]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11265,7 +11389,7 @@ func (x *FriendEvent) String() string {
 func (*FriendEvent) ProtoMessage() {}
 
 func (x *FriendEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[190]
+	mi := &file_meza_v1_chat_proto_msgTypes[192]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11278,7 +11402,7 @@ func (x *FriendEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FriendEvent.ProtoReflect.Descriptor instead.
 func (*FriendEvent) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{190}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{192}
 }
 
 func (x *FriendEvent) GetUser() *User {
@@ -11299,7 +11423,7 @@ type FriendRequestEntry struct {
 
 func (x *FriendRequestEntry) Reset() {
 	*x = FriendRequestEntry{}
-	mi := &file_meza_v1_chat_proto_msgTypes[191]
+	mi := &file_meza_v1_chat_proto_msgTypes[193]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11311,7 +11435,7 @@ func (x *FriendRequestEntry) String() string {
 func (*FriendRequestEntry) ProtoMessage() {}
 
 func (x *FriendRequestEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[191]
+	mi := &file_meza_v1_chat_proto_msgTypes[193]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11324,7 +11448,7 @@ func (x *FriendRequestEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FriendRequestEntry.ProtoReflect.Descriptor instead.
 func (*FriendRequestEntry) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{191}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{193}
 }
 
 func (x *FriendRequestEntry) GetUser() *User {
@@ -11358,7 +11482,7 @@ type SendFriendRequestRequest struct {
 
 func (x *SendFriendRequestRequest) Reset() {
 	*x = SendFriendRequestRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[192]
+	mi := &file_meza_v1_chat_proto_msgTypes[194]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11370,7 +11494,7 @@ func (x *SendFriendRequestRequest) String() string {
 func (*SendFriendRequestRequest) ProtoMessage() {}
 
 func (x *SendFriendRequestRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[192]
+	mi := &file_meza_v1_chat_proto_msgTypes[194]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11383,7 +11507,7 @@ func (x *SendFriendRequestRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SendFriendRequestRequest.ProtoReflect.Descriptor instead.
 func (*SendFriendRequestRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{192}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{194}
 }
 
 func (x *SendFriendRequestRequest) GetUserId() string {
@@ -11409,7 +11533,7 @@ type SendFriendRequestResponse struct {
 
 func (x *SendFriendRequestResponse) Reset() {
 	*x = SendFriendRequestResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[193]
+	mi := &file_meza_v1_chat_proto_msgTypes[195]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11421,7 +11545,7 @@ func (x *SendFriendRequestResponse) String() string {
 func (*SendFriendRequestResponse) ProtoMessage() {}
 
 func (x *SendFriendRequestResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[193]
+	mi := &file_meza_v1_chat_proto_msgTypes[195]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11434,7 +11558,7 @@ func (x *SendFriendRequestResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SendFriendRequestResponse.ProtoReflect.Descriptor instead.
 func (*SendFriendRequestResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{193}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{195}
 }
 
 func (x *SendFriendRequestResponse) GetAutoAccepted() bool {
@@ -11453,7 +11577,7 @@ type AcceptFriendRequestRequest struct {
 
 func (x *AcceptFriendRequestRequest) Reset() {
 	*x = AcceptFriendRequestRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[194]
+	mi := &file_meza_v1_chat_proto_msgTypes[196]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11465,7 +11589,7 @@ func (x *AcceptFriendRequestRequest) String() string {
 func (*AcceptFriendRequestRequest) ProtoMessage() {}
 
 func (x *AcceptFriendRequestRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[194]
+	mi := &file_meza_v1_chat_proto_msgTypes[196]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11478,7 +11602,7 @@ func (x *AcceptFriendRequestRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AcceptFriendRequestRequest.ProtoReflect.Descriptor instead.
 func (*AcceptFriendRequestRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{194}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{196}
 }
 
 func (x *AcceptFriendRequestRequest) GetUserId() string {
@@ -11496,7 +11620,7 @@ type AcceptFriendRequestResponse struct {
 
 func (x *AcceptFriendRequestResponse) Reset() {
 	*x = AcceptFriendRequestResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[195]
+	mi := &file_meza_v1_chat_proto_msgTypes[197]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11508,7 +11632,7 @@ func (x *AcceptFriendRequestResponse) String() string {
 func (*AcceptFriendRequestResponse) ProtoMessage() {}
 
 func (x *AcceptFriendRequestResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[195]
+	mi := &file_meza_v1_chat_proto_msgTypes[197]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11521,7 +11645,7 @@ func (x *AcceptFriendRequestResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AcceptFriendRequestResponse.ProtoReflect.Descriptor instead.
 func (*AcceptFriendRequestResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{195}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{197}
 }
 
 type DeclineFriendRequestRequest struct {
@@ -11533,7 +11657,7 @@ type DeclineFriendRequestRequest struct {
 
 func (x *DeclineFriendRequestRequest) Reset() {
 	*x = DeclineFriendRequestRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[196]
+	mi := &file_meza_v1_chat_proto_msgTypes[198]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11545,7 +11669,7 @@ func (x *DeclineFriendRequestRequest) String() string {
 func (*DeclineFriendRequestRequest) ProtoMessage() {}
 
 func (x *DeclineFriendRequestRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[196]
+	mi := &file_meza_v1_chat_proto_msgTypes[198]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11558,7 +11682,7 @@ func (x *DeclineFriendRequestRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeclineFriendRequestRequest.ProtoReflect.Descriptor instead.
 func (*DeclineFriendRequestRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{196}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{198}
 }
 
 func (x *DeclineFriendRequestRequest) GetUserId() string {
@@ -11576,7 +11700,7 @@ type DeclineFriendRequestResponse struct {
 
 func (x *DeclineFriendRequestResponse) Reset() {
 	*x = DeclineFriendRequestResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[197]
+	mi := &file_meza_v1_chat_proto_msgTypes[199]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11588,7 +11712,7 @@ func (x *DeclineFriendRequestResponse) String() string {
 func (*DeclineFriendRequestResponse) ProtoMessage() {}
 
 func (x *DeclineFriendRequestResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[197]
+	mi := &file_meza_v1_chat_proto_msgTypes[199]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11601,7 +11725,7 @@ func (x *DeclineFriendRequestResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeclineFriendRequestResponse.ProtoReflect.Descriptor instead.
 func (*DeclineFriendRequestResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{197}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{199}
 }
 
 type CancelFriendRequestRequest struct {
@@ -11613,7 +11737,7 @@ type CancelFriendRequestRequest struct {
 
 func (x *CancelFriendRequestRequest) Reset() {
 	*x = CancelFriendRequestRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[198]
+	mi := &file_meza_v1_chat_proto_msgTypes[200]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11625,7 +11749,7 @@ func (x *CancelFriendRequestRequest) String() string {
 func (*CancelFriendRequestRequest) ProtoMessage() {}
 
 func (x *CancelFriendRequestRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[198]
+	mi := &file_meza_v1_chat_proto_msgTypes[200]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11638,7 +11762,7 @@ func (x *CancelFriendRequestRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelFriendRequestRequest.ProtoReflect.Descriptor instead.
 func (*CancelFriendRequestRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{198}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{200}
 }
 
 func (x *CancelFriendRequestRequest) GetUserId() string {
@@ -11656,7 +11780,7 @@ type CancelFriendRequestResponse struct {
 
 func (x *CancelFriendRequestResponse) Reset() {
 	*x = CancelFriendRequestResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[199]
+	mi := &file_meza_v1_chat_proto_msgTypes[201]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11668,7 +11792,7 @@ func (x *CancelFriendRequestResponse) String() string {
 func (*CancelFriendRequestResponse) ProtoMessage() {}
 
 func (x *CancelFriendRequestResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[199]
+	mi := &file_meza_v1_chat_proto_msgTypes[201]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11681,7 +11805,7 @@ func (x *CancelFriendRequestResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelFriendRequestResponse.ProtoReflect.Descriptor instead.
 func (*CancelFriendRequestResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{199}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{201}
 }
 
 type RemoveFriendRequest struct {
@@ -11693,7 +11817,7 @@ type RemoveFriendRequest struct {
 
 func (x *RemoveFriendRequest) Reset() {
 	*x = RemoveFriendRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[200]
+	mi := &file_meza_v1_chat_proto_msgTypes[202]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11705,7 +11829,7 @@ func (x *RemoveFriendRequest) String() string {
 func (*RemoveFriendRequest) ProtoMessage() {}
 
 func (x *RemoveFriendRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[200]
+	mi := &file_meza_v1_chat_proto_msgTypes[202]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11718,7 +11842,7 @@ func (x *RemoveFriendRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveFriendRequest.ProtoReflect.Descriptor instead.
 func (*RemoveFriendRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{200}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{202}
 }
 
 func (x *RemoveFriendRequest) GetUserId() string {
@@ -11736,7 +11860,7 @@ type RemoveFriendResponse struct {
 
 func (x *RemoveFriendResponse) Reset() {
 	*x = RemoveFriendResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[201]
+	mi := &file_meza_v1_chat_proto_msgTypes[203]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11748,7 +11872,7 @@ func (x *RemoveFriendResponse) String() string {
 func (*RemoveFriendResponse) ProtoMessage() {}
 
 func (x *RemoveFriendResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[201]
+	mi := &file_meza_v1_chat_proto_msgTypes[203]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11761,7 +11885,7 @@ func (x *RemoveFriendResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveFriendResponse.ProtoReflect.Descriptor instead.
 func (*RemoveFriendResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{201}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{203}
 }
 
 type ListFriendsRequest struct {
@@ -11772,7 +11896,7 @@ type ListFriendsRequest struct {
 
 func (x *ListFriendsRequest) Reset() {
 	*x = ListFriendsRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[202]
+	mi := &file_meza_v1_chat_proto_msgTypes[204]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11784,7 +11908,7 @@ func (x *ListFriendsRequest) String() string {
 func (*ListFriendsRequest) ProtoMessage() {}
 
 func (x *ListFriendsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[202]
+	mi := &file_meza_v1_chat_proto_msgTypes[204]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11797,7 +11921,7 @@ func (x *ListFriendsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListFriendsRequest.ProtoReflect.Descriptor instead.
 func (*ListFriendsRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{202}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{204}
 }
 
 type ListFriendsResponse struct {
@@ -11809,7 +11933,7 @@ type ListFriendsResponse struct {
 
 func (x *ListFriendsResponse) Reset() {
 	*x = ListFriendsResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[203]
+	mi := &file_meza_v1_chat_proto_msgTypes[205]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11821,7 +11945,7 @@ func (x *ListFriendsResponse) String() string {
 func (*ListFriendsResponse) ProtoMessage() {}
 
 func (x *ListFriendsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[203]
+	mi := &file_meza_v1_chat_proto_msgTypes[205]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11834,7 +11958,7 @@ func (x *ListFriendsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListFriendsResponse.ProtoReflect.Descriptor instead.
 func (*ListFriendsResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{203}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{205}
 }
 
 func (x *ListFriendsResponse) GetFriends() []*User {
@@ -11852,7 +11976,7 @@ type ListFriendRequestsRequest struct {
 
 func (x *ListFriendRequestsRequest) Reset() {
 	*x = ListFriendRequestsRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[204]
+	mi := &file_meza_v1_chat_proto_msgTypes[206]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11864,7 +11988,7 @@ func (x *ListFriendRequestsRequest) String() string {
 func (*ListFriendRequestsRequest) ProtoMessage() {}
 
 func (x *ListFriendRequestsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[204]
+	mi := &file_meza_v1_chat_proto_msgTypes[206]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11877,7 +12001,7 @@ func (x *ListFriendRequestsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListFriendRequestsRequest.ProtoReflect.Descriptor instead.
 func (*ListFriendRequestsRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{204}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{206}
 }
 
 type ListFriendRequestsResponse struct {
@@ -11890,7 +12014,7 @@ type ListFriendRequestsResponse struct {
 
 func (x *ListFriendRequestsResponse) Reset() {
 	*x = ListFriendRequestsResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[205]
+	mi := &file_meza_v1_chat_proto_msgTypes[207]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11902,7 +12026,7 @@ func (x *ListFriendRequestsResponse) String() string {
 func (*ListFriendRequestsResponse) ProtoMessage() {}
 
 func (x *ListFriendRequestsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[205]
+	mi := &file_meza_v1_chat_proto_msgTypes[207]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11915,7 +12039,7 @@ func (x *ListFriendRequestsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListFriendRequestsResponse.ProtoReflect.Descriptor instead.
 func (*ListFriendRequestsResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{205}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{207}
 }
 
 func (x *ListFriendRequestsResponse) GetIncoming() []*FriendRequestEntry {
@@ -11942,7 +12066,7 @@ type ServerUpdateEvent struct {
 
 func (x *ServerUpdateEvent) Reset() {
 	*x = ServerUpdateEvent{}
-	mi := &file_meza_v1_chat_proto_msgTypes[206]
+	mi := &file_meza_v1_chat_proto_msgTypes[208]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11954,7 +12078,7 @@ func (x *ServerUpdateEvent) String() string {
 func (*ServerUpdateEvent) ProtoMessage() {}
 
 func (x *ServerUpdateEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[206]
+	mi := &file_meza_v1_chat_proto_msgTypes[208]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11967,7 +12091,7 @@ func (x *ServerUpdateEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ServerUpdateEvent.ProtoReflect.Descriptor instead.
 func (*ServerUpdateEvent) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{206}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{208}
 }
 
 func (x *ServerUpdateEvent) GetServer() *Server {
@@ -11987,7 +12111,7 @@ type ServerDeleteEvent struct {
 
 func (x *ServerDeleteEvent) Reset() {
 	*x = ServerDeleteEvent{}
-	mi := &file_meza_v1_chat_proto_msgTypes[207]
+	mi := &file_meza_v1_chat_proto_msgTypes[209]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11999,7 +12123,7 @@ func (x *ServerDeleteEvent) String() string {
 func (*ServerDeleteEvent) ProtoMessage() {}
 
 func (x *ServerDeleteEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[207]
+	mi := &file_meza_v1_chat_proto_msgTypes[209]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12012,7 +12136,7 @@ func (x *ServerDeleteEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ServerDeleteEvent.ProtoReflect.Descriptor instead.
 func (*ServerDeleteEvent) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{207}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{209}
 }
 
 func (x *ServerDeleteEvent) GetServerId() string {
@@ -12032,7 +12156,7 @@ type UserUpdateEvent struct {
 
 func (x *UserUpdateEvent) Reset() {
 	*x = UserUpdateEvent{}
-	mi := &file_meza_v1_chat_proto_msgTypes[208]
+	mi := &file_meza_v1_chat_proto_msgTypes[210]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12044,7 +12168,7 @@ func (x *UserUpdateEvent) String() string {
 func (*UserUpdateEvent) ProtoMessage() {}
 
 func (x *UserUpdateEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[208]
+	mi := &file_meza_v1_chat_proto_msgTypes[210]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12057,7 +12181,7 @@ func (x *UserUpdateEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UserUpdateEvent.ProtoReflect.Descriptor instead.
 func (*UserUpdateEvent) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{208}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{210}
 }
 
 func (x *UserUpdateEvent) GetUser() *PublicUser {
@@ -12079,7 +12203,7 @@ type EmbedFetchJob struct {
 
 func (x *EmbedFetchJob) Reset() {
 	*x = EmbedFetchJob{}
-	mi := &file_meza_v1_chat_proto_msgTypes[209]
+	mi := &file_meza_v1_chat_proto_msgTypes[211]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12091,7 +12215,7 @@ func (x *EmbedFetchJob) String() string {
 func (*EmbedFetchJob) ProtoMessage() {}
 
 func (x *EmbedFetchJob) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[209]
+	mi := &file_meza_v1_chat_proto_msgTypes[211]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12104,7 +12228,7 @@ func (x *EmbedFetchJob) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EmbedFetchJob.ProtoReflect.Descriptor instead.
 func (*EmbedFetchJob) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{209}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{211}
 }
 
 func (x *EmbedFetchJob) GetChannelId() string {
@@ -12141,7 +12265,7 @@ type KeyRotationInternalEvent struct {
 
 func (x *KeyRotationInternalEvent) Reset() {
 	*x = KeyRotationInternalEvent{}
-	mi := &file_meza_v1_chat_proto_msgTypes[210]
+	mi := &file_meza_v1_chat_proto_msgTypes[212]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12153,7 +12277,7 @@ func (x *KeyRotationInternalEvent) String() string {
 func (*KeyRotationInternalEvent) ProtoMessage() {}
 
 func (x *KeyRotationInternalEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[210]
+	mi := &file_meza_v1_chat_proto_msgTypes[212]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12166,7 +12290,7 @@ func (x *KeyRotationInternalEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use KeyRotationInternalEvent.ProtoReflect.Descriptor instead.
 func (*KeyRotationInternalEvent) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{210}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{212}
 }
 
 func (x *KeyRotationInternalEvent) GetChannelId() string {
@@ -12199,7 +12323,7 @@ type GetMutualServersRequest struct {
 
 func (x *GetMutualServersRequest) Reset() {
 	*x = GetMutualServersRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[211]
+	mi := &file_meza_v1_chat_proto_msgTypes[213]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12211,7 +12335,7 @@ func (x *GetMutualServersRequest) String() string {
 func (*GetMutualServersRequest) ProtoMessage() {}
 
 func (x *GetMutualServersRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[211]
+	mi := &file_meza_v1_chat_proto_msgTypes[213]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12224,7 +12348,7 @@ func (x *GetMutualServersRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetMutualServersRequest.ProtoReflect.Descriptor instead.
 func (*GetMutualServersRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{211}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{213}
 }
 
 func (x *GetMutualServersRequest) GetUserId() string {
@@ -12243,7 +12367,7 @@ type GetMutualServersResponse struct {
 
 func (x *GetMutualServersResponse) Reset() {
 	*x = GetMutualServersResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[212]
+	mi := &file_meza_v1_chat_proto_msgTypes[214]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12255,7 +12379,7 @@ func (x *GetMutualServersResponse) String() string {
 func (*GetMutualServersResponse) ProtoMessage() {}
 
 func (x *GetMutualServersResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[212]
+	mi := &file_meza_v1_chat_proto_msgTypes[214]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12268,7 +12392,7 @@ func (x *GetMutualServersResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetMutualServersResponse.ProtoReflect.Descriptor instead.
 func (*GetMutualServersResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{212}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{214}
 }
 
 func (x *GetMutualServersResponse) GetServers() []*Server {
@@ -12287,7 +12411,7 @@ type GetMutualFriendsRequest struct {
 
 func (x *GetMutualFriendsRequest) Reset() {
 	*x = GetMutualFriendsRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[213]
+	mi := &file_meza_v1_chat_proto_msgTypes[215]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12299,7 +12423,7 @@ func (x *GetMutualFriendsRequest) String() string {
 func (*GetMutualFriendsRequest) ProtoMessage() {}
 
 func (x *GetMutualFriendsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[213]
+	mi := &file_meza_v1_chat_proto_msgTypes[215]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12312,7 +12436,7 @@ func (x *GetMutualFriendsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetMutualFriendsRequest.ProtoReflect.Descriptor instead.
 func (*GetMutualFriendsRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{213}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{215}
 }
 
 func (x *GetMutualFriendsRequest) GetUserId() string {
@@ -12331,7 +12455,7 @@ type GetMutualFriendsResponse struct {
 
 func (x *GetMutualFriendsResponse) Reset() {
 	*x = GetMutualFriendsResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[214]
+	mi := &file_meza_v1_chat_proto_msgTypes[216]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12343,7 +12467,7 @@ func (x *GetMutualFriendsResponse) String() string {
 func (*GetMutualFriendsResponse) ProtoMessage() {}
 
 func (x *GetMutualFriendsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[214]
+	mi := &file_meza_v1_chat_proto_msgTypes[216]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12356,7 +12480,7 @@ func (x *GetMutualFriendsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetMutualFriendsResponse.ProtoReflect.Descriptor instead.
 func (*GetMutualFriendsResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{214}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{216}
 }
 
 func (x *GetMutualFriendsResponse) GetUsers() []*User {
@@ -12375,7 +12499,7 @@ type GetSystemMessageConfigRequest struct {
 
 func (x *GetSystemMessageConfigRequest) Reset() {
 	*x = GetSystemMessageConfigRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[215]
+	mi := &file_meza_v1_chat_proto_msgTypes[217]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12387,7 +12511,7 @@ func (x *GetSystemMessageConfigRequest) String() string {
 func (*GetSystemMessageConfigRequest) ProtoMessage() {}
 
 func (x *GetSystemMessageConfigRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[215]
+	mi := &file_meza_v1_chat_proto_msgTypes[217]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12400,7 +12524,7 @@ func (x *GetSystemMessageConfigRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetSystemMessageConfigRequest.ProtoReflect.Descriptor instead.
 func (*GetSystemMessageConfigRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{215}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{217}
 }
 
 func (x *GetSystemMessageConfigRequest) GetServerId() string {
@@ -12419,7 +12543,7 @@ type GetSystemMessageConfigResponse struct {
 
 func (x *GetSystemMessageConfigResponse) Reset() {
 	*x = GetSystemMessageConfigResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[216]
+	mi := &file_meza_v1_chat_proto_msgTypes[218]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12431,7 +12555,7 @@ func (x *GetSystemMessageConfigResponse) String() string {
 func (*GetSystemMessageConfigResponse) ProtoMessage() {}
 
 func (x *GetSystemMessageConfigResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[216]
+	mi := &file_meza_v1_chat_proto_msgTypes[218]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12444,7 +12568,7 @@ func (x *GetSystemMessageConfigResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetSystemMessageConfigResponse.ProtoReflect.Descriptor instead.
 func (*GetSystemMessageConfigResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{216}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{218}
 }
 
 func (x *GetSystemMessageConfigResponse) GetConfig() *ServerSystemMessageConfig {
@@ -12475,7 +12599,7 @@ type UpdateSystemMessageConfigRequest struct {
 
 func (x *UpdateSystemMessageConfigRequest) Reset() {
 	*x = UpdateSystemMessageConfigRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[217]
+	mi := &file_meza_v1_chat_proto_msgTypes[219]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12487,7 +12611,7 @@ func (x *UpdateSystemMessageConfigRequest) String() string {
 func (*UpdateSystemMessageConfigRequest) ProtoMessage() {}
 
 func (x *UpdateSystemMessageConfigRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[217]
+	mi := &file_meza_v1_chat_proto_msgTypes[219]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12500,7 +12624,7 @@ func (x *UpdateSystemMessageConfigRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateSystemMessageConfigRequest.ProtoReflect.Descriptor instead.
 func (*UpdateSystemMessageConfigRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{217}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{219}
 }
 
 func (x *UpdateSystemMessageConfigRequest) GetServerId() string {
@@ -12603,7 +12727,7 @@ type UpdateSystemMessageConfigResponse struct {
 
 func (x *UpdateSystemMessageConfigResponse) Reset() {
 	*x = UpdateSystemMessageConfigResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[218]
+	mi := &file_meza_v1_chat_proto_msgTypes[220]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12615,7 +12739,7 @@ func (x *UpdateSystemMessageConfigResponse) String() string {
 func (*UpdateSystemMessageConfigResponse) ProtoMessage() {}
 
 func (x *UpdateSystemMessageConfigResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[218]
+	mi := &file_meza_v1_chat_proto_msgTypes[220]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12628,7 +12752,7 @@ func (x *UpdateSystemMessageConfigResponse) ProtoReflect() protoreflect.Message 
 
 // Deprecated: Use UpdateSystemMessageConfigResponse.ProtoReflect.Descriptor instead.
 func (*UpdateSystemMessageConfigResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{218}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{220}
 }
 
 func (x *UpdateSystemMessageConfigResponse) GetConfig() *ServerSystemMessageConfig {
@@ -12652,7 +12776,7 @@ type CreateWebhookRequest struct {
 
 func (x *CreateWebhookRequest) Reset() {
 	*x = CreateWebhookRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[219]
+	mi := &file_meza_v1_chat_proto_msgTypes[221]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12664,7 +12788,7 @@ func (x *CreateWebhookRequest) String() string {
 func (*CreateWebhookRequest) ProtoMessage() {}
 
 func (x *CreateWebhookRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[219]
+	mi := &file_meza_v1_chat_proto_msgTypes[221]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12677,7 +12801,7 @@ func (x *CreateWebhookRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateWebhookRequest.ProtoReflect.Descriptor instead.
 func (*CreateWebhookRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{219}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{221}
 }
 
 func (x *CreateWebhookRequest) GetChannelId() string {
@@ -12722,7 +12846,7 @@ type CreateWebhookResponse struct {
 
 func (x *CreateWebhookResponse) Reset() {
 	*x = CreateWebhookResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[220]
+	mi := &file_meza_v1_chat_proto_msgTypes[222]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12734,7 +12858,7 @@ func (x *CreateWebhookResponse) String() string {
 func (*CreateWebhookResponse) ProtoMessage() {}
 
 func (x *CreateWebhookResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[220]
+	mi := &file_meza_v1_chat_proto_msgTypes[222]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12747,7 +12871,7 @@ func (x *CreateWebhookResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateWebhookResponse.ProtoReflect.Descriptor instead.
 func (*CreateWebhookResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{220}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{222}
 }
 
 func (x *CreateWebhookResponse) GetWebhook() *Webhook {
@@ -12787,7 +12911,7 @@ type GetWebhookRequest struct {
 
 func (x *GetWebhookRequest) Reset() {
 	*x = GetWebhookRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[221]
+	mi := &file_meza_v1_chat_proto_msgTypes[223]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12799,7 +12923,7 @@ func (x *GetWebhookRequest) String() string {
 func (*GetWebhookRequest) ProtoMessage() {}
 
 func (x *GetWebhookRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[221]
+	mi := &file_meza_v1_chat_proto_msgTypes[223]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12812,7 +12936,7 @@ func (x *GetWebhookRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetWebhookRequest.ProtoReflect.Descriptor instead.
 func (*GetWebhookRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{221}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{223}
 }
 
 func (x *GetWebhookRequest) GetWebhookId() string {
@@ -12831,7 +12955,7 @@ type GetWebhookResponse struct {
 
 func (x *GetWebhookResponse) Reset() {
 	*x = GetWebhookResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[222]
+	mi := &file_meza_v1_chat_proto_msgTypes[224]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12843,7 +12967,7 @@ func (x *GetWebhookResponse) String() string {
 func (*GetWebhookResponse) ProtoMessage() {}
 
 func (x *GetWebhookResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[222]
+	mi := &file_meza_v1_chat_proto_msgTypes[224]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12856,7 +12980,7 @@ func (x *GetWebhookResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetWebhookResponse.ProtoReflect.Descriptor instead.
 func (*GetWebhookResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{222}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{224}
 }
 
 func (x *GetWebhookResponse) GetWebhook() *Webhook {
@@ -12880,7 +13004,7 @@ type UpdateWebhookRequest struct {
 
 func (x *UpdateWebhookRequest) Reset() {
 	*x = UpdateWebhookRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[223]
+	mi := &file_meza_v1_chat_proto_msgTypes[225]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12892,7 +13016,7 @@ func (x *UpdateWebhookRequest) String() string {
 func (*UpdateWebhookRequest) ProtoMessage() {}
 
 func (x *UpdateWebhookRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[223]
+	mi := &file_meza_v1_chat_proto_msgTypes[225]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12905,7 +13029,7 @@ func (x *UpdateWebhookRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateWebhookRequest.ProtoReflect.Descriptor instead.
 func (*UpdateWebhookRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{223}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{225}
 }
 
 func (x *UpdateWebhookRequest) GetWebhookId() string {
@@ -12945,7 +13069,7 @@ type UpdateWebhookResponse struct {
 
 func (x *UpdateWebhookResponse) Reset() {
 	*x = UpdateWebhookResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[224]
+	mi := &file_meza_v1_chat_proto_msgTypes[226]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12957,7 +13081,7 @@ func (x *UpdateWebhookResponse) String() string {
 func (*UpdateWebhookResponse) ProtoMessage() {}
 
 func (x *UpdateWebhookResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[224]
+	mi := &file_meza_v1_chat_proto_msgTypes[226]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12970,7 +13094,7 @@ func (x *UpdateWebhookResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateWebhookResponse.ProtoReflect.Descriptor instead.
 func (*UpdateWebhookResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{224}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{226}
 }
 
 func (x *UpdateWebhookResponse) GetWebhook() *Webhook {
@@ -12989,7 +13113,7 @@ type DeleteWebhookRequest struct {
 
 func (x *DeleteWebhookRequest) Reset() {
 	*x = DeleteWebhookRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[225]
+	mi := &file_meza_v1_chat_proto_msgTypes[227]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13001,7 +13125,7 @@ func (x *DeleteWebhookRequest) String() string {
 func (*DeleteWebhookRequest) ProtoMessage() {}
 
 func (x *DeleteWebhookRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[225]
+	mi := &file_meza_v1_chat_proto_msgTypes[227]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13014,7 +13138,7 @@ func (x *DeleteWebhookRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteWebhookRequest.ProtoReflect.Descriptor instead.
 func (*DeleteWebhookRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{225}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{227}
 }
 
 func (x *DeleteWebhookRequest) GetWebhookId() string {
@@ -13032,7 +13156,7 @@ type DeleteWebhookResponse struct {
 
 func (x *DeleteWebhookResponse) Reset() {
 	*x = DeleteWebhookResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[226]
+	mi := &file_meza_v1_chat_proto_msgTypes[228]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13044,7 +13168,7 @@ func (x *DeleteWebhookResponse) String() string {
 func (*DeleteWebhookResponse) ProtoMessage() {}
 
 func (x *DeleteWebhookResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[226]
+	mi := &file_meza_v1_chat_proto_msgTypes[228]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13057,7 +13181,7 @@ func (x *DeleteWebhookResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteWebhookResponse.ProtoReflect.Descriptor instead.
 func (*DeleteWebhookResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{226}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{228}
 }
 
 type ListChannelWebhooksRequest struct {
@@ -13069,7 +13193,7 @@ type ListChannelWebhooksRequest struct {
 
 func (x *ListChannelWebhooksRequest) Reset() {
 	*x = ListChannelWebhooksRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[227]
+	mi := &file_meza_v1_chat_proto_msgTypes[229]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13081,7 +13205,7 @@ func (x *ListChannelWebhooksRequest) String() string {
 func (*ListChannelWebhooksRequest) ProtoMessage() {}
 
 func (x *ListChannelWebhooksRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[227]
+	mi := &file_meza_v1_chat_proto_msgTypes[229]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13094,7 +13218,7 @@ func (x *ListChannelWebhooksRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListChannelWebhooksRequest.ProtoReflect.Descriptor instead.
 func (*ListChannelWebhooksRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{227}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{229}
 }
 
 func (x *ListChannelWebhooksRequest) GetChannelId() string {
@@ -13113,7 +13237,7 @@ type ListChannelWebhooksResponse struct {
 
 func (x *ListChannelWebhooksResponse) Reset() {
 	*x = ListChannelWebhooksResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[228]
+	mi := &file_meza_v1_chat_proto_msgTypes[230]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13125,7 +13249,7 @@ func (x *ListChannelWebhooksResponse) String() string {
 func (*ListChannelWebhooksResponse) ProtoMessage() {}
 
 func (x *ListChannelWebhooksResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[228]
+	mi := &file_meza_v1_chat_proto_msgTypes[230]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13138,7 +13262,7 @@ func (x *ListChannelWebhooksResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListChannelWebhooksResponse.ProtoReflect.Descriptor instead.
 func (*ListChannelWebhooksResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{228}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{230}
 }
 
 func (x *ListChannelWebhooksResponse) GetWebhooks() []*Webhook {
@@ -13157,7 +13281,7 @@ type ListServerWebhooksRequest struct {
 
 func (x *ListServerWebhooksRequest) Reset() {
 	*x = ListServerWebhooksRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[229]
+	mi := &file_meza_v1_chat_proto_msgTypes[231]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13169,7 +13293,7 @@ func (x *ListServerWebhooksRequest) String() string {
 func (*ListServerWebhooksRequest) ProtoMessage() {}
 
 func (x *ListServerWebhooksRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[229]
+	mi := &file_meza_v1_chat_proto_msgTypes[231]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13182,7 +13306,7 @@ func (x *ListServerWebhooksRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListServerWebhooksRequest.ProtoReflect.Descriptor instead.
 func (*ListServerWebhooksRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{229}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{231}
 }
 
 func (x *ListServerWebhooksRequest) GetServerId() string {
@@ -13201,7 +13325,7 @@ type ListServerWebhooksResponse struct {
 
 func (x *ListServerWebhooksResponse) Reset() {
 	*x = ListServerWebhooksResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[230]
+	mi := &file_meza_v1_chat_proto_msgTypes[232]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13213,7 +13337,7 @@ func (x *ListServerWebhooksResponse) String() string {
 func (*ListServerWebhooksResponse) ProtoMessage() {}
 
 func (x *ListServerWebhooksResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[230]
+	mi := &file_meza_v1_chat_proto_msgTypes[232]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13226,7 +13350,7 @@ func (x *ListServerWebhooksResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListServerWebhooksResponse.ProtoReflect.Descriptor instead.
 func (*ListServerWebhooksResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{230}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{232}
 }
 
 func (x *ListServerWebhooksResponse) GetWebhooks() []*Webhook {
@@ -13245,7 +13369,7 @@ type RegenerateWebhookTokenRequest struct {
 
 func (x *RegenerateWebhookTokenRequest) Reset() {
 	*x = RegenerateWebhookTokenRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[231]
+	mi := &file_meza_v1_chat_proto_msgTypes[233]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13257,7 +13381,7 @@ func (x *RegenerateWebhookTokenRequest) String() string {
 func (*RegenerateWebhookTokenRequest) ProtoMessage() {}
 
 func (x *RegenerateWebhookTokenRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[231]
+	mi := &file_meza_v1_chat_proto_msgTypes[233]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13270,7 +13394,7 @@ func (x *RegenerateWebhookTokenRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RegenerateWebhookTokenRequest.ProtoReflect.Descriptor instead.
 func (*RegenerateWebhookTokenRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{231}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{233}
 }
 
 func (x *RegenerateWebhookTokenRequest) GetWebhookId() string {
@@ -13290,7 +13414,7 @@ type RegenerateWebhookTokenResponse struct {
 
 func (x *RegenerateWebhookTokenResponse) Reset() {
 	*x = RegenerateWebhookTokenResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[232]
+	mi := &file_meza_v1_chat_proto_msgTypes[234]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13302,7 +13426,7 @@ func (x *RegenerateWebhookTokenResponse) String() string {
 func (*RegenerateWebhookTokenResponse) ProtoMessage() {}
 
 func (x *RegenerateWebhookTokenResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[232]
+	mi := &file_meza_v1_chat_proto_msgTypes[234]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13315,7 +13439,7 @@ func (x *RegenerateWebhookTokenResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RegenerateWebhookTokenResponse.ProtoReflect.Descriptor instead.
 func (*RegenerateWebhookTokenResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{232}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{234}
 }
 
 func (x *RegenerateWebhookTokenResponse) GetToken() string {
@@ -13342,7 +13466,7 @@ type ListWebhookDeliveriesRequest struct {
 
 func (x *ListWebhookDeliveriesRequest) Reset() {
 	*x = ListWebhookDeliveriesRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[233]
+	mi := &file_meza_v1_chat_proto_msgTypes[235]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13354,7 +13478,7 @@ func (x *ListWebhookDeliveriesRequest) String() string {
 func (*ListWebhookDeliveriesRequest) ProtoMessage() {}
 
 func (x *ListWebhookDeliveriesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[233]
+	mi := &file_meza_v1_chat_proto_msgTypes[235]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13367,7 +13491,7 @@ func (x *ListWebhookDeliveriesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListWebhookDeliveriesRequest.ProtoReflect.Descriptor instead.
 func (*ListWebhookDeliveriesRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{233}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{235}
 }
 
 func (x *ListWebhookDeliveriesRequest) GetWebhookId() string {
@@ -13393,7 +13517,7 @@ type ListWebhookDeliveriesResponse struct {
 
 func (x *ListWebhookDeliveriesResponse) Reset() {
 	*x = ListWebhookDeliveriesResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[234]
+	mi := &file_meza_v1_chat_proto_msgTypes[236]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13405,7 +13529,7 @@ func (x *ListWebhookDeliveriesResponse) String() string {
 func (*ListWebhookDeliveriesResponse) ProtoMessage() {}
 
 func (x *ListWebhookDeliveriesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[234]
+	mi := &file_meza_v1_chat_proto_msgTypes[236]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13418,7 +13542,7 @@ func (x *ListWebhookDeliveriesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListWebhookDeliveriesResponse.ProtoReflect.Descriptor instead.
 func (*ListWebhookDeliveriesResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{234}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{236}
 }
 
 func (x *ListWebhookDeliveriesResponse) GetDeliveries() []*WebhookDelivery {
@@ -13439,7 +13563,7 @@ type RegenerateWebhookSecretRequest struct {
 
 func (x *RegenerateWebhookSecretRequest) Reset() {
 	*x = RegenerateWebhookSecretRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[235]
+	mi := &file_meza_v1_chat_proto_msgTypes[237]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13451,7 +13575,7 @@ func (x *RegenerateWebhookSecretRequest) String() string {
 func (*RegenerateWebhookSecretRequest) ProtoMessage() {}
 
 func (x *RegenerateWebhookSecretRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[235]
+	mi := &file_meza_v1_chat_proto_msgTypes[237]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13464,7 +13588,7 @@ func (x *RegenerateWebhookSecretRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RegenerateWebhookSecretRequest.ProtoReflect.Descriptor instead.
 func (*RegenerateWebhookSecretRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{235}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{237}
 }
 
 func (x *RegenerateWebhookSecretRequest) GetWebhookId() string {
@@ -13483,7 +13607,7 @@ type RegenerateWebhookSecretResponse struct {
 
 func (x *RegenerateWebhookSecretResponse) Reset() {
 	*x = RegenerateWebhookSecretResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[236]
+	mi := &file_meza_v1_chat_proto_msgTypes[238]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13495,7 +13619,7 @@ func (x *RegenerateWebhookSecretResponse) String() string {
 func (*RegenerateWebhookSecretResponse) ProtoMessage() {}
 
 func (x *RegenerateWebhookSecretResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[236]
+	mi := &file_meza_v1_chat_proto_msgTypes[238]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13508,7 +13632,7 @@ func (x *RegenerateWebhookSecretResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RegenerateWebhookSecretResponse.ProtoReflect.Descriptor instead.
 func (*RegenerateWebhookSecretResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{236}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{238}
 }
 
 func (x *RegenerateWebhookSecretResponse) GetSecret() string {
@@ -13530,7 +13654,7 @@ type SendTestWebhookMessageRequest struct {
 
 func (x *SendTestWebhookMessageRequest) Reset() {
 	*x = SendTestWebhookMessageRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[237]
+	mi := &file_meza_v1_chat_proto_msgTypes[239]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13542,7 +13666,7 @@ func (x *SendTestWebhookMessageRequest) String() string {
 func (*SendTestWebhookMessageRequest) ProtoMessage() {}
 
 func (x *SendTestWebhookMessageRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[237]
+	mi := &file_meza_v1_chat_proto_msgTypes[239]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13555,7 +13679,7 @@ func (x *SendTestWebhookMessageRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SendTestWebhookMessageRequest.ProtoReflect.Descriptor instead.
 func (*SendTestWebhookMessageRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{237}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{239}
 }
 
 func (x *SendTestWebhookMessageRequest) GetWebhookId() string {
@@ -13574,7 +13698,7 @@ type SendTestWebhookMessageResponse struct {
 
 func (x *SendTestWebhookMessageResponse) Reset() {
 	*x = SendTestWebhookMessageResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[238]
+	mi := &file_meza_v1_chat_proto_msgTypes[240]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13586,7 +13710,7 @@ func (x *SendTestWebhookMessageResponse) String() string {
 func (*SendTestWebhookMessageResponse) ProtoMessage() {}
 
 func (x *SendTestWebhookMessageResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[238]
+	mi := &file_meza_v1_chat_proto_msgTypes[240]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13599,7 +13723,7 @@ func (x *SendTestWebhookMessageResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SendTestWebhookMessageResponse.ProtoReflect.Descriptor instead.
 func (*SendTestWebhookMessageResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{238}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{240}
 }
 
 func (x *SendTestWebhookMessageResponse) GetDelivery() *WebhookDelivery {
@@ -13620,7 +13744,7 @@ type RemoveWebhookSecretRequest struct {
 
 func (x *RemoveWebhookSecretRequest) Reset() {
 	*x = RemoveWebhookSecretRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[239]
+	mi := &file_meza_v1_chat_proto_msgTypes[241]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13632,7 +13756,7 @@ func (x *RemoveWebhookSecretRequest) String() string {
 func (*RemoveWebhookSecretRequest) ProtoMessage() {}
 
 func (x *RemoveWebhookSecretRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[239]
+	mi := &file_meza_v1_chat_proto_msgTypes[241]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13645,7 +13769,7 @@ func (x *RemoveWebhookSecretRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveWebhookSecretRequest.ProtoReflect.Descriptor instead.
 func (*RemoveWebhookSecretRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{239}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{241}
 }
 
 func (x *RemoveWebhookSecretRequest) GetWebhookId() string {
@@ -13663,7 +13787,7 @@ type RemoveWebhookSecretResponse struct {
 
 func (x *RemoveWebhookSecretResponse) Reset() {
 	*x = RemoveWebhookSecretResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[240]
+	mi := &file_meza_v1_chat_proto_msgTypes[242]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13675,7 +13799,7 @@ func (x *RemoveWebhookSecretResponse) String() string {
 func (*RemoveWebhookSecretResponse) ProtoMessage() {}
 
 func (x *RemoveWebhookSecretResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[240]
+	mi := &file_meza_v1_chat_proto_msgTypes[242]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13688,7 +13812,7 @@ func (x *RemoveWebhookSecretResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveWebhookSecretResponse.ProtoReflect.Descriptor instead.
 func (*RemoveWebhookSecretResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{240}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{242}
 }
 
 type Report struct {
@@ -13713,7 +13837,7 @@ type Report struct {
 
 func (x *Report) Reset() {
 	*x = Report{}
-	mi := &file_meza_v1_chat_proto_msgTypes[241]
+	mi := &file_meza_v1_chat_proto_msgTypes[243]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13725,7 +13849,7 @@ func (x *Report) String() string {
 func (*Report) ProtoMessage() {}
 
 func (x *Report) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[241]
+	mi := &file_meza_v1_chat_proto_msgTypes[243]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13738,7 +13862,7 @@ func (x *Report) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Report.ProtoReflect.Descriptor instead.
 func (*Report) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{241}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{243}
 }
 
 func (x *Report) GetId() string {
@@ -13850,7 +13974,7 @@ type ReportMessageRequest struct {
 
 func (x *ReportMessageRequest) Reset() {
 	*x = ReportMessageRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[242]
+	mi := &file_meza_v1_chat_proto_msgTypes[244]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13862,7 +13986,7 @@ func (x *ReportMessageRequest) String() string {
 func (*ReportMessageRequest) ProtoMessage() {}
 
 func (x *ReportMessageRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[242]
+	mi := &file_meza_v1_chat_proto_msgTypes[244]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13875,7 +13999,7 @@ func (x *ReportMessageRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReportMessageRequest.ProtoReflect.Descriptor instead.
 func (*ReportMessageRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{242}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{244}
 }
 
 func (x *ReportMessageRequest) GetMessageId() string {
@@ -13908,7 +14032,7 @@ type ReportMessageResponse struct {
 
 func (x *ReportMessageResponse) Reset() {
 	*x = ReportMessageResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[243]
+	mi := &file_meza_v1_chat_proto_msgTypes[245]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13920,7 +14044,7 @@ func (x *ReportMessageResponse) String() string {
 func (*ReportMessageResponse) ProtoMessage() {}
 
 func (x *ReportMessageResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[243]
+	mi := &file_meza_v1_chat_proto_msgTypes[245]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13933,7 +14057,7 @@ func (x *ReportMessageResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReportMessageResponse.ProtoReflect.Descriptor instead.
 func (*ReportMessageResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{243}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{245}
 }
 
 func (x *ReportMessageResponse) GetReport() *Report {
@@ -13962,7 +14086,7 @@ type ReportUserRequest struct {
 
 func (x *ReportUserRequest) Reset() {
 	*x = ReportUserRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[244]
+	mi := &file_meza_v1_chat_proto_msgTypes[246]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13974,7 +14098,7 @@ func (x *ReportUserRequest) String() string {
 func (*ReportUserRequest) ProtoMessage() {}
 
 func (x *ReportUserRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[244]
+	mi := &file_meza_v1_chat_proto_msgTypes[246]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13987,7 +14111,7 @@ func (x *ReportUserRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReportUserRequest.ProtoReflect.Descriptor instead.
 func (*ReportUserRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{244}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{246}
 }
 
 func (x *ReportUserRequest) GetUserId() string {
@@ -14034,7 +14158,7 @@ type ReportUserResponse struct {
 
 func (x *ReportUserResponse) Reset() {
 	*x = ReportUserResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[245]
+	mi := &file_meza_v1_chat_proto_msgTypes[247]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14046,7 +14170,7 @@ func (x *ReportUserResponse) String() string {
 func (*ReportUserResponse) ProtoMessage() {}
 
 func (x *ReportUserResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[245]
+	mi := &file_meza_v1_chat_proto_msgTypes[247]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14059,7 +14183,7 @@ func (x *ReportUserResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReportUserResponse.ProtoReflect.Descriptor instead.
 func (*ReportUserResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{245}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{247}
 }
 
 func (x *ReportUserResponse) GetReport() *Report {
@@ -14082,7 +14206,7 @@ type ListReportsRequest struct {
 
 func (x *ListReportsRequest) Reset() {
 	*x = ListReportsRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[246]
+	mi := &file_meza_v1_chat_proto_msgTypes[248]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14094,7 +14218,7 @@ func (x *ListReportsRequest) String() string {
 func (*ListReportsRequest) ProtoMessage() {}
 
 func (x *ListReportsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[246]
+	mi := &file_meza_v1_chat_proto_msgTypes[248]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14107,7 +14231,7 @@ func (x *ListReportsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListReportsRequest.ProtoReflect.Descriptor instead.
 func (*ListReportsRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{246}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{248}
 }
 
 func (x *ListReportsRequest) GetServerId() string {
@@ -14148,7 +14272,7 @@ type ListReportsResponse struct {
 
 func (x *ListReportsResponse) Reset() {
 	*x = ListReportsResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[247]
+	mi := &file_meza_v1_chat_proto_msgTypes[249]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14160,7 +14284,7 @@ func (x *ListReportsResponse) String() string {
 func (*ListReportsResponse) ProtoMessage() {}
 
 func (x *ListReportsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[247]
+	mi := &file_meza_v1_chat_proto_msgTypes[249]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14173,7 +14297,7 @@ func (x *ListReportsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListReportsResponse.ProtoReflect.Descriptor instead.
 func (*ListReportsResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{247}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{249}
 }
 
 func (x *ListReportsResponse) GetReports() []*Report {
@@ -14201,7 +14325,7 @@ type ResolveReportRequest struct {
 
 func (x *ResolveReportRequest) Reset() {
 	*x = ResolveReportRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[248]
+	mi := &file_meza_v1_chat_proto_msgTypes[250]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14213,7 +14337,7 @@ func (x *ResolveReportRequest) String() string {
 func (*ResolveReportRequest) ProtoMessage() {}
 
 func (x *ResolveReportRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[248]
+	mi := &file_meza_v1_chat_proto_msgTypes[250]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14226,7 +14350,7 @@ func (x *ResolveReportRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResolveReportRequest.ProtoReflect.Descriptor instead.
 func (*ResolveReportRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{248}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{250}
 }
 
 func (x *ResolveReportRequest) GetReportId() string {
@@ -14259,7 +14383,7 @@ type ResolveReportResponse struct {
 
 func (x *ResolveReportResponse) Reset() {
 	*x = ResolveReportResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[249]
+	mi := &file_meza_v1_chat_proto_msgTypes[251]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14271,7 +14395,7 @@ func (x *ResolveReportResponse) String() string {
 func (*ResolveReportResponse) ProtoMessage() {}
 
 func (x *ResolveReportResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[249]
+	mi := &file_meza_v1_chat_proto_msgTypes[251]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14284,7 +14408,7 @@ func (x *ResolveReportResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResolveReportResponse.ProtoReflect.Descriptor instead.
 func (*ResolveReportResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{249}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{251}
 }
 
 func (x *ResolveReportResponse) GetReport() *Report {
@@ -14306,7 +14430,7 @@ type SpaceError struct {
 
 func (x *SpaceError) Reset() {
 	*x = SpaceError{}
-	mi := &file_meza_v1_chat_proto_msgTypes[250]
+	mi := &file_meza_v1_chat_proto_msgTypes[252]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14318,7 +14442,7 @@ func (x *SpaceError) String() string {
 func (*SpaceError) ProtoMessage() {}
 
 func (x *SpaceError) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[250]
+	mi := &file_meza_v1_chat_proto_msgTypes[252]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14331,7 +14455,7 @@ func (x *SpaceError) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SpaceError.ProtoReflect.Descriptor instead.
 func (*SpaceError) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{250}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{252}
 }
 
 func (x *SpaceError) GetReason() SpaceErrorReason {
@@ -14362,7 +14486,7 @@ type Space struct {
 
 func (x *Space) Reset() {
 	*x = Space{}
-	mi := &file_meza_v1_chat_proto_msgTypes[251]
+	mi := &file_meza_v1_chat_proto_msgTypes[253]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14374,7 +14498,7 @@ func (x *Space) String() string {
 func (*Space) ProtoMessage() {}
 
 func (x *Space) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[251]
+	mi := &file_meza_v1_chat_proto_msgTypes[253]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14387,7 +14511,7 @@ func (x *Space) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Space.ProtoReflect.Descriptor instead.
 func (*Space) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{251}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{253}
 }
 
 func (x *Space) GetChannelId() string {
@@ -14445,7 +14569,7 @@ type SpaceCapabilities struct {
 
 func (x *SpaceCapabilities) Reset() {
 	*x = SpaceCapabilities{}
-	mi := &file_meza_v1_chat_proto_msgTypes[252]
+	mi := &file_meza_v1_chat_proto_msgTypes[254]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14457,7 +14581,7 @@ func (x *SpaceCapabilities) String() string {
 func (*SpaceCapabilities) ProtoMessage() {}
 
 func (x *SpaceCapabilities) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[252]
+	mi := &file_meza_v1_chat_proto_msgTypes[254]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14470,7 +14594,7 @@ func (x *SpaceCapabilities) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SpaceCapabilities.ProtoReflect.Descriptor instead.
 func (*SpaceCapabilities) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{252}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{254}
 }
 
 func (x *SpaceCapabilities) GetCanView() bool {
@@ -14523,7 +14647,7 @@ type SpaceEntry struct {
 
 func (x *SpaceEntry) Reset() {
 	*x = SpaceEntry{}
-	mi := &file_meza_v1_chat_proto_msgTypes[253]
+	mi := &file_meza_v1_chat_proto_msgTypes[255]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14535,7 +14659,7 @@ func (x *SpaceEntry) String() string {
 func (*SpaceEntry) ProtoMessage() {}
 
 func (x *SpaceEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[253]
+	mi := &file_meza_v1_chat_proto_msgTypes[255]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14548,7 +14672,7 @@ func (x *SpaceEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SpaceEntry.ProtoReflect.Descriptor instead.
 func (*SpaceEntry) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{253}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{255}
 }
 
 func (x *SpaceEntry) GetId() string {
@@ -14644,7 +14768,7 @@ type EnableSpaceRequest struct {
 
 func (x *EnableSpaceRequest) Reset() {
 	*x = EnableSpaceRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[254]
+	mi := &file_meza_v1_chat_proto_msgTypes[256]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14656,7 +14780,7 @@ func (x *EnableSpaceRequest) String() string {
 func (*EnableSpaceRequest) ProtoMessage() {}
 
 func (x *EnableSpaceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[254]
+	mi := &file_meza_v1_chat_proto_msgTypes[256]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14669,7 +14793,7 @@ func (x *EnableSpaceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EnableSpaceRequest.ProtoReflect.Descriptor instead.
 func (*EnableSpaceRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{254}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{256}
 }
 
 func (x *EnableSpaceRequest) GetChannelId() string {
@@ -14688,7 +14812,7 @@ type EnableSpaceResponse struct {
 
 func (x *EnableSpaceResponse) Reset() {
 	*x = EnableSpaceResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[255]
+	mi := &file_meza_v1_chat_proto_msgTypes[257]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14700,7 +14824,7 @@ func (x *EnableSpaceResponse) String() string {
 func (*EnableSpaceResponse) ProtoMessage() {}
 
 func (x *EnableSpaceResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[255]
+	mi := &file_meza_v1_chat_proto_msgTypes[257]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14713,7 +14837,7 @@ func (x *EnableSpaceResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EnableSpaceResponse.ProtoReflect.Descriptor instead.
 func (*EnableSpaceResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{255}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{257}
 }
 
 func (x *EnableSpaceResponse) GetSpace() *Space {
@@ -14732,7 +14856,7 @@ type DisableSpaceRequest struct {
 
 func (x *DisableSpaceRequest) Reset() {
 	*x = DisableSpaceRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[256]
+	mi := &file_meza_v1_chat_proto_msgTypes[258]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14744,7 +14868,7 @@ func (x *DisableSpaceRequest) String() string {
 func (*DisableSpaceRequest) ProtoMessage() {}
 
 func (x *DisableSpaceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[256]
+	mi := &file_meza_v1_chat_proto_msgTypes[258]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14757,7 +14881,7 @@ func (x *DisableSpaceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DisableSpaceRequest.ProtoReflect.Descriptor instead.
 func (*DisableSpaceRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{256}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{258}
 }
 
 func (x *DisableSpaceRequest) GetChannelId() string {
@@ -14776,7 +14900,7 @@ type DisableSpaceResponse struct {
 
 func (x *DisableSpaceResponse) Reset() {
 	*x = DisableSpaceResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[257]
+	mi := &file_meza_v1_chat_proto_msgTypes[259]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14788,7 +14912,7 @@ func (x *DisableSpaceResponse) String() string {
 func (*DisableSpaceResponse) ProtoMessage() {}
 
 func (x *DisableSpaceResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[257]
+	mi := &file_meza_v1_chat_proto_msgTypes[259]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14801,7 +14925,7 @@ func (x *DisableSpaceResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DisableSpaceResponse.ProtoReflect.Descriptor instead.
 func (*DisableSpaceResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{257}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{259}
 }
 
 func (x *DisableSpaceResponse) GetSpace() *Space {
@@ -14820,7 +14944,7 @@ type GetSpaceRequest struct {
 
 func (x *GetSpaceRequest) Reset() {
 	*x = GetSpaceRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[258]
+	mi := &file_meza_v1_chat_proto_msgTypes[260]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14832,7 +14956,7 @@ func (x *GetSpaceRequest) String() string {
 func (*GetSpaceRequest) ProtoMessage() {}
 
 func (x *GetSpaceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[258]
+	mi := &file_meza_v1_chat_proto_msgTypes[260]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14845,7 +14969,7 @@ func (x *GetSpaceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetSpaceRequest.ProtoReflect.Descriptor instead.
 func (*GetSpaceRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{258}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{260}
 }
 
 func (x *GetSpaceRequest) GetChannelId() string {
@@ -14867,7 +14991,7 @@ type GetSpaceResponse struct {
 
 func (x *GetSpaceResponse) Reset() {
 	*x = GetSpaceResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[259]
+	mi := &file_meza_v1_chat_proto_msgTypes[261]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14879,7 +15003,7 @@ func (x *GetSpaceResponse) String() string {
 func (*GetSpaceResponse) ProtoMessage() {}
 
 func (x *GetSpaceResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[259]
+	mi := &file_meza_v1_chat_proto_msgTypes[261]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14892,7 +15016,7 @@ func (x *GetSpaceResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetSpaceResponse.ProtoReflect.Descriptor instead.
 func (*GetSpaceResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{259}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{261}
 }
 
 func (x *GetSpaceResponse) GetSpace() *Space {
@@ -14921,7 +15045,7 @@ type ListSpaceFolderRequest struct {
 
 func (x *ListSpaceFolderRequest) Reset() {
 	*x = ListSpaceFolderRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[260]
+	mi := &file_meza_v1_chat_proto_msgTypes[262]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14933,7 +15057,7 @@ func (x *ListSpaceFolderRequest) String() string {
 func (*ListSpaceFolderRequest) ProtoMessage() {}
 
 func (x *ListSpaceFolderRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[260]
+	mi := &file_meza_v1_chat_proto_msgTypes[262]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14946,7 +15070,7 @@ func (x *ListSpaceFolderRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListSpaceFolderRequest.ProtoReflect.Descriptor instead.
 func (*ListSpaceFolderRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{260}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{262}
 }
 
 func (x *ListSpaceFolderRequest) GetChannelId() string {
@@ -14990,7 +15114,7 @@ type ListSpaceFolderResponse struct {
 
 func (x *ListSpaceFolderResponse) Reset() {
 	*x = ListSpaceFolderResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[261]
+	mi := &file_meza_v1_chat_proto_msgTypes[263]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15002,7 +15126,7 @@ func (x *ListSpaceFolderResponse) String() string {
 func (*ListSpaceFolderResponse) ProtoMessage() {}
 
 func (x *ListSpaceFolderResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[261]
+	mi := &file_meza_v1_chat_proto_msgTypes[263]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15015,7 +15139,7 @@ func (x *ListSpaceFolderResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListSpaceFolderResponse.ProtoReflect.Descriptor instead.
 func (*ListSpaceFolderResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{261}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{263}
 }
 
 func (x *ListSpaceFolderResponse) GetFolder() *SpaceEntry {
@@ -15063,7 +15187,7 @@ type ResolveSpaceEntriesRequest struct {
 
 func (x *ResolveSpaceEntriesRequest) Reset() {
 	*x = ResolveSpaceEntriesRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[262]
+	mi := &file_meza_v1_chat_proto_msgTypes[264]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15075,7 +15199,7 @@ func (x *ResolveSpaceEntriesRequest) String() string {
 func (*ResolveSpaceEntriesRequest) ProtoMessage() {}
 
 func (x *ResolveSpaceEntriesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[262]
+	mi := &file_meza_v1_chat_proto_msgTypes[264]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15088,7 +15212,7 @@ func (x *ResolveSpaceEntriesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResolveSpaceEntriesRequest.ProtoReflect.Descriptor instead.
 func (*ResolveSpaceEntriesRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{262}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{264}
 }
 
 func (x *ResolveSpaceEntriesRequest) GetChannelId() string {
@@ -15115,7 +15239,7 @@ type ResolveSpaceEntriesResponse struct {
 
 func (x *ResolveSpaceEntriesResponse) Reset() {
 	*x = ResolveSpaceEntriesResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[263]
+	mi := &file_meza_v1_chat_proto_msgTypes[265]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15127,7 +15251,7 @@ func (x *ResolveSpaceEntriesResponse) String() string {
 func (*ResolveSpaceEntriesResponse) ProtoMessage() {}
 
 func (x *ResolveSpaceEntriesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[263]
+	mi := &file_meza_v1_chat_proto_msgTypes[265]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15140,7 +15264,7 @@ func (x *ResolveSpaceEntriesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResolveSpaceEntriesResponse.ProtoReflect.Descriptor instead.
 func (*ResolveSpaceEntriesResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{263}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{265}
 }
 
 func (x *ResolveSpaceEntriesResponse) GetEntries() []*SpaceEntry {
@@ -15161,7 +15285,7 @@ type CreateSpaceFolderRequest struct {
 
 func (x *CreateSpaceFolderRequest) Reset() {
 	*x = CreateSpaceFolderRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[264]
+	mi := &file_meza_v1_chat_proto_msgTypes[266]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15173,7 +15297,7 @@ func (x *CreateSpaceFolderRequest) String() string {
 func (*CreateSpaceFolderRequest) ProtoMessage() {}
 
 func (x *CreateSpaceFolderRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[264]
+	mi := &file_meza_v1_chat_proto_msgTypes[266]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15186,7 +15310,7 @@ func (x *CreateSpaceFolderRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateSpaceFolderRequest.ProtoReflect.Descriptor instead.
 func (*CreateSpaceFolderRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{264}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{266}
 }
 
 func (x *CreateSpaceFolderRequest) GetChannelId() string {
@@ -15220,7 +15344,7 @@ type CreateSpaceFolderResponse struct {
 
 func (x *CreateSpaceFolderResponse) Reset() {
 	*x = CreateSpaceFolderResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[265]
+	mi := &file_meza_v1_chat_proto_msgTypes[267]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15232,7 +15356,7 @@ func (x *CreateSpaceFolderResponse) String() string {
 func (*CreateSpaceFolderResponse) ProtoMessage() {}
 
 func (x *CreateSpaceFolderResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[265]
+	mi := &file_meza_v1_chat_proto_msgTypes[267]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15245,7 +15369,7 @@ func (x *CreateSpaceFolderResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateSpaceFolderResponse.ProtoReflect.Descriptor instead.
 func (*CreateSpaceFolderResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{265}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{267}
 }
 
 func (x *CreateSpaceFolderResponse) GetEntry() *SpaceEntry {
@@ -15277,7 +15401,7 @@ type AttachSpaceUploadRequest struct {
 
 func (x *AttachSpaceUploadRequest) Reset() {
 	*x = AttachSpaceUploadRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[266]
+	mi := &file_meza_v1_chat_proto_msgTypes[268]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15289,7 +15413,7 @@ func (x *AttachSpaceUploadRequest) String() string {
 func (*AttachSpaceUploadRequest) ProtoMessage() {}
 
 func (x *AttachSpaceUploadRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[266]
+	mi := &file_meza_v1_chat_proto_msgTypes[268]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15302,7 +15426,7 @@ func (x *AttachSpaceUploadRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AttachSpaceUploadRequest.ProtoReflect.Descriptor instead.
 func (*AttachSpaceUploadRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{266}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{268}
 }
 
 func (x *AttachSpaceUploadRequest) GetChannelId() string {
@@ -15350,7 +15474,7 @@ type AttachSpaceUploadResponse struct {
 
 func (x *AttachSpaceUploadResponse) Reset() {
 	*x = AttachSpaceUploadResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[267]
+	mi := &file_meza_v1_chat_proto_msgTypes[269]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15362,7 +15486,7 @@ func (x *AttachSpaceUploadResponse) String() string {
 func (*AttachSpaceUploadResponse) ProtoMessage() {}
 
 func (x *AttachSpaceUploadResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[267]
+	mi := &file_meza_v1_chat_proto_msgTypes[269]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15375,7 +15499,7 @@ func (x *AttachSpaceUploadResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AttachSpaceUploadResponse.ProtoReflect.Descriptor instead.
 func (*AttachSpaceUploadResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{267}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{269}
 }
 
 func (x *AttachSpaceUploadResponse) GetEntry() *SpaceEntry {
@@ -15406,7 +15530,7 @@ type MoveSpaceEntryRequest struct {
 
 func (x *MoveSpaceEntryRequest) Reset() {
 	*x = MoveSpaceEntryRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[268]
+	mi := &file_meza_v1_chat_proto_msgTypes[270]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15418,7 +15542,7 @@ func (x *MoveSpaceEntryRequest) String() string {
 func (*MoveSpaceEntryRequest) ProtoMessage() {}
 
 func (x *MoveSpaceEntryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[268]
+	mi := &file_meza_v1_chat_proto_msgTypes[270]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15431,7 +15555,7 @@ func (x *MoveSpaceEntryRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MoveSpaceEntryRequest.ProtoReflect.Descriptor instead.
 func (*MoveSpaceEntryRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{268}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{270}
 }
 
 func (x *MoveSpaceEntryRequest) GetChannelId() string {
@@ -15479,7 +15603,7 @@ type MoveSpaceEntryResponse struct {
 
 func (x *MoveSpaceEntryResponse) Reset() {
 	*x = MoveSpaceEntryResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[269]
+	mi := &file_meza_v1_chat_proto_msgTypes[271]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15491,7 +15615,7 @@ func (x *MoveSpaceEntryResponse) String() string {
 func (*MoveSpaceEntryResponse) ProtoMessage() {}
 
 func (x *MoveSpaceEntryResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[269]
+	mi := &file_meza_v1_chat_proto_msgTypes[271]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15504,7 +15628,7 @@ func (x *MoveSpaceEntryResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MoveSpaceEntryResponse.ProtoReflect.Descriptor instead.
 func (*MoveSpaceEntryResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{269}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{271}
 }
 
 func (x *MoveSpaceEntryResponse) GetEntry() *SpaceEntry {
@@ -15533,7 +15657,7 @@ type RenameSpaceEntryRequest struct {
 
 func (x *RenameSpaceEntryRequest) Reset() {
 	*x = RenameSpaceEntryRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[270]
+	mi := &file_meza_v1_chat_proto_msgTypes[272]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15545,7 +15669,7 @@ func (x *RenameSpaceEntryRequest) String() string {
 func (*RenameSpaceEntryRequest) ProtoMessage() {}
 
 func (x *RenameSpaceEntryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[270]
+	mi := &file_meza_v1_chat_proto_msgTypes[272]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15558,7 +15682,7 @@ func (x *RenameSpaceEntryRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RenameSpaceEntryRequest.ProtoReflect.Descriptor instead.
 func (*RenameSpaceEntryRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{270}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{272}
 }
 
 func (x *RenameSpaceEntryRequest) GetChannelId() string {
@@ -15599,7 +15723,7 @@ type RenameSpaceEntryResponse struct {
 
 func (x *RenameSpaceEntryResponse) Reset() {
 	*x = RenameSpaceEntryResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[271]
+	mi := &file_meza_v1_chat_proto_msgTypes[273]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15611,7 +15735,7 @@ func (x *RenameSpaceEntryResponse) String() string {
 func (*RenameSpaceEntryResponse) ProtoMessage() {}
 
 func (x *RenameSpaceEntryResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[271]
+	mi := &file_meza_v1_chat_proto_msgTypes[273]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15624,7 +15748,7 @@ func (x *RenameSpaceEntryResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RenameSpaceEntryResponse.ProtoReflect.Descriptor instead.
 func (*RenameSpaceEntryResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{271}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{273}
 }
 
 func (x *RenameSpaceEntryResponse) GetEntry() *SpaceEntry {
@@ -15653,7 +15777,7 @@ type RemoveSpaceEntryRequest struct {
 
 func (x *RemoveSpaceEntryRequest) Reset() {
 	*x = RemoveSpaceEntryRequest{}
-	mi := &file_meza_v1_chat_proto_msgTypes[272]
+	mi := &file_meza_v1_chat_proto_msgTypes[274]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15665,7 +15789,7 @@ func (x *RemoveSpaceEntryRequest) String() string {
 func (*RemoveSpaceEntryRequest) ProtoMessage() {}
 
 func (x *RemoveSpaceEntryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[272]
+	mi := &file_meza_v1_chat_proto_msgTypes[274]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15678,7 +15802,7 @@ func (x *RemoveSpaceEntryRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveSpaceEntryRequest.ProtoReflect.Descriptor instead.
 func (*RemoveSpaceEntryRequest) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{272}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{274}
 }
 
 func (x *RemoveSpaceEntryRequest) GetChannelId() string {
@@ -15711,7 +15835,7 @@ type RemoveSpaceEntryResponse struct {
 
 func (x *RemoveSpaceEntryResponse) Reset() {
 	*x = RemoveSpaceEntryResponse{}
-	mi := &file_meza_v1_chat_proto_msgTypes[273]
+	mi := &file_meza_v1_chat_proto_msgTypes[275]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15723,7 +15847,7 @@ func (x *RemoveSpaceEntryResponse) String() string {
 func (*RemoveSpaceEntryResponse) ProtoMessage() {}
 
 func (x *RemoveSpaceEntryResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[273]
+	mi := &file_meza_v1_chat_proto_msgTypes[275]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15736,7 +15860,7 @@ func (x *RemoveSpaceEntryResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveSpaceEntryResponse.ProtoReflect.Descriptor instead.
 func (*RemoveSpaceEntryResponse) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{273}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{275}
 }
 
 func (x *RemoveSpaceEntryResponse) GetRevision() int64 {
@@ -15761,7 +15885,7 @@ type SpaceUpdateEvent struct {
 
 func (x *SpaceUpdateEvent) Reset() {
 	*x = SpaceUpdateEvent{}
-	mi := &file_meza_v1_chat_proto_msgTypes[274]
+	mi := &file_meza_v1_chat_proto_msgTypes[276]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15773,7 +15897,7 @@ func (x *SpaceUpdateEvent) String() string {
 func (*SpaceUpdateEvent) ProtoMessage() {}
 
 func (x *SpaceUpdateEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_meza_v1_chat_proto_msgTypes[274]
+	mi := &file_meza_v1_chat_proto_msgTypes[276]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15786,7 +15910,7 @@ func (x *SpaceUpdateEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SpaceUpdateEvent.ProtoReflect.Descriptor instead.
 func (*SpaceUpdateEvent) Descriptor() ([]byte, []int) {
-	return file_meza_v1_chat_proto_rawDescGZIP(), []int{274}
+	return file_meza_v1_chat_proto_rawDescGZIP(), []int{276}
 }
 
 func (x *SpaceUpdateEvent) GetChannelId() string {
@@ -15984,6 +16108,15 @@ const file_meza_v1_chat_proto_rawDesc = "" +
 	"\x05after\x18\x02 \x01(\tR\x05after\x12\x14\n" +
 	"\x05limit\x18\x03 \x01(\x05R\x05limit\"k\n" +
 	"\x13ListMembersResponse\x12)\n" +
+	"\amembers\x18\x01 \x03(\v2\x0f.meza.v1.MemberR\amembers\x12)\n" +
+	"\x05users\x18\x02 \x03(\v2\x13.meza.v1.PublicUserR\x05users\"~\n" +
+	"\x14SearchMembersRequest\x12\x1b\n" +
+	"\tserver_id\x18\x01 \x01(\tR\bserverId\x12\x14\n" +
+	"\x05query\x18\x02 \x01(\tR\x05query\x12\x14\n" +
+	"\x05limit\x18\x03 \x01(\x05R\x05limit\x12\x1d\n" +
+	"\n" +
+	"local_only\x18\x04 \x01(\bR\tlocalOnly\"m\n" +
+	"\x15SearchMembersResponse\x12)\n" +
 	"\amembers\x18\x01 \x03(\v2\x0f.meza.v1.MemberR\amembers\x12)\n" +
 	"\x05users\x18\x02 \x03(\v2\x13.meza.v1.PublicUserR\x05users\"y\n" +
 	"\x13UpdateMemberRequest\x12\x1b\n" +
@@ -17018,7 +17151,7 @@ const file_meza_v1_chat_proto_rawDesc = "" +
 	"\x1fSPACE_ERROR_REASON_INVALID_NAME\x10\f\x12%\n" +
 	"!SPACE_ERROR_REASON_QUOTA_EXCEEDED\x10\r\x12)\n" +
 	"%SPACE_ERROR_REASON_UPLOAD_UNAVAILABLE\x10\x0e\x12 \n" +
-	"\x1cSPACE_ERROR_REASON_NOT_FILED\x10\x0f2\xadM\n" +
+	"\x1cSPACE_ERROR_REASON_NOT_FILED\x10\x0f2\xfdM\n" +
 	"\vChatService\x12H\n" +
 	"\vSendMessage\x12\x1b.meza.v1.SendMessageRequest\x1a\x1c.meza.v1.SendMessageResponse\x12H\n" +
 	"\vEditMessage\x12\x1b.meza.v1.EditMessageRequest\x1a\x1c.meza.v1.EditMessageResponse\x12N\n" +
@@ -17038,7 +17171,8 @@ const file_meza_v1_chat_proto_rawDesc = "" +
 	"\n" +
 	"JoinServer\x12\x1a.meza.v1.JoinServerRequest\x1a\x1b.meza.v1.JoinServerResponse\x12H\n" +
 	"\vLeaveServer\x12\x1b.meza.v1.LeaveServerRequest\x1a\x1c.meza.v1.LeaveServerResponse\x12H\n" +
-	"\vListMembers\x12\x1b.meza.v1.ListMembersRequest\x1a\x1c.meza.v1.ListMembersResponse\x12K\n" +
+	"\vListMembers\x12\x1b.meza.v1.ListMembersRequest\x1a\x1c.meza.v1.ListMembersResponse\x12N\n" +
+	"\rSearchMembers\x12\x1d.meza.v1.SearchMembersRequest\x1a\x1e.meza.v1.SearchMembersResponse\x12K\n" +
 	"\fUpdateMember\x12\x1c.meza.v1.UpdateMemberRequest\x1a\x1d.meza.v1.UpdateMemberResponse\x12Q\n" +
 	"\x0eSetMemberRoles\x12\x1e.meza.v1.SetMemberRolesRequest\x1a\x1f.meza.v1.SetMemberRolesResponse\x12E\n" +
 	"\n" +
@@ -17164,7 +17298,7 @@ func file_meza_v1_chat_proto_rawDescGZIP() []byte {
 }
 
 var file_meza_v1_chat_proto_enumTypes = make([]protoimpl.EnumInfo, 8)
-var file_meza_v1_chat_proto_msgTypes = make([]protoimpl.MessageInfo, 277)
+var file_meza_v1_chat_proto_msgTypes = make([]protoimpl.MessageInfo, 279)
 var file_meza_v1_chat_proto_goTypes = []any{
 	(EventType)(0),                            // 0: meza.v1.EventType
 	(PermissionSourceType)(0),                 // 1: meza.v1.PermissionSourceType
@@ -17210,700 +17344,706 @@ var file_meza_v1_chat_proto_goTypes = []any{
 	(*LeaveServerResponse)(nil),               // 41: meza.v1.LeaveServerResponse
 	(*ListMembersRequest)(nil),                // 42: meza.v1.ListMembersRequest
 	(*ListMembersResponse)(nil),               // 43: meza.v1.ListMembersResponse
-	(*UpdateMemberRequest)(nil),               // 44: meza.v1.UpdateMemberRequest
-	(*UpdateMemberResponse)(nil),              // 45: meza.v1.UpdateMemberResponse
-	(*SetMemberRolesRequest)(nil),             // 46: meza.v1.SetMemberRolesRequest
-	(*SetMemberRolesResponse)(nil),            // 47: meza.v1.SetMemberRolesResponse
-	(*KickMemberRequest)(nil),                 // 48: meza.v1.KickMemberRequest
-	(*KickMemberResponse)(nil),                // 49: meza.v1.KickMemberResponse
-	(*BanMemberRequest)(nil),                  // 50: meza.v1.BanMemberRequest
-	(*BanMemberResponse)(nil),                 // 51: meza.v1.BanMemberResponse
-	(*CreateRoleRequest)(nil),                 // 52: meza.v1.CreateRoleRequest
-	(*CreateRoleResponse)(nil),                // 53: meza.v1.CreateRoleResponse
-	(*UpdateRoleRequest)(nil),                 // 54: meza.v1.UpdateRoleRequest
-	(*UpdateRoleResponse)(nil),                // 55: meza.v1.UpdateRoleResponse
-	(*DeleteRoleRequest)(nil),                 // 56: meza.v1.DeleteRoleRequest
-	(*DeleteRoleResponse)(nil),                // 57: meza.v1.DeleteRoleResponse
-	(*ReorderRolesRequest)(nil),               // 58: meza.v1.ReorderRolesRequest
-	(*ReorderRolesResponse)(nil),              // 59: meza.v1.ReorderRolesResponse
-	(*CreateInviteRequest)(nil),               // 60: meza.v1.CreateInviteRequest
-	(*CreateInviteResponse)(nil),              // 61: meza.v1.CreateInviteResponse
-	(*ResolveInviteRequest)(nil),              // 62: meza.v1.ResolveInviteRequest
-	(*ResolveInviteResponse)(nil),             // 63: meza.v1.ResolveInviteResponse
-	(*RevokeInviteRequest)(nil),               // 64: meza.v1.RevokeInviteRequest
-	(*RevokeInviteResponse)(nil),              // 65: meza.v1.RevokeInviteResponse
-	(*ListInvitesRequest)(nil),                // 66: meza.v1.ListInvitesRequest
-	(*ListInvitesResponse)(nil),               // 67: meza.v1.ListInvitesResponse
-	(*AddChannelMemberRequest)(nil),           // 68: meza.v1.AddChannelMemberRequest
-	(*AddChannelMemberResponse)(nil),          // 69: meza.v1.AddChannelMemberResponse
-	(*RemoveChannelMemberRequest)(nil),        // 70: meza.v1.RemoveChannelMemberRequest
-	(*RemoveChannelMemberResponse)(nil),       // 71: meza.v1.RemoveChannelMemberResponse
-	(*ListChannelMembersRequest)(nil),         // 72: meza.v1.ListChannelMembersRequest
-	(*ListChannelMembersResponse)(nil),        // 73: meza.v1.ListChannelMembersResponse
-	(*Event)(nil),                             // 74: meza.v1.Event
-	(*MessageDeleteEvent)(nil),                // 75: meza.v1.MessageDeleteEvent
-	(*ChannelDeleteEvent)(nil),                // 76: meza.v1.ChannelDeleteEvent
-	(*ChannelGroupDeleteEvent)(nil),           // 77: meza.v1.ChannelGroupDeleteEvent
-	(*MemberRemoveEvent)(nil),                 // 78: meza.v1.MemberRemoveEvent
-	(*TypingEvent)(nil),                       // 79: meza.v1.TypingEvent
-	(*KeyRequestEvent)(nil),                   // 80: meza.v1.KeyRequestEvent
-	(*DeviceRecoveryRequestEvent)(nil),        // 81: meza.v1.DeviceRecoveryRequestEvent
-	(*RoleDeleteEvent)(nil),                   // 82: meza.v1.RoleDeleteEvent
-	(*RolesReorderedEvent)(nil),               // 83: meza.v1.RolesReorderedEvent
-	(*ChannelMemberEvent)(nil),                // 84: meza.v1.ChannelMemberEvent
-	(*UnbanMemberRequest)(nil),                // 85: meza.v1.UnbanMemberRequest
-	(*UnbanMemberResponse)(nil),               // 86: meza.v1.UnbanMemberResponse
-	(*ListBansRequest)(nil),                   // 87: meza.v1.ListBansRequest
-	(*ListBansResponse)(nil),                  // 88: meza.v1.ListBansResponse
-	(*ListRolesRequest)(nil),                  // 89: meza.v1.ListRolesRequest
-	(*ListRolesResponse)(nil),                 // 90: meza.v1.ListRolesResponse
-	(*PinMessageRequest)(nil),                 // 91: meza.v1.PinMessageRequest
-	(*PinMessageResponse)(nil),                // 92: meza.v1.PinMessageResponse
-	(*UnpinMessageRequest)(nil),               // 93: meza.v1.UnpinMessageRequest
-	(*UnpinMessageResponse)(nil),              // 94: meza.v1.UnpinMessageResponse
-	(*GetPinnedMessagesRequest)(nil),          // 95: meza.v1.GetPinnedMessagesRequest
-	(*GetPinnedMessagesResponse)(nil),         // 96: meza.v1.GetPinnedMessagesResponse
-	(*PinRemoveEvent)(nil),                    // 97: meza.v1.PinRemoveEvent
-	(*CreateEmojiRequest)(nil),                // 98: meza.v1.CreateEmojiRequest
-	(*CreateEmojiResponse)(nil),               // 99: meza.v1.CreateEmojiResponse
-	(*DeleteEmojiRequest)(nil),                // 100: meza.v1.DeleteEmojiRequest
-	(*DeleteEmojiResponse)(nil),               // 101: meza.v1.DeleteEmojiResponse
-	(*UpdateEmojiRequest)(nil),                // 102: meza.v1.UpdateEmojiRequest
-	(*UpdateEmojiResponse)(nil),               // 103: meza.v1.UpdateEmojiResponse
-	(*ListEmojisRequest)(nil),                 // 104: meza.v1.ListEmojisRequest
-	(*ListEmojisResponse)(nil),                // 105: meza.v1.ListEmojisResponse
-	(*ListUserEmojisRequest)(nil),             // 106: meza.v1.ListUserEmojisRequest
-	(*ListUserEmojisResponse)(nil),            // 107: meza.v1.ListUserEmojisResponse
-	(*EmojiDeleteEvent)(nil),                  // 108: meza.v1.EmojiDeleteEvent
-	(*BulkDeleteMessagesRequest)(nil),         // 109: meza.v1.BulkDeleteMessagesRequest
-	(*BulkDeleteMessagesResponse)(nil),        // 110: meza.v1.BulkDeleteMessagesResponse
-	(*MessageBulkDeleteEvent)(nil),            // 111: meza.v1.MessageBulkDeleteEvent
-	(*TimeoutMemberRequest)(nil),              // 112: meza.v1.TimeoutMemberRequest
-	(*TimeoutMemberResponse)(nil),             // 113: meza.v1.TimeoutMemberResponse
-	(*RemoveTimeoutRequest)(nil),              // 114: meza.v1.RemoveTimeoutRequest
-	(*RemoveTimeoutResponse)(nil),             // 115: meza.v1.RemoveTimeoutResponse
-	(*ListAuditLogRequest)(nil),               // 116: meza.v1.ListAuditLogRequest
-	(*ListAuditLogResponse)(nil),              // 117: meza.v1.ListAuditLogResponse
-	(*CreateSoundRequest)(nil),                // 118: meza.v1.CreateSoundRequest
-	(*CreateSoundResponse)(nil),               // 119: meza.v1.CreateSoundResponse
-	(*DeleteSoundRequest)(nil),                // 120: meza.v1.DeleteSoundRequest
-	(*DeleteSoundResponse)(nil),               // 121: meza.v1.DeleteSoundResponse
-	(*UpdateSoundRequest)(nil),                // 122: meza.v1.UpdateSoundRequest
-	(*UpdateSoundResponse)(nil),               // 123: meza.v1.UpdateSoundResponse
-	(*ListUserSoundsRequest)(nil),             // 124: meza.v1.ListUserSoundsRequest
-	(*ListUserSoundsResponse)(nil),            // 125: meza.v1.ListUserSoundsResponse
-	(*ListServerSoundsRequest)(nil),           // 126: meza.v1.ListServerSoundsRequest
-	(*ListServerSoundsResponse)(nil),          // 127: meza.v1.ListServerSoundsResponse
-	(*SoundDeleteEvent)(nil),                  // 128: meza.v1.SoundDeleteEvent
-	(*AddReactionRequest)(nil),                // 129: meza.v1.AddReactionRequest
-	(*AddReactionResponse)(nil),               // 130: meza.v1.AddReactionResponse
-	(*RemoveReactionRequest)(nil),             // 131: meza.v1.RemoveReactionRequest
-	(*RemoveReactionResponse)(nil),            // 132: meza.v1.RemoveReactionResponse
-	(*GetReactionsRequest)(nil),               // 133: meza.v1.GetReactionsRequest
-	(*GetReactionsResponse)(nil),              // 134: meza.v1.GetReactionsResponse
-	(*ReactionGroupList)(nil),                 // 135: meza.v1.ReactionGroupList
-	(*AckMessageRequest)(nil),                 // 136: meza.v1.AckMessageRequest
-	(*AckMessageResponse)(nil),                // 137: meza.v1.AckMessageResponse
-	(*CreateOrGetDMChannelRequest)(nil),       // 138: meza.v1.CreateOrGetDMChannelRequest
-	(*CreateOrGetDMChannelResponse)(nil),      // 139: meza.v1.CreateOrGetDMChannelResponse
-	(*CreateGroupDMChannelRequest)(nil),       // 140: meza.v1.CreateGroupDMChannelRequest
-	(*CreateGroupDMChannelResponse)(nil),      // 141: meza.v1.CreateGroupDMChannelResponse
-	(*ListDMChannelsRequest)(nil),             // 142: meza.v1.ListDMChannelsRequest
-	(*ListDMChannelsResponse)(nil),            // 143: meza.v1.ListDMChannelsResponse
-	(*GetRepliesRequest)(nil),                 // 144: meza.v1.GetRepliesRequest
-	(*ReplyEntry)(nil),                        // 145: meza.v1.ReplyEntry
-	(*GetRepliesResponse)(nil),                // 146: meza.v1.GetRepliesResponse
-	(*GetMessagesByIDsRequest)(nil),           // 147: meza.v1.GetMessagesByIDsRequest
-	(*GetMessagesByIDsResponse)(nil),          // 148: meza.v1.GetMessagesByIDsResponse
-	(*AcknowledgeRulesRequest)(nil),           // 149: meza.v1.AcknowledgeRulesRequest
-	(*AcknowledgeRulesResponse)(nil),          // 150: meza.v1.AcknowledgeRulesResponse
-	(*CompleteOnboardingRequest)(nil),         // 151: meza.v1.CompleteOnboardingRequest
-	(*CompleteOnboardingResponse)(nil),        // 152: meza.v1.CompleteOnboardingResponse
-	(*EmbedsUpdateEvent)(nil),                 // 153: meza.v1.EmbedsUpdateEvent
-	(*CreateChannelGroupRequest)(nil),         // 154: meza.v1.CreateChannelGroupRequest
-	(*CreateChannelGroupResponse)(nil),        // 155: meza.v1.CreateChannelGroupResponse
-	(*UpdateChannelGroupRequest)(nil),         // 156: meza.v1.UpdateChannelGroupRequest
-	(*UpdateChannelGroupResponse)(nil),        // 157: meza.v1.UpdateChannelGroupResponse
-	(*DeleteChannelGroupRequest)(nil),         // 158: meza.v1.DeleteChannelGroupRequest
-	(*DeleteChannelGroupResponse)(nil),        // 159: meza.v1.DeleteChannelGroupResponse
-	(*ListChannelGroupsRequest)(nil),          // 160: meza.v1.ListChannelGroupsRequest
-	(*ListChannelGroupsResponse)(nil),         // 161: meza.v1.ListChannelGroupsResponse
-	(*SetPermissionOverrideRequest)(nil),      // 162: meza.v1.SetPermissionOverrideRequest
-	(*SetPermissionOverrideResponse)(nil),     // 163: meza.v1.SetPermissionOverrideResponse
-	(*DeletePermissionOverrideRequest)(nil),   // 164: meza.v1.DeletePermissionOverrideRequest
-	(*DeletePermissionOverrideResponse)(nil),  // 165: meza.v1.DeletePermissionOverrideResponse
-	(*ListPermissionOverridesRequest)(nil),    // 166: meza.v1.ListPermissionOverridesRequest
-	(*ListPermissionOverridesResponse)(nil),   // 167: meza.v1.ListPermissionOverridesResponse
-	(*SyncChannelPermissionsRequest)(nil),     // 168: meza.v1.SyncChannelPermissionsRequest
-	(*SyncChannelPermissionsResponse)(nil),    // 169: meza.v1.SyncChannelPermissionsResponse
-	(*GetEffectivePermissionsRequest)(nil),    // 170: meza.v1.GetEffectivePermissionsRequest
-	(*GetEffectivePermissionsResponse)(nil),   // 171: meza.v1.GetEffectivePermissionsResponse
-	(*PermissionSource)(nil),                  // 172: meza.v1.PermissionSource
-	(*PermissionOverrideUpdateEvent)(nil),     // 173: meza.v1.PermissionOverrideUpdateEvent
-	(*PermissionOverrideDeleteEvent)(nil),     // 174: meza.v1.PermissionOverrideDeleteEvent
-	(*PermissionsUpdatedEvent)(nil),           // 175: meza.v1.PermissionsUpdatedEvent
-	(*ChannelSpec)(nil),                       // 176: meza.v1.ChannelSpec
-	(*ChannelGroupSpec)(nil),                  // 177: meza.v1.ChannelGroupSpec
-	(*RoleSpec)(nil),                          // 178: meza.v1.RoleSpec
-	(*CreateServerFromTemplateRequest)(nil),   // 179: meza.v1.CreateServerFromTemplateRequest
-	(*CreateServerFromTemplateResponse)(nil),  // 180: meza.v1.CreateServerFromTemplateResponse
-	(*FederationRemovedEvent)(nil),            // 181: meza.v1.FederationRemovedEvent
-	(*AcceptMessageRequestReq)(nil),           // 182: meza.v1.AcceptMessageRequestReq
-	(*AcceptMessageRequestRes)(nil),           // 183: meza.v1.AcceptMessageRequestRes
-	(*DeclineMessageRequestReq)(nil),          // 184: meza.v1.DeclineMessageRequestReq
-	(*DeclineMessageRequestRes)(nil),          // 185: meza.v1.DeclineMessageRequestRes
-	(*ReverseDeclineRequest)(nil),             // 186: meza.v1.ReverseDeclineRequest
-	(*ReverseDeclineResponse)(nil),            // 187: meza.v1.ReverseDeclineResponse
-	(*ListMessageRequestsRequest)(nil),        // 188: meza.v1.ListMessageRequestsRequest
-	(*ListMessageRequestsResponse)(nil),       // 189: meza.v1.ListMessageRequestsResponse
-	(*DMRequestDeclinedEvent)(nil),            // 190: meza.v1.DMRequestDeclinedEvent
-	(*BlockUserRequest)(nil),                  // 191: meza.v1.BlockUserRequest
-	(*BlockUserResponse)(nil),                 // 192: meza.v1.BlockUserResponse
-	(*UnblockUserRequest)(nil),                // 193: meza.v1.UnblockUserRequest
-	(*UnblockUserResponse)(nil),               // 194: meza.v1.UnblockUserResponse
-	(*ListBlocksRequest)(nil),                 // 195: meza.v1.ListBlocksRequest
-	(*ListBlocksResponse)(nil),                // 196: meza.v1.ListBlocksResponse
-	(*UserBlockEvent)(nil),                    // 197: meza.v1.UserBlockEvent
-	(*FriendEvent)(nil),                       // 198: meza.v1.FriendEvent
-	(*FriendRequestEntry)(nil),                // 199: meza.v1.FriendRequestEntry
-	(*SendFriendRequestRequest)(nil),          // 200: meza.v1.SendFriendRequestRequest
-	(*SendFriendRequestResponse)(nil),         // 201: meza.v1.SendFriendRequestResponse
-	(*AcceptFriendRequestRequest)(nil),        // 202: meza.v1.AcceptFriendRequestRequest
-	(*AcceptFriendRequestResponse)(nil),       // 203: meza.v1.AcceptFriendRequestResponse
-	(*DeclineFriendRequestRequest)(nil),       // 204: meza.v1.DeclineFriendRequestRequest
-	(*DeclineFriendRequestResponse)(nil),      // 205: meza.v1.DeclineFriendRequestResponse
-	(*CancelFriendRequestRequest)(nil),        // 206: meza.v1.CancelFriendRequestRequest
-	(*CancelFriendRequestResponse)(nil),       // 207: meza.v1.CancelFriendRequestResponse
-	(*RemoveFriendRequest)(nil),               // 208: meza.v1.RemoveFriendRequest
-	(*RemoveFriendResponse)(nil),              // 209: meza.v1.RemoveFriendResponse
-	(*ListFriendsRequest)(nil),                // 210: meza.v1.ListFriendsRequest
-	(*ListFriendsResponse)(nil),               // 211: meza.v1.ListFriendsResponse
-	(*ListFriendRequestsRequest)(nil),         // 212: meza.v1.ListFriendRequestsRequest
-	(*ListFriendRequestsResponse)(nil),        // 213: meza.v1.ListFriendRequestsResponse
-	(*ServerUpdateEvent)(nil),                 // 214: meza.v1.ServerUpdateEvent
-	(*ServerDeleteEvent)(nil),                 // 215: meza.v1.ServerDeleteEvent
-	(*UserUpdateEvent)(nil),                   // 216: meza.v1.UserUpdateEvent
-	(*EmbedFetchJob)(nil),                     // 217: meza.v1.EmbedFetchJob
-	(*KeyRotationInternalEvent)(nil),          // 218: meza.v1.KeyRotationInternalEvent
-	(*GetMutualServersRequest)(nil),           // 219: meza.v1.GetMutualServersRequest
-	(*GetMutualServersResponse)(nil),          // 220: meza.v1.GetMutualServersResponse
-	(*GetMutualFriendsRequest)(nil),           // 221: meza.v1.GetMutualFriendsRequest
-	(*GetMutualFriendsResponse)(nil),          // 222: meza.v1.GetMutualFriendsResponse
-	(*GetSystemMessageConfigRequest)(nil),     // 223: meza.v1.GetSystemMessageConfigRequest
-	(*GetSystemMessageConfigResponse)(nil),    // 224: meza.v1.GetSystemMessageConfigResponse
-	(*UpdateSystemMessageConfigRequest)(nil),  // 225: meza.v1.UpdateSystemMessageConfigRequest
-	(*UpdateSystemMessageConfigResponse)(nil), // 226: meza.v1.UpdateSystemMessageConfigResponse
-	(*CreateWebhookRequest)(nil),              // 227: meza.v1.CreateWebhookRequest
-	(*CreateWebhookResponse)(nil),             // 228: meza.v1.CreateWebhookResponse
-	(*GetWebhookRequest)(nil),                 // 229: meza.v1.GetWebhookRequest
-	(*GetWebhookResponse)(nil),                // 230: meza.v1.GetWebhookResponse
-	(*UpdateWebhookRequest)(nil),              // 231: meza.v1.UpdateWebhookRequest
-	(*UpdateWebhookResponse)(nil),             // 232: meza.v1.UpdateWebhookResponse
-	(*DeleteWebhookRequest)(nil),              // 233: meza.v1.DeleteWebhookRequest
-	(*DeleteWebhookResponse)(nil),             // 234: meza.v1.DeleteWebhookResponse
-	(*ListChannelWebhooksRequest)(nil),        // 235: meza.v1.ListChannelWebhooksRequest
-	(*ListChannelWebhooksResponse)(nil),       // 236: meza.v1.ListChannelWebhooksResponse
-	(*ListServerWebhooksRequest)(nil),         // 237: meza.v1.ListServerWebhooksRequest
-	(*ListServerWebhooksResponse)(nil),        // 238: meza.v1.ListServerWebhooksResponse
-	(*RegenerateWebhookTokenRequest)(nil),     // 239: meza.v1.RegenerateWebhookTokenRequest
-	(*RegenerateWebhookTokenResponse)(nil),    // 240: meza.v1.RegenerateWebhookTokenResponse
-	(*ListWebhookDeliveriesRequest)(nil),      // 241: meza.v1.ListWebhookDeliveriesRequest
-	(*ListWebhookDeliveriesResponse)(nil),     // 242: meza.v1.ListWebhookDeliveriesResponse
-	(*RegenerateWebhookSecretRequest)(nil),    // 243: meza.v1.RegenerateWebhookSecretRequest
-	(*RegenerateWebhookSecretResponse)(nil),   // 244: meza.v1.RegenerateWebhookSecretResponse
-	(*SendTestWebhookMessageRequest)(nil),     // 245: meza.v1.SendTestWebhookMessageRequest
-	(*SendTestWebhookMessageResponse)(nil),    // 246: meza.v1.SendTestWebhookMessageResponse
-	(*RemoveWebhookSecretRequest)(nil),        // 247: meza.v1.RemoveWebhookSecretRequest
-	(*RemoveWebhookSecretResponse)(nil),       // 248: meza.v1.RemoveWebhookSecretResponse
-	(*Report)(nil),                            // 249: meza.v1.Report
-	(*ReportMessageRequest)(nil),              // 250: meza.v1.ReportMessageRequest
-	(*ReportMessageResponse)(nil),             // 251: meza.v1.ReportMessageResponse
-	(*ReportUserRequest)(nil),                 // 252: meza.v1.ReportUserRequest
-	(*ReportUserResponse)(nil),                // 253: meza.v1.ReportUserResponse
-	(*ListReportsRequest)(nil),                // 254: meza.v1.ListReportsRequest
-	(*ListReportsResponse)(nil),               // 255: meza.v1.ListReportsResponse
-	(*ResolveReportRequest)(nil),              // 256: meza.v1.ResolveReportRequest
-	(*ResolveReportResponse)(nil),             // 257: meza.v1.ResolveReportResponse
-	(*SpaceError)(nil),                        // 258: meza.v1.SpaceError
-	(*Space)(nil),                             // 259: meza.v1.Space
-	(*SpaceCapabilities)(nil),                 // 260: meza.v1.SpaceCapabilities
-	(*SpaceEntry)(nil),                        // 261: meza.v1.SpaceEntry
-	(*EnableSpaceRequest)(nil),                // 262: meza.v1.EnableSpaceRequest
-	(*EnableSpaceResponse)(nil),               // 263: meza.v1.EnableSpaceResponse
-	(*DisableSpaceRequest)(nil),               // 264: meza.v1.DisableSpaceRequest
-	(*DisableSpaceResponse)(nil),              // 265: meza.v1.DisableSpaceResponse
-	(*GetSpaceRequest)(nil),                   // 266: meza.v1.GetSpaceRequest
-	(*GetSpaceResponse)(nil),                  // 267: meza.v1.GetSpaceResponse
-	(*ListSpaceFolderRequest)(nil),            // 268: meza.v1.ListSpaceFolderRequest
-	(*ListSpaceFolderResponse)(nil),           // 269: meza.v1.ListSpaceFolderResponse
-	(*ResolveSpaceEntriesRequest)(nil),        // 270: meza.v1.ResolveSpaceEntriesRequest
-	(*ResolveSpaceEntriesResponse)(nil),       // 271: meza.v1.ResolveSpaceEntriesResponse
-	(*CreateSpaceFolderRequest)(nil),          // 272: meza.v1.CreateSpaceFolderRequest
-	(*CreateSpaceFolderResponse)(nil),         // 273: meza.v1.CreateSpaceFolderResponse
-	(*AttachSpaceUploadRequest)(nil),          // 274: meza.v1.AttachSpaceUploadRequest
-	(*AttachSpaceUploadResponse)(nil),         // 275: meza.v1.AttachSpaceUploadResponse
-	(*MoveSpaceEntryRequest)(nil),             // 276: meza.v1.MoveSpaceEntryRequest
-	(*MoveSpaceEntryResponse)(nil),            // 277: meza.v1.MoveSpaceEntryResponse
-	(*RenameSpaceEntryRequest)(nil),           // 278: meza.v1.RenameSpaceEntryRequest
-	(*RenameSpaceEntryResponse)(nil),          // 279: meza.v1.RenameSpaceEntryResponse
-	(*RemoveSpaceEntryRequest)(nil),           // 280: meza.v1.RemoveSpaceEntryRequest
-	(*RemoveSpaceEntryResponse)(nil),          // 281: meza.v1.RemoveSpaceEntryResponse
-	(*SpaceUpdateEvent)(nil),                  // 282: meza.v1.SpaceUpdateEvent
-	nil,                                       // 283: meza.v1.GetReactionsResponse.ReactionsEntry
-	nil,                                       // 284: meza.v1.GetReactionsResponse.CustomEmojisEntry
-	(*timestamppb.Timestamp)(nil),             // 285: google.protobuf.Timestamp
-	(*Message)(nil),                           // 286: meza.v1.Message
-	(ChannelType)(0),                          // 287: meza.v1.ChannelType
-	(*Channel)(nil),                           // 288: meza.v1.Channel
-	(*Server)(nil),                            // 289: meza.v1.Server
-	(*Member)(nil),                            // 290: meza.v1.Member
-	(*PublicUser)(nil),                        // 291: meza.v1.PublicUser
-	(*Role)(nil),                              // 292: meza.v1.Role
-	(*Invite)(nil),                            // 293: meza.v1.Invite
-	(*CustomEmoji)(nil),                       // 294: meza.v1.CustomEmoji
-	(*PinnedMessage)(nil),                     // 295: meza.v1.PinnedMessage
-	(*SoundboardSound)(nil),                   // 296: meza.v1.SoundboardSound
-	(*Reaction)(nil),                          // 297: meza.v1.Reaction
-	(*ReadState)(nil),                         // 298: meza.v1.ReadState
-	(*ChannelGroup)(nil),                      // 299: meza.v1.ChannelGroup
-	(*DMChannel)(nil),                         // 300: meza.v1.DMChannel
-	(*GetPresenceResponse)(nil),               // 301: meza.v1.GetPresenceResponse
-	(*NotificationPreferenceUpdateEvent)(nil), // 302: meza.v1.NotificationPreferenceUpdateEvent
-	(*Ban)(nil),                               // 303: meza.v1.Ban
-	(*AuditLogEntry)(nil),                     // 304: meza.v1.AuditLogEntry
-	(*ReactionGroup)(nil),                     // 305: meza.v1.ReactionGroup
-	(*LinkEmbed)(nil),                         // 306: meza.v1.LinkEmbed
-	(*PermissionOverride)(nil),                // 307: meza.v1.PermissionOverride
-	(*User)(nil),                              // 308: meza.v1.User
-	(*ServerSystemMessageConfig)(nil),         // 309: meza.v1.ServerSystemMessageConfig
-	(*Webhook)(nil),                           // 310: meza.v1.Webhook
-	(*WebhookDelivery)(nil),                   // 311: meza.v1.WebhookDelivery
-	(*Attachment)(nil),                        // 312: meza.v1.Attachment
+	(*SearchMembersRequest)(nil),              // 44: meza.v1.SearchMembersRequest
+	(*SearchMembersResponse)(nil),             // 45: meza.v1.SearchMembersResponse
+	(*UpdateMemberRequest)(nil),               // 46: meza.v1.UpdateMemberRequest
+	(*UpdateMemberResponse)(nil),              // 47: meza.v1.UpdateMemberResponse
+	(*SetMemberRolesRequest)(nil),             // 48: meza.v1.SetMemberRolesRequest
+	(*SetMemberRolesResponse)(nil),            // 49: meza.v1.SetMemberRolesResponse
+	(*KickMemberRequest)(nil),                 // 50: meza.v1.KickMemberRequest
+	(*KickMemberResponse)(nil),                // 51: meza.v1.KickMemberResponse
+	(*BanMemberRequest)(nil),                  // 52: meza.v1.BanMemberRequest
+	(*BanMemberResponse)(nil),                 // 53: meza.v1.BanMemberResponse
+	(*CreateRoleRequest)(nil),                 // 54: meza.v1.CreateRoleRequest
+	(*CreateRoleResponse)(nil),                // 55: meza.v1.CreateRoleResponse
+	(*UpdateRoleRequest)(nil),                 // 56: meza.v1.UpdateRoleRequest
+	(*UpdateRoleResponse)(nil),                // 57: meza.v1.UpdateRoleResponse
+	(*DeleteRoleRequest)(nil),                 // 58: meza.v1.DeleteRoleRequest
+	(*DeleteRoleResponse)(nil),                // 59: meza.v1.DeleteRoleResponse
+	(*ReorderRolesRequest)(nil),               // 60: meza.v1.ReorderRolesRequest
+	(*ReorderRolesResponse)(nil),              // 61: meza.v1.ReorderRolesResponse
+	(*CreateInviteRequest)(nil),               // 62: meza.v1.CreateInviteRequest
+	(*CreateInviteResponse)(nil),              // 63: meza.v1.CreateInviteResponse
+	(*ResolveInviteRequest)(nil),              // 64: meza.v1.ResolveInviteRequest
+	(*ResolveInviteResponse)(nil),             // 65: meza.v1.ResolveInviteResponse
+	(*RevokeInviteRequest)(nil),               // 66: meza.v1.RevokeInviteRequest
+	(*RevokeInviteResponse)(nil),              // 67: meza.v1.RevokeInviteResponse
+	(*ListInvitesRequest)(nil),                // 68: meza.v1.ListInvitesRequest
+	(*ListInvitesResponse)(nil),               // 69: meza.v1.ListInvitesResponse
+	(*AddChannelMemberRequest)(nil),           // 70: meza.v1.AddChannelMemberRequest
+	(*AddChannelMemberResponse)(nil),          // 71: meza.v1.AddChannelMemberResponse
+	(*RemoveChannelMemberRequest)(nil),        // 72: meza.v1.RemoveChannelMemberRequest
+	(*RemoveChannelMemberResponse)(nil),       // 73: meza.v1.RemoveChannelMemberResponse
+	(*ListChannelMembersRequest)(nil),         // 74: meza.v1.ListChannelMembersRequest
+	(*ListChannelMembersResponse)(nil),        // 75: meza.v1.ListChannelMembersResponse
+	(*Event)(nil),                             // 76: meza.v1.Event
+	(*MessageDeleteEvent)(nil),                // 77: meza.v1.MessageDeleteEvent
+	(*ChannelDeleteEvent)(nil),                // 78: meza.v1.ChannelDeleteEvent
+	(*ChannelGroupDeleteEvent)(nil),           // 79: meza.v1.ChannelGroupDeleteEvent
+	(*MemberRemoveEvent)(nil),                 // 80: meza.v1.MemberRemoveEvent
+	(*TypingEvent)(nil),                       // 81: meza.v1.TypingEvent
+	(*KeyRequestEvent)(nil),                   // 82: meza.v1.KeyRequestEvent
+	(*DeviceRecoveryRequestEvent)(nil),        // 83: meza.v1.DeviceRecoveryRequestEvent
+	(*RoleDeleteEvent)(nil),                   // 84: meza.v1.RoleDeleteEvent
+	(*RolesReorderedEvent)(nil),               // 85: meza.v1.RolesReorderedEvent
+	(*ChannelMemberEvent)(nil),                // 86: meza.v1.ChannelMemberEvent
+	(*UnbanMemberRequest)(nil),                // 87: meza.v1.UnbanMemberRequest
+	(*UnbanMemberResponse)(nil),               // 88: meza.v1.UnbanMemberResponse
+	(*ListBansRequest)(nil),                   // 89: meza.v1.ListBansRequest
+	(*ListBansResponse)(nil),                  // 90: meza.v1.ListBansResponse
+	(*ListRolesRequest)(nil),                  // 91: meza.v1.ListRolesRequest
+	(*ListRolesResponse)(nil),                 // 92: meza.v1.ListRolesResponse
+	(*PinMessageRequest)(nil),                 // 93: meza.v1.PinMessageRequest
+	(*PinMessageResponse)(nil),                // 94: meza.v1.PinMessageResponse
+	(*UnpinMessageRequest)(nil),               // 95: meza.v1.UnpinMessageRequest
+	(*UnpinMessageResponse)(nil),              // 96: meza.v1.UnpinMessageResponse
+	(*GetPinnedMessagesRequest)(nil),          // 97: meza.v1.GetPinnedMessagesRequest
+	(*GetPinnedMessagesResponse)(nil),         // 98: meza.v1.GetPinnedMessagesResponse
+	(*PinRemoveEvent)(nil),                    // 99: meza.v1.PinRemoveEvent
+	(*CreateEmojiRequest)(nil),                // 100: meza.v1.CreateEmojiRequest
+	(*CreateEmojiResponse)(nil),               // 101: meza.v1.CreateEmojiResponse
+	(*DeleteEmojiRequest)(nil),                // 102: meza.v1.DeleteEmojiRequest
+	(*DeleteEmojiResponse)(nil),               // 103: meza.v1.DeleteEmojiResponse
+	(*UpdateEmojiRequest)(nil),                // 104: meza.v1.UpdateEmojiRequest
+	(*UpdateEmojiResponse)(nil),               // 105: meza.v1.UpdateEmojiResponse
+	(*ListEmojisRequest)(nil),                 // 106: meza.v1.ListEmojisRequest
+	(*ListEmojisResponse)(nil),                // 107: meza.v1.ListEmojisResponse
+	(*ListUserEmojisRequest)(nil),             // 108: meza.v1.ListUserEmojisRequest
+	(*ListUserEmojisResponse)(nil),            // 109: meza.v1.ListUserEmojisResponse
+	(*EmojiDeleteEvent)(nil),                  // 110: meza.v1.EmojiDeleteEvent
+	(*BulkDeleteMessagesRequest)(nil),         // 111: meza.v1.BulkDeleteMessagesRequest
+	(*BulkDeleteMessagesResponse)(nil),        // 112: meza.v1.BulkDeleteMessagesResponse
+	(*MessageBulkDeleteEvent)(nil),            // 113: meza.v1.MessageBulkDeleteEvent
+	(*TimeoutMemberRequest)(nil),              // 114: meza.v1.TimeoutMemberRequest
+	(*TimeoutMemberResponse)(nil),             // 115: meza.v1.TimeoutMemberResponse
+	(*RemoveTimeoutRequest)(nil),              // 116: meza.v1.RemoveTimeoutRequest
+	(*RemoveTimeoutResponse)(nil),             // 117: meza.v1.RemoveTimeoutResponse
+	(*ListAuditLogRequest)(nil),               // 118: meza.v1.ListAuditLogRequest
+	(*ListAuditLogResponse)(nil),              // 119: meza.v1.ListAuditLogResponse
+	(*CreateSoundRequest)(nil),                // 120: meza.v1.CreateSoundRequest
+	(*CreateSoundResponse)(nil),               // 121: meza.v1.CreateSoundResponse
+	(*DeleteSoundRequest)(nil),                // 122: meza.v1.DeleteSoundRequest
+	(*DeleteSoundResponse)(nil),               // 123: meza.v1.DeleteSoundResponse
+	(*UpdateSoundRequest)(nil),                // 124: meza.v1.UpdateSoundRequest
+	(*UpdateSoundResponse)(nil),               // 125: meza.v1.UpdateSoundResponse
+	(*ListUserSoundsRequest)(nil),             // 126: meza.v1.ListUserSoundsRequest
+	(*ListUserSoundsResponse)(nil),            // 127: meza.v1.ListUserSoundsResponse
+	(*ListServerSoundsRequest)(nil),           // 128: meza.v1.ListServerSoundsRequest
+	(*ListServerSoundsResponse)(nil),          // 129: meza.v1.ListServerSoundsResponse
+	(*SoundDeleteEvent)(nil),                  // 130: meza.v1.SoundDeleteEvent
+	(*AddReactionRequest)(nil),                // 131: meza.v1.AddReactionRequest
+	(*AddReactionResponse)(nil),               // 132: meza.v1.AddReactionResponse
+	(*RemoveReactionRequest)(nil),             // 133: meza.v1.RemoveReactionRequest
+	(*RemoveReactionResponse)(nil),            // 134: meza.v1.RemoveReactionResponse
+	(*GetReactionsRequest)(nil),               // 135: meza.v1.GetReactionsRequest
+	(*GetReactionsResponse)(nil),              // 136: meza.v1.GetReactionsResponse
+	(*ReactionGroupList)(nil),                 // 137: meza.v1.ReactionGroupList
+	(*AckMessageRequest)(nil),                 // 138: meza.v1.AckMessageRequest
+	(*AckMessageResponse)(nil),                // 139: meza.v1.AckMessageResponse
+	(*CreateOrGetDMChannelRequest)(nil),       // 140: meza.v1.CreateOrGetDMChannelRequest
+	(*CreateOrGetDMChannelResponse)(nil),      // 141: meza.v1.CreateOrGetDMChannelResponse
+	(*CreateGroupDMChannelRequest)(nil),       // 142: meza.v1.CreateGroupDMChannelRequest
+	(*CreateGroupDMChannelResponse)(nil),      // 143: meza.v1.CreateGroupDMChannelResponse
+	(*ListDMChannelsRequest)(nil),             // 144: meza.v1.ListDMChannelsRequest
+	(*ListDMChannelsResponse)(nil),            // 145: meza.v1.ListDMChannelsResponse
+	(*GetRepliesRequest)(nil),                 // 146: meza.v1.GetRepliesRequest
+	(*ReplyEntry)(nil),                        // 147: meza.v1.ReplyEntry
+	(*GetRepliesResponse)(nil),                // 148: meza.v1.GetRepliesResponse
+	(*GetMessagesByIDsRequest)(nil),           // 149: meza.v1.GetMessagesByIDsRequest
+	(*GetMessagesByIDsResponse)(nil),          // 150: meza.v1.GetMessagesByIDsResponse
+	(*AcknowledgeRulesRequest)(nil),           // 151: meza.v1.AcknowledgeRulesRequest
+	(*AcknowledgeRulesResponse)(nil),          // 152: meza.v1.AcknowledgeRulesResponse
+	(*CompleteOnboardingRequest)(nil),         // 153: meza.v1.CompleteOnboardingRequest
+	(*CompleteOnboardingResponse)(nil),        // 154: meza.v1.CompleteOnboardingResponse
+	(*EmbedsUpdateEvent)(nil),                 // 155: meza.v1.EmbedsUpdateEvent
+	(*CreateChannelGroupRequest)(nil),         // 156: meza.v1.CreateChannelGroupRequest
+	(*CreateChannelGroupResponse)(nil),        // 157: meza.v1.CreateChannelGroupResponse
+	(*UpdateChannelGroupRequest)(nil),         // 158: meza.v1.UpdateChannelGroupRequest
+	(*UpdateChannelGroupResponse)(nil),        // 159: meza.v1.UpdateChannelGroupResponse
+	(*DeleteChannelGroupRequest)(nil),         // 160: meza.v1.DeleteChannelGroupRequest
+	(*DeleteChannelGroupResponse)(nil),        // 161: meza.v1.DeleteChannelGroupResponse
+	(*ListChannelGroupsRequest)(nil),          // 162: meza.v1.ListChannelGroupsRequest
+	(*ListChannelGroupsResponse)(nil),         // 163: meza.v1.ListChannelGroupsResponse
+	(*SetPermissionOverrideRequest)(nil),      // 164: meza.v1.SetPermissionOverrideRequest
+	(*SetPermissionOverrideResponse)(nil),     // 165: meza.v1.SetPermissionOverrideResponse
+	(*DeletePermissionOverrideRequest)(nil),   // 166: meza.v1.DeletePermissionOverrideRequest
+	(*DeletePermissionOverrideResponse)(nil),  // 167: meza.v1.DeletePermissionOverrideResponse
+	(*ListPermissionOverridesRequest)(nil),    // 168: meza.v1.ListPermissionOverridesRequest
+	(*ListPermissionOverridesResponse)(nil),   // 169: meza.v1.ListPermissionOverridesResponse
+	(*SyncChannelPermissionsRequest)(nil),     // 170: meza.v1.SyncChannelPermissionsRequest
+	(*SyncChannelPermissionsResponse)(nil),    // 171: meza.v1.SyncChannelPermissionsResponse
+	(*GetEffectivePermissionsRequest)(nil),    // 172: meza.v1.GetEffectivePermissionsRequest
+	(*GetEffectivePermissionsResponse)(nil),   // 173: meza.v1.GetEffectivePermissionsResponse
+	(*PermissionSource)(nil),                  // 174: meza.v1.PermissionSource
+	(*PermissionOverrideUpdateEvent)(nil),     // 175: meza.v1.PermissionOverrideUpdateEvent
+	(*PermissionOverrideDeleteEvent)(nil),     // 176: meza.v1.PermissionOverrideDeleteEvent
+	(*PermissionsUpdatedEvent)(nil),           // 177: meza.v1.PermissionsUpdatedEvent
+	(*ChannelSpec)(nil),                       // 178: meza.v1.ChannelSpec
+	(*ChannelGroupSpec)(nil),                  // 179: meza.v1.ChannelGroupSpec
+	(*RoleSpec)(nil),                          // 180: meza.v1.RoleSpec
+	(*CreateServerFromTemplateRequest)(nil),   // 181: meza.v1.CreateServerFromTemplateRequest
+	(*CreateServerFromTemplateResponse)(nil),  // 182: meza.v1.CreateServerFromTemplateResponse
+	(*FederationRemovedEvent)(nil),            // 183: meza.v1.FederationRemovedEvent
+	(*AcceptMessageRequestReq)(nil),           // 184: meza.v1.AcceptMessageRequestReq
+	(*AcceptMessageRequestRes)(nil),           // 185: meza.v1.AcceptMessageRequestRes
+	(*DeclineMessageRequestReq)(nil),          // 186: meza.v1.DeclineMessageRequestReq
+	(*DeclineMessageRequestRes)(nil),          // 187: meza.v1.DeclineMessageRequestRes
+	(*ReverseDeclineRequest)(nil),             // 188: meza.v1.ReverseDeclineRequest
+	(*ReverseDeclineResponse)(nil),            // 189: meza.v1.ReverseDeclineResponse
+	(*ListMessageRequestsRequest)(nil),        // 190: meza.v1.ListMessageRequestsRequest
+	(*ListMessageRequestsResponse)(nil),       // 191: meza.v1.ListMessageRequestsResponse
+	(*DMRequestDeclinedEvent)(nil),            // 192: meza.v1.DMRequestDeclinedEvent
+	(*BlockUserRequest)(nil),                  // 193: meza.v1.BlockUserRequest
+	(*BlockUserResponse)(nil),                 // 194: meza.v1.BlockUserResponse
+	(*UnblockUserRequest)(nil),                // 195: meza.v1.UnblockUserRequest
+	(*UnblockUserResponse)(nil),               // 196: meza.v1.UnblockUserResponse
+	(*ListBlocksRequest)(nil),                 // 197: meza.v1.ListBlocksRequest
+	(*ListBlocksResponse)(nil),                // 198: meza.v1.ListBlocksResponse
+	(*UserBlockEvent)(nil),                    // 199: meza.v1.UserBlockEvent
+	(*FriendEvent)(nil),                       // 200: meza.v1.FriendEvent
+	(*FriendRequestEntry)(nil),                // 201: meza.v1.FriendRequestEntry
+	(*SendFriendRequestRequest)(nil),          // 202: meza.v1.SendFriendRequestRequest
+	(*SendFriendRequestResponse)(nil),         // 203: meza.v1.SendFriendRequestResponse
+	(*AcceptFriendRequestRequest)(nil),        // 204: meza.v1.AcceptFriendRequestRequest
+	(*AcceptFriendRequestResponse)(nil),       // 205: meza.v1.AcceptFriendRequestResponse
+	(*DeclineFriendRequestRequest)(nil),       // 206: meza.v1.DeclineFriendRequestRequest
+	(*DeclineFriendRequestResponse)(nil),      // 207: meza.v1.DeclineFriendRequestResponse
+	(*CancelFriendRequestRequest)(nil),        // 208: meza.v1.CancelFriendRequestRequest
+	(*CancelFriendRequestResponse)(nil),       // 209: meza.v1.CancelFriendRequestResponse
+	(*RemoveFriendRequest)(nil),               // 210: meza.v1.RemoveFriendRequest
+	(*RemoveFriendResponse)(nil),              // 211: meza.v1.RemoveFriendResponse
+	(*ListFriendsRequest)(nil),                // 212: meza.v1.ListFriendsRequest
+	(*ListFriendsResponse)(nil),               // 213: meza.v1.ListFriendsResponse
+	(*ListFriendRequestsRequest)(nil),         // 214: meza.v1.ListFriendRequestsRequest
+	(*ListFriendRequestsResponse)(nil),        // 215: meza.v1.ListFriendRequestsResponse
+	(*ServerUpdateEvent)(nil),                 // 216: meza.v1.ServerUpdateEvent
+	(*ServerDeleteEvent)(nil),                 // 217: meza.v1.ServerDeleteEvent
+	(*UserUpdateEvent)(nil),                   // 218: meza.v1.UserUpdateEvent
+	(*EmbedFetchJob)(nil),                     // 219: meza.v1.EmbedFetchJob
+	(*KeyRotationInternalEvent)(nil),          // 220: meza.v1.KeyRotationInternalEvent
+	(*GetMutualServersRequest)(nil),           // 221: meza.v1.GetMutualServersRequest
+	(*GetMutualServersResponse)(nil),          // 222: meza.v1.GetMutualServersResponse
+	(*GetMutualFriendsRequest)(nil),           // 223: meza.v1.GetMutualFriendsRequest
+	(*GetMutualFriendsResponse)(nil),          // 224: meza.v1.GetMutualFriendsResponse
+	(*GetSystemMessageConfigRequest)(nil),     // 225: meza.v1.GetSystemMessageConfigRequest
+	(*GetSystemMessageConfigResponse)(nil),    // 226: meza.v1.GetSystemMessageConfigResponse
+	(*UpdateSystemMessageConfigRequest)(nil),  // 227: meza.v1.UpdateSystemMessageConfigRequest
+	(*UpdateSystemMessageConfigResponse)(nil), // 228: meza.v1.UpdateSystemMessageConfigResponse
+	(*CreateWebhookRequest)(nil),              // 229: meza.v1.CreateWebhookRequest
+	(*CreateWebhookResponse)(nil),             // 230: meza.v1.CreateWebhookResponse
+	(*GetWebhookRequest)(nil),                 // 231: meza.v1.GetWebhookRequest
+	(*GetWebhookResponse)(nil),                // 232: meza.v1.GetWebhookResponse
+	(*UpdateWebhookRequest)(nil),              // 233: meza.v1.UpdateWebhookRequest
+	(*UpdateWebhookResponse)(nil),             // 234: meza.v1.UpdateWebhookResponse
+	(*DeleteWebhookRequest)(nil),              // 235: meza.v1.DeleteWebhookRequest
+	(*DeleteWebhookResponse)(nil),             // 236: meza.v1.DeleteWebhookResponse
+	(*ListChannelWebhooksRequest)(nil),        // 237: meza.v1.ListChannelWebhooksRequest
+	(*ListChannelWebhooksResponse)(nil),       // 238: meza.v1.ListChannelWebhooksResponse
+	(*ListServerWebhooksRequest)(nil),         // 239: meza.v1.ListServerWebhooksRequest
+	(*ListServerWebhooksResponse)(nil),        // 240: meza.v1.ListServerWebhooksResponse
+	(*RegenerateWebhookTokenRequest)(nil),     // 241: meza.v1.RegenerateWebhookTokenRequest
+	(*RegenerateWebhookTokenResponse)(nil),    // 242: meza.v1.RegenerateWebhookTokenResponse
+	(*ListWebhookDeliveriesRequest)(nil),      // 243: meza.v1.ListWebhookDeliveriesRequest
+	(*ListWebhookDeliveriesResponse)(nil),     // 244: meza.v1.ListWebhookDeliveriesResponse
+	(*RegenerateWebhookSecretRequest)(nil),    // 245: meza.v1.RegenerateWebhookSecretRequest
+	(*RegenerateWebhookSecretResponse)(nil),   // 246: meza.v1.RegenerateWebhookSecretResponse
+	(*SendTestWebhookMessageRequest)(nil),     // 247: meza.v1.SendTestWebhookMessageRequest
+	(*SendTestWebhookMessageResponse)(nil),    // 248: meza.v1.SendTestWebhookMessageResponse
+	(*RemoveWebhookSecretRequest)(nil),        // 249: meza.v1.RemoveWebhookSecretRequest
+	(*RemoveWebhookSecretResponse)(nil),       // 250: meza.v1.RemoveWebhookSecretResponse
+	(*Report)(nil),                            // 251: meza.v1.Report
+	(*ReportMessageRequest)(nil),              // 252: meza.v1.ReportMessageRequest
+	(*ReportMessageResponse)(nil),             // 253: meza.v1.ReportMessageResponse
+	(*ReportUserRequest)(nil),                 // 254: meza.v1.ReportUserRequest
+	(*ReportUserResponse)(nil),                // 255: meza.v1.ReportUserResponse
+	(*ListReportsRequest)(nil),                // 256: meza.v1.ListReportsRequest
+	(*ListReportsResponse)(nil),               // 257: meza.v1.ListReportsResponse
+	(*ResolveReportRequest)(nil),              // 258: meza.v1.ResolveReportRequest
+	(*ResolveReportResponse)(nil),             // 259: meza.v1.ResolveReportResponse
+	(*SpaceError)(nil),                        // 260: meza.v1.SpaceError
+	(*Space)(nil),                             // 261: meza.v1.Space
+	(*SpaceCapabilities)(nil),                 // 262: meza.v1.SpaceCapabilities
+	(*SpaceEntry)(nil),                        // 263: meza.v1.SpaceEntry
+	(*EnableSpaceRequest)(nil),                // 264: meza.v1.EnableSpaceRequest
+	(*EnableSpaceResponse)(nil),               // 265: meza.v1.EnableSpaceResponse
+	(*DisableSpaceRequest)(nil),               // 266: meza.v1.DisableSpaceRequest
+	(*DisableSpaceResponse)(nil),              // 267: meza.v1.DisableSpaceResponse
+	(*GetSpaceRequest)(nil),                   // 268: meza.v1.GetSpaceRequest
+	(*GetSpaceResponse)(nil),                  // 269: meza.v1.GetSpaceResponse
+	(*ListSpaceFolderRequest)(nil),            // 270: meza.v1.ListSpaceFolderRequest
+	(*ListSpaceFolderResponse)(nil),           // 271: meza.v1.ListSpaceFolderResponse
+	(*ResolveSpaceEntriesRequest)(nil),        // 272: meza.v1.ResolveSpaceEntriesRequest
+	(*ResolveSpaceEntriesResponse)(nil),       // 273: meza.v1.ResolveSpaceEntriesResponse
+	(*CreateSpaceFolderRequest)(nil),          // 274: meza.v1.CreateSpaceFolderRequest
+	(*CreateSpaceFolderResponse)(nil),         // 275: meza.v1.CreateSpaceFolderResponse
+	(*AttachSpaceUploadRequest)(nil),          // 276: meza.v1.AttachSpaceUploadRequest
+	(*AttachSpaceUploadResponse)(nil),         // 277: meza.v1.AttachSpaceUploadResponse
+	(*MoveSpaceEntryRequest)(nil),             // 278: meza.v1.MoveSpaceEntryRequest
+	(*MoveSpaceEntryResponse)(nil),            // 279: meza.v1.MoveSpaceEntryResponse
+	(*RenameSpaceEntryRequest)(nil),           // 280: meza.v1.RenameSpaceEntryRequest
+	(*RenameSpaceEntryResponse)(nil),          // 281: meza.v1.RenameSpaceEntryResponse
+	(*RemoveSpaceEntryRequest)(nil),           // 282: meza.v1.RemoveSpaceEntryRequest
+	(*RemoveSpaceEntryResponse)(nil),          // 283: meza.v1.RemoveSpaceEntryResponse
+	(*SpaceUpdateEvent)(nil),                  // 284: meza.v1.SpaceUpdateEvent
+	nil,                                       // 285: meza.v1.GetReactionsResponse.ReactionsEntry
+	nil,                                       // 286: meza.v1.GetReactionsResponse.CustomEmojisEntry
+	(*timestamppb.Timestamp)(nil),             // 287: google.protobuf.Timestamp
+	(*Message)(nil),                           // 288: meza.v1.Message
+	(ChannelType)(0),                          // 289: meza.v1.ChannelType
+	(*Channel)(nil),                           // 290: meza.v1.Channel
+	(*Server)(nil),                            // 291: meza.v1.Server
+	(*Member)(nil),                            // 292: meza.v1.Member
+	(*PublicUser)(nil),                        // 293: meza.v1.PublicUser
+	(*Role)(nil),                              // 294: meza.v1.Role
+	(*Invite)(nil),                            // 295: meza.v1.Invite
+	(*CustomEmoji)(nil),                       // 296: meza.v1.CustomEmoji
+	(*PinnedMessage)(nil),                     // 297: meza.v1.PinnedMessage
+	(*SoundboardSound)(nil),                   // 298: meza.v1.SoundboardSound
+	(*Reaction)(nil),                          // 299: meza.v1.Reaction
+	(*ReadState)(nil),                         // 300: meza.v1.ReadState
+	(*ChannelGroup)(nil),                      // 301: meza.v1.ChannelGroup
+	(*DMChannel)(nil),                         // 302: meza.v1.DMChannel
+	(*GetPresenceResponse)(nil),               // 303: meza.v1.GetPresenceResponse
+	(*NotificationPreferenceUpdateEvent)(nil), // 304: meza.v1.NotificationPreferenceUpdateEvent
+	(*Ban)(nil),                               // 305: meza.v1.Ban
+	(*AuditLogEntry)(nil),                     // 306: meza.v1.AuditLogEntry
+	(*ReactionGroup)(nil),                     // 307: meza.v1.ReactionGroup
+	(*LinkEmbed)(nil),                         // 308: meza.v1.LinkEmbed
+	(*PermissionOverride)(nil),                // 309: meza.v1.PermissionOverride
+	(*User)(nil),                              // 310: meza.v1.User
+	(*ServerSystemMessageConfig)(nil),         // 311: meza.v1.ServerSystemMessageConfig
+	(*Webhook)(nil),                           // 312: meza.v1.Webhook
+	(*WebhookDelivery)(nil),                   // 313: meza.v1.WebhookDelivery
+	(*Attachment)(nil),                        // 314: meza.v1.Attachment
 }
 var file_meza_v1_chat_proto_depIdxs = []int32{
-	285, // 0: meza.v1.SendMessageResponse.created_at:type_name -> google.protobuf.Timestamp
-	285, // 1: meza.v1.EditMessageResponse.edited_at:type_name -> google.protobuf.Timestamp
-	286, // 2: meza.v1.GetMessagesResponse.messages:type_name -> meza.v1.Message
-	287, // 3: meza.v1.CreateChannelRequest.type:type_name -> meza.v1.ChannelType
-	288, // 4: meza.v1.CreateChannelResponse.channel:type_name -> meza.v1.Channel
-	288, // 5: meza.v1.UpdateChannelResponse.channel:type_name -> meza.v1.Channel
-	288, // 6: meza.v1.MoveChannelResponse.channels:type_name -> meza.v1.Channel
-	288, // 7: meza.v1.ListChannelsResponse.channels:type_name -> meza.v1.Channel
-	289, // 8: meza.v1.CreateServerResponse.server:type_name -> meza.v1.Server
-	289, // 9: meza.v1.UpdateServerResponse.server:type_name -> meza.v1.Server
-	289, // 10: meza.v1.TransferServerOwnershipResponse.server:type_name -> meza.v1.Server
-	289, // 11: meza.v1.GetServerResponse.server:type_name -> meza.v1.Server
-	289, // 12: meza.v1.ListServersResponse.servers:type_name -> meza.v1.Server
-	289, // 13: meza.v1.JoinServerResponse.server:type_name -> meza.v1.Server
-	290, // 14: meza.v1.ListMembersResponse.members:type_name -> meza.v1.Member
-	291, // 15: meza.v1.ListMembersResponse.users:type_name -> meza.v1.PublicUser
-	290, // 16: meza.v1.UpdateMemberResponse.member:type_name -> meza.v1.Member
-	290, // 17: meza.v1.SetMemberRolesResponse.member:type_name -> meza.v1.Member
-	292, // 18: meza.v1.CreateRoleResponse.role:type_name -> meza.v1.Role
-	292, // 19: meza.v1.UpdateRoleResponse.role:type_name -> meza.v1.Role
-	293, // 20: meza.v1.CreateInviteResponse.invite:type_name -> meza.v1.Invite
-	289, // 21: meza.v1.ResolveInviteResponse.server:type_name -> meza.v1.Server
-	293, // 22: meza.v1.ResolveInviteResponse.invite:type_name -> meza.v1.Invite
-	293, // 23: meza.v1.ListInvitesResponse.invites:type_name -> meza.v1.Invite
-	290, // 24: meza.v1.ListChannelMembersResponse.members:type_name -> meza.v1.Member
-	0,   // 25: meza.v1.Event.type:type_name -> meza.v1.EventType
-	285, // 26: meza.v1.Event.timestamp:type_name -> google.protobuf.Timestamp
-	286, // 27: meza.v1.Event.message_create:type_name -> meza.v1.Message
-	286, // 28: meza.v1.Event.message_update:type_name -> meza.v1.Message
-	75,  // 29: meza.v1.Event.message_delete:type_name -> meza.v1.MessageDeleteEvent
-	288, // 30: meza.v1.Event.channel_create:type_name -> meza.v1.Channel
-	288, // 31: meza.v1.Event.channel_update:type_name -> meza.v1.Channel
-	76,  // 32: meza.v1.Event.channel_delete:type_name -> meza.v1.ChannelDeleteEvent
-	290, // 33: meza.v1.Event.member_join:type_name -> meza.v1.Member
-	290, // 34: meza.v1.Event.member_update:type_name -> meza.v1.Member
-	78,  // 35: meza.v1.Event.member_remove:type_name -> meza.v1.MemberRemoveEvent
-	79,  // 36: meza.v1.Event.typing_start:type_name -> meza.v1.TypingEvent
-	292, // 37: meza.v1.Event.role_create:type_name -> meza.v1.Role
-	292, // 38: meza.v1.Event.role_update:type_name -> meza.v1.Role
-	82,  // 39: meza.v1.Event.role_delete:type_name -> meza.v1.RoleDeleteEvent
-	294, // 40: meza.v1.Event.emoji_create:type_name -> meza.v1.CustomEmoji
-	294, // 41: meza.v1.Event.emoji_update:type_name -> meza.v1.CustomEmoji
-	108, // 42: meza.v1.Event.emoji_delete:type_name -> meza.v1.EmojiDeleteEvent
-	84,  // 43: meza.v1.Event.channel_member_add:type_name -> meza.v1.ChannelMemberEvent
-	84,  // 44: meza.v1.Event.channel_member_remove:type_name -> meza.v1.ChannelMemberEvent
-	295, // 45: meza.v1.Event.pin_add:type_name -> meza.v1.PinnedMessage
-	97,  // 46: meza.v1.Event.pin_remove:type_name -> meza.v1.PinRemoveEvent
-	111, // 47: meza.v1.Event.message_bulk_delete:type_name -> meza.v1.MessageBulkDeleteEvent
-	296, // 48: meza.v1.Event.sound_create:type_name -> meza.v1.SoundboardSound
-	296, // 49: meza.v1.Event.sound_update:type_name -> meza.v1.SoundboardSound
-	128, // 50: meza.v1.Event.sound_delete:type_name -> meza.v1.SoundDeleteEvent
-	297, // 51: meza.v1.Event.reaction_add:type_name -> meza.v1.Reaction
-	297, // 52: meza.v1.Event.reaction_remove:type_name -> meza.v1.Reaction
-	298, // 53: meza.v1.Event.read_state_update:type_name -> meza.v1.ReadState
-	153, // 54: meza.v1.Event.embeds_update:type_name -> meza.v1.EmbedsUpdateEvent
-	299, // 55: meza.v1.Event.channel_group_create:type_name -> meza.v1.ChannelGroup
-	299, // 56: meza.v1.Event.channel_group_update:type_name -> meza.v1.ChannelGroup
-	77,  // 57: meza.v1.Event.channel_group_delete:type_name -> meza.v1.ChannelGroupDeleteEvent
-	181, // 58: meza.v1.Event.federation_removed:type_name -> meza.v1.FederationRemovedEvent
-	173, // 59: meza.v1.Event.permission_override_update:type_name -> meza.v1.PermissionOverrideUpdateEvent
-	174, // 60: meza.v1.Event.permission_override_delete:type_name -> meza.v1.PermissionOverrideDeleteEvent
-	175, // 61: meza.v1.Event.permissions_updated:type_name -> meza.v1.PermissionsUpdatedEvent
-	300, // 62: meza.v1.Event.dm_request_received:type_name -> meza.v1.DMChannel
-	300, // 63: meza.v1.Event.dm_request_accepted:type_name -> meza.v1.DMChannel
-	190, // 64: meza.v1.Event.dm_request_declined:type_name -> meza.v1.DMRequestDeclinedEvent
-	197, // 65: meza.v1.Event.user_blocked:type_name -> meza.v1.UserBlockEvent
-	197, // 66: meza.v1.Event.user_unblocked:type_name -> meza.v1.UserBlockEvent
-	198, // 67: meza.v1.Event.friend_request_received:type_name -> meza.v1.FriendEvent
-	198, // 68: meza.v1.Event.friend_request_accepted:type_name -> meza.v1.FriendEvent
-	198, // 69: meza.v1.Event.friend_request_declined:type_name -> meza.v1.FriendEvent
-	198, // 70: meza.v1.Event.friend_removed:type_name -> meza.v1.FriendEvent
-	198, // 71: meza.v1.Event.friend_request_cancelled:type_name -> meza.v1.FriendEvent
-	301, // 72: meza.v1.Event.presence_update:type_name -> meza.v1.GetPresenceResponse
-	83,  // 73: meza.v1.Event.roles_reordered:type_name -> meza.v1.RolesReorderedEvent
-	80,  // 74: meza.v1.Event.key_request:type_name -> meza.v1.KeyRequestEvent
-	81,  // 75: meza.v1.Event.device_recovery_request:type_name -> meza.v1.DeviceRecoveryRequestEvent
-	214, // 76: meza.v1.Event.server_update:type_name -> meza.v1.ServerUpdateEvent
-	216, // 77: meza.v1.Event.user_update:type_name -> meza.v1.UserUpdateEvent
-	282, // 78: meza.v1.Event.space_update:type_name -> meza.v1.SpaceUpdateEvent
-	302, // 79: meza.v1.Event.notification_preference_update:type_name -> meza.v1.NotificationPreferenceUpdateEvent
-	215, // 80: meza.v1.Event.server_delete:type_name -> meza.v1.ServerDeleteEvent
-	292, // 81: meza.v1.RolesReorderedEvent.roles:type_name -> meza.v1.Role
-	303, // 82: meza.v1.ListBansResponse.bans:type_name -> meza.v1.Ban
-	292, // 83: meza.v1.ListRolesResponse.roles:type_name -> meza.v1.Role
-	295, // 84: meza.v1.PinMessageResponse.pinned_message:type_name -> meza.v1.PinnedMessage
-	295, // 85: meza.v1.GetPinnedMessagesResponse.pinned_messages:type_name -> meza.v1.PinnedMessage
-	294, // 86: meza.v1.CreateEmojiResponse.emoji:type_name -> meza.v1.CustomEmoji
-	294, // 87: meza.v1.UpdateEmojiResponse.emoji:type_name -> meza.v1.CustomEmoji
-	294, // 88: meza.v1.ListEmojisResponse.emojis:type_name -> meza.v1.CustomEmoji
-	294, // 89: meza.v1.ListUserEmojisResponse.emojis:type_name -> meza.v1.CustomEmoji
-	285, // 90: meza.v1.TimeoutMemberRequest.timed_out_until:type_name -> google.protobuf.Timestamp
-	290, // 91: meza.v1.TimeoutMemberResponse.member:type_name -> meza.v1.Member
-	290, // 92: meza.v1.RemoveTimeoutResponse.member:type_name -> meza.v1.Member
-	304, // 93: meza.v1.ListAuditLogResponse.entries:type_name -> meza.v1.AuditLogEntry
-	296, // 94: meza.v1.CreateSoundResponse.sound:type_name -> meza.v1.SoundboardSound
-	296, // 95: meza.v1.UpdateSoundResponse.sound:type_name -> meza.v1.SoundboardSound
-	296, // 96: meza.v1.ListUserSoundsResponse.sounds:type_name -> meza.v1.SoundboardSound
-	296, // 97: meza.v1.ListServerSoundsResponse.sounds:type_name -> meza.v1.SoundboardSound
-	283, // 98: meza.v1.GetReactionsResponse.reactions:type_name -> meza.v1.GetReactionsResponse.ReactionsEntry
-	284, // 99: meza.v1.GetReactionsResponse.custom_emojis:type_name -> meza.v1.GetReactionsResponse.CustomEmojisEntry
-	305, // 100: meza.v1.ReactionGroupList.groups:type_name -> meza.v1.ReactionGroup
-	298, // 101: meza.v1.AckMessageResponse.read_state:type_name -> meza.v1.ReadState
-	300, // 102: meza.v1.CreateOrGetDMChannelResponse.dm_channel:type_name -> meza.v1.DMChannel
-	300, // 103: meza.v1.CreateGroupDMChannelResponse.dm_channel:type_name -> meza.v1.DMChannel
-	300, // 104: meza.v1.ListDMChannelsResponse.dm_channels:type_name -> meza.v1.DMChannel
-	285, // 105: meza.v1.ReplyEntry.created_at:type_name -> google.protobuf.Timestamp
-	145, // 106: meza.v1.GetRepliesResponse.replies:type_name -> meza.v1.ReplyEntry
-	286, // 107: meza.v1.GetMessagesByIDsResponse.messages:type_name -> meza.v1.Message
-	285, // 108: meza.v1.AcknowledgeRulesResponse.acknowledged_at:type_name -> google.protobuf.Timestamp
-	285, // 109: meza.v1.CompleteOnboardingResponse.completed_at:type_name -> google.protobuf.Timestamp
-	306, // 110: meza.v1.EmbedsUpdateEvent.embeds:type_name -> meza.v1.LinkEmbed
-	299, // 111: meza.v1.CreateChannelGroupResponse.channel_group:type_name -> meza.v1.ChannelGroup
-	299, // 112: meza.v1.UpdateChannelGroupResponse.channel_group:type_name -> meza.v1.ChannelGroup
-	299, // 113: meza.v1.ListChannelGroupsResponse.channel_groups:type_name -> meza.v1.ChannelGroup
-	307, // 114: meza.v1.SetPermissionOverrideResponse.permission_override:type_name -> meza.v1.PermissionOverride
-	307, // 115: meza.v1.ListPermissionOverridesResponse.permission_overrides:type_name -> meza.v1.PermissionOverride
-	288, // 116: meza.v1.SyncChannelPermissionsResponse.channel:type_name -> meza.v1.Channel
-	172, // 117: meza.v1.GetEffectivePermissionsResponse.sources:type_name -> meza.v1.PermissionSource
-	1,   // 118: meza.v1.PermissionSource.source_type:type_name -> meza.v1.PermissionSourceType
-	307, // 119: meza.v1.PermissionOverrideUpdateEvent.override:type_name -> meza.v1.PermissionOverride
-	287, // 120: meza.v1.ChannelSpec.type:type_name -> meza.v1.ChannelType
-	176, // 121: meza.v1.CreateServerFromTemplateRequest.channels:type_name -> meza.v1.ChannelSpec
-	178, // 122: meza.v1.CreateServerFromTemplateRequest.roles:type_name -> meza.v1.RoleSpec
-	177, // 123: meza.v1.CreateServerFromTemplateRequest.channel_groups:type_name -> meza.v1.ChannelGroupSpec
-	289, // 124: meza.v1.CreateServerFromTemplateResponse.server:type_name -> meza.v1.Server
-	288, // 125: meza.v1.CreateServerFromTemplateResponse.channels:type_name -> meza.v1.Channel
-	292, // 126: meza.v1.CreateServerFromTemplateResponse.roles:type_name -> meza.v1.Role
-	293, // 127: meza.v1.CreateServerFromTemplateResponse.invite:type_name -> meza.v1.Invite
-	299, // 128: meza.v1.CreateServerFromTemplateResponse.channel_groups:type_name -> meza.v1.ChannelGroup
-	300, // 129: meza.v1.AcceptMessageRequestRes.dm_channel:type_name -> meza.v1.DMChannel
-	300, // 130: meza.v1.ReverseDeclineResponse.dm_channel:type_name -> meza.v1.DMChannel
-	300, // 131: meza.v1.ListMessageRequestsResponse.dm_channels:type_name -> meza.v1.DMChannel
-	308, // 132: meza.v1.ListBlocksResponse.blocked_users:type_name -> meza.v1.User
-	308, // 133: meza.v1.FriendEvent.user:type_name -> meza.v1.User
-	308, // 134: meza.v1.FriendRequestEntry.user:type_name -> meza.v1.User
-	308, // 135: meza.v1.ListFriendsResponse.friends:type_name -> meza.v1.User
-	199, // 136: meza.v1.ListFriendRequestsResponse.incoming:type_name -> meza.v1.FriendRequestEntry
-	199, // 137: meza.v1.ListFriendRequestsResponse.outgoing:type_name -> meza.v1.FriendRequestEntry
-	289, // 138: meza.v1.ServerUpdateEvent.server:type_name -> meza.v1.Server
-	291, // 139: meza.v1.UserUpdateEvent.user:type_name -> meza.v1.PublicUser
-	289, // 140: meza.v1.GetMutualServersResponse.servers:type_name -> meza.v1.Server
-	308, // 141: meza.v1.GetMutualFriendsResponse.users:type_name -> meza.v1.User
-	309, // 142: meza.v1.GetSystemMessageConfigResponse.config:type_name -> meza.v1.ServerSystemMessageConfig
-	309, // 143: meza.v1.UpdateSystemMessageConfigResponse.config:type_name -> meza.v1.ServerSystemMessageConfig
-	310, // 144: meza.v1.CreateWebhookResponse.webhook:type_name -> meza.v1.Webhook
-	310, // 145: meza.v1.GetWebhookResponse.webhook:type_name -> meza.v1.Webhook
-	310, // 146: meza.v1.UpdateWebhookResponse.webhook:type_name -> meza.v1.Webhook
-	310, // 147: meza.v1.ListChannelWebhooksResponse.webhooks:type_name -> meza.v1.Webhook
-	310, // 148: meza.v1.ListServerWebhooksResponse.webhooks:type_name -> meza.v1.Webhook
-	311, // 149: meza.v1.ListWebhookDeliveriesResponse.deliveries:type_name -> meza.v1.WebhookDelivery
-	311, // 150: meza.v1.SendTestWebhookMessageResponse.delivery:type_name -> meza.v1.WebhookDelivery
-	2,   // 151: meza.v1.Report.category:type_name -> meza.v1.ReportCategory
-	3,   // 152: meza.v1.Report.status:type_name -> meza.v1.ReportStatus
-	285, // 153: meza.v1.Report.created_at:type_name -> google.protobuf.Timestamp
-	285, // 154: meza.v1.Report.acknowledged_at:type_name -> google.protobuf.Timestamp
-	2,   // 155: meza.v1.ReportMessageRequest.category:type_name -> meza.v1.ReportCategory
-	249, // 156: meza.v1.ReportMessageResponse.report:type_name -> meza.v1.Report
-	2,   // 157: meza.v1.ReportUserRequest.category:type_name -> meza.v1.ReportCategory
-	249, // 158: meza.v1.ReportUserResponse.report:type_name -> meza.v1.Report
-	3,   // 159: meza.v1.ListReportsRequest.status:type_name -> meza.v1.ReportStatus
-	249, // 160: meza.v1.ListReportsResponse.reports:type_name -> meza.v1.Report
-	4,   // 161: meza.v1.ResolveReportRequest.action:type_name -> meza.v1.ResolveAction
-	249, // 162: meza.v1.ResolveReportResponse.report:type_name -> meza.v1.Report
-	7,   // 163: meza.v1.SpaceError.reason:type_name -> meza.v1.SpaceErrorReason
-	261, // 164: meza.v1.SpaceError.current:type_name -> meza.v1.SpaceEntry
-	5,   // 165: meza.v1.SpaceEntry.kind:type_name -> meza.v1.SpaceEntryKind
-	6,   // 166: meza.v1.SpaceEntry.retention:type_name -> meza.v1.SpaceRetention
-	312, // 167: meza.v1.SpaceEntry.attachment:type_name -> meza.v1.Attachment
-	285, // 168: meza.v1.SpaceEntry.created_at:type_name -> google.protobuf.Timestamp
-	285, // 169: meza.v1.SpaceEntry.updated_at:type_name -> google.protobuf.Timestamp
-	259, // 170: meza.v1.EnableSpaceResponse.space:type_name -> meza.v1.Space
-	259, // 171: meza.v1.DisableSpaceResponse.space:type_name -> meza.v1.Space
-	259, // 172: meza.v1.GetSpaceResponse.space:type_name -> meza.v1.Space
-	260, // 173: meza.v1.GetSpaceResponse.capabilities:type_name -> meza.v1.SpaceCapabilities
-	261, // 174: meza.v1.ListSpaceFolderResponse.folder:type_name -> meza.v1.SpaceEntry
-	261, // 175: meza.v1.ListSpaceFolderResponse.entries:type_name -> meza.v1.SpaceEntry
-	261, // 176: meza.v1.ListSpaceFolderResponse.breadcrumbs:type_name -> meza.v1.SpaceEntry
-	261, // 177: meza.v1.ResolveSpaceEntriesResponse.entries:type_name -> meza.v1.SpaceEntry
-	261, // 178: meza.v1.CreateSpaceFolderResponse.entry:type_name -> meza.v1.SpaceEntry
-	261, // 179: meza.v1.AttachSpaceUploadResponse.entry:type_name -> meza.v1.SpaceEntry
-	261, // 180: meza.v1.MoveSpaceEntryResponse.entry:type_name -> meza.v1.SpaceEntry
-	261, // 181: meza.v1.RenameSpaceEntryResponse.entry:type_name -> meza.v1.SpaceEntry
-	135, // 182: meza.v1.GetReactionsResponse.ReactionsEntry.value:type_name -> meza.v1.ReactionGroupList
-	294, // 183: meza.v1.GetReactionsResponse.CustomEmojisEntry.value:type_name -> meza.v1.CustomEmoji
-	8,   // 184: meza.v1.ChatService.SendMessage:input_type -> meza.v1.SendMessageRequest
-	10,  // 185: meza.v1.ChatService.EditMessage:input_type -> meza.v1.EditMessageRequest
-	12,  // 186: meza.v1.ChatService.DeleteMessage:input_type -> meza.v1.DeleteMessageRequest
-	14,  // 187: meza.v1.ChatService.GetMessages:input_type -> meza.v1.GetMessagesRequest
-	16,  // 188: meza.v1.ChatService.CreateChannel:input_type -> meza.v1.CreateChannelRequest
-	18,  // 189: meza.v1.ChatService.UpdateChannel:input_type -> meza.v1.UpdateChannelRequest
-	20,  // 190: meza.v1.ChatService.MoveChannel:input_type -> meza.v1.MoveChannelRequest
-	22,  // 191: meza.v1.ChatService.DeleteChannel:input_type -> meza.v1.DeleteChannelRequest
-	24,  // 192: meza.v1.ChatService.ListChannels:input_type -> meza.v1.ListChannelsRequest
-	26,  // 193: meza.v1.ChatService.CreateServer:input_type -> meza.v1.CreateServerRequest
-	28,  // 194: meza.v1.ChatService.UpdateServer:input_type -> meza.v1.UpdateServerRequest
-	30,  // 195: meza.v1.ChatService.DeleteServer:input_type -> meza.v1.DeleteServerRequest
-	32,  // 196: meza.v1.ChatService.TransferServerOwnership:input_type -> meza.v1.TransferServerOwnershipRequest
-	34,  // 197: meza.v1.ChatService.GetServer:input_type -> meza.v1.GetServerRequest
-	36,  // 198: meza.v1.ChatService.ListServers:input_type -> meza.v1.ListServersRequest
-	38,  // 199: meza.v1.ChatService.JoinServer:input_type -> meza.v1.JoinServerRequest
-	40,  // 200: meza.v1.ChatService.LeaveServer:input_type -> meza.v1.LeaveServerRequest
-	42,  // 201: meza.v1.ChatService.ListMembers:input_type -> meza.v1.ListMembersRequest
-	44,  // 202: meza.v1.ChatService.UpdateMember:input_type -> meza.v1.UpdateMemberRequest
-	46,  // 203: meza.v1.ChatService.SetMemberRoles:input_type -> meza.v1.SetMemberRolesRequest
-	48,  // 204: meza.v1.ChatService.KickMember:input_type -> meza.v1.KickMemberRequest
-	50,  // 205: meza.v1.ChatService.BanMember:input_type -> meza.v1.BanMemberRequest
-	52,  // 206: meza.v1.ChatService.CreateRole:input_type -> meza.v1.CreateRoleRequest
-	54,  // 207: meza.v1.ChatService.UpdateRole:input_type -> meza.v1.UpdateRoleRequest
-	56,  // 208: meza.v1.ChatService.DeleteRole:input_type -> meza.v1.DeleteRoleRequest
-	85,  // 209: meza.v1.ChatService.UnbanMember:input_type -> meza.v1.UnbanMemberRequest
-	87,  // 210: meza.v1.ChatService.ListBans:input_type -> meza.v1.ListBansRequest
-	89,  // 211: meza.v1.ChatService.ListRoles:input_type -> meza.v1.ListRolesRequest
-	58,  // 212: meza.v1.ChatService.ReorderRoles:input_type -> meza.v1.ReorderRolesRequest
-	98,  // 213: meza.v1.ChatService.CreateEmoji:input_type -> meza.v1.CreateEmojiRequest
-	100, // 214: meza.v1.ChatService.DeleteEmoji:input_type -> meza.v1.DeleteEmojiRequest
-	102, // 215: meza.v1.ChatService.UpdateEmoji:input_type -> meza.v1.UpdateEmojiRequest
-	104, // 216: meza.v1.ChatService.ListEmojis:input_type -> meza.v1.ListEmojisRequest
-	106, // 217: meza.v1.ChatService.ListUserEmojis:input_type -> meza.v1.ListUserEmojisRequest
-	60,  // 218: meza.v1.ChatService.CreateInvite:input_type -> meza.v1.CreateInviteRequest
-	62,  // 219: meza.v1.ChatService.ResolveInvite:input_type -> meza.v1.ResolveInviteRequest
-	64,  // 220: meza.v1.ChatService.RevokeInvite:input_type -> meza.v1.RevokeInviteRequest
-	66,  // 221: meza.v1.ChatService.ListInvites:input_type -> meza.v1.ListInvitesRequest
-	91,  // 222: meza.v1.ChatService.PinMessage:input_type -> meza.v1.PinMessageRequest
-	93,  // 223: meza.v1.ChatService.UnpinMessage:input_type -> meza.v1.UnpinMessageRequest
-	95,  // 224: meza.v1.ChatService.GetPinnedMessages:input_type -> meza.v1.GetPinnedMessagesRequest
-	68,  // 225: meza.v1.ChatService.AddChannelMember:input_type -> meza.v1.AddChannelMemberRequest
-	70,  // 226: meza.v1.ChatService.RemoveChannelMember:input_type -> meza.v1.RemoveChannelMemberRequest
-	72,  // 227: meza.v1.ChatService.ListChannelMembers:input_type -> meza.v1.ListChannelMembersRequest
-	118, // 228: meza.v1.ChatService.CreateSound:input_type -> meza.v1.CreateSoundRequest
-	120, // 229: meza.v1.ChatService.DeleteSound:input_type -> meza.v1.DeleteSoundRequest
-	122, // 230: meza.v1.ChatService.UpdateSound:input_type -> meza.v1.UpdateSoundRequest
-	124, // 231: meza.v1.ChatService.ListUserSounds:input_type -> meza.v1.ListUserSoundsRequest
-	126, // 232: meza.v1.ChatService.ListServerSounds:input_type -> meza.v1.ListServerSoundsRequest
-	109, // 233: meza.v1.ChatService.BulkDeleteMessages:input_type -> meza.v1.BulkDeleteMessagesRequest
-	112, // 234: meza.v1.ChatService.TimeoutMember:input_type -> meza.v1.TimeoutMemberRequest
-	114, // 235: meza.v1.ChatService.RemoveTimeout:input_type -> meza.v1.RemoveTimeoutRequest
-	116, // 236: meza.v1.ChatService.ListAuditLog:input_type -> meza.v1.ListAuditLogRequest
-	129, // 237: meza.v1.ChatService.AddReaction:input_type -> meza.v1.AddReactionRequest
-	131, // 238: meza.v1.ChatService.RemoveReaction:input_type -> meza.v1.RemoveReactionRequest
-	133, // 239: meza.v1.ChatService.GetReactions:input_type -> meza.v1.GetReactionsRequest
-	136, // 240: meza.v1.ChatService.AckMessage:input_type -> meza.v1.AckMessageRequest
-	138, // 241: meza.v1.ChatService.CreateOrGetDMChannel:input_type -> meza.v1.CreateOrGetDMChannelRequest
-	142, // 242: meza.v1.ChatService.ListDMChannels:input_type -> meza.v1.ListDMChannelsRequest
-	140, // 243: meza.v1.ChatService.CreateGroupDMChannel:input_type -> meza.v1.CreateGroupDMChannelRequest
-	144, // 244: meza.v1.ChatService.GetReplies:input_type -> meza.v1.GetRepliesRequest
-	147, // 245: meza.v1.ChatService.GetMessagesByIDs:input_type -> meza.v1.GetMessagesByIDsRequest
-	149, // 246: meza.v1.ChatService.AcknowledgeRules:input_type -> meza.v1.AcknowledgeRulesRequest
-	151, // 247: meza.v1.ChatService.CompleteOnboarding:input_type -> meza.v1.CompleteOnboardingRequest
-	154, // 248: meza.v1.ChatService.CreateChannelGroup:input_type -> meza.v1.CreateChannelGroupRequest
-	156, // 249: meza.v1.ChatService.UpdateChannelGroup:input_type -> meza.v1.UpdateChannelGroupRequest
-	158, // 250: meza.v1.ChatService.DeleteChannelGroup:input_type -> meza.v1.DeleteChannelGroupRequest
-	160, // 251: meza.v1.ChatService.ListChannelGroups:input_type -> meza.v1.ListChannelGroupsRequest
-	162, // 252: meza.v1.ChatService.SetPermissionOverride:input_type -> meza.v1.SetPermissionOverrideRequest
-	164, // 253: meza.v1.ChatService.DeletePermissionOverride:input_type -> meza.v1.DeletePermissionOverrideRequest
-	166, // 254: meza.v1.ChatService.ListPermissionOverrides:input_type -> meza.v1.ListPermissionOverridesRequest
-	168, // 255: meza.v1.ChatService.SyncChannelPermissions:input_type -> meza.v1.SyncChannelPermissionsRequest
-	170, // 256: meza.v1.ChatService.GetEffectivePermissions:input_type -> meza.v1.GetEffectivePermissionsRequest
-	182, // 257: meza.v1.ChatService.AcceptMessageRequest:input_type -> meza.v1.AcceptMessageRequestReq
-	184, // 258: meza.v1.ChatService.DeclineMessageRequest:input_type -> meza.v1.DeclineMessageRequestReq
-	186, // 259: meza.v1.ChatService.ReverseDecline:input_type -> meza.v1.ReverseDeclineRequest
-	188, // 260: meza.v1.ChatService.ListMessageRequests:input_type -> meza.v1.ListMessageRequestsRequest
-	191, // 261: meza.v1.ChatService.BlockUser:input_type -> meza.v1.BlockUserRequest
-	193, // 262: meza.v1.ChatService.UnblockUser:input_type -> meza.v1.UnblockUserRequest
-	195, // 263: meza.v1.ChatService.ListBlocks:input_type -> meza.v1.ListBlocksRequest
-	200, // 264: meza.v1.ChatService.SendFriendRequest:input_type -> meza.v1.SendFriendRequestRequest
-	202, // 265: meza.v1.ChatService.AcceptFriendRequest:input_type -> meza.v1.AcceptFriendRequestRequest
-	204, // 266: meza.v1.ChatService.DeclineFriendRequest:input_type -> meza.v1.DeclineFriendRequestRequest
-	206, // 267: meza.v1.ChatService.CancelFriendRequest:input_type -> meza.v1.CancelFriendRequestRequest
-	208, // 268: meza.v1.ChatService.RemoveFriend:input_type -> meza.v1.RemoveFriendRequest
-	210, // 269: meza.v1.ChatService.ListFriends:input_type -> meza.v1.ListFriendsRequest
-	212, // 270: meza.v1.ChatService.ListFriendRequests:input_type -> meza.v1.ListFriendRequestsRequest
-	179, // 271: meza.v1.ChatService.CreateServerFromTemplate:input_type -> meza.v1.CreateServerFromTemplateRequest
-	219, // 272: meza.v1.ChatService.GetMutualServers:input_type -> meza.v1.GetMutualServersRequest
-	221, // 273: meza.v1.ChatService.GetMutualFriends:input_type -> meza.v1.GetMutualFriendsRequest
-	223, // 274: meza.v1.ChatService.GetSystemMessageConfig:input_type -> meza.v1.GetSystemMessageConfigRequest
-	225, // 275: meza.v1.ChatService.UpdateSystemMessageConfig:input_type -> meza.v1.UpdateSystemMessageConfigRequest
-	227, // 276: meza.v1.ChatService.CreateWebhook:input_type -> meza.v1.CreateWebhookRequest
-	229, // 277: meza.v1.ChatService.GetWebhook:input_type -> meza.v1.GetWebhookRequest
-	231, // 278: meza.v1.ChatService.UpdateWebhook:input_type -> meza.v1.UpdateWebhookRequest
-	233, // 279: meza.v1.ChatService.DeleteWebhook:input_type -> meza.v1.DeleteWebhookRequest
-	235, // 280: meza.v1.ChatService.ListChannelWebhooks:input_type -> meza.v1.ListChannelWebhooksRequest
-	237, // 281: meza.v1.ChatService.ListServerWebhooks:input_type -> meza.v1.ListServerWebhooksRequest
-	239, // 282: meza.v1.ChatService.RegenerateWebhookToken:input_type -> meza.v1.RegenerateWebhookTokenRequest
-	241, // 283: meza.v1.ChatService.ListWebhookDeliveries:input_type -> meza.v1.ListWebhookDeliveriesRequest
-	243, // 284: meza.v1.ChatService.RegenerateWebhookSecret:input_type -> meza.v1.RegenerateWebhookSecretRequest
-	247, // 285: meza.v1.ChatService.RemoveWebhookSecret:input_type -> meza.v1.RemoveWebhookSecretRequest
-	245, // 286: meza.v1.ChatService.SendTestWebhookMessage:input_type -> meza.v1.SendTestWebhookMessageRequest
-	250, // 287: meza.v1.ChatService.ReportMessage:input_type -> meza.v1.ReportMessageRequest
-	252, // 288: meza.v1.ChatService.ReportUser:input_type -> meza.v1.ReportUserRequest
-	254, // 289: meza.v1.ChatService.ListReports:input_type -> meza.v1.ListReportsRequest
-	256, // 290: meza.v1.ChatService.ResolveReport:input_type -> meza.v1.ResolveReportRequest
-	262, // 291: meza.v1.ChatService.EnableSpace:input_type -> meza.v1.EnableSpaceRequest
-	264, // 292: meza.v1.ChatService.DisableSpace:input_type -> meza.v1.DisableSpaceRequest
-	266, // 293: meza.v1.ChatService.GetSpace:input_type -> meza.v1.GetSpaceRequest
-	268, // 294: meza.v1.ChatService.ListSpaceFolder:input_type -> meza.v1.ListSpaceFolderRequest
-	270, // 295: meza.v1.ChatService.ResolveSpaceEntries:input_type -> meza.v1.ResolveSpaceEntriesRequest
-	272, // 296: meza.v1.ChatService.CreateSpaceFolder:input_type -> meza.v1.CreateSpaceFolderRequest
-	274, // 297: meza.v1.ChatService.AttachSpaceUpload:input_type -> meza.v1.AttachSpaceUploadRequest
-	276, // 298: meza.v1.ChatService.MoveSpaceEntry:input_type -> meza.v1.MoveSpaceEntryRequest
-	278, // 299: meza.v1.ChatService.RenameSpaceEntry:input_type -> meza.v1.RenameSpaceEntryRequest
-	280, // 300: meza.v1.ChatService.RemoveSpaceEntry:input_type -> meza.v1.RemoveSpaceEntryRequest
-	9,   // 301: meza.v1.ChatService.SendMessage:output_type -> meza.v1.SendMessageResponse
-	11,  // 302: meza.v1.ChatService.EditMessage:output_type -> meza.v1.EditMessageResponse
-	13,  // 303: meza.v1.ChatService.DeleteMessage:output_type -> meza.v1.DeleteMessageResponse
-	15,  // 304: meza.v1.ChatService.GetMessages:output_type -> meza.v1.GetMessagesResponse
-	17,  // 305: meza.v1.ChatService.CreateChannel:output_type -> meza.v1.CreateChannelResponse
-	19,  // 306: meza.v1.ChatService.UpdateChannel:output_type -> meza.v1.UpdateChannelResponse
-	21,  // 307: meza.v1.ChatService.MoveChannel:output_type -> meza.v1.MoveChannelResponse
-	23,  // 308: meza.v1.ChatService.DeleteChannel:output_type -> meza.v1.DeleteChannelResponse
-	25,  // 309: meza.v1.ChatService.ListChannels:output_type -> meza.v1.ListChannelsResponse
-	27,  // 310: meza.v1.ChatService.CreateServer:output_type -> meza.v1.CreateServerResponse
-	29,  // 311: meza.v1.ChatService.UpdateServer:output_type -> meza.v1.UpdateServerResponse
-	31,  // 312: meza.v1.ChatService.DeleteServer:output_type -> meza.v1.DeleteServerResponse
-	33,  // 313: meza.v1.ChatService.TransferServerOwnership:output_type -> meza.v1.TransferServerOwnershipResponse
-	35,  // 314: meza.v1.ChatService.GetServer:output_type -> meza.v1.GetServerResponse
-	37,  // 315: meza.v1.ChatService.ListServers:output_type -> meza.v1.ListServersResponse
-	39,  // 316: meza.v1.ChatService.JoinServer:output_type -> meza.v1.JoinServerResponse
-	41,  // 317: meza.v1.ChatService.LeaveServer:output_type -> meza.v1.LeaveServerResponse
-	43,  // 318: meza.v1.ChatService.ListMembers:output_type -> meza.v1.ListMembersResponse
-	45,  // 319: meza.v1.ChatService.UpdateMember:output_type -> meza.v1.UpdateMemberResponse
-	47,  // 320: meza.v1.ChatService.SetMemberRoles:output_type -> meza.v1.SetMemberRolesResponse
-	49,  // 321: meza.v1.ChatService.KickMember:output_type -> meza.v1.KickMemberResponse
-	51,  // 322: meza.v1.ChatService.BanMember:output_type -> meza.v1.BanMemberResponse
-	53,  // 323: meza.v1.ChatService.CreateRole:output_type -> meza.v1.CreateRoleResponse
-	55,  // 324: meza.v1.ChatService.UpdateRole:output_type -> meza.v1.UpdateRoleResponse
-	57,  // 325: meza.v1.ChatService.DeleteRole:output_type -> meza.v1.DeleteRoleResponse
-	86,  // 326: meza.v1.ChatService.UnbanMember:output_type -> meza.v1.UnbanMemberResponse
-	88,  // 327: meza.v1.ChatService.ListBans:output_type -> meza.v1.ListBansResponse
-	90,  // 328: meza.v1.ChatService.ListRoles:output_type -> meza.v1.ListRolesResponse
-	59,  // 329: meza.v1.ChatService.ReorderRoles:output_type -> meza.v1.ReorderRolesResponse
-	99,  // 330: meza.v1.ChatService.CreateEmoji:output_type -> meza.v1.CreateEmojiResponse
-	101, // 331: meza.v1.ChatService.DeleteEmoji:output_type -> meza.v1.DeleteEmojiResponse
-	103, // 332: meza.v1.ChatService.UpdateEmoji:output_type -> meza.v1.UpdateEmojiResponse
-	105, // 333: meza.v1.ChatService.ListEmojis:output_type -> meza.v1.ListEmojisResponse
-	107, // 334: meza.v1.ChatService.ListUserEmojis:output_type -> meza.v1.ListUserEmojisResponse
-	61,  // 335: meza.v1.ChatService.CreateInvite:output_type -> meza.v1.CreateInviteResponse
-	63,  // 336: meza.v1.ChatService.ResolveInvite:output_type -> meza.v1.ResolveInviteResponse
-	65,  // 337: meza.v1.ChatService.RevokeInvite:output_type -> meza.v1.RevokeInviteResponse
-	67,  // 338: meza.v1.ChatService.ListInvites:output_type -> meza.v1.ListInvitesResponse
-	92,  // 339: meza.v1.ChatService.PinMessage:output_type -> meza.v1.PinMessageResponse
-	94,  // 340: meza.v1.ChatService.UnpinMessage:output_type -> meza.v1.UnpinMessageResponse
-	96,  // 341: meza.v1.ChatService.GetPinnedMessages:output_type -> meza.v1.GetPinnedMessagesResponse
-	69,  // 342: meza.v1.ChatService.AddChannelMember:output_type -> meza.v1.AddChannelMemberResponse
-	71,  // 343: meza.v1.ChatService.RemoveChannelMember:output_type -> meza.v1.RemoveChannelMemberResponse
-	73,  // 344: meza.v1.ChatService.ListChannelMembers:output_type -> meza.v1.ListChannelMembersResponse
-	119, // 345: meza.v1.ChatService.CreateSound:output_type -> meza.v1.CreateSoundResponse
-	121, // 346: meza.v1.ChatService.DeleteSound:output_type -> meza.v1.DeleteSoundResponse
-	123, // 347: meza.v1.ChatService.UpdateSound:output_type -> meza.v1.UpdateSoundResponse
-	125, // 348: meza.v1.ChatService.ListUserSounds:output_type -> meza.v1.ListUserSoundsResponse
-	127, // 349: meza.v1.ChatService.ListServerSounds:output_type -> meza.v1.ListServerSoundsResponse
-	110, // 350: meza.v1.ChatService.BulkDeleteMessages:output_type -> meza.v1.BulkDeleteMessagesResponse
-	113, // 351: meza.v1.ChatService.TimeoutMember:output_type -> meza.v1.TimeoutMemberResponse
-	115, // 352: meza.v1.ChatService.RemoveTimeout:output_type -> meza.v1.RemoveTimeoutResponse
-	117, // 353: meza.v1.ChatService.ListAuditLog:output_type -> meza.v1.ListAuditLogResponse
-	130, // 354: meza.v1.ChatService.AddReaction:output_type -> meza.v1.AddReactionResponse
-	132, // 355: meza.v1.ChatService.RemoveReaction:output_type -> meza.v1.RemoveReactionResponse
-	134, // 356: meza.v1.ChatService.GetReactions:output_type -> meza.v1.GetReactionsResponse
-	137, // 357: meza.v1.ChatService.AckMessage:output_type -> meza.v1.AckMessageResponse
-	139, // 358: meza.v1.ChatService.CreateOrGetDMChannel:output_type -> meza.v1.CreateOrGetDMChannelResponse
-	143, // 359: meza.v1.ChatService.ListDMChannels:output_type -> meza.v1.ListDMChannelsResponse
-	141, // 360: meza.v1.ChatService.CreateGroupDMChannel:output_type -> meza.v1.CreateGroupDMChannelResponse
-	146, // 361: meza.v1.ChatService.GetReplies:output_type -> meza.v1.GetRepliesResponse
-	148, // 362: meza.v1.ChatService.GetMessagesByIDs:output_type -> meza.v1.GetMessagesByIDsResponse
-	150, // 363: meza.v1.ChatService.AcknowledgeRules:output_type -> meza.v1.AcknowledgeRulesResponse
-	152, // 364: meza.v1.ChatService.CompleteOnboarding:output_type -> meza.v1.CompleteOnboardingResponse
-	155, // 365: meza.v1.ChatService.CreateChannelGroup:output_type -> meza.v1.CreateChannelGroupResponse
-	157, // 366: meza.v1.ChatService.UpdateChannelGroup:output_type -> meza.v1.UpdateChannelGroupResponse
-	159, // 367: meza.v1.ChatService.DeleteChannelGroup:output_type -> meza.v1.DeleteChannelGroupResponse
-	161, // 368: meza.v1.ChatService.ListChannelGroups:output_type -> meza.v1.ListChannelGroupsResponse
-	163, // 369: meza.v1.ChatService.SetPermissionOverride:output_type -> meza.v1.SetPermissionOverrideResponse
-	165, // 370: meza.v1.ChatService.DeletePermissionOverride:output_type -> meza.v1.DeletePermissionOverrideResponse
-	167, // 371: meza.v1.ChatService.ListPermissionOverrides:output_type -> meza.v1.ListPermissionOverridesResponse
-	169, // 372: meza.v1.ChatService.SyncChannelPermissions:output_type -> meza.v1.SyncChannelPermissionsResponse
-	171, // 373: meza.v1.ChatService.GetEffectivePermissions:output_type -> meza.v1.GetEffectivePermissionsResponse
-	183, // 374: meza.v1.ChatService.AcceptMessageRequest:output_type -> meza.v1.AcceptMessageRequestRes
-	185, // 375: meza.v1.ChatService.DeclineMessageRequest:output_type -> meza.v1.DeclineMessageRequestRes
-	187, // 376: meza.v1.ChatService.ReverseDecline:output_type -> meza.v1.ReverseDeclineResponse
-	189, // 377: meza.v1.ChatService.ListMessageRequests:output_type -> meza.v1.ListMessageRequestsResponse
-	192, // 378: meza.v1.ChatService.BlockUser:output_type -> meza.v1.BlockUserResponse
-	194, // 379: meza.v1.ChatService.UnblockUser:output_type -> meza.v1.UnblockUserResponse
-	196, // 380: meza.v1.ChatService.ListBlocks:output_type -> meza.v1.ListBlocksResponse
-	201, // 381: meza.v1.ChatService.SendFriendRequest:output_type -> meza.v1.SendFriendRequestResponse
-	203, // 382: meza.v1.ChatService.AcceptFriendRequest:output_type -> meza.v1.AcceptFriendRequestResponse
-	205, // 383: meza.v1.ChatService.DeclineFriendRequest:output_type -> meza.v1.DeclineFriendRequestResponse
-	207, // 384: meza.v1.ChatService.CancelFriendRequest:output_type -> meza.v1.CancelFriendRequestResponse
-	209, // 385: meza.v1.ChatService.RemoveFriend:output_type -> meza.v1.RemoveFriendResponse
-	211, // 386: meza.v1.ChatService.ListFriends:output_type -> meza.v1.ListFriendsResponse
-	213, // 387: meza.v1.ChatService.ListFriendRequests:output_type -> meza.v1.ListFriendRequestsResponse
-	180, // 388: meza.v1.ChatService.CreateServerFromTemplate:output_type -> meza.v1.CreateServerFromTemplateResponse
-	220, // 389: meza.v1.ChatService.GetMutualServers:output_type -> meza.v1.GetMutualServersResponse
-	222, // 390: meza.v1.ChatService.GetMutualFriends:output_type -> meza.v1.GetMutualFriendsResponse
-	224, // 391: meza.v1.ChatService.GetSystemMessageConfig:output_type -> meza.v1.GetSystemMessageConfigResponse
-	226, // 392: meza.v1.ChatService.UpdateSystemMessageConfig:output_type -> meza.v1.UpdateSystemMessageConfigResponse
-	228, // 393: meza.v1.ChatService.CreateWebhook:output_type -> meza.v1.CreateWebhookResponse
-	230, // 394: meza.v1.ChatService.GetWebhook:output_type -> meza.v1.GetWebhookResponse
-	232, // 395: meza.v1.ChatService.UpdateWebhook:output_type -> meza.v1.UpdateWebhookResponse
-	234, // 396: meza.v1.ChatService.DeleteWebhook:output_type -> meza.v1.DeleteWebhookResponse
-	236, // 397: meza.v1.ChatService.ListChannelWebhooks:output_type -> meza.v1.ListChannelWebhooksResponse
-	238, // 398: meza.v1.ChatService.ListServerWebhooks:output_type -> meza.v1.ListServerWebhooksResponse
-	240, // 399: meza.v1.ChatService.RegenerateWebhookToken:output_type -> meza.v1.RegenerateWebhookTokenResponse
-	242, // 400: meza.v1.ChatService.ListWebhookDeliveries:output_type -> meza.v1.ListWebhookDeliveriesResponse
-	244, // 401: meza.v1.ChatService.RegenerateWebhookSecret:output_type -> meza.v1.RegenerateWebhookSecretResponse
-	248, // 402: meza.v1.ChatService.RemoveWebhookSecret:output_type -> meza.v1.RemoveWebhookSecretResponse
-	246, // 403: meza.v1.ChatService.SendTestWebhookMessage:output_type -> meza.v1.SendTestWebhookMessageResponse
-	251, // 404: meza.v1.ChatService.ReportMessage:output_type -> meza.v1.ReportMessageResponse
-	253, // 405: meza.v1.ChatService.ReportUser:output_type -> meza.v1.ReportUserResponse
-	255, // 406: meza.v1.ChatService.ListReports:output_type -> meza.v1.ListReportsResponse
-	257, // 407: meza.v1.ChatService.ResolveReport:output_type -> meza.v1.ResolveReportResponse
-	263, // 408: meza.v1.ChatService.EnableSpace:output_type -> meza.v1.EnableSpaceResponse
-	265, // 409: meza.v1.ChatService.DisableSpace:output_type -> meza.v1.DisableSpaceResponse
-	267, // 410: meza.v1.ChatService.GetSpace:output_type -> meza.v1.GetSpaceResponse
-	269, // 411: meza.v1.ChatService.ListSpaceFolder:output_type -> meza.v1.ListSpaceFolderResponse
-	271, // 412: meza.v1.ChatService.ResolveSpaceEntries:output_type -> meza.v1.ResolveSpaceEntriesResponse
-	273, // 413: meza.v1.ChatService.CreateSpaceFolder:output_type -> meza.v1.CreateSpaceFolderResponse
-	275, // 414: meza.v1.ChatService.AttachSpaceUpload:output_type -> meza.v1.AttachSpaceUploadResponse
-	277, // 415: meza.v1.ChatService.MoveSpaceEntry:output_type -> meza.v1.MoveSpaceEntryResponse
-	279, // 416: meza.v1.ChatService.RenameSpaceEntry:output_type -> meza.v1.RenameSpaceEntryResponse
-	281, // 417: meza.v1.ChatService.RemoveSpaceEntry:output_type -> meza.v1.RemoveSpaceEntryResponse
-	301, // [301:418] is the sub-list for method output_type
-	184, // [184:301] is the sub-list for method input_type
-	184, // [184:184] is the sub-list for extension type_name
-	184, // [184:184] is the sub-list for extension extendee
-	0,   // [0:184] is the sub-list for field type_name
+	287, // 0: meza.v1.SendMessageResponse.created_at:type_name -> google.protobuf.Timestamp
+	287, // 1: meza.v1.EditMessageResponse.edited_at:type_name -> google.protobuf.Timestamp
+	288, // 2: meza.v1.GetMessagesResponse.messages:type_name -> meza.v1.Message
+	289, // 3: meza.v1.CreateChannelRequest.type:type_name -> meza.v1.ChannelType
+	290, // 4: meza.v1.CreateChannelResponse.channel:type_name -> meza.v1.Channel
+	290, // 5: meza.v1.UpdateChannelResponse.channel:type_name -> meza.v1.Channel
+	290, // 6: meza.v1.MoveChannelResponse.channels:type_name -> meza.v1.Channel
+	290, // 7: meza.v1.ListChannelsResponse.channels:type_name -> meza.v1.Channel
+	291, // 8: meza.v1.CreateServerResponse.server:type_name -> meza.v1.Server
+	291, // 9: meza.v1.UpdateServerResponse.server:type_name -> meza.v1.Server
+	291, // 10: meza.v1.TransferServerOwnershipResponse.server:type_name -> meza.v1.Server
+	291, // 11: meza.v1.GetServerResponse.server:type_name -> meza.v1.Server
+	291, // 12: meza.v1.ListServersResponse.servers:type_name -> meza.v1.Server
+	291, // 13: meza.v1.JoinServerResponse.server:type_name -> meza.v1.Server
+	292, // 14: meza.v1.ListMembersResponse.members:type_name -> meza.v1.Member
+	293, // 15: meza.v1.ListMembersResponse.users:type_name -> meza.v1.PublicUser
+	292, // 16: meza.v1.SearchMembersResponse.members:type_name -> meza.v1.Member
+	293, // 17: meza.v1.SearchMembersResponse.users:type_name -> meza.v1.PublicUser
+	292, // 18: meza.v1.UpdateMemberResponse.member:type_name -> meza.v1.Member
+	292, // 19: meza.v1.SetMemberRolesResponse.member:type_name -> meza.v1.Member
+	294, // 20: meza.v1.CreateRoleResponse.role:type_name -> meza.v1.Role
+	294, // 21: meza.v1.UpdateRoleResponse.role:type_name -> meza.v1.Role
+	295, // 22: meza.v1.CreateInviteResponse.invite:type_name -> meza.v1.Invite
+	291, // 23: meza.v1.ResolveInviteResponse.server:type_name -> meza.v1.Server
+	295, // 24: meza.v1.ResolveInviteResponse.invite:type_name -> meza.v1.Invite
+	295, // 25: meza.v1.ListInvitesResponse.invites:type_name -> meza.v1.Invite
+	292, // 26: meza.v1.ListChannelMembersResponse.members:type_name -> meza.v1.Member
+	0,   // 27: meza.v1.Event.type:type_name -> meza.v1.EventType
+	287, // 28: meza.v1.Event.timestamp:type_name -> google.protobuf.Timestamp
+	288, // 29: meza.v1.Event.message_create:type_name -> meza.v1.Message
+	288, // 30: meza.v1.Event.message_update:type_name -> meza.v1.Message
+	77,  // 31: meza.v1.Event.message_delete:type_name -> meza.v1.MessageDeleteEvent
+	290, // 32: meza.v1.Event.channel_create:type_name -> meza.v1.Channel
+	290, // 33: meza.v1.Event.channel_update:type_name -> meza.v1.Channel
+	78,  // 34: meza.v1.Event.channel_delete:type_name -> meza.v1.ChannelDeleteEvent
+	292, // 35: meza.v1.Event.member_join:type_name -> meza.v1.Member
+	292, // 36: meza.v1.Event.member_update:type_name -> meza.v1.Member
+	80,  // 37: meza.v1.Event.member_remove:type_name -> meza.v1.MemberRemoveEvent
+	81,  // 38: meza.v1.Event.typing_start:type_name -> meza.v1.TypingEvent
+	294, // 39: meza.v1.Event.role_create:type_name -> meza.v1.Role
+	294, // 40: meza.v1.Event.role_update:type_name -> meza.v1.Role
+	84,  // 41: meza.v1.Event.role_delete:type_name -> meza.v1.RoleDeleteEvent
+	296, // 42: meza.v1.Event.emoji_create:type_name -> meza.v1.CustomEmoji
+	296, // 43: meza.v1.Event.emoji_update:type_name -> meza.v1.CustomEmoji
+	110, // 44: meza.v1.Event.emoji_delete:type_name -> meza.v1.EmojiDeleteEvent
+	86,  // 45: meza.v1.Event.channel_member_add:type_name -> meza.v1.ChannelMemberEvent
+	86,  // 46: meza.v1.Event.channel_member_remove:type_name -> meza.v1.ChannelMemberEvent
+	297, // 47: meza.v1.Event.pin_add:type_name -> meza.v1.PinnedMessage
+	99,  // 48: meza.v1.Event.pin_remove:type_name -> meza.v1.PinRemoveEvent
+	113, // 49: meza.v1.Event.message_bulk_delete:type_name -> meza.v1.MessageBulkDeleteEvent
+	298, // 50: meza.v1.Event.sound_create:type_name -> meza.v1.SoundboardSound
+	298, // 51: meza.v1.Event.sound_update:type_name -> meza.v1.SoundboardSound
+	130, // 52: meza.v1.Event.sound_delete:type_name -> meza.v1.SoundDeleteEvent
+	299, // 53: meza.v1.Event.reaction_add:type_name -> meza.v1.Reaction
+	299, // 54: meza.v1.Event.reaction_remove:type_name -> meza.v1.Reaction
+	300, // 55: meza.v1.Event.read_state_update:type_name -> meza.v1.ReadState
+	155, // 56: meza.v1.Event.embeds_update:type_name -> meza.v1.EmbedsUpdateEvent
+	301, // 57: meza.v1.Event.channel_group_create:type_name -> meza.v1.ChannelGroup
+	301, // 58: meza.v1.Event.channel_group_update:type_name -> meza.v1.ChannelGroup
+	79,  // 59: meza.v1.Event.channel_group_delete:type_name -> meza.v1.ChannelGroupDeleteEvent
+	183, // 60: meza.v1.Event.federation_removed:type_name -> meza.v1.FederationRemovedEvent
+	175, // 61: meza.v1.Event.permission_override_update:type_name -> meza.v1.PermissionOverrideUpdateEvent
+	176, // 62: meza.v1.Event.permission_override_delete:type_name -> meza.v1.PermissionOverrideDeleteEvent
+	177, // 63: meza.v1.Event.permissions_updated:type_name -> meza.v1.PermissionsUpdatedEvent
+	302, // 64: meza.v1.Event.dm_request_received:type_name -> meza.v1.DMChannel
+	302, // 65: meza.v1.Event.dm_request_accepted:type_name -> meza.v1.DMChannel
+	192, // 66: meza.v1.Event.dm_request_declined:type_name -> meza.v1.DMRequestDeclinedEvent
+	199, // 67: meza.v1.Event.user_blocked:type_name -> meza.v1.UserBlockEvent
+	199, // 68: meza.v1.Event.user_unblocked:type_name -> meza.v1.UserBlockEvent
+	200, // 69: meza.v1.Event.friend_request_received:type_name -> meza.v1.FriendEvent
+	200, // 70: meza.v1.Event.friend_request_accepted:type_name -> meza.v1.FriendEvent
+	200, // 71: meza.v1.Event.friend_request_declined:type_name -> meza.v1.FriendEvent
+	200, // 72: meza.v1.Event.friend_removed:type_name -> meza.v1.FriendEvent
+	200, // 73: meza.v1.Event.friend_request_cancelled:type_name -> meza.v1.FriendEvent
+	303, // 74: meza.v1.Event.presence_update:type_name -> meza.v1.GetPresenceResponse
+	85,  // 75: meza.v1.Event.roles_reordered:type_name -> meza.v1.RolesReorderedEvent
+	82,  // 76: meza.v1.Event.key_request:type_name -> meza.v1.KeyRequestEvent
+	83,  // 77: meza.v1.Event.device_recovery_request:type_name -> meza.v1.DeviceRecoveryRequestEvent
+	216, // 78: meza.v1.Event.server_update:type_name -> meza.v1.ServerUpdateEvent
+	218, // 79: meza.v1.Event.user_update:type_name -> meza.v1.UserUpdateEvent
+	284, // 80: meza.v1.Event.space_update:type_name -> meza.v1.SpaceUpdateEvent
+	304, // 81: meza.v1.Event.notification_preference_update:type_name -> meza.v1.NotificationPreferenceUpdateEvent
+	217, // 82: meza.v1.Event.server_delete:type_name -> meza.v1.ServerDeleteEvent
+	294, // 83: meza.v1.RolesReorderedEvent.roles:type_name -> meza.v1.Role
+	305, // 84: meza.v1.ListBansResponse.bans:type_name -> meza.v1.Ban
+	294, // 85: meza.v1.ListRolesResponse.roles:type_name -> meza.v1.Role
+	297, // 86: meza.v1.PinMessageResponse.pinned_message:type_name -> meza.v1.PinnedMessage
+	297, // 87: meza.v1.GetPinnedMessagesResponse.pinned_messages:type_name -> meza.v1.PinnedMessage
+	296, // 88: meza.v1.CreateEmojiResponse.emoji:type_name -> meza.v1.CustomEmoji
+	296, // 89: meza.v1.UpdateEmojiResponse.emoji:type_name -> meza.v1.CustomEmoji
+	296, // 90: meza.v1.ListEmojisResponse.emojis:type_name -> meza.v1.CustomEmoji
+	296, // 91: meza.v1.ListUserEmojisResponse.emojis:type_name -> meza.v1.CustomEmoji
+	287, // 92: meza.v1.TimeoutMemberRequest.timed_out_until:type_name -> google.protobuf.Timestamp
+	292, // 93: meza.v1.TimeoutMemberResponse.member:type_name -> meza.v1.Member
+	292, // 94: meza.v1.RemoveTimeoutResponse.member:type_name -> meza.v1.Member
+	306, // 95: meza.v1.ListAuditLogResponse.entries:type_name -> meza.v1.AuditLogEntry
+	298, // 96: meza.v1.CreateSoundResponse.sound:type_name -> meza.v1.SoundboardSound
+	298, // 97: meza.v1.UpdateSoundResponse.sound:type_name -> meza.v1.SoundboardSound
+	298, // 98: meza.v1.ListUserSoundsResponse.sounds:type_name -> meza.v1.SoundboardSound
+	298, // 99: meza.v1.ListServerSoundsResponse.sounds:type_name -> meza.v1.SoundboardSound
+	285, // 100: meza.v1.GetReactionsResponse.reactions:type_name -> meza.v1.GetReactionsResponse.ReactionsEntry
+	286, // 101: meza.v1.GetReactionsResponse.custom_emojis:type_name -> meza.v1.GetReactionsResponse.CustomEmojisEntry
+	307, // 102: meza.v1.ReactionGroupList.groups:type_name -> meza.v1.ReactionGroup
+	300, // 103: meza.v1.AckMessageResponse.read_state:type_name -> meza.v1.ReadState
+	302, // 104: meza.v1.CreateOrGetDMChannelResponse.dm_channel:type_name -> meza.v1.DMChannel
+	302, // 105: meza.v1.CreateGroupDMChannelResponse.dm_channel:type_name -> meza.v1.DMChannel
+	302, // 106: meza.v1.ListDMChannelsResponse.dm_channels:type_name -> meza.v1.DMChannel
+	287, // 107: meza.v1.ReplyEntry.created_at:type_name -> google.protobuf.Timestamp
+	147, // 108: meza.v1.GetRepliesResponse.replies:type_name -> meza.v1.ReplyEntry
+	288, // 109: meza.v1.GetMessagesByIDsResponse.messages:type_name -> meza.v1.Message
+	287, // 110: meza.v1.AcknowledgeRulesResponse.acknowledged_at:type_name -> google.protobuf.Timestamp
+	287, // 111: meza.v1.CompleteOnboardingResponse.completed_at:type_name -> google.protobuf.Timestamp
+	308, // 112: meza.v1.EmbedsUpdateEvent.embeds:type_name -> meza.v1.LinkEmbed
+	301, // 113: meza.v1.CreateChannelGroupResponse.channel_group:type_name -> meza.v1.ChannelGroup
+	301, // 114: meza.v1.UpdateChannelGroupResponse.channel_group:type_name -> meza.v1.ChannelGroup
+	301, // 115: meza.v1.ListChannelGroupsResponse.channel_groups:type_name -> meza.v1.ChannelGroup
+	309, // 116: meza.v1.SetPermissionOverrideResponse.permission_override:type_name -> meza.v1.PermissionOverride
+	309, // 117: meza.v1.ListPermissionOverridesResponse.permission_overrides:type_name -> meza.v1.PermissionOverride
+	290, // 118: meza.v1.SyncChannelPermissionsResponse.channel:type_name -> meza.v1.Channel
+	174, // 119: meza.v1.GetEffectivePermissionsResponse.sources:type_name -> meza.v1.PermissionSource
+	1,   // 120: meza.v1.PermissionSource.source_type:type_name -> meza.v1.PermissionSourceType
+	309, // 121: meza.v1.PermissionOverrideUpdateEvent.override:type_name -> meza.v1.PermissionOverride
+	289, // 122: meza.v1.ChannelSpec.type:type_name -> meza.v1.ChannelType
+	178, // 123: meza.v1.CreateServerFromTemplateRequest.channels:type_name -> meza.v1.ChannelSpec
+	180, // 124: meza.v1.CreateServerFromTemplateRequest.roles:type_name -> meza.v1.RoleSpec
+	179, // 125: meza.v1.CreateServerFromTemplateRequest.channel_groups:type_name -> meza.v1.ChannelGroupSpec
+	291, // 126: meza.v1.CreateServerFromTemplateResponse.server:type_name -> meza.v1.Server
+	290, // 127: meza.v1.CreateServerFromTemplateResponse.channels:type_name -> meza.v1.Channel
+	294, // 128: meza.v1.CreateServerFromTemplateResponse.roles:type_name -> meza.v1.Role
+	295, // 129: meza.v1.CreateServerFromTemplateResponse.invite:type_name -> meza.v1.Invite
+	301, // 130: meza.v1.CreateServerFromTemplateResponse.channel_groups:type_name -> meza.v1.ChannelGroup
+	302, // 131: meza.v1.AcceptMessageRequestRes.dm_channel:type_name -> meza.v1.DMChannel
+	302, // 132: meza.v1.ReverseDeclineResponse.dm_channel:type_name -> meza.v1.DMChannel
+	302, // 133: meza.v1.ListMessageRequestsResponse.dm_channels:type_name -> meza.v1.DMChannel
+	310, // 134: meza.v1.ListBlocksResponse.blocked_users:type_name -> meza.v1.User
+	310, // 135: meza.v1.FriendEvent.user:type_name -> meza.v1.User
+	310, // 136: meza.v1.FriendRequestEntry.user:type_name -> meza.v1.User
+	310, // 137: meza.v1.ListFriendsResponse.friends:type_name -> meza.v1.User
+	201, // 138: meza.v1.ListFriendRequestsResponse.incoming:type_name -> meza.v1.FriendRequestEntry
+	201, // 139: meza.v1.ListFriendRequestsResponse.outgoing:type_name -> meza.v1.FriendRequestEntry
+	291, // 140: meza.v1.ServerUpdateEvent.server:type_name -> meza.v1.Server
+	293, // 141: meza.v1.UserUpdateEvent.user:type_name -> meza.v1.PublicUser
+	291, // 142: meza.v1.GetMutualServersResponse.servers:type_name -> meza.v1.Server
+	310, // 143: meza.v1.GetMutualFriendsResponse.users:type_name -> meza.v1.User
+	311, // 144: meza.v1.GetSystemMessageConfigResponse.config:type_name -> meza.v1.ServerSystemMessageConfig
+	311, // 145: meza.v1.UpdateSystemMessageConfigResponse.config:type_name -> meza.v1.ServerSystemMessageConfig
+	312, // 146: meza.v1.CreateWebhookResponse.webhook:type_name -> meza.v1.Webhook
+	312, // 147: meza.v1.GetWebhookResponse.webhook:type_name -> meza.v1.Webhook
+	312, // 148: meza.v1.UpdateWebhookResponse.webhook:type_name -> meza.v1.Webhook
+	312, // 149: meza.v1.ListChannelWebhooksResponse.webhooks:type_name -> meza.v1.Webhook
+	312, // 150: meza.v1.ListServerWebhooksResponse.webhooks:type_name -> meza.v1.Webhook
+	313, // 151: meza.v1.ListWebhookDeliveriesResponse.deliveries:type_name -> meza.v1.WebhookDelivery
+	313, // 152: meza.v1.SendTestWebhookMessageResponse.delivery:type_name -> meza.v1.WebhookDelivery
+	2,   // 153: meza.v1.Report.category:type_name -> meza.v1.ReportCategory
+	3,   // 154: meza.v1.Report.status:type_name -> meza.v1.ReportStatus
+	287, // 155: meza.v1.Report.created_at:type_name -> google.protobuf.Timestamp
+	287, // 156: meza.v1.Report.acknowledged_at:type_name -> google.protobuf.Timestamp
+	2,   // 157: meza.v1.ReportMessageRequest.category:type_name -> meza.v1.ReportCategory
+	251, // 158: meza.v1.ReportMessageResponse.report:type_name -> meza.v1.Report
+	2,   // 159: meza.v1.ReportUserRequest.category:type_name -> meza.v1.ReportCategory
+	251, // 160: meza.v1.ReportUserResponse.report:type_name -> meza.v1.Report
+	3,   // 161: meza.v1.ListReportsRequest.status:type_name -> meza.v1.ReportStatus
+	251, // 162: meza.v1.ListReportsResponse.reports:type_name -> meza.v1.Report
+	4,   // 163: meza.v1.ResolveReportRequest.action:type_name -> meza.v1.ResolveAction
+	251, // 164: meza.v1.ResolveReportResponse.report:type_name -> meza.v1.Report
+	7,   // 165: meza.v1.SpaceError.reason:type_name -> meza.v1.SpaceErrorReason
+	263, // 166: meza.v1.SpaceError.current:type_name -> meza.v1.SpaceEntry
+	5,   // 167: meza.v1.SpaceEntry.kind:type_name -> meza.v1.SpaceEntryKind
+	6,   // 168: meza.v1.SpaceEntry.retention:type_name -> meza.v1.SpaceRetention
+	314, // 169: meza.v1.SpaceEntry.attachment:type_name -> meza.v1.Attachment
+	287, // 170: meza.v1.SpaceEntry.created_at:type_name -> google.protobuf.Timestamp
+	287, // 171: meza.v1.SpaceEntry.updated_at:type_name -> google.protobuf.Timestamp
+	261, // 172: meza.v1.EnableSpaceResponse.space:type_name -> meza.v1.Space
+	261, // 173: meza.v1.DisableSpaceResponse.space:type_name -> meza.v1.Space
+	261, // 174: meza.v1.GetSpaceResponse.space:type_name -> meza.v1.Space
+	262, // 175: meza.v1.GetSpaceResponse.capabilities:type_name -> meza.v1.SpaceCapabilities
+	263, // 176: meza.v1.ListSpaceFolderResponse.folder:type_name -> meza.v1.SpaceEntry
+	263, // 177: meza.v1.ListSpaceFolderResponse.entries:type_name -> meza.v1.SpaceEntry
+	263, // 178: meza.v1.ListSpaceFolderResponse.breadcrumbs:type_name -> meza.v1.SpaceEntry
+	263, // 179: meza.v1.ResolveSpaceEntriesResponse.entries:type_name -> meza.v1.SpaceEntry
+	263, // 180: meza.v1.CreateSpaceFolderResponse.entry:type_name -> meza.v1.SpaceEntry
+	263, // 181: meza.v1.AttachSpaceUploadResponse.entry:type_name -> meza.v1.SpaceEntry
+	263, // 182: meza.v1.MoveSpaceEntryResponse.entry:type_name -> meza.v1.SpaceEntry
+	263, // 183: meza.v1.RenameSpaceEntryResponse.entry:type_name -> meza.v1.SpaceEntry
+	137, // 184: meza.v1.GetReactionsResponse.ReactionsEntry.value:type_name -> meza.v1.ReactionGroupList
+	296, // 185: meza.v1.GetReactionsResponse.CustomEmojisEntry.value:type_name -> meza.v1.CustomEmoji
+	8,   // 186: meza.v1.ChatService.SendMessage:input_type -> meza.v1.SendMessageRequest
+	10,  // 187: meza.v1.ChatService.EditMessage:input_type -> meza.v1.EditMessageRequest
+	12,  // 188: meza.v1.ChatService.DeleteMessage:input_type -> meza.v1.DeleteMessageRequest
+	14,  // 189: meza.v1.ChatService.GetMessages:input_type -> meza.v1.GetMessagesRequest
+	16,  // 190: meza.v1.ChatService.CreateChannel:input_type -> meza.v1.CreateChannelRequest
+	18,  // 191: meza.v1.ChatService.UpdateChannel:input_type -> meza.v1.UpdateChannelRequest
+	20,  // 192: meza.v1.ChatService.MoveChannel:input_type -> meza.v1.MoveChannelRequest
+	22,  // 193: meza.v1.ChatService.DeleteChannel:input_type -> meza.v1.DeleteChannelRequest
+	24,  // 194: meza.v1.ChatService.ListChannels:input_type -> meza.v1.ListChannelsRequest
+	26,  // 195: meza.v1.ChatService.CreateServer:input_type -> meza.v1.CreateServerRequest
+	28,  // 196: meza.v1.ChatService.UpdateServer:input_type -> meza.v1.UpdateServerRequest
+	30,  // 197: meza.v1.ChatService.DeleteServer:input_type -> meza.v1.DeleteServerRequest
+	32,  // 198: meza.v1.ChatService.TransferServerOwnership:input_type -> meza.v1.TransferServerOwnershipRequest
+	34,  // 199: meza.v1.ChatService.GetServer:input_type -> meza.v1.GetServerRequest
+	36,  // 200: meza.v1.ChatService.ListServers:input_type -> meza.v1.ListServersRequest
+	38,  // 201: meza.v1.ChatService.JoinServer:input_type -> meza.v1.JoinServerRequest
+	40,  // 202: meza.v1.ChatService.LeaveServer:input_type -> meza.v1.LeaveServerRequest
+	42,  // 203: meza.v1.ChatService.ListMembers:input_type -> meza.v1.ListMembersRequest
+	44,  // 204: meza.v1.ChatService.SearchMembers:input_type -> meza.v1.SearchMembersRequest
+	46,  // 205: meza.v1.ChatService.UpdateMember:input_type -> meza.v1.UpdateMemberRequest
+	48,  // 206: meza.v1.ChatService.SetMemberRoles:input_type -> meza.v1.SetMemberRolesRequest
+	50,  // 207: meza.v1.ChatService.KickMember:input_type -> meza.v1.KickMemberRequest
+	52,  // 208: meza.v1.ChatService.BanMember:input_type -> meza.v1.BanMemberRequest
+	54,  // 209: meza.v1.ChatService.CreateRole:input_type -> meza.v1.CreateRoleRequest
+	56,  // 210: meza.v1.ChatService.UpdateRole:input_type -> meza.v1.UpdateRoleRequest
+	58,  // 211: meza.v1.ChatService.DeleteRole:input_type -> meza.v1.DeleteRoleRequest
+	87,  // 212: meza.v1.ChatService.UnbanMember:input_type -> meza.v1.UnbanMemberRequest
+	89,  // 213: meza.v1.ChatService.ListBans:input_type -> meza.v1.ListBansRequest
+	91,  // 214: meza.v1.ChatService.ListRoles:input_type -> meza.v1.ListRolesRequest
+	60,  // 215: meza.v1.ChatService.ReorderRoles:input_type -> meza.v1.ReorderRolesRequest
+	100, // 216: meza.v1.ChatService.CreateEmoji:input_type -> meza.v1.CreateEmojiRequest
+	102, // 217: meza.v1.ChatService.DeleteEmoji:input_type -> meza.v1.DeleteEmojiRequest
+	104, // 218: meza.v1.ChatService.UpdateEmoji:input_type -> meza.v1.UpdateEmojiRequest
+	106, // 219: meza.v1.ChatService.ListEmojis:input_type -> meza.v1.ListEmojisRequest
+	108, // 220: meza.v1.ChatService.ListUserEmojis:input_type -> meza.v1.ListUserEmojisRequest
+	62,  // 221: meza.v1.ChatService.CreateInvite:input_type -> meza.v1.CreateInviteRequest
+	64,  // 222: meza.v1.ChatService.ResolveInvite:input_type -> meza.v1.ResolveInviteRequest
+	66,  // 223: meza.v1.ChatService.RevokeInvite:input_type -> meza.v1.RevokeInviteRequest
+	68,  // 224: meza.v1.ChatService.ListInvites:input_type -> meza.v1.ListInvitesRequest
+	93,  // 225: meza.v1.ChatService.PinMessage:input_type -> meza.v1.PinMessageRequest
+	95,  // 226: meza.v1.ChatService.UnpinMessage:input_type -> meza.v1.UnpinMessageRequest
+	97,  // 227: meza.v1.ChatService.GetPinnedMessages:input_type -> meza.v1.GetPinnedMessagesRequest
+	70,  // 228: meza.v1.ChatService.AddChannelMember:input_type -> meza.v1.AddChannelMemberRequest
+	72,  // 229: meza.v1.ChatService.RemoveChannelMember:input_type -> meza.v1.RemoveChannelMemberRequest
+	74,  // 230: meza.v1.ChatService.ListChannelMembers:input_type -> meza.v1.ListChannelMembersRequest
+	120, // 231: meza.v1.ChatService.CreateSound:input_type -> meza.v1.CreateSoundRequest
+	122, // 232: meza.v1.ChatService.DeleteSound:input_type -> meza.v1.DeleteSoundRequest
+	124, // 233: meza.v1.ChatService.UpdateSound:input_type -> meza.v1.UpdateSoundRequest
+	126, // 234: meza.v1.ChatService.ListUserSounds:input_type -> meza.v1.ListUserSoundsRequest
+	128, // 235: meza.v1.ChatService.ListServerSounds:input_type -> meza.v1.ListServerSoundsRequest
+	111, // 236: meza.v1.ChatService.BulkDeleteMessages:input_type -> meza.v1.BulkDeleteMessagesRequest
+	114, // 237: meza.v1.ChatService.TimeoutMember:input_type -> meza.v1.TimeoutMemberRequest
+	116, // 238: meza.v1.ChatService.RemoveTimeout:input_type -> meza.v1.RemoveTimeoutRequest
+	118, // 239: meza.v1.ChatService.ListAuditLog:input_type -> meza.v1.ListAuditLogRequest
+	131, // 240: meza.v1.ChatService.AddReaction:input_type -> meza.v1.AddReactionRequest
+	133, // 241: meza.v1.ChatService.RemoveReaction:input_type -> meza.v1.RemoveReactionRequest
+	135, // 242: meza.v1.ChatService.GetReactions:input_type -> meza.v1.GetReactionsRequest
+	138, // 243: meza.v1.ChatService.AckMessage:input_type -> meza.v1.AckMessageRequest
+	140, // 244: meza.v1.ChatService.CreateOrGetDMChannel:input_type -> meza.v1.CreateOrGetDMChannelRequest
+	144, // 245: meza.v1.ChatService.ListDMChannels:input_type -> meza.v1.ListDMChannelsRequest
+	142, // 246: meza.v1.ChatService.CreateGroupDMChannel:input_type -> meza.v1.CreateGroupDMChannelRequest
+	146, // 247: meza.v1.ChatService.GetReplies:input_type -> meza.v1.GetRepliesRequest
+	149, // 248: meza.v1.ChatService.GetMessagesByIDs:input_type -> meza.v1.GetMessagesByIDsRequest
+	151, // 249: meza.v1.ChatService.AcknowledgeRules:input_type -> meza.v1.AcknowledgeRulesRequest
+	153, // 250: meza.v1.ChatService.CompleteOnboarding:input_type -> meza.v1.CompleteOnboardingRequest
+	156, // 251: meza.v1.ChatService.CreateChannelGroup:input_type -> meza.v1.CreateChannelGroupRequest
+	158, // 252: meza.v1.ChatService.UpdateChannelGroup:input_type -> meza.v1.UpdateChannelGroupRequest
+	160, // 253: meza.v1.ChatService.DeleteChannelGroup:input_type -> meza.v1.DeleteChannelGroupRequest
+	162, // 254: meza.v1.ChatService.ListChannelGroups:input_type -> meza.v1.ListChannelGroupsRequest
+	164, // 255: meza.v1.ChatService.SetPermissionOverride:input_type -> meza.v1.SetPermissionOverrideRequest
+	166, // 256: meza.v1.ChatService.DeletePermissionOverride:input_type -> meza.v1.DeletePermissionOverrideRequest
+	168, // 257: meza.v1.ChatService.ListPermissionOverrides:input_type -> meza.v1.ListPermissionOverridesRequest
+	170, // 258: meza.v1.ChatService.SyncChannelPermissions:input_type -> meza.v1.SyncChannelPermissionsRequest
+	172, // 259: meza.v1.ChatService.GetEffectivePermissions:input_type -> meza.v1.GetEffectivePermissionsRequest
+	184, // 260: meza.v1.ChatService.AcceptMessageRequest:input_type -> meza.v1.AcceptMessageRequestReq
+	186, // 261: meza.v1.ChatService.DeclineMessageRequest:input_type -> meza.v1.DeclineMessageRequestReq
+	188, // 262: meza.v1.ChatService.ReverseDecline:input_type -> meza.v1.ReverseDeclineRequest
+	190, // 263: meza.v1.ChatService.ListMessageRequests:input_type -> meza.v1.ListMessageRequestsRequest
+	193, // 264: meza.v1.ChatService.BlockUser:input_type -> meza.v1.BlockUserRequest
+	195, // 265: meza.v1.ChatService.UnblockUser:input_type -> meza.v1.UnblockUserRequest
+	197, // 266: meza.v1.ChatService.ListBlocks:input_type -> meza.v1.ListBlocksRequest
+	202, // 267: meza.v1.ChatService.SendFriendRequest:input_type -> meza.v1.SendFriendRequestRequest
+	204, // 268: meza.v1.ChatService.AcceptFriendRequest:input_type -> meza.v1.AcceptFriendRequestRequest
+	206, // 269: meza.v1.ChatService.DeclineFriendRequest:input_type -> meza.v1.DeclineFriendRequestRequest
+	208, // 270: meza.v1.ChatService.CancelFriendRequest:input_type -> meza.v1.CancelFriendRequestRequest
+	210, // 271: meza.v1.ChatService.RemoveFriend:input_type -> meza.v1.RemoveFriendRequest
+	212, // 272: meza.v1.ChatService.ListFriends:input_type -> meza.v1.ListFriendsRequest
+	214, // 273: meza.v1.ChatService.ListFriendRequests:input_type -> meza.v1.ListFriendRequestsRequest
+	181, // 274: meza.v1.ChatService.CreateServerFromTemplate:input_type -> meza.v1.CreateServerFromTemplateRequest
+	221, // 275: meza.v1.ChatService.GetMutualServers:input_type -> meza.v1.GetMutualServersRequest
+	223, // 276: meza.v1.ChatService.GetMutualFriends:input_type -> meza.v1.GetMutualFriendsRequest
+	225, // 277: meza.v1.ChatService.GetSystemMessageConfig:input_type -> meza.v1.GetSystemMessageConfigRequest
+	227, // 278: meza.v1.ChatService.UpdateSystemMessageConfig:input_type -> meza.v1.UpdateSystemMessageConfigRequest
+	229, // 279: meza.v1.ChatService.CreateWebhook:input_type -> meza.v1.CreateWebhookRequest
+	231, // 280: meza.v1.ChatService.GetWebhook:input_type -> meza.v1.GetWebhookRequest
+	233, // 281: meza.v1.ChatService.UpdateWebhook:input_type -> meza.v1.UpdateWebhookRequest
+	235, // 282: meza.v1.ChatService.DeleteWebhook:input_type -> meza.v1.DeleteWebhookRequest
+	237, // 283: meza.v1.ChatService.ListChannelWebhooks:input_type -> meza.v1.ListChannelWebhooksRequest
+	239, // 284: meza.v1.ChatService.ListServerWebhooks:input_type -> meza.v1.ListServerWebhooksRequest
+	241, // 285: meza.v1.ChatService.RegenerateWebhookToken:input_type -> meza.v1.RegenerateWebhookTokenRequest
+	243, // 286: meza.v1.ChatService.ListWebhookDeliveries:input_type -> meza.v1.ListWebhookDeliveriesRequest
+	245, // 287: meza.v1.ChatService.RegenerateWebhookSecret:input_type -> meza.v1.RegenerateWebhookSecretRequest
+	249, // 288: meza.v1.ChatService.RemoveWebhookSecret:input_type -> meza.v1.RemoveWebhookSecretRequest
+	247, // 289: meza.v1.ChatService.SendTestWebhookMessage:input_type -> meza.v1.SendTestWebhookMessageRequest
+	252, // 290: meza.v1.ChatService.ReportMessage:input_type -> meza.v1.ReportMessageRequest
+	254, // 291: meza.v1.ChatService.ReportUser:input_type -> meza.v1.ReportUserRequest
+	256, // 292: meza.v1.ChatService.ListReports:input_type -> meza.v1.ListReportsRequest
+	258, // 293: meza.v1.ChatService.ResolveReport:input_type -> meza.v1.ResolveReportRequest
+	264, // 294: meza.v1.ChatService.EnableSpace:input_type -> meza.v1.EnableSpaceRequest
+	266, // 295: meza.v1.ChatService.DisableSpace:input_type -> meza.v1.DisableSpaceRequest
+	268, // 296: meza.v1.ChatService.GetSpace:input_type -> meza.v1.GetSpaceRequest
+	270, // 297: meza.v1.ChatService.ListSpaceFolder:input_type -> meza.v1.ListSpaceFolderRequest
+	272, // 298: meza.v1.ChatService.ResolveSpaceEntries:input_type -> meza.v1.ResolveSpaceEntriesRequest
+	274, // 299: meza.v1.ChatService.CreateSpaceFolder:input_type -> meza.v1.CreateSpaceFolderRequest
+	276, // 300: meza.v1.ChatService.AttachSpaceUpload:input_type -> meza.v1.AttachSpaceUploadRequest
+	278, // 301: meza.v1.ChatService.MoveSpaceEntry:input_type -> meza.v1.MoveSpaceEntryRequest
+	280, // 302: meza.v1.ChatService.RenameSpaceEntry:input_type -> meza.v1.RenameSpaceEntryRequest
+	282, // 303: meza.v1.ChatService.RemoveSpaceEntry:input_type -> meza.v1.RemoveSpaceEntryRequest
+	9,   // 304: meza.v1.ChatService.SendMessage:output_type -> meza.v1.SendMessageResponse
+	11,  // 305: meza.v1.ChatService.EditMessage:output_type -> meza.v1.EditMessageResponse
+	13,  // 306: meza.v1.ChatService.DeleteMessage:output_type -> meza.v1.DeleteMessageResponse
+	15,  // 307: meza.v1.ChatService.GetMessages:output_type -> meza.v1.GetMessagesResponse
+	17,  // 308: meza.v1.ChatService.CreateChannel:output_type -> meza.v1.CreateChannelResponse
+	19,  // 309: meza.v1.ChatService.UpdateChannel:output_type -> meza.v1.UpdateChannelResponse
+	21,  // 310: meza.v1.ChatService.MoveChannel:output_type -> meza.v1.MoveChannelResponse
+	23,  // 311: meza.v1.ChatService.DeleteChannel:output_type -> meza.v1.DeleteChannelResponse
+	25,  // 312: meza.v1.ChatService.ListChannels:output_type -> meza.v1.ListChannelsResponse
+	27,  // 313: meza.v1.ChatService.CreateServer:output_type -> meza.v1.CreateServerResponse
+	29,  // 314: meza.v1.ChatService.UpdateServer:output_type -> meza.v1.UpdateServerResponse
+	31,  // 315: meza.v1.ChatService.DeleteServer:output_type -> meza.v1.DeleteServerResponse
+	33,  // 316: meza.v1.ChatService.TransferServerOwnership:output_type -> meza.v1.TransferServerOwnershipResponse
+	35,  // 317: meza.v1.ChatService.GetServer:output_type -> meza.v1.GetServerResponse
+	37,  // 318: meza.v1.ChatService.ListServers:output_type -> meza.v1.ListServersResponse
+	39,  // 319: meza.v1.ChatService.JoinServer:output_type -> meza.v1.JoinServerResponse
+	41,  // 320: meza.v1.ChatService.LeaveServer:output_type -> meza.v1.LeaveServerResponse
+	43,  // 321: meza.v1.ChatService.ListMembers:output_type -> meza.v1.ListMembersResponse
+	45,  // 322: meza.v1.ChatService.SearchMembers:output_type -> meza.v1.SearchMembersResponse
+	47,  // 323: meza.v1.ChatService.UpdateMember:output_type -> meza.v1.UpdateMemberResponse
+	49,  // 324: meza.v1.ChatService.SetMemberRoles:output_type -> meza.v1.SetMemberRolesResponse
+	51,  // 325: meza.v1.ChatService.KickMember:output_type -> meza.v1.KickMemberResponse
+	53,  // 326: meza.v1.ChatService.BanMember:output_type -> meza.v1.BanMemberResponse
+	55,  // 327: meza.v1.ChatService.CreateRole:output_type -> meza.v1.CreateRoleResponse
+	57,  // 328: meza.v1.ChatService.UpdateRole:output_type -> meza.v1.UpdateRoleResponse
+	59,  // 329: meza.v1.ChatService.DeleteRole:output_type -> meza.v1.DeleteRoleResponse
+	88,  // 330: meza.v1.ChatService.UnbanMember:output_type -> meza.v1.UnbanMemberResponse
+	90,  // 331: meza.v1.ChatService.ListBans:output_type -> meza.v1.ListBansResponse
+	92,  // 332: meza.v1.ChatService.ListRoles:output_type -> meza.v1.ListRolesResponse
+	61,  // 333: meza.v1.ChatService.ReorderRoles:output_type -> meza.v1.ReorderRolesResponse
+	101, // 334: meza.v1.ChatService.CreateEmoji:output_type -> meza.v1.CreateEmojiResponse
+	103, // 335: meza.v1.ChatService.DeleteEmoji:output_type -> meza.v1.DeleteEmojiResponse
+	105, // 336: meza.v1.ChatService.UpdateEmoji:output_type -> meza.v1.UpdateEmojiResponse
+	107, // 337: meza.v1.ChatService.ListEmojis:output_type -> meza.v1.ListEmojisResponse
+	109, // 338: meza.v1.ChatService.ListUserEmojis:output_type -> meza.v1.ListUserEmojisResponse
+	63,  // 339: meza.v1.ChatService.CreateInvite:output_type -> meza.v1.CreateInviteResponse
+	65,  // 340: meza.v1.ChatService.ResolveInvite:output_type -> meza.v1.ResolveInviteResponse
+	67,  // 341: meza.v1.ChatService.RevokeInvite:output_type -> meza.v1.RevokeInviteResponse
+	69,  // 342: meza.v1.ChatService.ListInvites:output_type -> meza.v1.ListInvitesResponse
+	94,  // 343: meza.v1.ChatService.PinMessage:output_type -> meza.v1.PinMessageResponse
+	96,  // 344: meza.v1.ChatService.UnpinMessage:output_type -> meza.v1.UnpinMessageResponse
+	98,  // 345: meza.v1.ChatService.GetPinnedMessages:output_type -> meza.v1.GetPinnedMessagesResponse
+	71,  // 346: meza.v1.ChatService.AddChannelMember:output_type -> meza.v1.AddChannelMemberResponse
+	73,  // 347: meza.v1.ChatService.RemoveChannelMember:output_type -> meza.v1.RemoveChannelMemberResponse
+	75,  // 348: meza.v1.ChatService.ListChannelMembers:output_type -> meza.v1.ListChannelMembersResponse
+	121, // 349: meza.v1.ChatService.CreateSound:output_type -> meza.v1.CreateSoundResponse
+	123, // 350: meza.v1.ChatService.DeleteSound:output_type -> meza.v1.DeleteSoundResponse
+	125, // 351: meza.v1.ChatService.UpdateSound:output_type -> meza.v1.UpdateSoundResponse
+	127, // 352: meza.v1.ChatService.ListUserSounds:output_type -> meza.v1.ListUserSoundsResponse
+	129, // 353: meza.v1.ChatService.ListServerSounds:output_type -> meza.v1.ListServerSoundsResponse
+	112, // 354: meza.v1.ChatService.BulkDeleteMessages:output_type -> meza.v1.BulkDeleteMessagesResponse
+	115, // 355: meza.v1.ChatService.TimeoutMember:output_type -> meza.v1.TimeoutMemberResponse
+	117, // 356: meza.v1.ChatService.RemoveTimeout:output_type -> meza.v1.RemoveTimeoutResponse
+	119, // 357: meza.v1.ChatService.ListAuditLog:output_type -> meza.v1.ListAuditLogResponse
+	132, // 358: meza.v1.ChatService.AddReaction:output_type -> meza.v1.AddReactionResponse
+	134, // 359: meza.v1.ChatService.RemoveReaction:output_type -> meza.v1.RemoveReactionResponse
+	136, // 360: meza.v1.ChatService.GetReactions:output_type -> meza.v1.GetReactionsResponse
+	139, // 361: meza.v1.ChatService.AckMessage:output_type -> meza.v1.AckMessageResponse
+	141, // 362: meza.v1.ChatService.CreateOrGetDMChannel:output_type -> meza.v1.CreateOrGetDMChannelResponse
+	145, // 363: meza.v1.ChatService.ListDMChannels:output_type -> meza.v1.ListDMChannelsResponse
+	143, // 364: meza.v1.ChatService.CreateGroupDMChannel:output_type -> meza.v1.CreateGroupDMChannelResponse
+	148, // 365: meza.v1.ChatService.GetReplies:output_type -> meza.v1.GetRepliesResponse
+	150, // 366: meza.v1.ChatService.GetMessagesByIDs:output_type -> meza.v1.GetMessagesByIDsResponse
+	152, // 367: meza.v1.ChatService.AcknowledgeRules:output_type -> meza.v1.AcknowledgeRulesResponse
+	154, // 368: meza.v1.ChatService.CompleteOnboarding:output_type -> meza.v1.CompleteOnboardingResponse
+	157, // 369: meza.v1.ChatService.CreateChannelGroup:output_type -> meza.v1.CreateChannelGroupResponse
+	159, // 370: meza.v1.ChatService.UpdateChannelGroup:output_type -> meza.v1.UpdateChannelGroupResponse
+	161, // 371: meza.v1.ChatService.DeleteChannelGroup:output_type -> meza.v1.DeleteChannelGroupResponse
+	163, // 372: meza.v1.ChatService.ListChannelGroups:output_type -> meza.v1.ListChannelGroupsResponse
+	165, // 373: meza.v1.ChatService.SetPermissionOverride:output_type -> meza.v1.SetPermissionOverrideResponse
+	167, // 374: meza.v1.ChatService.DeletePermissionOverride:output_type -> meza.v1.DeletePermissionOverrideResponse
+	169, // 375: meza.v1.ChatService.ListPermissionOverrides:output_type -> meza.v1.ListPermissionOverridesResponse
+	171, // 376: meza.v1.ChatService.SyncChannelPermissions:output_type -> meza.v1.SyncChannelPermissionsResponse
+	173, // 377: meza.v1.ChatService.GetEffectivePermissions:output_type -> meza.v1.GetEffectivePermissionsResponse
+	185, // 378: meza.v1.ChatService.AcceptMessageRequest:output_type -> meza.v1.AcceptMessageRequestRes
+	187, // 379: meza.v1.ChatService.DeclineMessageRequest:output_type -> meza.v1.DeclineMessageRequestRes
+	189, // 380: meza.v1.ChatService.ReverseDecline:output_type -> meza.v1.ReverseDeclineResponse
+	191, // 381: meza.v1.ChatService.ListMessageRequests:output_type -> meza.v1.ListMessageRequestsResponse
+	194, // 382: meza.v1.ChatService.BlockUser:output_type -> meza.v1.BlockUserResponse
+	196, // 383: meza.v1.ChatService.UnblockUser:output_type -> meza.v1.UnblockUserResponse
+	198, // 384: meza.v1.ChatService.ListBlocks:output_type -> meza.v1.ListBlocksResponse
+	203, // 385: meza.v1.ChatService.SendFriendRequest:output_type -> meza.v1.SendFriendRequestResponse
+	205, // 386: meza.v1.ChatService.AcceptFriendRequest:output_type -> meza.v1.AcceptFriendRequestResponse
+	207, // 387: meza.v1.ChatService.DeclineFriendRequest:output_type -> meza.v1.DeclineFriendRequestResponse
+	209, // 388: meza.v1.ChatService.CancelFriendRequest:output_type -> meza.v1.CancelFriendRequestResponse
+	211, // 389: meza.v1.ChatService.RemoveFriend:output_type -> meza.v1.RemoveFriendResponse
+	213, // 390: meza.v1.ChatService.ListFriends:output_type -> meza.v1.ListFriendsResponse
+	215, // 391: meza.v1.ChatService.ListFriendRequests:output_type -> meza.v1.ListFriendRequestsResponse
+	182, // 392: meza.v1.ChatService.CreateServerFromTemplate:output_type -> meza.v1.CreateServerFromTemplateResponse
+	222, // 393: meza.v1.ChatService.GetMutualServers:output_type -> meza.v1.GetMutualServersResponse
+	224, // 394: meza.v1.ChatService.GetMutualFriends:output_type -> meza.v1.GetMutualFriendsResponse
+	226, // 395: meza.v1.ChatService.GetSystemMessageConfig:output_type -> meza.v1.GetSystemMessageConfigResponse
+	228, // 396: meza.v1.ChatService.UpdateSystemMessageConfig:output_type -> meza.v1.UpdateSystemMessageConfigResponse
+	230, // 397: meza.v1.ChatService.CreateWebhook:output_type -> meza.v1.CreateWebhookResponse
+	232, // 398: meza.v1.ChatService.GetWebhook:output_type -> meza.v1.GetWebhookResponse
+	234, // 399: meza.v1.ChatService.UpdateWebhook:output_type -> meza.v1.UpdateWebhookResponse
+	236, // 400: meza.v1.ChatService.DeleteWebhook:output_type -> meza.v1.DeleteWebhookResponse
+	238, // 401: meza.v1.ChatService.ListChannelWebhooks:output_type -> meza.v1.ListChannelWebhooksResponse
+	240, // 402: meza.v1.ChatService.ListServerWebhooks:output_type -> meza.v1.ListServerWebhooksResponse
+	242, // 403: meza.v1.ChatService.RegenerateWebhookToken:output_type -> meza.v1.RegenerateWebhookTokenResponse
+	244, // 404: meza.v1.ChatService.ListWebhookDeliveries:output_type -> meza.v1.ListWebhookDeliveriesResponse
+	246, // 405: meza.v1.ChatService.RegenerateWebhookSecret:output_type -> meza.v1.RegenerateWebhookSecretResponse
+	250, // 406: meza.v1.ChatService.RemoveWebhookSecret:output_type -> meza.v1.RemoveWebhookSecretResponse
+	248, // 407: meza.v1.ChatService.SendTestWebhookMessage:output_type -> meza.v1.SendTestWebhookMessageResponse
+	253, // 408: meza.v1.ChatService.ReportMessage:output_type -> meza.v1.ReportMessageResponse
+	255, // 409: meza.v1.ChatService.ReportUser:output_type -> meza.v1.ReportUserResponse
+	257, // 410: meza.v1.ChatService.ListReports:output_type -> meza.v1.ListReportsResponse
+	259, // 411: meza.v1.ChatService.ResolveReport:output_type -> meza.v1.ResolveReportResponse
+	265, // 412: meza.v1.ChatService.EnableSpace:output_type -> meza.v1.EnableSpaceResponse
+	267, // 413: meza.v1.ChatService.DisableSpace:output_type -> meza.v1.DisableSpaceResponse
+	269, // 414: meza.v1.ChatService.GetSpace:output_type -> meza.v1.GetSpaceResponse
+	271, // 415: meza.v1.ChatService.ListSpaceFolder:output_type -> meza.v1.ListSpaceFolderResponse
+	273, // 416: meza.v1.ChatService.ResolveSpaceEntries:output_type -> meza.v1.ResolveSpaceEntriesResponse
+	275, // 417: meza.v1.ChatService.CreateSpaceFolder:output_type -> meza.v1.CreateSpaceFolderResponse
+	277, // 418: meza.v1.ChatService.AttachSpaceUpload:output_type -> meza.v1.AttachSpaceUploadResponse
+	279, // 419: meza.v1.ChatService.MoveSpaceEntry:output_type -> meza.v1.MoveSpaceEntryResponse
+	281, // 420: meza.v1.ChatService.RenameSpaceEntry:output_type -> meza.v1.RenameSpaceEntryResponse
+	283, // 421: meza.v1.ChatService.RemoveSpaceEntry:output_type -> meza.v1.RemoveSpaceEntryResponse
+	304, // [304:422] is the sub-list for method output_type
+	186, // [186:304] is the sub-list for method input_type
+	186, // [186:186] is the sub-list for extension type_name
+	186, // [186:186] is the sub-list for extension extendee
+	0,   // [0:186] is the sub-list for field type_name
 }
 
 func init() { file_meza_v1_chat_proto_init() }
@@ -17920,10 +18060,10 @@ func file_meza_v1_chat_proto_init() {
 	file_meza_v1_chat_proto_msgTypes[12].OneofWrappers = []any{}
 	file_meza_v1_chat_proto_msgTypes[18].OneofWrappers = []any{}
 	file_meza_v1_chat_proto_msgTypes[20].OneofWrappers = []any{}
-	file_meza_v1_chat_proto_msgTypes[36].OneofWrappers = []any{}
-	file_meza_v1_chat_proto_msgTypes[42].OneofWrappers = []any{}
-	file_meza_v1_chat_proto_msgTypes[46].OneofWrappers = []any{}
-	file_meza_v1_chat_proto_msgTypes[66].OneofWrappers = []any{
+	file_meza_v1_chat_proto_msgTypes[38].OneofWrappers = []any{}
+	file_meza_v1_chat_proto_msgTypes[44].OneofWrappers = []any{}
+	file_meza_v1_chat_proto_msgTypes[48].OneofWrappers = []any{}
+	file_meza_v1_chat_proto_msgTypes[68].OneofWrappers = []any{
 		(*Event_MessageCreate)(nil),
 		(*Event_MessageUpdate)(nil),
 		(*Event_MessageDelete)(nil),
@@ -17979,28 +18119,28 @@ func file_meza_v1_chat_proto_init() {
 		(*Event_NotificationPreferenceUpdate)(nil),
 		(*Event_ServerDelete)(nil),
 	}
-	file_meza_v1_chat_proto_msgTypes[67].OneofWrappers = []any{}
-	file_meza_v1_chat_proto_msgTypes[94].OneofWrappers = []any{}
-	file_meza_v1_chat_proto_msgTypes[110].OneofWrappers = []any{}
-	file_meza_v1_chat_proto_msgTypes[114].OneofWrappers = []any{}
-	file_meza_v1_chat_proto_msgTypes[132].OneofWrappers = []any{}
-	file_meza_v1_chat_proto_msgTypes[136].OneofWrappers = []any{}
-	file_meza_v1_chat_proto_msgTypes[148].OneofWrappers = []any{}
-	file_meza_v1_chat_proto_msgTypes[168].OneofWrappers = []any{}
-	file_meza_v1_chat_proto_msgTypes[171].OneofWrappers = []any{}
-	file_meza_v1_chat_proto_msgTypes[192].OneofWrappers = []any{}
-	file_meza_v1_chat_proto_msgTypes[217].OneofWrappers = []any{}
+	file_meza_v1_chat_proto_msgTypes[69].OneofWrappers = []any{}
+	file_meza_v1_chat_proto_msgTypes[96].OneofWrappers = []any{}
+	file_meza_v1_chat_proto_msgTypes[112].OneofWrappers = []any{}
+	file_meza_v1_chat_proto_msgTypes[116].OneofWrappers = []any{}
+	file_meza_v1_chat_proto_msgTypes[134].OneofWrappers = []any{}
+	file_meza_v1_chat_proto_msgTypes[138].OneofWrappers = []any{}
+	file_meza_v1_chat_proto_msgTypes[150].OneofWrappers = []any{}
+	file_meza_v1_chat_proto_msgTypes[170].OneofWrappers = []any{}
+	file_meza_v1_chat_proto_msgTypes[173].OneofWrappers = []any{}
+	file_meza_v1_chat_proto_msgTypes[194].OneofWrappers = []any{}
 	file_meza_v1_chat_proto_msgTypes[219].OneofWrappers = []any{}
-	file_meza_v1_chat_proto_msgTypes[223].OneofWrappers = []any{}
-	file_meza_v1_chat_proto_msgTypes[250].OneofWrappers = []any{}
-	file_meza_v1_chat_proto_msgTypes[259].OneofWrappers = []any{}
+	file_meza_v1_chat_proto_msgTypes[221].OneofWrappers = []any{}
+	file_meza_v1_chat_proto_msgTypes[225].OneofWrappers = []any{}
+	file_meza_v1_chat_proto_msgTypes[252].OneofWrappers = []any{}
+	file_meza_v1_chat_proto_msgTypes[261].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_meza_v1_chat_proto_rawDesc), len(file_meza_v1_chat_proto_rawDesc)),
 			NumEnums:      8,
-			NumMessages:   277,
+			NumMessages:   279,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
