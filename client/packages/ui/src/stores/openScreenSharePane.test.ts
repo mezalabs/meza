@@ -1,7 +1,12 @@
 import type { PaneContent } from '@meza/core';
 import { paneCount } from '@meza/core';
 import { describe, expect, it } from 'vitest';
-import { MAX_PANES, openScreenSharePane, useTilingStore } from './tiling.ts';
+import {
+  MAX_PANES,
+  openScreenSharePane,
+  pinScreenShare,
+  useTilingStore,
+} from './tiling.ts';
 
 const share = {
   channelId: 'c1',
@@ -80,5 +85,56 @@ describe('openScreenSharePane', () => {
     useTilingStore.setState({ overlayContent: { type: 'settings' } });
     openScreenSharePane(share);
     expect(useTilingStore.getState().overlayContent).toBeNull();
+  });
+
+  it('turns an ended pane to the share it is opened for', () => {
+    layout(
+      {
+        a: { type: 'voice', channelId: 'c1' },
+        b: { type: 'screenShare', ...share, trackSid: 'OLD' },
+      },
+      'a',
+    );
+    openScreenSharePane({ ...share, trackSid: 'NEW' });
+    const s = useTilingStore.getState();
+    expect(paneCount(s.root)).toBe(2);
+    expect(s.focusedPaneId).toBe('b');
+    expect(s.panes.b).toEqual({
+      type: 'screenShare',
+      ...share,
+      trackSid: 'NEW',
+    });
+  });
+
+  it('keeps the pane on its share when opened without one', () => {
+    layout({ b: { type: 'screenShare', ...share, trackSid: 'OLD' } });
+    openScreenSharePane(share);
+    expect(useTilingStore.getState().panes.b).toMatchObject({
+      trackSid: 'OLD',
+    });
+  });
+});
+
+describe('pinScreenShare', () => {
+  it('ties a screen share pane to a share, and leaves the overlay be', () => {
+    layout({ b: { type: 'screenShare', ...share } });
+    useTilingStore.setState({ overlayContent: { type: 'settings' } });
+    pinScreenShare('b', 'TR_1');
+    const s = useTilingStore.getState();
+    expect(s.panes.b).toEqual({
+      type: 'screenShare',
+      ...share,
+      trackSid: 'TR_1',
+    });
+    expect(s.overlayContent).toEqual({ type: 'settings' });
+  });
+
+  it('ignores a pane that is not a screen share', () => {
+    layout({ a: { type: 'voice', channelId: 'c1' } });
+    pinScreenShare('a', 'TR_1');
+    expect(useTilingStore.getState().panes.a).toEqual({
+      type: 'voice',
+      channelId: 'c1',
+    });
   });
 });

@@ -13,6 +13,12 @@ export type PaneContent =
       channelId: string;
       participantIdentity: string;
       participantName?: string;
+      /**
+       * The share this pane shows, by LiveKit track SID: the first it
+       * found, unless opened for a given one. Once it ends the pane stays
+       * ended, even if the same person shares again.
+       */
+      trackSid?: string;
     }
   | { type: 'settings'; section?: string }
   /** serverId: where the profile was opened from, for roles and join date. */

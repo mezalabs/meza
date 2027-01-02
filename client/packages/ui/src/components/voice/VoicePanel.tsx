@@ -1010,6 +1010,7 @@ function ScreenShareGrid({ channelId }: { channelId: string }) {
       channelId,
       participantIdentity: identity,
       participantName: resolveDisplayName(identity),
+      trackSid: trackRef.publication.trackSid,
     });
   };
 

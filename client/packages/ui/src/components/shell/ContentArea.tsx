@@ -250,6 +250,7 @@ function renderPaneContent(
           paneId={opts.paneId}
           participantIdentity={content.participantIdentity}
           channelId={content.channelId}
+          trackSid={content.trackSid}
         />
       );
     case 'dm':
