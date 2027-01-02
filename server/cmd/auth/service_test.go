@@ -338,6 +338,10 @@ func (m *mockAuthStore) RecoverAccount(_ context.Context, email, newAuthKeyHash 
 	return "", nil, fmt.Errorf("user not found")
 }
 
+func (m *mockAuthStore) DeleteAccount(context.Context, string, string) (*store.DeletedAccount, error) {
+	panic("not implemented")
+}
+
 // mockDeviceStore implements store.DeviceStorer for testing.
 type mockDeviceStore struct {
 	mu      sync.Mutex

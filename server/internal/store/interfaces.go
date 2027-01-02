@@ -107,6 +107,9 @@ type AuthStorer interface {
 	// false, the transaction is rolled back and ErrInvalidRecoveryProof is returned.
 	// It ends every session except the excluded devices', like ChangePassword.
 	RecoverAccount(ctx context.Context, email, newAuthKeyHash string, newSalt []byte, newBundle models.EncryptedBundle, verifyVerifier func(storedHash []byte) bool, excludeDeviceIDs ...string) (userID string, endedDevices []string, err error)
+	// DeleteAccount deletes a local account, keeping its users row as a
+	// tombstone; see the implementation and docs/SERVER.md (Account Deletion).
+	DeleteAccount(ctx context.Context, userID, authKeyHash string) (*DeletedAccount, error)
 }
 
 // ChatStorer provides access to server/channel/member data in Postgres.
@@ -174,7 +177,8 @@ type ChatStorer interface {
 	ListPendingDMRequests(ctx context.Context, recipientID string) ([]*models.DMChannelWithParticipants, error)
 	ShareAnyServer(ctx context.Context, userID1, userID2 string) (bool, error)
 	GetMutualServers(ctx context.Context, userID1, userID2 string) ([]*models.Server, error)
-	GetDMOtherParticipantID(ctx context.Context, channelID, userID string) (string, error)
+	// GetDMOtherParticipantID also says whether their account was deleted.
+	GetDMOtherParticipantID(ctx context.Context, channelID, userID string) (otherID string, deleted bool, err error)
 	// Channel member operations for private channels.
 	AddChannelMember(ctx context.Context, channelID, userID string) error
 	RemoveChannelMember(ctx context.Context, channelID, userID string) error

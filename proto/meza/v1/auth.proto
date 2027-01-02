@@ -16,6 +16,9 @@ service AuthService {
   rpc ListDevices(ListDevicesRequest) returns (ListDevicesResponse);
   rpc UpdateProfile(UpdateProfileRequest) returns (UpdateProfileResponse);
   rpc ChangePassword(ChangePasswordRequest) returns (ChangePasswordResponse);
+  // Deletes the caller's account and signs them out everywhere. Refused while
+  // they own a server.
+  rpc DeleteAccount(DeleteAccountRequest) returns (DeleteAccountResponse);
   rpc GetKeyBundle(GetKeyBundleRequest) returns (GetKeyBundleResponse);
   rpc GetProfile(GetProfileRequest) returns (GetProfileResponse);
   // A token for media URLs (<img src>, <video src>) that only the media
@@ -180,6 +183,18 @@ message ChangePasswordResponse {
   // minutes. The server keeps trying.
   bool sign_out_delayed = 2;
 }
+
+// Needs the user's password as well as their session, sent as the auth_key
+// derived for Login. Refused with FAILED_PRECONDITION while the user owns a
+// server (the message lists them; transfer or delete each first), and for
+// federated accounts, which are deleted on their home server. The account
+// then goes by "Deleted User": its messages and what it added to other
+// people's servers stay. See docs/SERVER.md (Account deletion).
+message DeleteAccountRequest {
+  bytes auth_key = 1;
+}
+
+message DeleteAccountResponse {}
 
 message GetKeyBundleRequest {}
 

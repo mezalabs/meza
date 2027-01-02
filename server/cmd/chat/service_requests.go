@@ -60,7 +60,7 @@ func (s *chatService) AcceptMessageRequest(ctx context.Context, req *connect.Req
 
 	// Fetch the two participants for the response.
 	var participants []*v1.User
-	otherID, err := s.chatStore.GetDMOtherParticipantID(ctx, ch.ID, userID)
+	otherID, _, err := s.chatStore.GetDMOtherParticipantID(ctx, ch.ID, userID)
 	if err != nil {
 		slog.Error("getting other participant after accept", "err", err)
 	} else {

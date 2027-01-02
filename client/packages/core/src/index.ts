@@ -42,6 +42,7 @@ export {
 } from '@meza/gen/meza/v1/models_pb.ts';
 export { PresenceStatus } from '@meza/gen/meza/v1/presence_pb.ts';
 // API — auth
+export { deleteAccount } from './api/account.ts';
 export {
   changePassword,
   finalizeRegistration,

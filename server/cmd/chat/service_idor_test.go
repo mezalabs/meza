@@ -420,6 +420,9 @@ func (s *idorMockAuthStore) GetRecoveryBundle(context.Context, string) ([]byte, 
 func (s *idorMockAuthStore) RecoverAccount(context.Context, string, string, []byte, models.EncryptedBundle, func([]byte) bool, ...string) (string, []string, error) {
 	panic("not implemented")
 }
+func (s *idorMockAuthStore) DeleteAccount(context.Context, string, string) (*store.DeletedAccount, error) {
+	panic("not implemented")
+}
 
 // ---------------------------------------------------------------------------
 // Test setup

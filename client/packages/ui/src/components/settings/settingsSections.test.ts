@@ -135,6 +135,15 @@ describe('filterSections', () => {
     ]);
   });
 
+  it('finds account deletion', () => {
+    expect(ids(filterSections(USER_SECTIONS, 'delete account'))).toEqual([
+      'delete-account',
+    ]);
+    expect(ids(filterSections(USER_SECTIONS, 'close account'))).toEqual([
+      'delete-account',
+    ]);
+  });
+
   it('requires every word to match', () => {
     expect(filterSections(USER_SECTIONS, 'echo badge')).toEqual([]);
   });
@@ -144,7 +153,13 @@ describe('groupSections', () => {
   it('groups consecutive items and keeps order', () => {
     const listed = filterSections(USER_SECTIONS, '');
     const g = groupSections(listed);
-    expect(g.map((x) => x.group)).toEqual(['Account', 'App', 'Your content']);
+    // Delete Account is a danger item, below the groups.
+    expect(g.map((x) => x.group)).toEqual([
+      'Account',
+      'App',
+      'Your content',
+      undefined,
+    ]);
     expect(g.flatMap((x) => ids(x.items))).toEqual(ids(listed));
   });
 });

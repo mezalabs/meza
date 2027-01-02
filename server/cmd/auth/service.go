@@ -16,13 +16,13 @@ import (
 	"github.com/nats-io/nats.go"
 	"github.com/redis/go-redis/v9"
 
-	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	v1 "github.com/mezalabs/meza/gen/meza/v1"
 	"github.com/mezalabs/meza/internal/auth"
 	"github.com/mezalabs/meza/internal/email"
 	"github.com/mezalabs/meza/internal/models"
+	bfnats "github.com/mezalabs/meza/internal/nats"
 	"github.com/mezalabs/meza/internal/profilevis"
 	"github.com/mezalabs/meza/internal/store"
 	"github.com/mezalabs/meza/internal/subjects"
@@ -580,31 +580,13 @@ func (s *authService) UpdateProfile(ctx context.Context, req *connect.Request[v1
 	// profile visibility or blocks, so it carries identity only, marked
 	// limited. Clients keep what they hold and fetch the rest through
 	// GetProfile, which applies both.
-	pubUser := &v1.PublicUser{
+	bfnats.PublishUserUpdate(s.nc, subjects.UserUpdate(userID), &v1.PublicUser{
 		Id:             user.ID,
 		Username:       user.Username,
 		DisplayName:    user.DisplayName,
 		AvatarUrl:      user.AvatarURL,
 		ProfileLimited: true,
-	}
-	event := &v1.Event{
-		Id:        models.NewID(),
-		Type:      v1.EventType_EVENT_TYPE_USER_UPDATE,
-		Timestamp: timestamppb.New(time.Now()),
-		Payload: &v1.Event_UserUpdate{
-			UserUpdate: &v1.UserUpdateEvent{
-				User: pubUser,
-			},
-		},
-	}
-	eventData, err := proto.Marshal(event)
-	if err != nil {
-		slog.Error("marshaling user update event", "err", err)
-	} else {
-		if err := s.nc.Publish(subjects.UserUpdate(userID), eventData); err != nil {
-			slog.Warn("nats publish failed", "subject", subjects.UserUpdate(userID), "err", err)
-		}
-	}
+	})
 
 	return connect.NewResponse(&v1.UpdateProfileResponse{
 		User: userToProto(user),

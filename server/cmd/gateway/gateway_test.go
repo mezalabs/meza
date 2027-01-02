@@ -227,8 +227,8 @@ func (m *mockChatStoreGW) ShareAnyServer(_ context.Context, _, _ string) (bool, 
 func (m *mockChatStoreGW) GetMutualServers(_ context.Context, _, _ string) ([]*models.Server, error) {
 	return nil, nil
 }
-func (m *mockChatStoreGW) GetDMOtherParticipantID(_ context.Context, _, _ string) (string, error) {
-	return "", nil
+func (m *mockChatStoreGW) GetDMOtherParticipantID(_ context.Context, _, _ string) (string, bool, error) {
+	return "", false, nil
 }
 func (m *mockChatStoreGW) ListMemberUserIDs(_ context.Context, _ string) ([]string, error) {
 	return nil, nil

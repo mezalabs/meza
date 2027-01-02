@@ -232,16 +232,20 @@ func (s *chatService) isDMChannel(ch *models.Channel) bool {
 }
 
 // checkDMBlock refuses, with errUnableToMessage, what userID would do in a 1:1
-// DM with someone they have a block with, either way. Anything else passes:
-// a server channel, a group DM, a self-DM, a DM with the system user.
+// DM with someone they have a block with, either way, or whose account was
+// deleted. Anything else passes: a server channel, a group DM, a self-DM, a DM
+// with the system user.
 func (s *chatService) checkDMBlock(ctx context.Context, ch *models.Channel, userID string) error {
 	if !s.isDMChannel(ch) {
 		return nil
 	}
-	otherID, err := s.chatStore.GetDMOtherParticipantID(ctx, ch.ID, userID)
+	otherID, otherDeleted, err := s.chatStore.GetDMOtherParticipantID(ctx, ch.ID, userID)
 	if err != nil {
 		slog.Error("getting DM other participant", "err", err, "channel", ch.ID)
 		return connect.NewError(connect.CodeInternal, errors.New("internal error"))
+	}
+	if otherDeleted {
+		return errUnableToMessage
 	}
 	if otherID == userID || otherID == models.SystemUserID {
 		return nil
@@ -1324,40 +1328,10 @@ func (s *chatService) GetMessages(ctx context.Context, req *connect.Request[v1.G
 	}), nil
 }
 
-// checkRateLimit enforces a per-user rate limit using the Redis Lua script.
-// key is the Redis key prefix (e.g. "invite_rl"), windowSec is the time window,
-// and maxCount is the maximum number of requests allowed within that window.
-// Returns nil if allowed, or a CodeResourceExhausted error if exceeded.
-// If Redis is unavailable the request is allowed (fail-open for availability).
-//
-// The limiter fails open on Redis errors (allows the request) to prioritize
-// availability for non-critical operations like invite and DM creation.
+// checkRateLimit counts an attempt against key:userID; see auth.CheckRateLimit.
 func (s *chatService) checkRateLimit(ctx context.Context, key string, userID string, windowSec int, maxCount int64) error {
-	if s.rdb == nil {
-		return nil
-	}
-	rlKey := fmt.Sprintf("%s:%s", key, userID)
-	count, err := rateLimitScript.Run(ctx, s.rdb, []string{rlKey}, windowSec).Int64()
-	if err != nil {
-		slog.Error("rate limit check", "err", err, "key", key, "user", userID)
-		return nil // fail-open
-	}
-	if count > maxCount {
-		return connect.NewError(connect.CodeResourceExhausted, errors.New("rate limit exceeded, try again later"))
-	}
-	return nil
+	return auth.CheckRateLimit(ctx, s.rdb, key, userID, windowSec, maxCount)
 }
-
-// rateLimitScript atomically increments a counter and sets TTL on first use.
-// Returns the new count. Avoids INCR/EXPIRE race where a crash between the two
-// commands would leave the key without a TTL, permanently blocking the user.
-var rateLimitScript = redis.NewScript(`
-local count = redis.call('INCR', KEYS[1])
-if count == 1 then
-    redis.call('EXPIRE', KEYS[1], ARGV[1])
-end
-return count
-`)
 
 func (s *chatService) ListServers(ctx context.Context, _ *connect.Request[v1.ListServersRequest]) (*connect.Response[v1.ListServersResponse], error) {
 	userID, ok := auth.UserIDFromContext(ctx)

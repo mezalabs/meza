@@ -222,6 +222,12 @@ export const USER_SECTIONS = [
     keywords: ['soundboard', 'upload', 'audio clips'],
   },
   {
+    id: 'delete-account',
+    label: 'Delete Account',
+    keywords: ['remove account', 'close account', 'erase', 'data'],
+    danger: true,
+  },
+  {
     id: 'about',
     label: 'About',
     keywords: [

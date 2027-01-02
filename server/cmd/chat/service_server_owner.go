@@ -34,31 +34,6 @@ func (s *chatService) requireOwner(ctx context.Context, userID, serverID string)
 	return srv, nil
 }
 
-// verifyPassword checks authKey, derived from the user's password as for
-// Login, against their account. Attempts are rate limited, since each one is
-// a password guess.
-func (s *chatService) verifyPassword(ctx context.Context, userID string, authKey []byte) error {
-	if len(authKey) == 0 {
-		return connect.NewError(connect.CodeInvalidArgument, errors.New("auth_key is required"))
-	}
-	if len(authKey) > 128 {
-		return connect.NewError(connect.CodeInvalidArgument, errors.New("auth_key too large"))
-	}
-	if err := s.checkRateLimit(ctx, "owner_password_rl", userID, 300, 5); err != nil {
-		return err
-	}
-	ad, err := s.authStore.GetAuthDataByUserID(ctx, userID)
-	if err != nil {
-		slog.Error("getting auth data", "err", err, "user", userID)
-		return connect.NewError(connect.CodeInternal, errors.New("internal error"))
-	}
-	// A federated account has no password here, so its hash never verifies.
-	if ok, err := auth.VerifyPassword(ad.AuthKeyHash, string(authKey)); err != nil || !ok {
-		return connect.NewError(connect.CodePermissionDenied, errors.New("incorrect password"))
-	}
-	return nil
-}
-
 func (s *chatService) DeleteServer(ctx context.Context, req *connect.Request[v1.DeleteServerRequest]) (*connect.Response[v1.DeleteServerResponse], error) {
 	userID, ok := auth.UserIDFromContext(ctx)
 	if !ok {
@@ -75,7 +50,7 @@ func (s *chatService) DeleteServer(ctx context.Context, req *connect.Request[v1.
 	if req.Msg.ConfirmName != srv.Name {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("confirm_name does not match the server's name"))
 	}
-	if err := s.verifyPassword(ctx, userID, req.Msg.AuthKey); err != nil {
+	if _, err := auth.ConfirmPassword(ctx, s.rdb, s.authStore, userID, req.Msg.AuthKey); err != nil {
 		return nil, err
 	}
 
@@ -148,7 +123,7 @@ func (s *chatService) TransferServerOwnership(ctx context.Context, req *connect.
 		// They have no password here to confirm a delete or transfer with.
 		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("the new owner must have an account on this instance"))
 	}
-	if err := s.verifyPassword(ctx, userID, req.Msg.AuthKey); err != nil {
+	if _, err := auth.ConfirmPassword(ctx, s.rdb, s.authStore, userID, req.Msg.AuthKey); err != nil {
 		return nil, err
 	}
 

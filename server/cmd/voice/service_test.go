@@ -180,8 +180,8 @@ func (m *mockChatStore) GetMutualServers(_ context.Context, userID1, userID2 str
 	}
 	return mutual, nil
 }
-func (m *mockChatStore) GetDMOtherParticipantID(context.Context, string, string) (string, error) {
-	return "", nil
+func (m *mockChatStore) GetDMOtherParticipantID(context.Context, string, string) (string, bool, error) {
+	return "", false, nil
 }
 func (m *mockChatStore) ListMemberUserIDs(context.Context, string) ([]string, error) {
 	return nil, nil
