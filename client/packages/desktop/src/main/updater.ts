@@ -410,11 +410,11 @@ export function initAutoUpdater(
       return fail(err, message);
     // A failed check lands here too, but serializedCheck reports that.
     if (flow.phase !== 'installing') return;
-    // update:install stops waiting for its check after a few seconds, so this
-    // is the check's error or the install's. electron-updater emits a failed
-    // check's error, then rejects with it, which runCheck records a few
-    // microtasks later: after that, it is known which. An install that
-    // failed must not be left on "Installing".
+    // update:install stops waiting for its check, so this may be the check's
+    // error or the install's. electron-updater emits a failed check's error,
+    // then rejects with that object, which reaches runCheck's catch through
+    // promises only: by the next task, checkError says which. An install
+    // that failed must not stay on "Installing".
     setTimeout(() => {
       if (err !== checkError && flow.phase === 'installing') fail(err, message);
     }, 0);
