@@ -65,6 +65,7 @@ and natural time-series partitioning.
 - Soft deletes via `deleted` boolean (content nulled)
 - `reply_to_id` column for reply threading
 - A separate `message_replies` table enables efficient "get all replies to message X" queries by partitioning on `(channel_id, reply_to_id)`
+- A deleted channel's partitions in both tables are purged by the chat service an hour after the delete, all but messages held as report evidence (`channel_message_purges`; see [SERVER.md](SERVER.md#deleted-channels-messages))
 
 ### Query Patterns
 

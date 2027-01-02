@@ -1,0 +1,224 @@
+// Package channelpurge deletes a deleted channel's messages from ScyllaDB.
+//
+// Deleting a channel, on its own or with its server, removes it from
+// Postgres, where reactions, pins, read states and the rest go with it by
+// cascade and its attachments are released. Its messages are in Scylla,
+// which no cascade reaches: the messages partition (channel_id) and one
+// message_replies partition per replied-to message ((channel_id,
+// reply_to_id)). A trigger queues the channel in channel_message_purges, and
+// this job deletes those partitions, and the link previews of its messages,
+// which have no foreign key either.
+//
+// Safety:
+//   - Nothing is deleted while the channel is in Postgres. That is checked
+//     right before each delete, not only when the channel was queued; a
+//     queued channel found to exist is dropped from the queue untouched.
+//   - A message a report holds as evidence is kept, with its link previews,
+//     until every report listing it has its snapshot purged: the rule for
+//     attachments (docs/RUNBOOK_REPORTS.md). Those reported when the channel
+//     was deleted are recorded by the trigger, and every message read is
+//     checked too. An E2EE message's report snapshot is only a placeholder,
+//     so the Scylla row is the evidence.
+//   - Every step is idempotent, and progress is saved after each page, so a
+//     restart or a failure resumes where the last saved step left off.
+//
+// Cost: the messages partition goes with one partition tombstone, or, when
+// messages are kept, one range tombstone per gap between them. Each reply
+// index partition is a partition tombstone. Reads are bounded pages, and a
+// tick does a bounded number of them, so a huge channel is purged over
+// several ticks rather than in one burst.
+//
+// Delay: a channel is first taken up an hour after its deletion (due_at, set
+// by the trigger). A send that passed its checks just before the delete can
+// still write its message, reply index entry, or, through the embed worker
+// (up to 30s later), its link previews. An hour is far more than any of
+// those take, so the one pass over the channel sees everything, while a
+// deleted channel's data is still gone within the hour or so the owner would
+// expect. A longer delay would buy no undo: the channel's keys and
+// attachments go at once, so its messages can't be restored into a usable
+// channel anyway.
+package channelpurge
+
+import (
+	"context"
+	"log/slog"
+	"slices"
+	"time"
+
+	"github.com/mezalabs/meza/internal/models"
+	"github.com/mezalabs/meza/internal/store"
+)
+
+const (
+	tickInterval = 30 * time.Second
+	// lease is how long a claimed channel is kept from other replicas, and
+	// so also the wait before a failed step is retried. Comfortably more
+	// than a claim's pages take.
+	lease = 5 * time.Minute
+	// pageSize messages are read at a time, pagesPerClaim per claim, and up
+	// to claimsPerTick claims made per tick: at most 25,000 messages read
+	// per tick per replica.
+	pageSize      = 500
+	pagesPerClaim = 10
+	claimsPerTick = 5
+	// heldRecheck is how often a channel whose messages are kept as evidence
+	// is checked for ones no longer held.
+	heldRecheck = 24 * time.Hour
+)
+
+// Worker purges queued channels.
+type Worker struct {
+	queue    store.ChannelPurgeStorer
+	messages store.ChannelMessagePurger
+	pageSize int
+}
+
+func NewWorker(queue store.ChannelPurgeStorer, messages store.ChannelMessagePurger) *Worker {
+	return &Worker{queue: queue, messages: messages, pageSize: pageSize}
+}
+
+// Start runs the worker until ctx is done. Every chat replica runs one; the
+// lease keeps them off each other's channels.
+func (w *Worker) Start(ctx context.Context) {
+	go func() {
+		ticker := time.NewTicker(tickInterval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				w.RunOnce(ctx)
+			}
+		}
+	}()
+}
+
+// RunOnce takes up to claimsPerTick due channels and purges each as far as
+// one claim goes.
+func (w *Worker) RunOnce(ctx context.Context) {
+	for range claimsPerTick {
+		p, err := w.queue.ClaimDuePurge(ctx, lease)
+		if err != nil {
+			slog.Error("claiming channel purge", "err", err)
+			return
+		}
+		if p == nil {
+			return
+		}
+		if err := w.purge(ctx, p); err != nil {
+			// Left claimed: retried from its last saved step when the
+			// lease runs out.
+			slog.Error("purging deleted channel's messages", "err", err, "channel", p.ChannelID)
+		}
+	}
+}
+
+// gone reports whether the channel is still deleted. If it isn't, it drops
+// it from the queue, and nothing of it is deleted.
+func (w *Worker) gone(ctx context.Context, channelID string) (bool, error) {
+	exists, err := w.queue.ChannelExists(ctx, channelID)
+	if err != nil {
+		return false, err
+	}
+	if exists {
+		slog.Warn("channel queued for message purge exists, leaving it", "channel", channelID)
+		return false, w.queue.FinishPurge(ctx, channelID)
+	}
+	return true, nil
+}
+
+func (w *Worker) purge(ctx context.Context, p *models.ChannelPurge) error {
+	for range pagesPerClaim {
+		if p.RepliesDone {
+			break
+		}
+		if ok, err := w.purgeRepliesPage(ctx, p); !ok {
+			return err
+		}
+	}
+	if !p.RepliesDone {
+		return w.queue.SavePurge(ctx, p, 0) // due again at once
+	}
+
+	// The held messages as of now, of those ever seen held.
+	held, err := w.queue.HeldMessages(ctx, p.HeldMessageIDs)
+	if err != nil {
+		return err
+	}
+	if ok, err := w.gone(ctx, p.ChannelID); !ok {
+		return err
+	}
+	if !p.MessagesDone {
+		err = w.messages.DeleteChannelMessagesExcept(ctx, p.ChannelID, held)
+	} else {
+		// The ranges are already deleted; only the messages let go since.
+		err = w.messages.DeleteMessageRows(ctx, p.ChannelID, without(p.HeldMessageIDs, held))
+	}
+	if err != nil {
+		return err
+	}
+	if err := w.queue.DeleteLinkPreviews(ctx, p.ChannelID, held); err != nil {
+		return err
+	}
+	if len(held) == 0 {
+		return w.queue.FinishPurge(ctx, p.ChannelID)
+	}
+	p.MessagesDone = true
+	p.HeldMessageIDs = held
+	return w.queue.SavePurge(ctx, p, heldRecheck)
+}
+
+// purgeRepliesPage reads the next page of the channel's messages, notes any
+// a report holds, deletes the reply index partitions they are listed in and
+// saves the cursor. It returns false, with or without an error, if the purge
+// can't go on now.
+func (w *Worker) purgeRepliesPage(ctx context.Context, p *models.ChannelPurge) (bool, error) {
+	refs, err := w.messages.ScanChannelMessages(ctx, p.ChannelID, p.ScanCursor, w.pageSize)
+	if err != nil {
+		return false, err
+	}
+	ids := make([]string, len(refs))
+	seen := map[string]bool{}
+	var replyTo []string
+	for i, r := range refs {
+		ids[i] = r.MessageID
+		if r.ReplyToID != "" && !seen[r.ReplyToID] {
+			seen[r.ReplyToID] = true
+			replyTo = append(replyTo, r.ReplyToID)
+		}
+	}
+	held, err := w.queue.HeldMessages(ctx, ids)
+	if err != nil {
+		return false, err
+	}
+	for _, id := range held {
+		if !slices.Contains(p.HeldMessageIDs, id) {
+			p.HeldMessageIDs = append(p.HeldMessageIDs, id)
+		}
+	}
+	if ok, err := w.gone(ctx, p.ChannelID); !ok {
+		return false, err
+	}
+	if err := w.messages.DeleteReplyPartitions(ctx, p.ChannelID, replyTo); err != nil {
+		return false, err
+	}
+	if len(refs) < w.pageSize {
+		p.RepliesDone = true
+	} else {
+		p.ScanCursor = refs[len(refs)-1].MessageID
+	}
+	err = w.queue.SavePurge(ctx, p, lease)
+	return err == nil, err
+}
+
+// without returns those of all not in keep.
+func without(all, keep []string) []string {
+	var out []string
+	for _, id := range all {
+		if !slices.Contains(keep, id) {
+			out = append(out, id)
+		}
+	}
+	return out
+}
