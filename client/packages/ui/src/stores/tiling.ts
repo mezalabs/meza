@@ -543,8 +543,9 @@ onServerForgotten(closeServerScreens);
 
 /**
  * Show a participant's screen share in a pane: focus the pane already
- * showing it, else split the focused pane, or replace it when the layout is
- * full. Closes the overlay so the stream isn't opened behind it.
+ * showing them (turned to this share, when given), else split the focused
+ * pane, or replace it when the layout is full. Closes the overlay so the
+ * stream isn't opened behind it.
  */
 export function openScreenSharePane(
   content: Omit<Extract<PaneContent, { type: 'screenShare' }>, 'type'>,
@@ -559,6 +560,7 @@ export function openScreenSharePane(
       pane.participantIdentity === content.participantIdentity,
   )?.[0];
   if (existing) {
+    if (content.trackSid) pinScreenShare(existing, content.trackSid);
     tiling.focusPane(existing);
     return;
   }
@@ -567,4 +569,12 @@ export function openScreenSharePane(
   if (paneCount(tiling.root) >= MAX_PANES)
     tiling.setPaneContent(tiling.focusedPaneId, pane);
   else tiling.splitFocused('horizontal', pane);
+}
+
+/** Tie a screen share pane to the share `trackSid` (see PaneContent). */
+export function pinScreenShare(paneId: PaneId, trackSid: string) {
+  useTilingStore.setState((state) => {
+    const pane = state.panes[paneId];
+    if (pane?.type === 'screenShare') pane.trackSid = trackSid;
+  });
 }

@@ -385,6 +385,7 @@ function renderMobileContent(
           paneId={paneId}
           participantIdentity={content.participantIdentity}
           channelId={content.channelId}
+          trackSid={content.trackSid}
         />
       );
     case 'settings':

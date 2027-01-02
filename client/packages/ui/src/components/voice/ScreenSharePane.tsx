@@ -1,6 +1,5 @@
 import {
   useRemoteParticipants,
-  useRoomContext,
   useTracks,
   VideoTrack,
 } from '@livekit/components-react';
@@ -23,8 +22,14 @@ import {
   streamVolumeOf,
   useStreamAudioStore,
 } from '../../stores/streamAudio.ts';
-import { useTilingStore } from '../../stores/tiling.ts';
+import { pinScreenShare, useTilingStore } from '../../stores/tiling.ts';
+import {
+  createViewerNotices,
+  encodeViewerNotice,
+  STREAM_VIEWER_TOPIC,
+} from '../../utils/streamViewers.ts';
 import { applyViewerQuality } from '../../utils/viewerQuality.ts';
+import { getVoiceRoom } from '../../utils/voiceControls.ts';
 import {
   CHROME_ATTR,
   useOverlayChrome,
@@ -32,32 +37,57 @@ import {
   usePinPaneChrome,
 } from '../shell/paneChrome.ts';
 
-const encoder = new TextEncoder();
-const STREAM_VIEWER_TOPIC = 'meza:stream-viewer';
-const LEAVE_DEFER_MS = 100;
-const JOIN_MESSAGE = encoder.encode(JSON.stringify({ type: 'join' }));
-const LEAVE_MESSAGE = encoder.encode(JSON.stringify({ type: 'leave' }));
-
-// When a panel is moved/swapped, React unmounts then remounts the component
-// in the same commit — the deferred leave gets cancelled by the new mount,
-// preventing spurious join/leave sounds for the streamer.
-const pendingLeaves = new Map<string, ReturnType<typeof setTimeout>>();
+const viewerNotices = createViewerNotices({
+  send(to, type, trackSid) {
+    const room = getVoiceRoom();
+    if (
+      !room ||
+      (room.state !== ConnectionState.Connected &&
+        room.state !== ConnectionState.Reconnecting)
+    ) {
+      return;
+    }
+    room.localParticipant
+      .publishData(encodeViewerNotice(type, trackSid), {
+        reliable: true,
+        topic: STREAM_VIEWER_TOPIC,
+        destinationIdentities: [to],
+      })
+      .catch(() => {}); // best-effort — may fail during teardown
+  },
+  isLive: (streamer, trackSid) =>
+    !!getVoiceRoom()
+      ?.remoteParticipants.get(streamer)
+      ?.trackPublications.has(trackSid),
+});
 
 interface ScreenSharePaneProps {
   paneId: PaneId;
   participantIdentity: string;
   channelId: string;
+  trackSid?: string;
 }
 
 export function ScreenSharePane({
   paneId,
   participantIdentity,
   channelId,
+  trackSid: shareSid,
 }: ScreenSharePaneProps) {
   const tracks = useTracks([Track.Source.ScreenShare]);
-  const track = tracks.find(
+  const liveTrack = tracks.find(
     (t) => t.participant.identity === participantIdentity,
   );
+  // The pane shows one share (see PaneContent.trackSid), pinned to the
+  // first it finds. Once that ends the pane stays ended, rather than showing
+  // and joining a later share of theirs that nobody opened it for.
+  const liveSid = liveTrack?.publication.trackSid;
+  const trackSid =
+    liveSid && (!shareSid || liveSid === shareSid) ? liveSid : undefined;
+  const track = trackSid ? liveTrack : undefined;
+  useEffect(() => {
+    if (liveSid && !shareSid) pinScreenShare(paneId, liveSid);
+  }, [paneId, liveSid, shareSid]);
   const remoteParticipants = useRemoteParticipants();
   const participant = remoteParticipants.find(
     (p) => p.identity === participantIdentity,
@@ -72,10 +102,7 @@ export function ScreenSharePane({
   });
   const displayName = useDisplayName(participantIdentity, serverId);
 
-  const room = useRoomContext();
-
   // The pane's overlay header stays up until there is a picture to clear it for.
-  const trackSid = track?.publication.trackSid;
   const [firstFrameSid, setFirstFrameSid] = useState<string>();
   usePinPaneChrome(!trackSid || firstFrameSid !== trackSid);
   // Outside an overlay-header pane (mobile), the controls hide on their own.
@@ -83,43 +110,13 @@ export function ScreenSharePane({
   const ownChrome = useOverlayChrome(paneChromeShown === null, false);
   const controlsShown = paneChromeShown ?? ownChrome.shown;
 
+  // Watching is tied to this one share: when it ends, so does the watching,
+  // without a leave notice.
   useEffect(() => {
-    // Cancel any pending leave for this participant (happens during panel moves)
-    const pendingLeave = pendingLeaves.get(participantIdentity);
-    if (pendingLeave) {
-      clearTimeout(pendingLeave);
-      pendingLeaves.delete(participantIdentity);
-    } else {
-      // Genuinely new viewer — notify the streamer
-      room.localParticipant
-        .publishData(JOIN_MESSAGE, {
-          reliable: true,
-          topic: STREAM_VIEWER_TOPIC,
-          destinationIdentities: [participantIdentity],
-        })
-        .catch(() => {}); // best-effort — may fail during teardown
-    }
-
-    return () => {
-      // Defer the leave to allow panel-move remounts to cancel it
-      const timer = setTimeout(() => {
-        pendingLeaves.delete(participantIdentity);
-        if (
-          room.state === ConnectionState.Connected ||
-          room.state === ConnectionState.Reconnecting
-        ) {
-          room.localParticipant
-            .publishData(LEAVE_MESSAGE, {
-              reliable: true,
-              topic: STREAM_VIEWER_TOPIC,
-              destinationIdentities: [participantIdentity],
-            })
-            .catch(() => {}); // best-effort — may fail during teardown
-        }
-      }, LEAVE_DEFER_MS);
-      pendingLeaves.set(participantIdentity, timer);
-    };
-  }, [room, participantIdentity]);
+    if (!trackSid) return;
+    viewerNotices.watch(participantIdentity, trackSid);
+    return () => viewerNotices.unwatch(participantIdentity, trackSid);
+  }, [participantIdentity, trackSid]);
 
   if (!track) {
     return (
@@ -130,13 +127,24 @@ export function ScreenSharePane({
           aria-hidden="true"
         />
         <p className="text-sm text-text-muted">Stream ended</p>
-        <button
-          type="button"
-          onClick={() => useTilingStore.getState().closePane(paneId)}
-          className="rounded-md bg-bg-surface px-3 py-1.5 text-sm text-text hover:bg-bg-elevated transition-colors"
-        >
-          Close
-        </button>
+        <div className="flex gap-2">
+          {liveSid && (
+            <button
+              type="button"
+              onClick={() => pinScreenShare(paneId, liveSid)}
+              className="rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-black hover:bg-accent-hover transition-colors"
+            >
+              Watch new stream
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => useTilingStore.getState().closePane(paneId)}
+            className="rounded-md bg-bg-surface px-3 py-1.5 text-sm text-text hover:bg-bg-elevated transition-colors"
+          >
+            Close
+          </button>
+        </div>
       </div>
     );
   }

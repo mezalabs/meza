@@ -63,6 +63,10 @@ import {
 } from '../../stores/streamAudio.ts';
 import { publishedShare } from '../../utils/publishedShare.ts';
 import { controlScreenShare } from '../../utils/screenShareController.ts';
+import {
+  createViewerTracker,
+  STREAM_VIEWER_TOPIC,
+} from '../../utils/streamViewers.ts';
 import { applyViewerQuality } from '../../utils/viewerQuality.ts';
 import {
   getVoiceRoom,
@@ -70,9 +74,6 @@ import {
   setVoiceRoom,
 } from '../../utils/voiceControls.ts';
 import { createVoiceKey } from '../../utils/voiceKey.ts';
-
-const STREAM_VIEWER_TOPIC = 'meza:stream-viewer';
-const decoder = new TextDecoder();
 
 // --- E2EE setup ---
 
@@ -301,10 +302,12 @@ function VoiceEventHandler() {
     // downgrade warning. The lock itself reads LiveKit directly
     // (useIsEncrypted in VoicePanel).
     const lastEncrypted = new Map<string, boolean>();
+    const streamViewers = createViewerTracker();
 
     const onParticipantDisconnected = (_participant: RemoteParticipant) => {
       // A rejoin starts unencrypted; don't compare it with this session.
       lastEncrypted.delete(_participant.identity);
+      streamViewers.forget(_participant.identity);
       // Ignore hidden preview participants — they should be invisible.
       if (_participant.identity.startsWith('preview:')) return;
 
@@ -412,20 +415,23 @@ function VoiceEventHandler() {
       playSound('stream-end');
     };
 
-    // Stream viewer sounds: publisher receives join/leave data messages
+    // Stream viewer sounds: viewers tell you when they open or close your
+    // stream, about the share that is live now and no other.
     const onDataReceived = (
       payload: Uint8Array,
-      _participant?: RemoteParticipant,
+      participant?: RemoteParticipant,
       _kind?: DataPacket_Kind,
       topic?: string,
     ) => {
       if (topic !== STREAM_VIEWER_TOPIC) return;
-      try {
-        const msg = JSON.parse(decoder.decode(payload));
-        playSound(streamViewerSound(msg.type));
-      } catch {
-        // Ignore malformed data
-      }
+      const ownSid = room.localParticipant.getTrackPublication(
+        Track.Source.ScreenShare,
+      )?.trackSid;
+      playSound(
+        streamViewerSound(
+          streamViewers.receive(payload, participant?.identity, ownSid),
+        ),
+      );
     };
 
     room.on(RoomEvent.Connected, onConnected);
