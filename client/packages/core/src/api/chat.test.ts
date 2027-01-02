@@ -38,6 +38,7 @@ const { mockClient } = vi.hoisted(() => {
     getSalt: fn(),
     listInvites: fn(),
     listMembers: fn(),
+    searchMembers: fn(),
     editMessage: fn(),
     deleteMessage: fn(),
     updateChannel: fn(),
@@ -1748,26 +1749,29 @@ describe('key distribution', () => {
   });
 });
 
-describe('listEveryMember', () => {
-  it('pages until a short page, leaving the member store as it is', async () => {
-    const { listEveryMember } = await import('./chat.ts');
-    const page = (from: number, n: number) =>
-      Array.from({ length: n }, (_, i) => ({
-        userId: `u${String(from + i).padStart(4, '0')}`,
-        serverId: 's1',
-      }));
-    mockClient.listMembers
-      .mockResolvedValueOnce({ members: page(0, 200), users: [] })
-      .mockResolvedValueOnce({ members: page(200, 5), users: [] });
+describe('searchMembers', () => {
+  it('asks the server, keeps the profiles and leaves the member store', async () => {
+    const { searchMembers } = await import('./chat.ts');
+    mockClient.searchMembers.mockResolvedValue({
+      members: [{ userId: 'u1', serverId: 's1' }],
+      users: [{ id: 'u1', username: 'ann', displayName: 'Ann' }],
+    });
     useMemberStore.setState({ byServer: { s1: [] } });
 
-    const all = await listEveryMember('s1');
+    const found = await searchMembers('s1', 'an', { localOnly: true });
 
-    expect(all).toHaveLength(205);
-    expect(mockClient.listMembers).toHaveBeenNthCalledWith(
-      2,
-      expect.objectContaining({ after: 'u0199' }),
+    expect(found.map((m) => m.userId)).toEqual(['u1']);
+    expect(mockClient.searchMembers).toHaveBeenCalledWith(
+      { serverId: 's1', query: 'an', localOnly: true },
+      { signal: undefined },
     );
+    expect(useUsersStore.getState().profiles.u1?.username).toBe('ann');
     expect(useMemberStore.getState().byServer.s1).toEqual([]);
+  });
+
+  it('maps errors', async () => {
+    const { searchMembers } = await import('./chat.ts');
+    mockClient.searchMembers.mockRejectedValue(new Error('boom'));
+    await expect(searchMembers('s1', 'x')).rejects.toThrow();
   });
 });

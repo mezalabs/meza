@@ -25,6 +25,7 @@ service ChatService {
   rpc JoinServer(JoinServerRequest) returns (JoinServerResponse);
   rpc LeaveServer(LeaveServerRequest) returns (LeaveServerResponse);
   rpc ListMembers(ListMembersRequest) returns (ListMembersResponse);
+  rpc SearchMembers(SearchMembersRequest) returns (SearchMembersResponse);
   rpc UpdateMember(UpdateMemberRequest) returns (UpdateMemberResponse);
   rpc SetMemberRoles(SetMemberRolesRequest) returns (SetMemberRolesResponse);
   rpc KickMember(KickMemberRequest) returns (KickMemberResponse);
@@ -350,6 +351,22 @@ message ListMembersRequest {
 message ListMembersResponse {
   repeated Member members = 1;
   repeated PublicUser users = 2;  // Profile sidecar: public profile data for the returned members
+}
+
+// Members whose nickname, display name or username contains query, ignoring
+// case and a leading @, best matches first. An empty query lists members by
+// name. At most limit (default 25, at most 50).
+message SearchMembersRequest {
+  string server_id = 1;
+  string query = 2;
+  int32 limit = 3;
+  // Only members with an account on this instance, leaving out federated ones.
+  bool local_only = 4;
+}
+
+message SearchMembersResponse {
+  repeated Member members = 1;
+  repeated PublicUser users = 2;  // Profile sidecar, as in ListMembersResponse
 }
 
 message UpdateMemberRequest {

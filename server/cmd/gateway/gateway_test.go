@@ -178,6 +178,9 @@ func (m *mockChatStoreGW) DeleteChannel(_ context.Context, channelID string) err
 func (m *mockChatStoreGW) ListMembers(_ context.Context, _ string, _ string, _ int) ([]*models.Member, error) {
 	return nil, nil
 }
+func (m *mockChatStoreGW) SearchMembers(context.Context, string, string, int, bool) ([]*models.Member, error) {
+	return nil, nil
+}
 func (m *mockChatStoreGW) GetMember(_ context.Context, _, _ string) (*models.Member, error) {
 	return nil, fmt.Errorf("not implemented")
 }

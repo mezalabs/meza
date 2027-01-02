@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
@@ -45,11 +46,48 @@ func (s *chatService) ListMembers(ctx context.Context, req *connect.Request[v1.L
 		slog.Error("listing members", "err", err, "user", userID, "server", req.Msg.ServerId)
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
+	protoMembers, protoUsers := s.memberPage(ctx, userID, req.Msg.ServerId, members)
+	return connect.NewResponse(&v1.ListMembersResponse{
+		Members: protoMembers,
+		Users:   protoUsers,
+	}), nil
+}
 
+func (s *chatService) SearchMembers(ctx context.Context, req *connect.Request[v1.SearchMembersRequest]) (*connect.Response[v1.SearchMembersResponse], error) {
+	userID, ok := auth.UserIDFromContext(ctx)
+	if !ok {
+		return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("missing user"))
+	}
+	if req.Msg.ServerId == "" {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("server_id is required"))
+	}
+	query := strings.TrimPrefix(strings.TrimSpace(req.Msg.Query), "@")
+	if utf8.RuneCountInString(query) > 100 {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("query is too long"))
+	}
+	if err := s.requireMembership(ctx, userID, req.Msg.ServerId); err != nil {
+		return nil, err
+	}
+
+	members, err := s.chatStore.SearchMembers(ctx, req.Msg.ServerId, query, int(req.Msg.Limit), req.Msg.LocalOnly)
+	if err != nil {
+		slog.Error("searching members", "err", err, "user", userID, "server", req.Msg.ServerId)
+		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
+	}
+	protoMembers, protoUsers := s.memberPage(ctx, userID, req.Msg.ServerId, members)
+	return connect.NewResponse(&v1.SearchMembersResponse{
+		Members: protoMembers,
+		Users:   protoUsers,
+	}), nil
+}
+
+// memberPage is a page of members as the caller may see them, with their
+// public profiles as a sidecar.
+func (s *chatService) memberPage(ctx context.Context, userID, serverID string, members []*models.Member) ([]*v1.Member, []*v1.PublicUser) {
 	// Ask whether the caller sees timeouts only when someone else on the page has one.
 	seesTimeouts := slices.ContainsFunc(members, func(m *models.Member) bool {
 		return m.TimedOutUntil != nil && m.UserID != userID
-	}) && s.hasPermission(ctx, userID, req.Msg.ServerId, permissions.TimeoutMembers)
+	}) && s.hasPermission(ctx, userID, serverID, permissions.TimeoutMembers)
 	protoMembers := make([]*v1.Member, len(members))
 	userIDs := make([]string, len(members))
 	for i, m := range members {
@@ -62,7 +100,7 @@ func (s *chatService) ListMembers(ctx context.Context, req *connect.Request[v1.L
 	if len(userIDs) > 0 && s.authStore != nil {
 		users, err := s.authStore.GetUsersByIDs(ctx, userIDs)
 		if err != nil {
-			slog.Warn("fetching user profiles for member list", "err", err, "server", req.Msg.ServerId)
+			slog.Warn("fetching user profiles for member list", "err", err, "server", serverID)
 		} else {
 			vis := s.memberVisibility(ctx, userID)
 			protoUsers = make([]*v1.PublicUser, len(users))
@@ -92,10 +130,7 @@ func (s *chatService) ListMembers(ctx context.Context, req *connect.Request[v1.L
 		}
 	}
 
-	return connect.NewResponse(&v1.ListMembersResponse{
-		Members: protoMembers,
-		Users:   protoUsers,
-	}), nil
+	return protoMembers, protoUsers
 }
 
 // memberVisibility answers profilevis's questions for one member-list page.

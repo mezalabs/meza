@@ -158,6 +158,10 @@ type ChatStorer interface {
 	IsMember(ctx context.Context, userID, serverID string) (bool, error)
 	GetMemberCount(ctx context.Context, serverID string) (int, error)
 	ListMembers(ctx context.Context, serverID string, after string, limit int) ([]*models.Member, error)
+	// SearchMembers finds members by nickname, display name or username,
+	// prefix matches first, at most limit (DefaultMemberSearchResults if 0,
+	// capped at MaxMemberSearchResults).
+	SearchMembers(ctx context.Context, serverID, query string, limit int, localOnly bool) ([]*models.Member, error)
 	GetUserChannels(ctx context.Context, userID string) ([]string, error)
 	GetMember(ctx context.Context, userID, serverID string) (*models.Member, error)
 	ListMemberUserIDs(ctx context.Context, serverID string) ([]string, error)

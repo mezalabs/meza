@@ -40,6 +40,7 @@ func (s *SoundboardStore) CreateSound(ctx context.Context, sound *models.Soundbo
 			  AND a.uploader_id = $2
 			  AND a.upload_purpose = 'soundboard'
 			  AND (SELECT COUNT(*) FROM soundboard_sounds WHERE user_id = $2 AND server_id IS NULL) < $6
+			FOR SHARE OF a
 			RETURNING id, user_id, server_id, name, attachment_id, emoji, volume, created_at`
 		args = []any{sound.ID, sound.UserID, sound.Name, sound.AttachmentID, sound.CreatedAt, maxPersonal, sound.Emoji, sound.Volume}
 	} else {
@@ -52,6 +53,7 @@ func (s *SoundboardStore) CreateSound(ctx context.Context, sound *models.Soundbo
 			  AND a.uploader_id = $2
 			  AND a.upload_purpose = 'soundboard'
 			  AND (SELECT COUNT(*) FROM soundboard_sounds WHERE server_id = $3) < $7
+			FOR SHARE OF a
 			RETURNING id, user_id, server_id, name, attachment_id, emoji, volume, created_at`
 		args = []any{sound.ID, sound.UserID, sound.ServerID, sound.Name, sound.AttachmentID, sound.CreatedAt, maxServer, sound.Emoji, sound.Volume}
 	}
@@ -159,14 +161,7 @@ func (s *SoundboardStore) DeleteSound(ctx context.Context, soundID string) error
 	ctx, cancel := context.WithTimeout(ctx, defaultQueryTimeout)
 	defer cancel()
 
-	result, err := s.pool.Exec(ctx, `DELETE FROM soundboard_sounds WHERE id = $1`, soundID)
-	if err != nil {
-		return fmt.Errorf("delete sound: %w", err)
-	}
-	if result.RowsAffected() == 0 {
-		return fmt.Errorf("sound not found")
-	}
-	return nil
+	return deleteReleasingFile(ctx, s.pool, "sound", "soundboard_sounds", soundID)
 }
 
 func scanSounds(rows pgx.Rows) ([]*models.SoundboardSound, error) {

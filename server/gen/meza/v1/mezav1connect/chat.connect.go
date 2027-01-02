@@ -78,6 +78,9 @@ const (
 	ChatServiceLeaveServerProcedure = "/meza.v1.ChatService/LeaveServer"
 	// ChatServiceListMembersProcedure is the fully-qualified name of the ChatService's ListMembers RPC.
 	ChatServiceListMembersProcedure = "/meza.v1.ChatService/ListMembers"
+	// ChatServiceSearchMembersProcedure is the fully-qualified name of the ChatService's SearchMembers
+	// RPC.
+	ChatServiceSearchMembersProcedure = "/meza.v1.ChatService/SearchMembers"
 	// ChatServiceUpdateMemberProcedure is the fully-qualified name of the ChatService's UpdateMember
 	// RPC.
 	ChatServiceUpdateMemberProcedure = "/meza.v1.ChatService/UpdateMember"
@@ -368,6 +371,7 @@ type ChatServiceClient interface {
 	JoinServer(context.Context, *connect.Request[v1.JoinServerRequest]) (*connect.Response[v1.JoinServerResponse], error)
 	LeaveServer(context.Context, *connect.Request[v1.LeaveServerRequest]) (*connect.Response[v1.LeaveServerResponse], error)
 	ListMembers(context.Context, *connect.Request[v1.ListMembersRequest]) (*connect.Response[v1.ListMembersResponse], error)
+	SearchMembers(context.Context, *connect.Request[v1.SearchMembersRequest]) (*connect.Response[v1.SearchMembersResponse], error)
 	UpdateMember(context.Context, *connect.Request[v1.UpdateMemberRequest]) (*connect.Response[v1.UpdateMemberResponse], error)
 	SetMemberRoles(context.Context, *connect.Request[v1.SetMemberRolesRequest]) (*connect.Response[v1.SetMemberRolesResponse], error)
 	KickMember(context.Context, *connect.Request[v1.KickMemberRequest]) (*connect.Response[v1.KickMemberResponse], error)
@@ -590,6 +594,12 @@ func NewChatServiceClient(httpClient connect.HTTPClient, baseURL string, opts ..
 			httpClient,
 			baseURL+ChatServiceListMembersProcedure,
 			connect.WithSchema(chatServiceMethods.ByName("ListMembers")),
+			connect.WithClientOptions(opts...),
+		),
+		searchMembers: connect.NewClient[v1.SearchMembersRequest, v1.SearchMembersResponse](
+			httpClient,
+			baseURL+ChatServiceSearchMembersProcedure,
+			connect.WithSchema(chatServiceMethods.ByName("SearchMembers")),
 			connect.WithClientOptions(opts...),
 		),
 		updateMember: connect.NewClient[v1.UpdateMemberRequest, v1.UpdateMemberResponse](
@@ -1209,6 +1219,7 @@ type chatServiceClient struct {
 	joinServer                *connect.Client[v1.JoinServerRequest, v1.JoinServerResponse]
 	leaveServer               *connect.Client[v1.LeaveServerRequest, v1.LeaveServerResponse]
 	listMembers               *connect.Client[v1.ListMembersRequest, v1.ListMembersResponse]
+	searchMembers             *connect.Client[v1.SearchMembersRequest, v1.SearchMembersResponse]
 	updateMember              *connect.Client[v1.UpdateMemberRequest, v1.UpdateMemberResponse]
 	setMemberRoles            *connect.Client[v1.SetMemberRolesRequest, v1.SetMemberRolesResponse]
 	kickMember                *connect.Client[v1.KickMemberRequest, v1.KickMemberResponse]
@@ -1398,6 +1409,11 @@ func (c *chatServiceClient) LeaveServer(ctx context.Context, req *connect.Reques
 // ListMembers calls meza.v1.ChatService.ListMembers.
 func (c *chatServiceClient) ListMembers(ctx context.Context, req *connect.Request[v1.ListMembersRequest]) (*connect.Response[v1.ListMembersResponse], error) {
 	return c.listMembers.CallUnary(ctx, req)
+}
+
+// SearchMembers calls meza.v1.ChatService.SearchMembers.
+func (c *chatServiceClient) SearchMembers(ctx context.Context, req *connect.Request[v1.SearchMembersRequest]) (*connect.Response[v1.SearchMembersResponse], error) {
+	return c.searchMembers.CallUnary(ctx, req)
 }
 
 // UpdateMember calls meza.v1.ChatService.UpdateMember.
@@ -1915,6 +1931,7 @@ type ChatServiceHandler interface {
 	JoinServer(context.Context, *connect.Request[v1.JoinServerRequest]) (*connect.Response[v1.JoinServerResponse], error)
 	LeaveServer(context.Context, *connect.Request[v1.LeaveServerRequest]) (*connect.Response[v1.LeaveServerResponse], error)
 	ListMembers(context.Context, *connect.Request[v1.ListMembersRequest]) (*connect.Response[v1.ListMembersResponse], error)
+	SearchMembers(context.Context, *connect.Request[v1.SearchMembersRequest]) (*connect.Response[v1.SearchMembersResponse], error)
 	UpdateMember(context.Context, *connect.Request[v1.UpdateMemberRequest]) (*connect.Response[v1.UpdateMemberResponse], error)
 	SetMemberRoles(context.Context, *connect.Request[v1.SetMemberRolesRequest]) (*connect.Response[v1.SetMemberRolesResponse], error)
 	KickMember(context.Context, *connect.Request[v1.KickMemberRequest]) (*connect.Response[v1.KickMemberResponse], error)
@@ -2133,6 +2150,12 @@ func NewChatServiceHandler(svc ChatServiceHandler, opts ...connect.HandlerOption
 		ChatServiceListMembersProcedure,
 		svc.ListMembers,
 		connect.WithSchema(chatServiceMethods.ByName("ListMembers")),
+		connect.WithHandlerOptions(opts...),
+	)
+	chatServiceSearchMembersHandler := connect.NewUnaryHandler(
+		ChatServiceSearchMembersProcedure,
+		svc.SearchMembers,
+		connect.WithSchema(chatServiceMethods.ByName("SearchMembers")),
 		connect.WithHandlerOptions(opts...),
 	)
 	chatServiceUpdateMemberHandler := connect.NewUnaryHandler(
@@ -2767,6 +2790,8 @@ func NewChatServiceHandler(svc ChatServiceHandler, opts ...connect.HandlerOption
 			chatServiceLeaveServerHandler.ServeHTTP(w, r)
 		case ChatServiceListMembersProcedure:
 			chatServiceListMembersHandler.ServeHTTP(w, r)
+		case ChatServiceSearchMembersProcedure:
+			chatServiceSearchMembersHandler.ServeHTTP(w, r)
 		case ChatServiceUpdateMemberProcedure:
 			chatServiceUpdateMemberHandler.ServeHTTP(w, r)
 		case ChatServiceSetMemberRolesProcedure:
@@ -3044,6 +3069,10 @@ func (UnimplementedChatServiceHandler) LeaveServer(context.Context, *connect.Req
 
 func (UnimplementedChatServiceHandler) ListMembers(context.Context, *connect.Request[v1.ListMembersRequest]) (*connect.Response[v1.ListMembersResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("meza.v1.ChatService.ListMembers is not implemented"))
+}
+
+func (UnimplementedChatServiceHandler) SearchMembers(context.Context, *connect.Request[v1.SearchMembersRequest]) (*connect.Response[v1.SearchMembersResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("meza.v1.ChatService.SearchMembers is not implemented"))
 }
 
 func (UnimplementedChatServiceHandler) UpdateMember(context.Context, *connect.Request[v1.UpdateMemberRequest]) (*connect.Response[v1.UpdateMemberResponse], error) {
