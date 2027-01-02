@@ -459,6 +459,127 @@ const goVersion = {
   },
 };
 
+// ─── gofmt ──────────────────────────────────────────────────────────────────
+
+const GO_MODULES = ['server', 'tools'];
+const NO_GO = 'go is not on PATH; install the Go version in server/go.mod.';
+
+const goFormat = {
+  id: 'gofmt',
+  title: 'Go code in server/ and tools/ is gofmt-formatted',
+  paths: GO_MODULES.map((m) => `${m}/`),
+  run(ctx) {
+    if (!ctx.hasCommand('go')) return notRun(NO_GO);
+    const files = ctx.listSource(GO_MODULES).filter((f) => f.endsWith('.go'));
+    if (files.length === 0) return fail('No .go files under server/ or tools/; the check reads the wrong files.');
+    // The working tree is formatted in place; a commit is exported first.
+    const tmp = ctx.ref ? mkdtempSync(join(tmpdir(), 'policy-gofmt-')) : null;
+    try {
+      if (tmp) ctx.exportTree([...files, 'server/go.mod'], tmp);
+      const dir = tmp ?? ctx.root;
+      // `go env GOROOT` inside server/ follows go.mod's toolchain; a bare
+      // gofmt on PATH may be an older Go that formats differently.
+      const goroot = spawnSync('go', ['env', 'GOROOT'], { cwd: join(dir, 'server'), encoding: 'utf8' });
+      if (goroot.status !== 0) return notRun(`go env GOROOT failed: ${(goroot.stderr ?? '').trim()}`);
+      const r = spawnSync(join(goroot.stdout.trim(), 'bin', 'gofmt'), ['-l', ...files], { cwd: dir, encoding: 'utf8' });
+      if (r.status !== 0) return fail('gofmt failed:', ...`${r.stderr ?? ''}${r.error?.message ?? ''}`.trim().split('\n'));
+      const drift = r.stdout.trim().split('\n').filter(Boolean);
+      if (drift.length) {
+        return fail(
+          'Not gofmt-formatted:',
+          ...drift.map((f) => `  ${f}`),
+          'Fix: (cd server && "$(go env GOROOT)/bin/gofmt" -w . ../tools), and commit the result.',
+        );
+      }
+      return pass(`${files.length} files`);
+    } finally {
+      if (tmp) rmSync(tmp, { recursive: true, force: true });
+    }
+  },
+};
+
+// ─── Shell pitfalls ─────────────────────────────────────────────────────────
+
+const shellFiles = (ctx) =>
+  ctx.listSource().filter((f) => (f.endsWith('.sh') || f.startsWith('.githooks/')) && !/(^|\/)(Pods|node_modules)\//.test(f));
+
+/** Script lines with comments blanked, so line numbers still match. */
+const codeLines = (text) => text.split('\n').map((l) => l.replace(/(^|\s)#.*$/, ''));
+
+/**
+ * Lines of a `set -u` script that expand an array assigned =() without the
+ * ${x[@]+...} guard. macOS ships Bash 3.2, which treats "${x[@]}" of an empty
+ * array as unbound under set -u (#604); Bash 4.4+ doesn't, so Linux and CI
+ * never notice. Deliberately simple: it ignores control flow, so an expansion
+ * only reached once the array is non-empty is flagged too (the guard is free),
+ * and arrays filled by read -a, mapfile or $(...) are not tracked.
+ */
+export function bareEmptyArrayExpansions(text) {
+  const lines = codeLines(text);
+  if (!lines.some((l) => /^\s*set\s+(-[a-zA-Z]*u|-o\s+nounset)/.test(l))) return [];
+  const empty = new Set();
+  for (const l of lines) for (const m of l.matchAll(/(?<![\w$])([A-Za-z_]\w*)=\(\s*\)/g)) empty.add(m[1]);
+  const found = [];
+  lines.forEach((l, i) => {
+    for (const m of l.matchAll(/\$\{([A-Za-z_]\w*)\[([@*])\]\}/g)) {
+      const [, name, sub] = m;
+      if (!empty.has(name)) continue;
+      // Guarded: ${x[@]+"${x[@]}"} (or :+, or [*]).
+      if (new RegExp(`\\$\\{${name}\\[[@*]\\]:?\\+"?$`).test(l.slice(0, m.index))) continue;
+      found.push({ line: i + 1, name, sub });
+    }
+  });
+  return found;
+}
+
+/**
+ * Lines of a pipefail script that pipe a command into grep -q. grep exits at
+ * the first match; a writer still writing then dies of SIGPIPE, and pipefail
+ * turns the match into a failure. echo and printf write once, before grep can
+ * match, so they are left alone. A sourced library (stack-lib.sh) inherits
+ * pipefail from its caller but doesn't set it, so it isn't checked.
+ */
+export function grepQuietPipes(text) {
+  const lines = codeLines(text);
+  if (!lines.some((l) => /^\s*set\s+-[a-zA-Z]*o\s+pipefail/.test(l))) return [];
+  const found = [];
+  lines.forEach((l, i) => {
+    for (const m of l.matchAll(/([^|;&(`]*)(?<!\|)\|(?!\|)\s*grep\s+(?:[^|;&]*\s)?(?:-[a-zA-Z]*q[a-zA-Z]*|--quiet|--silent)\b/g)) {
+      if (/^\s*(?:if\s+|!\s+|then\s+|do\s+)*(echo|printf)\b/.test(m[1])) continue;
+      found.push({ line: i + 1 });
+    }
+  });
+  return found;
+}
+
+const shellPitfalls = {
+  id: 'shell-pitfalls',
+  title: 'shell scripts: arrays assigned =() expand as ${x[@]+"${x[@]}"} under set -u; no `cmd | grep -q` under pipefail',
+  paths: [],
+  always: true,
+  run(ctx) {
+    const files = shellFiles(ctx);
+    const arrays = [];
+    const pipes = [];
+    ctx.readMany(files).forEach((text, i) => {
+      for (const { line, name, sub } of bareEmptyArrayExpansions(text ?? '')) {
+        arrays.push(`${files[i]}:${line}: \${${name}[${sub}]} of ${name}=(), unbound when empty on macOS's Bash 3.2.`);
+      }
+      for (const { line } of grepQuietPipes(text ?? '')) {
+        pipes.push(`${files[i]}:${line}: a pipe into grep -q under pipefail fails when the writer gets SIGPIPE.`);
+      }
+    });
+    const problems = [];
+    if (arrays.length) {
+      problems.push(...arrays, 'Fix: write ${x[@]+"${x[@]}"} (or ${x[*]+"${x[*]}"}), which expands to nothing for an empty array.');
+    }
+    if (pipes.length) {
+      problems.push(...pipes, 'Fix: capture the output first, e.g. out="$(cmd)"; [[ -n "$out" ]], or grep -q ... <<<"$out".');
+    }
+    return problems.length ? fail(...problems) : pass(`${files.length} scripts`);
+  },
+};
+
 // ─── Generated code ─────────────────────────────────────────────────────────
 
 export const GENERATED = ['server/gen', 'client/gen', 'client/packages/core/src/store/permissions.gen.ts'];
@@ -486,7 +607,7 @@ const codegen = {
         return fail(`client/node_modules/.bin/${bin} is missing. Fix: (cd client && pnpm install --frozen-lockfile)`);
       }
     }
-    if (!ctx.hasCommand('go')) return notRun('go is not on PATH; install the Go version in server/go.mod.');
+    if (!ctx.hasCommand('go')) return notRun(NO_GO);
 
     // Generate in a throwaway copy of the sources (the pushed commit's, or the
     // working tree's), never in the working tree: gen.sh empties the output
@@ -548,4 +669,6 @@ export const CHECKS = [
   vitestNodeOnly,
   stableDirectDeps,
   viteBinding,
+  goFormat,
+  shellPitfalls,
 ];
