@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -27,7 +28,11 @@ type passwordAuthStore struct {
 }
 
 func (a *passwordAuthStore) GetAuthDataByUserID(_ context.Context, userID string) (*models.AuthData, error) {
-	return &models.AuthData{UserID: userID, AuthKeyHash: a.hashes[userID]}, nil
+	hash, ok := a.hashes[userID]
+	if !ok {
+		return nil, fmt.Errorf("auth data %w", store.ErrNotFound)
+	}
+	return &models.AuthData{UserID: userID, AuthKeyHash: hash}, nil
 }
 
 func (a *passwordAuthStore) GetUserByID(_ context.Context, userID string) (*models.User, error) {

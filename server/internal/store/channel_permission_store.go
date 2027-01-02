@@ -39,7 +39,9 @@ func NewChannelPermissionStore(pool *pgxpool.Pool) *ChannelPermissionStore {
 //     the server owner and administrators. Overrides don't widen it: a role
 //     override that allows ViewChannel or a missing @everyone deny (after
 //     "Sync permissions", say) gives no access;
-//   - a DM or group DM: its participants.
+//   - a DM or group DM: its participants, but not deleted accounts, whose
+//     tombstones stay in it (server channels need no such check: a deleted
+//     account is in no server).
 //
 // A voice channel's text chat is a channel too, with the same access as the
 // voice channel: the database copies every row the rule reads (privacy,
@@ -283,7 +285,8 @@ func (s *ChannelPermissionStore) GetChannelView(ctx context.Context, channelID, 
 	err := s.pool.QueryRow(ctx,
 		`SELECT c.id, COALESCE(c.server_id, ''), c.name, c.type, c.topic, c.position, c.is_private, c.slow_mode_seconds, c.is_default, COALESCE(c.channel_group_id, ''), c.dm_status, COALESCE(c.dm_initiator_id, ''), c.content_warning, COALESCE(c.voice_text_channel_id, ''), c.permissions_synced, c.created_at,
 		        CASE WHEN c.type IN (3, 4)
-		             THEN EXISTS (SELECT 1 FROM channel_members cm WHERE cm.channel_id = c.id AND cm.user_id = $2)
+		             THEN EXISTS (SELECT 1 FROM channel_members cm JOIN users u ON u.id = cm.user_id AND u.deleted_at IS NULL
+		                          WHERE cm.channel_id = c.id AND cm.user_id = $2)
 		             ELSE m.user_id IS NOT NULL
 		        END,
 		        CASE WHEN c.is_private AND m.user_id IS NOT NULL THEN `+privateAccessSQL+` ELSE false END,
@@ -702,7 +705,7 @@ func (s *ChannelPermissionStore) listDMParticipantKeys(ctx context.Context, chan
 	rows, err := s.pool.Query(ctx,
 		`SELECT cm.user_id, u.signing_public_key
 		 FROM channel_members cm
-		 JOIN users u ON u.id = cm.user_id
+		 JOIN users u ON u.id = cm.user_id AND u.deleted_at IS NULL
 		 WHERE cm.channel_id = $1
 		   AND ($2 = '' OR cm.user_id > $2)
 		   AND (NOT $4::bool OR cm.user_id = ANY($5::text[]))
@@ -746,11 +749,13 @@ func (s *ChannelPermissionStore) GetChannelServerID(ctx context.Context, channel
 	return serverID, nil
 }
 
-// isDMParticipant checks if the user is a member of a DM channel.
+// isDMParticipant checks if the user is a member of a DM channel (not a
+// deleted account's tombstone, which stays listed).
 func (s *ChannelPermissionStore) isDMParticipant(ctx context.Context, channelID, userID string) (bool, error) {
 	var exists bool
 	err := s.pool.QueryRow(ctx,
-		`SELECT EXISTS(SELECT 1 FROM channel_members WHERE channel_id = $1 AND user_id = $2)`,
+		`SELECT EXISTS(SELECT 1 FROM channel_members cm JOIN users u ON u.id = cm.user_id AND u.deleted_at IS NULL
+		                WHERE cm.channel_id = $1 AND cm.user_id = $2)`,
 		channelID, userID,
 	).Scan(&exists)
 	if err != nil {
@@ -924,6 +929,7 @@ func (s *ChannelPermissionStore) accessibleChannels(ctx context.Context, userIDs
 		// A 1:1 DM across a block, either way: see AccessibleChannels.
 		err = s.each(ctx, `SELECT cm.user_id, c.id FROM channel_members cm
 			 JOIN channels c ON c.id = cm.channel_id
+			 JOIN users u ON u.id = cm.user_id AND u.deleted_at IS NULL
 			 WHERE cm.user_id = ANY($1) AND c.server_id IS NULL
 			   AND NOT ($2 AND c.type = 3 AND EXISTS (
 			       SELECT 1 FROM channel_members other

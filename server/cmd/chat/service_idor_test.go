@@ -424,6 +424,10 @@ func (s *idorMockAuthStore) DeleteAccount(context.Context, string, string) (*sto
 	panic("not implemented")
 }
 
+func (s *idorMockAuthStore) CheckAccountDeletable(context.Context, string) error {
+	panic("not implemented")
+}
+
 // ---------------------------------------------------------------------------
 // Test setup
 // ---------------------------------------------------------------------------

@@ -74,6 +74,7 @@ func main() {
 	interceptor := connect.WithInterceptors(observability.NewMetrics("keys").Interceptor(), auth.NewConnectInterceptor(ed25519PubKey,
 		auth.WithVerificationCache(auth.NewVerificationCache()),
 		auth.WithTokenBlocklist(tokenBlocklist),
+		auth.WithUserExistenceCheck(store.NewAuthStore(pool)),
 	))
 
 	// Rate limit: 20 req/s burst 40 per IP for key endpoints

@@ -102,6 +102,9 @@ func (s *dmMockAuthStore) RecoverAccount(context.Context, string, string, []byte
 func (s *dmMockAuthStore) DeleteAccount(context.Context, string, string) (*store.DeletedAccount, error) {
 	return nil, nil
 }
+func (s *dmMockAuthStore) CheckAccountDeletable(context.Context, string) error {
+	return nil
+}
 
 // ---------- mock ChatStorer for DM tests (extends base mock) ----------
 

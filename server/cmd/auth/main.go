@@ -127,6 +127,7 @@ func main() {
 	baseOpts := []auth.InterceptorOption{
 		auth.WithVerificationCache(auth.NewVerificationCache()),
 		auth.WithTokenBlocklist(svc.tokenBlocklist),
+		auth.WithUserExistenceCheck(authStore),
 	}
 
 	// Auth service interceptor blocks federated users from identity RPCs

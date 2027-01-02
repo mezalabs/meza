@@ -124,6 +124,8 @@ func TestDeleteAccount(t *testing.T) {
 	// Their profile pictures, and files in use elsewhere too.
 	avatar, banner := f.upload(t, user, "profile_avatar"), f.upload(t, user, "profile_banner")
 	f.exec(t, `UPDATE users SET avatar_url = '/media/' || $2, banner_url = '/media/' || $3 WHERE id = $1`, user, avatar, banner)
+	// An avatar from before, whose URL others may still hold.
+	earlierAvatar := f.upload(t, user, "profile_avatar")
 	sharedAvatar := f.upload(t, user, "profile_avatar")
 	f.exec(t, `UPDATE users SET avatar_url = '/media/' || $2 WHERE id = $1`, friend, sharedAvatar)
 
@@ -276,6 +278,18 @@ func TestDeleteAccount(t *testing.T) {
 		t.Error("the deleted DMs' messages aren't queued for purging")
 	}
 
+	// The tombstone stays in the DM, but gets no access to it.
+	perms := NewChannelPermissionStore(f.pool)
+	if ok, err := perms.HasChannelAccess(ctx, user, dm.ID); err != nil || ok {
+		t.Errorf("HasChannelAccess(tombstone, DM) = %v, %v; want false", ok, err)
+	}
+	if got, err := perms.FilterChannelAccess(ctx, dm.ID, []string{user, friend}); err != nil || got[user] || !got[friend] {
+		t.Errorf("FilterChannelAccess(DM) = %v, %v; want only the friend", got, err)
+	}
+	if v, err := perms.GetChannelView(ctx, dm.ID, user); err != nil || v.Member {
+		t.Errorf("GetChannelView(DM, tombstone): member = %v, %v; want false", v != nil && v.Member, err)
+	}
+
 	// What others hold.
 	for what, n := range map[string]int{
 		"server emoji":        f.count(t, `SELECT count(*) FROM server_emojis WHERE id = $1 AND creator_id = $2`, serverEmoji, user),
@@ -298,6 +312,7 @@ func TestDeleteAccount(t *testing.T) {
 	for _, c := range []struct{ name, file, want string }{
 		{"avatar", avatar, models.AttachmentStatusDeleting},
 		{"banner", banner, models.AttachmentStatusDeleting},
+		{"earlier avatar", earlierAvatar, models.AttachmentStatusDeleting},
 		{"personal emoji", personalEmojiFile, models.AttachmentStatusDeleting},
 		{"personal sound", personalSoundFile, models.AttachmentStatusDeleting},
 		{"avatar someone else uses", sharedAvatar, models.AttachmentStatusCompleted},
@@ -367,5 +382,87 @@ func TestDeleteAccountRacesCreateServer(t *testing.T) {
 			t.Fatalf("DeleteAccount: %v", delErr)
 		}
 		time.Sleep(time.Millisecond)
+	}
+}
+
+// Changing an avatar or banner frees the one it replaces, if it was the
+// user's own upload and nothing else uses it.
+func TestUpdateUserFreesReplacedProfileFiles(t *testing.T) {
+	f := newFixture(t, newTestPool(t))
+	ctx := context.Background()
+	auth := NewAuthStore(f.pool)
+	user, other := f.addMember(t, "user"), f.addMember(t, "other")
+	set := func(avatar, banner *string) {
+		t.Helper()
+		if _, err := auth.UpdateUser(ctx, UpdateUserParams{UserID: user, AvatarURL: avatar, BannerURL: banner}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	url := func(id string) *string { u := "/media/" + id; return &u }
+
+	first, banner := f.upload(t, user, "profile_avatar"), f.upload(t, user, "profile_banner")
+	set(url(first), url(banner))
+	second := f.upload(t, user, "profile_avatar")
+	// Linked by its thumbnail URL; the banner is left as it is.
+	thumb := "/media/" + second + "/thumb"
+	set(&thumb, nil)
+	// Someone else's file, set and then replaced: not theirs to free.
+	othersFile := f.upload(t, other, "profile_avatar")
+	set(url(othersFile), nil)
+	// Their own file, also someone else's avatar, then replaced.
+	shared := f.upload(t, user, "profile_avatar")
+	f.exec(t, `UPDATE users SET avatar_url = '/media/' || $2 WHERE id = $1`, other, shared)
+	set(url(shared), nil)
+	none := ""
+	set(&none, nil)
+
+	for _, c := range []struct{ name, file, want string }{
+		{"replaced avatar", first, models.AttachmentStatusDeleting},
+		{"avatar replaced by someone else's", second, models.AttachmentStatusDeleting},
+		{"untouched banner", banner, models.AttachmentStatusCompleted},
+		{"someone else's file", othersFile, models.AttachmentStatusCompleted},
+		{"avatar someone else uses", shared, models.AttachmentStatusCompleted},
+	} {
+		if got := f.attachment(t, c.file).Status; got != c.want {
+			t.Errorf("%s: status %q, want %q", c.name, got, c.want)
+		}
+	}
+
+	// A file being freed can't be set again, as a double submit putting an
+	// earlier avatar back would: the link would dangle once cleanup runs.
+	if _, err := auth.UpdateUser(ctx, UpdateUserParams{UserID: user, AvatarURL: url(first)}); !errors.Is(err, ErrFileUnavailable) {
+		t.Errorf("setting a freed avatar: err = %v, want ErrFileUnavailable", err)
+	}
+}
+
+// Two DM partners deleted at the same moment: the second waits for the
+// first, so one of them sees nobody left and deletes the DM.
+func TestDeleteAccountsAtOnceDeleteTheirDM(t *testing.T) {
+	f := newFixture(t, newTestPool(t))
+	ctx := context.Background()
+	auth, chat := NewAuthStore(f.pool), NewChatStore(f.pool)
+	for i := range 10 {
+		a, b := f.addUser(t, "a"), f.addUser(t, "b")
+		f.withPassword(t, a)
+		f.withPassword(t, b)
+		dm, _, err := chat.CreateDMChannel(ctx, a, b, "active", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		errs := make(chan error, 2)
+		for _, u := range []string{a, b} {
+			go func() {
+				_, err := auth.DeleteAccount(ctx, u, testAuthHash)
+				errs <- err
+			}()
+		}
+		for range 2 {
+			if err := <-errs; err != nil {
+				t.Fatalf("round %d: DeleteAccount: %v", i, err)
+			}
+		}
+		if n := f.count(t, `SELECT count(*) FROM channels WHERE id = $1`, dm.ID); n != 0 {
+			t.Fatalf("round %d: the DM outlived both its members", i)
+		}
 	}
 }

@@ -224,20 +224,36 @@ func deleteReleasingFile(ctx context.Context, pool *pgxpool.Pool, what, table, i
 		if tag.RowsAffected() == 0 {
 			return pgx.ErrNoRows
 		}
-		if _, err := tx.Exec(ctx,
-			`UPDATE attachments a SET status = 'deleting', updated_at = now()
-			  WHERE a.id = $2 AND a.status = 'completed'
-			    AND `+releasable,
-			nil, attachmentID); err != nil {
-			return fmt.Errorf("release file: %w", err)
-		}
-		return nil
+		return releaseFiles(ctx, tx, []string{attachmentID})
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return fmt.Errorf("%s not found", what)
 	}
 	if err != nil {
 		return fmt.Errorf("delete %s: %w", what, err)
+	}
+	return nil
+}
+
+// releaseFiles frees the files with the given IDs that releasable finds
+// nothing still using, as deleteReleasingFile frees one. Call it after
+// removing the uses being dropped, with any users row to change locked
+// first.
+func releaseFiles(ctx context.Context, tx pgx.Tx, ids []string) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	// Locked in a statement of their own, so the release sees any emoji or
+	// sound made from them meanwhile (see releasable).
+	if _, err := tx.Exec(ctx, `SELECT id FROM attachments WHERE id = ANY($1) ORDER BY id FOR NO KEY UPDATE`, ids); err != nil {
+		return fmt.Errorf("lock files: %w", err)
+	}
+	if _, err := tx.Exec(ctx,
+		`UPDATE attachments a SET status = 'deleting', updated_at = now()
+		  WHERE a.id = ANY($2) AND a.status = 'completed'
+		    AND `+releasable,
+		nil, ids); err != nil {
+		return fmt.Errorf("release files: %w", err)
 	}
 	return nil
 }

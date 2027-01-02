@@ -570,6 +570,9 @@ func (s *authService) UpdateProfile(ctx context.Context, req *connect.Request[v1
 		FriendRequestPrivacy: friendRequestPrivacy,
 		ProfilePrivacy:       profilePrivacy,
 	})
+	if errors.Is(err, store.ErrFileUnavailable) {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("that image is no longer available; upload it again"))
+	}
 	if err != nil {
 		slog.Error("updating profile", "err", err, "user", userID)
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))

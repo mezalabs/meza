@@ -80,7 +80,7 @@ func (m *mockAuthStore) GetAuthDataByUserID(_ context.Context, userID string) (*
 
 	ad, ok := m.authData[userID]
 	if !ok {
-		return nil, fmt.Errorf("user not found")
+		return nil, fmt.Errorf("auth data %w", store.ErrNotFound)
 	}
 	return ad, nil
 }
@@ -274,7 +274,7 @@ func (m *mockAuthStore) GetKeyBundle(_ context.Context, userID string) (*models.
 
 	ad, ok := m.authData[userID]
 	if !ok {
-		return nil, fmt.Errorf("user not found")
+		return nil, fmt.Errorf("auth data %w", store.ErrNotFound)
 	}
 	return &models.EncryptedBundle{
 		EncryptedKeyBundle: ad.EncryptedKeyBundle,
@@ -288,7 +288,7 @@ func (m *mockAuthStore) ChangePassword(_ context.Context, userID, oldAuthKeyHash
 
 	ad, ok := m.authData[userID]
 	if !ok {
-		return nil, fmt.Errorf("user not found")
+		return nil, fmt.Errorf("auth data %w", store.ErrNotFound)
 	}
 	if ad.AuthKeyHash != oldAuthKeyHash {
 		return nil, store.ErrCredentialsChanged
@@ -339,6 +339,10 @@ func (m *mockAuthStore) RecoverAccount(_ context.Context, email, newAuthKeyHash 
 }
 
 func (m *mockAuthStore) DeleteAccount(context.Context, string, string) (*store.DeletedAccount, error) {
+	panic("not implemented")
+}
+
+func (m *mockAuthStore) CheckAccountDeletable(context.Context, string) error {
 	panic("not implemented")
 }
 

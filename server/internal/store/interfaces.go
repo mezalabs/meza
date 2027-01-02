@@ -12,7 +12,11 @@ import (
 )
 
 // ErrNotFound is a sentinel error returned when a requested entity does not exist.
-var ErrNotFound = errors.New("not found")
+var ErrNotFound = models.ErrNotFound
+
+// ErrFileUnavailable refuses an avatar or banner URL naming a file that is
+// being freed.
+var ErrFileUnavailable = errors.New("file is no longer available")
 
 // ErrAlreadyExists is a sentinel error returned when a unique constraint is violated.
 var ErrAlreadyExists = errors.New("already exists")
@@ -115,6 +119,9 @@ type AuthStorer interface {
 	// DeleteAccount deletes a local account, keeping its users row as a
 	// tombstone; see the implementation and docs/SERVER.md (Account Deletion).
 	DeleteAccount(ctx context.Context, userID, authKeyHash string) (*DeletedAccount, error)
+	// CheckAccountDeletable refuses as DeleteAccount would for servers the
+	// user still owns (*OwnsServersError), deleting nothing.
+	CheckAccountDeletable(ctx context.Context, userID string) error
 }
 
 // ChatStorer provides access to server/channel/member data in Postgres.

@@ -19,6 +19,12 @@ service AuthService {
   // Deletes the caller's account and signs them out everywhere. Refused while
   // they own a server.
   rpc DeleteAccount(DeleteAccountRequest) returns (DeleteAccountResponse);
+  // Refuses as DeleteAccount would (wrong password, servers still owned) or
+  // succeeds, deleting nothing. Apps check first, then leave the user's
+  // federated servers while the account can still vouch for them, then
+  // delete. A separate RPC, so a server without it answers UNIMPLEMENTED
+  // rather than deleting.
+  rpc CheckAccountDeletion(CheckAccountDeletionRequest) returns (CheckAccountDeletionResponse);
   rpc GetKeyBundle(GetKeyBundleRequest) returns (GetKeyBundleResponse);
   rpc GetProfile(GetProfileRequest) returns (GetProfileResponse);
   // A token for media URLs (<img src>, <video src>) that only the media
@@ -195,6 +201,12 @@ message DeleteAccountRequest {
 }
 
 message DeleteAccountResponse {}
+
+message CheckAccountDeletionRequest {
+  bytes auth_key = 1;
+}
+
+message CheckAccountDeletionResponse {}
 
 message GetKeyBundleRequest {}
 

@@ -19,6 +19,13 @@ import (
 	"github.com/mezalabs/meza/internal/testutil"
 )
 
+func (o *outage) checkAccountDeletion(access, authKey string) error {
+	req := connect.NewRequest(&v1.CheckAccountDeletionRequest{AuthKey: []byte(authKey)})
+	req.Header().Set("Authorization", "Bearer "+access)
+	_, err := o.client.CheckAccountDeletion(context.Background(), req)
+	return err
+}
+
 func (o *outage) deleteAccount(access, authKey string) error {
 	req := connect.NewRequest(&v1.DeleteAccountRequest{AuthKey: []byte(authKey)})
 	req.Header().Set("Authorization", "Bearer "+access)
@@ -111,20 +118,41 @@ func TestDeleteAccountRefusals(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	err := o.deleteAccount(o.access, "password")
-	wantCode(t, "owns servers", err, connect.CodeFailedPrecondition)
-	var refusal *connect.Error
-	if !errors.As(err, &refusal) || !strings.Contains(refusal.Message(), "you still own 2 servers: Book Club (") ||
-		!strings.Contains(refusal.Message(), "Climbing (") {
-		t.Errorf("refusal %v doesn't list the servers", err)
+	check := func(authKey string) error { return o.checkAccountDeletion(o.access, authKey) }
+	for name, err := range map[string]error{"delete": o.deleteAccount(o.access, "password"), "check": check("password")} {
+		wantCode(t, name+": owns servers", err, connect.CodeFailedPrecondition)
+		var refusal *connect.Error
+		if !errors.As(err, &refusal) || !strings.Contains(refusal.Message(), "you still own 2 servers: Book Club (") ||
+			!strings.Contains(refusal.Message(), "Climbing (") {
+			t.Errorf("%s: refusal %v doesn't list the servers", name, err)
+		}
 	}
+	wantCode(t, "check: wrong password", check("guess"), connect.CodePermissionDenied)
 	// Still signed in, still there.
 	o.wantSession(t, "own device", o.access, o.refresh)
 
-	// Five password checks in five minutes (the two above count), then even
-	// the right password is refused.
+	// Five wrong passwords in five minutes (the two above count; the right
+	// ones don't), then even the right password is refused.
 	for range 3 {
 		wantCode(t, "guess", o.deleteAccount(o.access, "guess"), connect.CodePermissionDenied)
 	}
-	wantCode(t, "sixth attempt", o.deleteAccount(o.access, "password"), connect.CodeResourceExhausted)
+	wantCode(t, "sixth wrong password", o.deleteAccount(o.access, "password"), connect.CodeResourceExhausted)
+}
+
+// A check deletes nothing: apps check, leave their federated servers, then
+// delete.
+func TestCheckAccountDeletion(t *testing.T) {
+	o := newOutage(t)
+	o.setPassword(t, "password")
+	if err := o.checkAccountDeletion(o.access, "password"); err != nil {
+		t.Fatalf("check: %v", err)
+	}
+	o.wantSession(t, "own device", o.access, o.refresh)
+	var deletedAt *time.Time
+	if err := o.pool.QueryRow(context.Background(), `SELECT deleted_at FROM users WHERE id = $1`, o.userID).Scan(&deletedAt); err != nil || deletedAt != nil {
+		t.Fatalf("deleted_at = %v, %v after a check", deletedAt, err)
+	}
+	if err := o.deleteAccount(o.access, "password"); err != nil {
+		t.Fatalf("DeleteAccount after the check: %v", err)
+	}
 }

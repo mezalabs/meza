@@ -43,6 +43,31 @@ func (e *OwnsServersError) Error() string {
 		len(e.Servers), noun, strings.Join(names, ", "))
 }
 
+// refuseIfOwnsServers returns *OwnsServersError while userID owns a server.
+func refuseIfOwnsServers(ctx context.Context, db querier, userID string) error {
+	rows, err := db.Query(ctx, `SELECT id, name FROM servers WHERE owner_id = $1 ORDER BY name, id`, userID)
+	if err != nil {
+		return fmt.Errorf("list owned servers: %w", err)
+	}
+	owned, err := pgx.CollectRows(rows, pgx.RowToStructByPos[OwnedServer])
+	if err != nil {
+		return fmt.Errorf("list owned servers: %w", err)
+	}
+	if len(owned) > 0 {
+		return &OwnsServersError{Servers: owned}
+	}
+	return nil
+}
+
+// CheckAccountDeletable returns *OwnsServersError while userID owns a
+// server, as DeleteAccount would refuse, and nil otherwise. It deletes
+// nothing: apps ask before leaving the user's federated servers.
+func (s *AuthStore) CheckAccountDeletable(ctx context.Context, userID string) error {
+	ctx, cancel := context.WithTimeout(ctx, defaultQueryTimeout)
+	defer cancel()
+	return refuseIfOwnsServers(ctx, s.pool, userID)
+}
+
 // DeletedAccount is what DeleteAccount did that others must hear of.
 type DeletedAccount struct {
 	// LeftServers are the servers the user was a member of.
@@ -91,19 +116,11 @@ func (s *AuthStore) DeleteAccount(ctx context.Context, userID, authKeyHash strin
 		// A server created or handed to them meanwhile has committed by now:
 		// its owner_id trigger takes the users row FOR SHARE, which waited
 		// for the session lock or made it wait.
-		rows, err := tx.Query(ctx, `SELECT id, name FROM servers WHERE owner_id = $1 ORDER BY name, id`, userID)
-		if err != nil {
-			return fmt.Errorf("list owned servers: %w", err)
-		}
-		owned, err := pgx.CollectRows(rows, pgx.RowToStructByPos[OwnedServer])
-		if err != nil {
-			return fmt.Errorf("list owned servers: %w", err)
-		}
-		if len(owned) > 0 {
-			return &OwnsServersError{Servers: owned}
+		if err := refuseIfOwnsServers(ctx, tx, userID); err != nil {
+			return err
 		}
 
-		rows, err = tx.Query(ctx, `DELETE FROM members WHERE user_id = $1 RETURNING server_id`, userID)
+		rows, err := tx.Query(ctx, `DELETE FROM members WHERE user_id = $1 RETURNING server_id`, userID)
 		if err != nil {
 			return fmt.Errorf("leave servers: %w", err)
 		}
@@ -129,25 +146,24 @@ func (s *AuthStore) DeleteAccount(ctx context.Context, userID, authKeyHash strin
 				return fmt.Errorf("delete account data: %w", err)
 			}
 		}
-		// Their own files: personal emoji and sounds, avatar and banner.
-		// Locked first, so releasable sees any emoji or sound made from
-		// them elsewhere meanwhile (see releasable). An avatar or banner URL
-		// can name any file, so only their own profile uploads count.
+		// Their own files: personal emoji and sounds, and every avatar and
+		// banner they uploaded, not just the current ones. An avatar or
+		// banner URL can name any file, so only their own uploads count.
+		// Locked before their emoji and sounds are deleted, the order
+		// deleteReleasingFile and DeleteServer keep.
 		rows, err = tx.Query(ctx,
 			`SELECT a.id FROM attachments a
 			  WHERE a.id IN (SELECT attachment_id FROM server_emojis WHERE user_id = $1 AND server_id IS NULL
 			                 UNION SELECT attachment_id FROM soundboard_sounds WHERE user_id = $1 AND server_id IS NULL)
-			     OR (a.id IN (SELECT split_part(f, '/', 3) FROM users u, unnest(ARRAY[u.avatar_url, u.banner_url]) f
-			                   WHERE u.id = $1 AND f LIKE '/media/%')
-			         AND a.uploader_id = $1 AND a.upload_purpose IN ('profile_avatar', 'profile_banner'))
+			     OR (`+ownProfileUpload+`)
 			  ORDER BY a.id FOR NO KEY UPDATE`,
 			userID)
 		if err != nil {
-			return fmt.Errorf("lock account files: %w", err)
+			return fmt.Errorf("find account files: %w", err)
 		}
 		files, err := pgx.CollectRows(rows, pgx.RowTo[string])
 		if err != nil {
-			return fmt.Errorf("lock account files: %w", err)
+			return fmt.Errorf("find account files: %w", err)
 		}
 		for _, table := range []string{"server_emojis", "soundboard_sounds"} {
 			if _, err := tx.Exec(ctx, `DELETE FROM `+table+` WHERE user_id = $1 AND server_id IS NULL`, userID); err != nil {
@@ -175,11 +191,7 @@ func (s *AuthStore) DeleteAccount(ctx context.Context, userID, authKeyHash strin
 
 		// With the avatar, banner and personal emoji gone, releasable no
 		// longer counts them.
-		if _, err := tx.Exec(ctx,
-			`UPDATE attachments a SET status = 'deleting', updated_at = now()
-			  WHERE a.id = ANY($2) AND a.status = 'completed'
-			    AND `+releasable,
-			nil, files); err != nil {
+		if err := releaseFiles(ctx, tx, files); err != nil {
 			return fmt.Errorf("release account files: %w", err)
 		}
 
@@ -187,12 +199,21 @@ func (s *AuthStore) DeleteAccount(ctx context.Context, userID, authKeyHash strin
 		// those whose other members are all deleted too. Deleting them
 		// queues their messages' purge from ScyllaDB and releases their
 		// attachments, as for any deleted channel (report evidence stays).
+		// Their DMs are locked first, in a statement of their own: of two
+		// members deleted at once, the second waits here for the first,
+		// then sees its tombstone, rather than each seeing the other as
+		// still there.
+		if _, err := tx.Exec(ctx,
+			`SELECT id FROM channels
+			  WHERE type IN (3, 4) AND id IN (SELECT channel_id FROM channel_members WHERE user_id = $1)
+			  ORDER BY id FOR NO KEY UPDATE`,
+			userID); err != nil {
+			return fmt.Errorf("lock DMs: %w", err)
+		}
 		if _, err := tx.Exec(ctx,
 			`DELETE FROM channels c
-			  WHERE c.type IN (3, 4)
-			    AND c.id IN (SELECT channel_id FROM channel_members WHERE user_id = $1)
-			    AND NOT EXISTS (SELECT 1 FROM channel_members cm JOIN users u ON u.id = cm.user_id
-			                     WHERE cm.channel_id = c.id AND u.deleted_at IS NULL)`,
+			  WHERE c.id IN (SELECT channel_id FROM channel_members WHERE user_id = $1)
+			    AND `+abandonedDM,
 			userID); err != nil {
 			return fmt.Errorf("delete abandoned DMs: %w", err)
 		}
@@ -210,3 +231,15 @@ func (s *AuthStore) DeleteAccount(ctx context.Context, userID, authKeyHash strin
 	}
 	return &out, nil
 }
+
+// ownProfileUpload matches the attachments (the only table in scope, or
+// aliased a) that user $1 uploaded
+// as an avatar or banner. Only those are theirs to free: an avatar or banner
+// URL can name any file.
+const ownProfileUpload = `uploader_id = $1 AND upload_purpose IN ('profile_avatar', 'profile_banner')`
+
+// abandonedDM matches a DM or group DM (channels aliased c) with no member
+// whose account is still there.
+const abandonedDM = `c.type IN (3, 4)
+	AND NOT EXISTS (SELECT 1 FROM channel_members cm JOIN users u ON u.id = cm.user_id
+	                 WHERE cm.channel_id = c.id AND u.deleted_at IS NULL)`
