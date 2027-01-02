@@ -226,3 +226,38 @@ func TestInterceptorRejectsFederationAssertion(t *testing.T) {
 		t.Errorf("code = %v, want Unauthenticated", connect.CodeOf(err))
 	}
 }
+
+type existingUsers map[string]bool
+
+func (e existingUsers) UserExists(_ context.Context, userID string) (bool, error) {
+	return e[userID], nil
+}
+
+// A deleted account's access token, still unexpired, is refused by both
+// interceptors when they check that the user exists.
+func TestInterceptorsRefuseDeletedUser(t *testing.T) {
+	keys := testEd25519Keys(t)
+	check := WithUserExistenceCheck(existingUsers{"live": true})
+	for name, interceptor := range map[string]connect.UnaryInterceptorFunc{
+		"required": NewConnectInterceptor(keys.PublicKey, check),
+		"optional": NewOptionalConnectInterceptor(keys.PublicKey, check),
+	} {
+		t.Run(name, func(t *testing.T) {
+			handler := interceptor(func(context.Context, connect.AnyRequest) (connect.AnyResponse, error) {
+				return nil, nil
+			})
+			for user, want := range map[string]connect.Code{"live": 0, "deleted": connect.CodeUnauthenticated} {
+				access, _, err := GenerateTokenPairEd25519(user, "device", keys, "", false)
+				if err != nil {
+					t.Fatal(err)
+				}
+				headers := http.Header{}
+				headers.Set("Authorization", "Bearer "+access)
+				_, err = handler(context.Background(), &fakeRequest{headers: headers})
+				if got := connect.CodeOf(err); err != nil && got != want || err == nil && want != 0 {
+					t.Errorf("%s: err = %v, want code %v", user, err, want)
+				}
+			}
+		})
+	}
+}

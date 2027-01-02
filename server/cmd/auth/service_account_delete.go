@@ -26,17 +26,16 @@ func (s *authService) DeleteAccount(ctx context.Context, req *connect.Request[v1
 		return nil, err
 	}
 
+	if req.Msg.CheckOnly {
+		if err := s.store.CheckAccountDeletable(ctx, userID); err != nil {
+			return nil, deleteAccountRefusal(userID, err)
+		}
+		return connect.NewResponse(&v1.DeleteAccountResponse{}), nil
+	}
+
 	deleted, err := s.store.DeleteAccount(ctx, userID, authKeyHash)
-	if owns := (*store.OwnsServersError)(nil); errors.As(err, &owns) {
-		return nil, connect.NewError(connect.CodeFailedPrecondition, owns)
-	}
-	if errors.Is(err, store.ErrCredentialsChanged) {
-		// The password changed in between, or the account is already gone.
-		return nil, connect.NewError(connect.CodePermissionDenied, errors.New("incorrect password"))
-	}
 	if err != nil {
-		slog.Error("deleting account", "err", err, "user", userID)
-		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
+		return nil, deleteAccountRefusal(userID, err)
 	}
 
 	// Signed out everywhere, this device included: the block refuses their
@@ -63,4 +62,18 @@ func (s *authService) DeleteAccount(ctx context.Context, req *connect.Request[v1
 	slog.Info("account deleted", "user", userID,
 		"servers_left", len(deleted.LeftServers), "ended_devices", len(deleted.EndedDevices), "blocked", blocked)
 	return connect.NewResponse(&v1.DeleteAccountResponse{}), nil
+}
+
+// deleteAccountRefusal is the answer to a DeleteAccount or
+// CheckAccountDeletable error.
+func deleteAccountRefusal(userID string, err error) error {
+	if owns := (*store.OwnsServersError)(nil); errors.As(err, &owns) {
+		return connect.NewError(connect.CodeFailedPrecondition, owns)
+	}
+	if errors.Is(err, store.ErrCredentialsChanged) {
+		// The password changed in between, or the account is already gone.
+		return connect.NewError(connect.CodePermissionDenied, errors.New("incorrect password"))
+	}
+	slog.Error("deleting account", "err", err, "user", userID)
+	return connect.NewError(connect.CodeInternal, errors.New("internal error"))
 }

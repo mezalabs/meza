@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -167,8 +168,17 @@ func (s *AuthStore) UpdateUser(ctx context.Context, params UpdateUserParams) (*m
 	var u models.User
 	var returnedAudioPrefsJSON []byte
 	var returnedConnectionsJSON []byte
-	err := s.pool.QueryRow(ctx,
-		`UPDATE users
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		// Locked first, as DeleteAccount locks it, before any file.
+		var oldAvatar, oldBanner string
+		if err := tx.QueryRow(ctx,
+			`SELECT COALESCE(avatar_url, ''), COALESCE(banner_url, '') FROM users
+			  WHERE id = $1 AND deleted_at IS NULL FOR NO KEY UPDATE`,
+			params.UserID).Scan(&oldAvatar, &oldBanner); err != nil {
+			return err
+		}
+		if err := tx.QueryRow(ctx,
+			`UPDATE users
 		 SET display_name = COALESCE($2, display_name),
 		     avatar_url = COALESCE($3, avatar_url),
 		     emoji_scale = COALESCE($4, emoji_scale),
@@ -188,10 +198,36 @@ func (s *AuthStore) UpdateUser(ctx context.Context, params UpdateUserParams) (*m
 		 RETURNING id, COALESCE(email,''), username, COALESCE(display_name,''), COALESCE(avatar_url,''), emoji_scale, created_at,
 		           COALESCE(bio,''), COALESCE(pronouns,''), COALESCE(banner_url,''), COALESCE(theme_color_primary,''), COALESCE(theme_color_secondary,''), simple_mode,
 		           audio_preferences, dm_privacy, connections, friend_request_privacy, profile_privacy`,
-		params.UserID, params.DisplayName, params.AvatarURL, params.EmojiScale, params.Bio, params.Pronouns, params.BannerURL, params.ThemeColorPrimary, params.ThemeColorSecondary, params.SimpleMode, audioPrefsJSON, params.DMPrivacy, connectionsJSON, params.FriendRequestPrivacy, params.ProfilePrivacy,
-	).Scan(&u.ID, &u.Email, &u.Username, &u.DisplayName, &u.AvatarURL, &u.EmojiScale, &u.CreatedAt,
-		&u.Bio, &u.Pronouns, &u.BannerURL, &u.ThemeColorPrimary, &u.ThemeColorSecondary, &u.SimpleMode,
-		&returnedAudioPrefsJSON, &u.DMPrivacy, &returnedConnectionsJSON, &u.FriendRequestPrivacy, &u.ProfilePrivacy)
+			params.UserID, params.DisplayName, params.AvatarURL, params.EmojiScale, params.Bio, params.Pronouns, params.BannerURL, params.ThemeColorPrimary, params.ThemeColorSecondary, params.SimpleMode, audioPrefsJSON, params.DMPrivacy, connectionsJSON, params.FriendRequestPrivacy, params.ProfilePrivacy,
+		).Scan(&u.ID, &u.Email, &u.Username, &u.DisplayName, &u.AvatarURL, &u.EmojiScale, &u.CreatedAt,
+			&u.Bio, &u.Pronouns, &u.BannerURL, &u.ThemeColorPrimary, &u.ThemeColorSecondary, &u.SimpleMode,
+			&returnedAudioPrefsJSON, &u.DMPrivacy, &returnedConnectionsJSON, &u.FriendRequestPrivacy, &u.ProfilePrivacy); err != nil {
+			return err
+		}
+		// A replaced avatar or banner is freed, if it was their own upload
+		// and nothing else uses it.
+		var replaced []string
+		for _, c := range [][2]string{{oldAvatar, u.AvatarURL}, {oldBanner, u.BannerURL}} {
+			if c[0] != c[1] && strings.HasPrefix(c[0], "/media/") {
+				replaced = append(replaced, strings.TrimPrefix(c[0], "/media/"))
+			}
+		}
+		if len(replaced) == 0 {
+			return nil
+		}
+		rows, err := tx.Query(ctx,
+			`SELECT id FROM attachments
+			  WHERE id = ANY($1) AND uploader_id = $2 AND upload_purpose IN ('profile_avatar', 'profile_banner')`,
+			replaced, params.UserID)
+		if err != nil {
+			return fmt.Errorf("find replaced files: %w", err)
+		}
+		own, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil {
+			return fmt.Errorf("find replaced files: %w", err)
+		}
+		return releaseFiles(ctx, tx, own)
+	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, fmt.Errorf("user not found")
@@ -257,7 +293,7 @@ func (s *AuthStore) GetAuthDataByUserID(ctx context.Context, userID string) (*mo
 	).Scan(&a.UserID, &a.AuthKeyHash, &a.Salt, &a.EncryptedKeyBundle, &a.KeyBundleIV)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, fmt.Errorf("user not found")
+			return nil, fmt.Errorf("auth data %w", ErrNotFound)
 		}
 		return nil, fmt.Errorf("query auth data: %w", err)
 	}

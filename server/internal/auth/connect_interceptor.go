@@ -44,15 +44,8 @@ func NewOptionalConnectInterceptor(ed25519PubKey ed25519.PublicKey, opts ...Inte
 			if claims.IsRefresh {
 				return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("refresh token cannot be used for authentication"))
 			}
-			// Check if the device has been revoked
-			if cfg.tokenBlocklist != nil && claims.DeviceID != "" {
-				if err := cfg.tokenBlocklist.CheckDevice(ctx, claims.DeviceID); err != nil {
-					return nil, deviceRefusal(err)
-				}
-			}
-			// Check if federated user is blocked from this RPC
-			if cfg.blockFederated && claims.IsFederated {
-				return nil, connect.NewError(connect.CodePermissionDenied, errors.New("operation not available for federated users"))
+			if err := admit(ctx, cfg, claims); err != nil {
+				return nil, err
 			}
 			ctx = context.WithValue(ctx, userIDKey, claims.UserID)
 			ctx = context.WithValue(ctx, deviceIDKey, claims.DeviceID)
@@ -99,31 +92,38 @@ func NewConnectInterceptor(ed25519PubKey ed25519.PublicKey, opts ...InterceptorO
 			if claims.IsRefresh {
 				return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("refresh token cannot be used for authentication"))
 			}
-			// Check if the device has been revoked
-			if cfg.tokenBlocklist != nil && claims.DeviceID != "" {
-				if err := cfg.tokenBlocklist.CheckDevice(ctx, claims.DeviceID); err != nil {
-					return nil, deviceRefusal(err)
-				}
-			}
-			if cfg.userChecker != nil {
-				exists, err := cfg.userChecker.UserExists(ctx, claims.UserID)
-				if err != nil {
-					slog.Error("checking user existence", "err", err, "user", claims.UserID)
-					return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
-				}
-				if !exists {
-					return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("user not found"))
-				}
-			}
-			// Check if federated user is blocked from this RPC
-			if cfg.blockFederated && claims.IsFederated {
-				return nil, connect.NewError(connect.CodePermissionDenied, errors.New("operation not available for federated users"))
+			if err := admit(ctx, cfg, claims); err != nil {
+				return nil, err
 			}
 			ctx = context.WithValue(ctx, userIDKey, claims.UserID)
 			ctx = context.WithValue(ctx, deviceIDKey, claims.DeviceID)
 			return next(ctx, req)
 		}
 	}
+}
+
+// admit checks a valid access token against the revoked devices, the user's
+// existence and the federated-user block, as configured.
+func admit(ctx context.Context, cfg *interceptorConfig, claims *Claims) error {
+	if cfg.tokenBlocklist != nil && claims.DeviceID != "" {
+		if err := cfg.tokenBlocklist.CheckDevice(ctx, claims.DeviceID); err != nil {
+			return deviceRefusal(err)
+		}
+	}
+	if cfg.userChecker != nil {
+		exists, err := cfg.userChecker.UserExists(ctx, claims.UserID)
+		if err != nil {
+			slog.Error("checking user existence", "err", err, "user", claims.UserID)
+			return connect.NewError(connect.CodeInternal, errors.New("internal error"))
+		}
+		if !exists {
+			return connect.NewError(connect.CodeUnauthenticated, errors.New("user not found"))
+		}
+	}
+	if cfg.blockFederated && claims.IsFederated {
+		return connect.NewError(connect.CodePermissionDenied, errors.New("operation not available for federated users"))
+	}
+	return nil
 }
 
 // deviceRefusal is the answer to a request whose device CheckDevice refused.

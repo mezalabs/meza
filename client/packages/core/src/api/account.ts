@@ -15,28 +15,41 @@ const authClient = createClient(AuthService, transport);
  * signs out here. The server refuses while the user owns a server; the
  * refusal is thrown as a message to show, as is a wrong password.
  *
- * Once the account is gone, this asks each remote server the user joined to
- * remove them (best effort: those sessions are theirs, not this instance's)
- * and unsubscribes from push, each for at most LOGOUT_NOTIFY_TIMEOUT_MS, then
- * clears everything held locally, as logout does.
+ * The server checks the password and owned servers first, deleting nothing.
+ * Then this asks each remote server the user joined from this device to
+ * remove them, for at most LOGOUT_NOTIFY_TIMEOUT_MS, while the account can
+ * still vouch for this device: an expired remote token is renewed with an
+ * assertion from this server, which a deleted account can't get. Only then
+ * is the account deleted. Leaving is best effort and covers only the remote
+ * servers this device knows of, as no server keeps that list; should the
+ * deletion then fail, the user has left them anyway. Last, it unsubscribes
+ * from push and clears everything held locally, as logout does.
  */
 export async function deleteAccount(password: string): Promise<void> {
-  await withPasswordKey(password, (authKey) =>
-    authClient.deleteAccount({ authKey }),
-  );
-  const leaves = Object.entries(useFederationStore.getState().serverIndex).map(
-    ([serverId, instanceUrl]) => federationLeave(instanceUrl, serverId),
-  );
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  await Promise.all([
-    Promise.race([
-      Promise.all(leaves),
-      new Promise((resolve) => {
-        timer = setTimeout(resolve, LOGOUT_NOTIFY_TIMEOUT_MS);
-      }),
-    ]).finally(() => clearTimeout(timer)),
-    unsubscribePush(LOGOUT_NOTIFY_TIMEOUT_MS),
-  ]);
+  await withPasswordKey(password, async (authKey) => {
+    await authClient.deleteAccount({ authKey, checkOnly: true });
+    await withTimeout(
+      Promise.all(
+        Object.entries(useFederationStore.getState().serverIndex).map(
+          ([serverId, instanceUrl]) => federationLeave(instanceUrl, serverId),
+        ),
+      ),
+      LOGOUT_NOTIFY_TIMEOUT_MS,
+    );
+    await authClient.deleteAccount({ authKey });
+  });
+  await unsubscribePush(LOGOUT_NOTIFY_TIMEOUT_MS);
   const { owner, clearAuth } = useAuthStore.getState();
   if (owner) await clearAuth(owner);
+}
+
+/** Waits for work, but for at most ms; work's outcome is ignored. */
+async function withTimeout(work: Promise<unknown>, ms: number): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([
+    work,
+    new Promise((resolve) => {
+      timer = setTimeout(resolve, ms);
+    }),
+  ]).finally(() => clearTimeout(timer));
 }

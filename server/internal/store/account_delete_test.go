@@ -124,6 +124,8 @@ func TestDeleteAccount(t *testing.T) {
 	// Their profile pictures, and files in use elsewhere too.
 	avatar, banner := f.upload(t, user, "profile_avatar"), f.upload(t, user, "profile_banner")
 	f.exec(t, `UPDATE users SET avatar_url = '/media/' || $2, banner_url = '/media/' || $3 WHERE id = $1`, user, avatar, banner)
+	// An avatar from before, whose URL others may still hold.
+	earlierAvatar := f.upload(t, user, "profile_avatar")
 	sharedAvatar := f.upload(t, user, "profile_avatar")
 	f.exec(t, `UPDATE users SET avatar_url = '/media/' || $2 WHERE id = $1`, friend, sharedAvatar)
 
@@ -276,6 +278,15 @@ func TestDeleteAccount(t *testing.T) {
 		t.Error("the deleted DMs' messages aren't queued for purging")
 	}
 
+	// The tombstone stays in the DM, but gets no access to it.
+	perms := NewChannelPermissionStore(f.pool)
+	if ok, err := perms.HasChannelAccess(ctx, user, dm.ID); err != nil || ok {
+		t.Errorf("HasChannelAccess(tombstone, DM) = %v, %v; want false", ok, err)
+	}
+	if got, err := perms.FilterChannelAccess(ctx, dm.ID, []string{user, friend}); err != nil || got[user] || !got[friend] {
+		t.Errorf("FilterChannelAccess(DM) = %v, %v; want only the friend", got, err)
+	}
+
 	// What others hold.
 	for what, n := range map[string]int{
 		"server emoji":        f.count(t, `SELECT count(*) FROM server_emojis WHERE id = $1 AND creator_id = $2`, serverEmoji, user),
@@ -298,6 +309,7 @@ func TestDeleteAccount(t *testing.T) {
 	for _, c := range []struct{ name, file, want string }{
 		{"avatar", avatar, models.AttachmentStatusDeleting},
 		{"banner", banner, models.AttachmentStatusDeleting},
+		{"earlier avatar", earlierAvatar, models.AttachmentStatusDeleting},
 		{"personal emoji", personalEmojiFile, models.AttachmentStatusDeleting},
 		{"personal sound", personalSoundFile, models.AttachmentStatusDeleting},
 		{"avatar someone else uses", sharedAvatar, models.AttachmentStatusCompleted},
@@ -367,5 +379,88 @@ func TestDeleteAccountRacesCreateServer(t *testing.T) {
 			t.Fatalf("DeleteAccount: %v", delErr)
 		}
 		time.Sleep(time.Millisecond)
+	}
+}
+
+// Changing an avatar or banner frees the one it replaces, if it was the
+// user's own upload and nothing else uses it.
+func TestUpdateUserFreesReplacedProfileFiles(t *testing.T) {
+	f := newFixture(t, newTestPool(t))
+	ctx := context.Background()
+	auth := NewAuthStore(f.pool)
+	user, other := f.addMember(t, "user"), f.addMember(t, "other")
+	set := func(avatar, banner *string) {
+		t.Helper()
+		if _, err := auth.UpdateUser(ctx, UpdateUserParams{UserID: user, AvatarURL: avatar, BannerURL: banner}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	url := func(id string) *string { u := "/media/" + id; return &u }
+
+	first, banner := f.upload(t, user, "profile_avatar"), f.upload(t, user, "profile_banner")
+	set(url(first), url(banner))
+	second := f.upload(t, user, "profile_avatar")
+	set(url(second), nil) // the banner is left as it is
+	// Someone else's file, set and then replaced: not theirs to free.
+	othersFile := f.upload(t, other, "profile_avatar")
+	set(url(othersFile), nil)
+	// Their own file, also someone else's avatar, then replaced.
+	shared := f.upload(t, user, "profile_avatar")
+	f.exec(t, `UPDATE users SET avatar_url = '/media/' || $2 WHERE id = $1`, other, shared)
+	set(url(shared), nil)
+	none := ""
+	set(&none, nil)
+
+	for _, c := range []struct{ name, file, want string }{
+		{"replaced avatar", first, models.AttachmentStatusDeleting},
+		{"avatar replaced by someone else's", second, models.AttachmentStatusDeleting},
+		{"untouched banner", banner, models.AttachmentStatusCompleted},
+		{"someone else's file", othersFile, models.AttachmentStatusCompleted},
+		{"avatar someone else uses", shared, models.AttachmentStatusCompleted},
+	} {
+		if got := f.attachment(t, c.file).Status; got != c.want {
+			t.Errorf("%s: status %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
+// Two DM partners deleted at the same moment each see the other as still
+// there, so neither deletes the DM; DeleteAbandonedDMs does, and leaves any
+// DM someone can still read.
+func TestDeleteAbandonedDMs(t *testing.T) {
+	f := newFixture(t, newTestPool(t))
+	ctx := context.Background()
+	auth, chat := NewAuthStore(f.pool), NewChatStore(f.pool)
+	a, b, live := f.addUser(t, "a"), f.addUser(t, "b"), f.addUser(t, "live")
+	f.withPassword(t, a)
+	f.withPassword(t, b)
+	abandoned, _, err := chat.CreateDMChannel(ctx, a, b, "active", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	kept, _, err := chat.CreateDMChannel(ctx, a, live, "active", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// As the race leaves it: both tombstones, the DM still there.
+	for _, u := range []string{a, b} {
+		f.exec(t, `UPDATE users SET deleted_at = now(), email = NULL WHERE id = $1`, u)
+	}
+
+	n, err := auth.DeleteAbandonedDMs(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n != 1 {
+		t.Errorf("deleted %d DMs, want 1", n)
+	}
+	if got := f.count(t, `SELECT count(*) FROM channels WHERE id = $1`, abandoned.ID); got != 0 {
+		t.Error("the DM with nobody left is still there")
+	}
+	if got := f.count(t, `SELECT count(*) FROM channel_message_purges WHERE channel_id = $1`, abandoned.ID); got != 1 {
+		t.Error("its messages aren't queued for purging")
+	}
+	if got := f.count(t, `SELECT count(*) FROM channels WHERE id = $1`, kept.ID); got != 1 {
+		t.Error("a DM someone can still read was deleted")
 	}
 }

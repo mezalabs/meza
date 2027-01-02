@@ -114,6 +114,7 @@ func main() {
 		}
 	}
 	go svc.blockRetrier.Run(ctx, deviceBlockRetryInterval)
+	go sweepAbandonedDMs(ctx, authStore, abandonedDMSweepInterval)
 
 	// Email sender for OTP verification.
 	if cfg.SMTPHost != "" {
@@ -127,6 +128,7 @@ func main() {
 	baseOpts := []auth.InterceptorOption{
 		auth.WithVerificationCache(auth.NewVerificationCache()),
 		auth.WithTokenBlocklist(svc.tokenBlocklist),
+		auth.WithUserExistenceCheck(authStore),
 	}
 
 	// Auth service interceptor blocks federated users from identity RPCs

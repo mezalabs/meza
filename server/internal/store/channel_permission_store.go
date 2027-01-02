@@ -39,7 +39,9 @@ func NewChannelPermissionStore(pool *pgxpool.Pool) *ChannelPermissionStore {
 //     the server owner and administrators. Overrides don't widen it: a role
 //     override that allows ViewChannel or a missing @everyone deny (after
 //     "Sync permissions", say) gives no access;
-//   - a DM or group DM: its participants.
+//   - a DM or group DM: its participants, but not deleted accounts, whose
+//     tombstones stay in it (server channels need no such check: a deleted
+//     account is in no server).
 //
 // A voice channel's text chat is a channel too, with the same access as the
 // voice channel: the database copies every row the rule reads (privacy,
@@ -702,7 +704,7 @@ func (s *ChannelPermissionStore) listDMParticipantKeys(ctx context.Context, chan
 	rows, err := s.pool.Query(ctx,
 		`SELECT cm.user_id, u.signing_public_key
 		 FROM channel_members cm
-		 JOIN users u ON u.id = cm.user_id
+		 JOIN users u ON u.id = cm.user_id AND u.deleted_at IS NULL
 		 WHERE cm.channel_id = $1
 		   AND ($2 = '' OR cm.user_id > $2)
 		   AND (NOT $4::bool OR cm.user_id = ANY($5::text[]))

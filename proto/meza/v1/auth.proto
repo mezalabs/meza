@@ -192,6 +192,11 @@ message ChangePasswordResponse {
 // people's servers stay. See docs/SERVER.md (Account deletion).
 message DeleteAccountRequest {
   bytes auth_key = 1;
+  // Only check: refuse as the deletion would (wrong password, servers still
+  // owned) or succeed, deleting nothing. Apps check first, then leave the
+  // user's federated servers while the account can still vouch for them,
+  // then delete.
+  bool check_only = 2;
 }
 
 message DeleteAccountResponse {}

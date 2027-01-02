@@ -1428,8 +1428,13 @@ func (x *ChangePasswordResponse) GetSignOutDelayed() bool {
 // then goes by "Deleted User": its messages and what it added to other
 // people's servers stay. See docs/SERVER.md (Account deletion).
 type DeleteAccountRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	AuthKey       []byte                 `protobuf:"bytes,1,opt,name=auth_key,json=authKey,proto3" json:"auth_key,omitempty"`
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	AuthKey []byte                 `protobuf:"bytes,1,opt,name=auth_key,json=authKey,proto3" json:"auth_key,omitempty"`
+	// Only check: refuse as the deletion would (wrong password, servers still
+	// owned) or succeed, deleting nothing. Apps check first, then leave the
+	// user's federated servers while the account can still vouch for them,
+	// then delete.
+	CheckOnly     bool `protobuf:"varint,2,opt,name=check_only,json=checkOnly,proto3" json:"check_only,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1469,6 +1474,13 @@ func (x *DeleteAccountRequest) GetAuthKey() []byte {
 		return x.AuthKey
 	}
 	return nil
+}
+
+func (x *DeleteAccountRequest) GetCheckOnly() bool {
+	if x != nil {
+		return x.CheckOnly
+	}
+	return false
 }
 
 type DeleteAccountResponse struct {
@@ -2854,9 +2866,11 @@ const file_meza_v1_auth_proto_rawDesc = "" +
 	"\x15new_recovery_verifier\x18\b \x01(\fR\x13newRecoveryVerifier\"{\n" +
 	"\x16ChangePasswordResponse\x127\n" +
 	"\x18other_devices_signed_out\x18\x01 \x01(\bR\x15otherDevicesSignedOut\x12(\n" +
-	"\x10sign_out_delayed\x18\x02 \x01(\bR\x0esignOutDelayed\"1\n" +
+	"\x10sign_out_delayed\x18\x02 \x01(\bR\x0esignOutDelayed\"P\n" +
 	"\x14DeleteAccountRequest\x12\x19\n" +
-	"\bauth_key\x18\x01 \x01(\fR\aauthKey\"\x17\n" +
+	"\bauth_key\x18\x01 \x01(\fR\aauthKey\x12\x1d\n" +
+	"\n" +
+	"check_only\x18\x02 \x01(\bR\tcheckOnly\"\x17\n" +
 	"\x15DeleteAccountResponse\"\x15\n" +
 	"\x13GetKeyBundleRequest\"l\n" +
 	"\x14GetKeyBundleResponse\x120\n" +
