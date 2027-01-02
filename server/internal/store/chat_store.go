@@ -774,14 +774,14 @@ func (s *ChatStore) RemoveMember(ctx context.Context, userID, serverID string) e
 	}
 	defer tx.Rollback(ctx)
 
-	if err := lockNotOwner(ctx, tx, userID, serverID); err != nil {
-		return err
-	}
 	if _, err := tx.Exec(ctx,
 		`DELETE FROM members WHERE user_id = $1 AND server_id = $2`,
 		userID, serverID,
 	); err != nil {
 		return fmt.Errorf("delete member: %w", err)
+	}
+	if err := refuseOwner(ctx, tx, userID, serverID); err != nil {
+		return err
 	}
 	if err := removeChannelAccess(ctx, tx, userID, serverID); err != nil {
 		return err
@@ -1719,7 +1719,7 @@ func (s *ChatStore) DeleteServer(ctx context.Context, serverID, ownerID string) 
 			`SELECT a.id FROM attachments a
 			  WHERE a.id IN (SELECT attachment_id FROM server_emojis WHERE server_id = $1
 			                 UNION SELECT attachment_id FROM soundboard_sounds WHERE server_id = $1
-			                 UNION SELECT substr(u, 8) FROM servers s, unnest(ARRAY[s.icon_url, s.banner_url]) u
+			                 UNION SELECT split_part(u, '/', 3) FROM servers s, unnest(ARRAY[s.icon_url, s.banner_url]) u
 			                        WHERE s.id = $1 AND u LIKE '/media/%')
 			  ORDER BY a.id FOR NO KEY UPDATE`,
 			serverID); err != nil {
@@ -1740,7 +1740,7 @@ func (s *ChatStore) DeleteServer(ctx context.Context, serverID, ownerID string) 
 		}
 		if _, err := tx.Exec(ctx,
 			`UPDATE attachments a SET status = 'deleting', updated_at = now()
-			  WHERE a.id IN (SELECT substr(u, 8) FROM servers s, unnest(ARRAY[s.icon_url, s.banner_url]) u
+			  WHERE a.id IN (SELECT split_part(u, '/', 3) FROM servers s, unnest(ARRAY[s.icon_url, s.banner_url]) u
 			                  WHERE s.id = $1 AND u LIKE '/media/%')
 			    AND a.status = 'completed'
 			    AND a.upload_purpose IN ('server_icon', 'server_banner')
@@ -1773,12 +1773,18 @@ func (s *ChatStore) TransferServerOwnership(ctx context.Context, serverID, fromO
 
 	var srv *models.Server
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		// The server row first. Removing a member takes it FOR SHARE before
-		// deleting the membership (lockNotOwner), so a removal either
-		// committed before this update, and the check below sees the
-		// membership gone, or waits for this one and then refuses to remove
-		// the new owner.
-		var err error
+		// The new owner's membership is locked first; see refuseOwner.
+		err := tx.QueryRow(ctx,
+			`SELECT 1 FROM members m JOIN users u ON u.id = m.user_id
+			  WHERE m.server_id = $1 AND m.user_id = $2 AND NOT u.is_federated
+			    FOR KEY SHARE OF m`,
+			serverID, newOwnerID).Scan(new(int))
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrOwnershipChanged
+		}
+		if err != nil {
+			return fmt.Errorf("lock new owner membership: %w", err)
+		}
 		srv, err = scanServer(tx.QueryRow(ctx,
 			`UPDATE servers SET owner_id = $3, updated_at = now()
 			  WHERE id = $1 AND owner_id = $2
@@ -1790,16 +1796,6 @@ func (s *ChatStore) TransferServerOwnership(ctx context.Context, serverID, fromO
 		if err != nil {
 			return fmt.Errorf("transfer server ownership: %w", err)
 		}
-		var member bool
-		if err := tx.QueryRow(ctx,
-			`SELECT EXISTS (SELECT 1 FROM members m JOIN users u ON u.id = m.user_id
-			                 WHERE m.server_id = $1 AND m.user_id = $2 AND NOT u.is_federated)`,
-			serverID, newOwnerID).Scan(&member); err != nil {
-			return fmt.Errorf("check new owner membership: %w", err)
-		}
-		if !member {
-			return ErrOwnershipChanged
-		}
 		return nil
 	})
 	if err != nil {
@@ -1808,20 +1804,21 @@ func (s *ChatStore) TransferServerOwnership(ctx context.Context, serverID, fromO
 	return srv, nil
 }
 
-// lockNotOwner takes the server row FOR SHARE, before a transaction removes
-// userID from the server, and refuses with ErrMemberIsOwner if they own it.
-// A transfer updates that row before checking the new owner is a member
-// (TransferServerOwnership), so the two can't both go through.
-func lockNotOwner(ctx context.Context, tx pgx.Tx, userID, serverID string) error {
-	var ownerID string
-	err := tx.QueryRow(ctx, `SELECT owner_id FROM servers WHERE id = $1 FOR SHARE`, serverID).Scan(&ownerID)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil // deleted, with its members
+// refuseOwner returns ErrMemberIsOwner if userID owns the server, after a
+// transaction deleted their membership, so it rolls back. A transfer locks
+// the new owner's membership FOR KEY SHARE before taking the server
+// (TransferServerOwnership): a removal either deleted it first, and the
+// transfer finds no member, or its delete waited out the transfer, and this
+// statement, reading after it, sees the new owner. Nothing locks the server
+// row, which every leave, kick and ban would otherwise queue on.
+func refuseOwner(ctx context.Context, tx pgx.Tx, userID, serverID string) error {
+	var owns bool
+	if err := tx.QueryRow(ctx,
+		`SELECT EXISTS (SELECT 1 FROM servers WHERE id = $1 AND owner_id = $2)`,
+		serverID, userID).Scan(&owns); err != nil {
+		return fmt.Errorf("check owner: %w", err)
 	}
-	if err != nil {
-		return fmt.Errorf("lock server: %w", err)
-	}
-	if ownerID == userID {
+	if owns {
 		return ErrMemberIsOwner
 	}
 	return nil

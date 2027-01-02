@@ -216,11 +216,13 @@ func deleteReleasingFile(ctx context.Context, pool *pgxpool.Pool, what, table, i
 			id).Scan(&attachmentID); err != nil {
 			return err
 		}
-		// Gone meanwhile if another delete got the file first: ErrNoRows.
-		if err := tx.QueryRow(ctx,
-			`DELETE FROM `+table+` WHERE id = $1 RETURNING attachment_id`,
-			id).Scan(new(string)); err != nil {
+		// Gone meanwhile if another delete got the file first.
+		tag, err := tx.Exec(ctx, `DELETE FROM `+table+` WHERE id = $1`, id)
+		if err != nil {
 			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return pgx.ErrNoRows
 		}
 		if _, err := tx.Exec(ctx,
 			`UPDATE attachments a SET status = 'deleting', updated_at = now()

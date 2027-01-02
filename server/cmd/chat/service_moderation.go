@@ -72,13 +72,12 @@ func (s *chatService) SearchMembers(ctx context.Context, req *connect.Request[v1
 	if utf8.RuneCountInString(query) > 100 {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("query is too long"))
 	}
-	// Only the owner has a use for it, choosing who to hand the server to,
-	// and each search can scan every member of a large server.
-	srv, err := s.chatStore.GetServer(ctx, req.Msg.ServerId)
-	if err != nil || srv.OwnerID != userID {
-		return nil, connect.NewError(connect.CodePermissionDenied, errors.New("only the server owner can search its members"))
-	}
+	// Each search can scan every member of a large server, and only the
+	// owner has a use for it, choosing who to hand the server to.
 	if err := s.checkRateLimit(ctx, "member_search_rl", userID, memberSearchWindowSec, memberSearchLimit); err != nil {
+		return nil, err
+	}
+	if _, err := s.requireOwner(ctx, userID, req.Msg.ServerId); err != nil {
 		return nil, err
 	}
 

@@ -1154,7 +1154,20 @@ func (s *chatService) SendMessage(ctx context.Context, req *connect.Request[v1.S
 		}
 		return nil, connect.NewError(connect.CodeInternal, errors.New("internal error"))
 	}
+	// superseded: a repeat took this send's claim over while it ran, and
+	// answers for the message, its reply index entry and event included.
+	superseded := false
 	if claim != nil {
+		if time.Since(claim.ClaimedAt) > nonceStaleAfter {
+			held, err := s.messageStore.GetSendNonce(ctx, claim.AuthorID, claim.Nonce)
+			if err != nil {
+				slog.Error("reading send nonce", "err", err, "message", claim.MessageID)
+			}
+			// Stored to the millisecond.
+			superseded = held != nil && !held.ClaimedAt.Truncate(time.Millisecond).Equal(claim.ClaimedAt.Truncate(time.Millisecond))
+		}
+	}
+	if claim != nil && !superseded {
 		// Nothing waits on this but repeats. Unmarked, a repeat waits and
 		// then takes the claim over, storing the same row again: no second
 		// message, but a second event.
@@ -1184,6 +1197,12 @@ func (s *chatService) SendMessage(ctx context.Context, req *connect.Request[v1.S
 
 	if spaceCaptured {
 		s.finalizeSpaceCapture(ctx, req.Msg.ChannelId, msgID)
+	}
+
+	if superseded {
+		return connect.NewResponse(&v1.SendMessageResponse{
+			MessageId: msgID, CreatedAt: timestamppb.New(now), Idempotent: true,
+		}), nil
 	}
 
 	// Insert reply index entry (best-effort).

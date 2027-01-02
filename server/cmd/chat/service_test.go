@@ -581,6 +581,8 @@ type mockMessageStore struct {
 	// failInsert, when set, is what InsertMessage reports after storing the
 	// message anyway, as a write that timed out may have been.
 	failInsert error
+	// onInsert, when set, runs as InsertMessage starts.
+	onInsert func(*models.Message)
 }
 
 func nonceKey(n *models.SendNonce) [2]string { return [2]string{n.AuthorID, n.Nonce} }
@@ -649,6 +651,9 @@ func newMockMessageStore() *mockMessageStore {
 }
 
 func (m *mockMessageStore) InsertMessage(_ context.Context, msg *models.Message) error {
+	if m.onInsert != nil {
+		m.onInsert(msg)
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 

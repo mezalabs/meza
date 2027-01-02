@@ -263,3 +263,50 @@ func TestSendMessageWithoutNonceIsNotIdempotent(t *testing.T) {
 		t.Errorf("stored %d messages, want 2", n)
 	}
 }
+
+// A send so slow that a repeat took its claim over leaves announcing the
+// message to the repeat: no second event, no second reply index entry, and
+// nothing for a delete since to be undone by.
+func TestSendMessageTakenOverSkipsAnnouncing(t *testing.T) {
+	client, _, messageStore, _, userID, channelID, _ := setupAttachmentTest(t, 0)
+	parent, err := sendAs(t, client, userID, &v1.SendMessageRequest{ChannelId: channelID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Every send counts as slow.
+	defer func(d time.Duration) { nonceStaleAfter = d }(nonceStaleAfter)
+	nonceStaleAfter = 0
+	replies := func() int {
+		replyIndex.mu.Lock()
+		defer replyIndex.mu.Unlock()
+		return len(replyIndex.entries[channelID+":"+parent.MessageId])
+	}
+
+	// Not taken over: announced as usual.
+	if _, err := sendAs(t, client, userID, &v1.SendMessageRequest{ChannelId: channelID, Nonce: "slow", ReplyToId: &parent.MessageId}); err != nil {
+		t.Fatal(err)
+	}
+	if n := replies(); n != 1 {
+		t.Fatalf("reply index has %d entries, want 1", n)
+	}
+
+	// Taken over while it stored its message.
+	messageStore.onInsert = func(*models.Message) {
+		messageStore.mu.Lock()
+		defer messageStore.mu.Unlock()
+		key := [2]string{userID, "taken"}
+		held := messageStore.nonces[key]
+		held.ClaimedAt = held.ClaimedAt.Add(time.Second)
+		messageStore.nonces[key] = held
+	}
+	resp, err := sendAs(t, client, userID, &v1.SendMessageRequest{ChannelId: channelID, Nonce: "taken", ReplyToId: &parent.MessageId})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !resp.Idempotent {
+		t.Error("response not idempotent")
+	}
+	if n := replies(); n != 1 {
+		t.Errorf("reply index has %d entries, want the first reply's only", n)
+	}
+}

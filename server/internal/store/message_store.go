@@ -459,8 +459,7 @@ func (s *MessageStore) GetMessagesByIDs(_ context.Context, channelID string, mes
 	return result, nil
 }
 
-// InsertReplyIndex writes at createdAt, as InsertMessage does, so a late
-// repeat of a send can't bring back an entry its reply's deletion removed.
+// InsertReplyIndex writes at createdAt, as InsertMessage does.
 func (s *MessageStore) InsertReplyIndex(_ context.Context, channelID, replyToID, messageID, authorID string, createdAt time.Time) error {
 	return writtenAt(s.session.Query(
 		`INSERT INTO message_replies (channel_id, reply_to_id, message_id, author_id, created_at)

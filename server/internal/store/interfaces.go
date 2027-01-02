@@ -132,7 +132,7 @@ type ChatStorer interface {
 	// server: it returns ErrOwnershipChanged unless fromOwnerID owns the
 	// server and newOwnerID is a member with a local (non-federated) account
 	// at that moment. A removal of newOwnerID racing it either goes first,
-	// or waits and returns ErrMemberIsOwner.
+	// or returns ErrMemberIsOwner (see refuseOwner).
 	TransferServerOwnership(ctx context.Context, serverID, fromOwnerID, newOwnerID string) (*models.Server, error)
 	ListServers(ctx context.Context, userID string) ([]*models.Server, error)
 	ListAllServers(ctx context.Context) ([]*models.Server, error)

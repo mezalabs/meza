@@ -50,6 +50,9 @@ jobs:
       APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
       APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
       APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+      # A suffixed build is the branch update test's, at a fake version
+      # (99.x) that must not linger where anyone can install it.
+      RETENTION_DAYS: ${{ inputs.artifact-suffix != '' && 1 || 30 }}
     strategy:
       fail-fast: false
       matrix:
@@ -301,7 +304,7 @@ jobs:
           name: mac-feed-${{ matrix.arch }}${{ inputs.artifact-suffix }}
           path: client/packages/desktop/release/*/latest-mac.yml
           if-no-files-found: error
-          retention-days: ${{ inputs.artifact-suffix != '' && 1 || 30 }}
+          retention-days: ${{ env.RETENTION_DAYS }}
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
@@ -318,6 +321,4 @@ jobs:
             client/packages/desktop/release/**/latest*.yaml
             !client/packages/desktop/release/**/*.blockmap
             !client/packages/desktop/release/**/latest-mac.yml
-          # A suffixed build is the branch update test's, at a fake version
-          # (99.x) that must not linger where anyone can install it.
-          retention-days: ${{ inputs.artifact-suffix != '' && 1 || 30 }}
+          retention-days: ${{ env.RETENTION_DAYS }}
