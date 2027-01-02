@@ -114,7 +114,6 @@ func main() {
 		}
 	}
 	go svc.blockRetrier.Run(ctx, deviceBlockRetryInterval)
-	go sweepAbandonedDMs(ctx, authStore, abandonedDMSweepInterval)
 
 	// Email sender for OTP verification.
 	if cfg.SMTPHost != "" {

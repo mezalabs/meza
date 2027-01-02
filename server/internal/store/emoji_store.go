@@ -224,14 +224,7 @@ func deleteReleasingFile(ctx context.Context, pool *pgxpool.Pool, what, table, i
 		if tag.RowsAffected() == 0 {
 			return pgx.ErrNoRows
 		}
-		if _, err := tx.Exec(ctx,
-			`UPDATE attachments a SET status = 'deleting', updated_at = now()
-			  WHERE a.id = $2 AND a.status = 'completed'
-			    AND `+releasable,
-			nil, attachmentID); err != nil {
-			return fmt.Errorf("release file: %w", err)
-		}
-		return nil
+		return releaseFiles(ctx, tx, []string{attachmentID})
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return fmt.Errorf("%s not found", what)

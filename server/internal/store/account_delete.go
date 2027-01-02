@@ -44,9 +44,7 @@ func (e *OwnsServersError) Error() string {
 }
 
 // refuseIfOwnsServers returns *OwnsServersError while userID owns a server.
-func refuseIfOwnsServers(ctx context.Context, db interface {
-	Query(context.Context, string, ...any) (pgx.Rows, error)
-}, userID string) error {
+func refuseIfOwnsServers(ctx context.Context, db querier, userID string) error {
 	rows, err := db.Query(ctx, `SELECT id, name FROM servers WHERE owner_id = $1 ORDER BY name, id`, userID)
 	if err != nil {
 		return fmt.Errorf("list owned servers: %w", err)
@@ -157,7 +155,7 @@ func (s *AuthStore) DeleteAccount(ctx context.Context, userID, authKeyHash strin
 			`SELECT a.id FROM attachments a
 			  WHERE a.id IN (SELECT attachment_id FROM server_emojis WHERE user_id = $1 AND server_id IS NULL
 			                 UNION SELECT attachment_id FROM soundboard_sounds WHERE user_id = $1 AND server_id IS NULL)
-			     OR (a.uploader_id = $1 AND a.upload_purpose IN ('profile_avatar', 'profile_banner'))
+			     OR (`+ownProfileUpload+`)
 			  ORDER BY a.id FOR NO KEY UPDATE`,
 			userID)
 		if err != nil {
@@ -201,8 +199,17 @@ func (s *AuthStore) DeleteAccount(ctx context.Context, userID, authKeyHash strin
 		// those whose other members are all deleted too. Deleting them
 		// queues their messages' purge from ScyllaDB and releases their
 		// attachments, as for any deleted channel (report evidence stays).
-		// Two members deleted at once each see the other as still there:
-		// DeleteAbandonedDMs sweeps up after them.
+		// Their DMs are locked first, in a statement of their own: of two
+		// members deleted at once, the second waits here for the first,
+		// then sees its tombstone, rather than each seeing the other as
+		// still there.
+		if _, err := tx.Exec(ctx,
+			`SELECT id FROM channels
+			  WHERE type IN (3, 4) AND id IN (SELECT channel_id FROM channel_members WHERE user_id = $1)
+			  ORDER BY id FOR NO KEY UPDATE`,
+			userID); err != nil {
+			return fmt.Errorf("lock DMs: %w", err)
+		}
 		if _, err := tx.Exec(ctx,
 			`DELETE FROM channels c
 			  WHERE c.id IN (SELECT channel_id FROM channel_members WHERE user_id = $1)
@@ -225,27 +232,14 @@ func (s *AuthStore) DeleteAccount(ctx context.Context, userID, authKeyHash strin
 	return &out, nil
 }
 
+// ownProfileUpload matches the attachments (the only table in scope, or
+// aliased a) that user $1 uploaded
+// as an avatar or banner. Only those are theirs to free: an avatar or banner
+// URL can name any file.
+const ownProfileUpload = `uploader_id = $1 AND upload_purpose IN ('profile_avatar', 'profile_banner')`
+
 // abandonedDM matches a DM or group DM (channels aliased c) with no member
 // whose account is still there.
 const abandonedDM = `c.type IN (3, 4)
 	AND NOT EXISTS (SELECT 1 FROM channel_members cm JOIN users u ON u.id = cm.user_id
 	                 WHERE cm.channel_id = c.id AND u.deleted_at IS NULL)`
-
-// DeleteAbandonedDMs deletes the DMs and group DMs left with only deleted
-// accounts in them, as DeleteAccount does for the user it deletes. It catches
-// those DeleteAccount can't: each of two deletions at once sees the other's
-// account as still there. Returns how many it deleted.
-func (s *AuthStore) DeleteAbandonedDMs(ctx context.Context) (int64, error) {
-	ctx, cancel := context.WithTimeout(ctx, defaultQueryTimeout)
-	defer cancel()
-
-	tag, err := s.pool.Exec(ctx,
-		`DELETE FROM channels c
-		  WHERE c.id IN (SELECT cm.channel_id FROM channel_members cm JOIN users u ON u.id = cm.user_id
-		                  WHERE u.deleted_at IS NOT NULL)
-		    AND `+abandonedDM)
-	if err != nil {
-		return 0, fmt.Errorf("delete abandoned DMs: %w", err)
-	}
-	return tag.RowsAffected(), nil
-}

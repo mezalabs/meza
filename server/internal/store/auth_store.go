@@ -168,17 +168,12 @@ func (s *AuthStore) UpdateUser(ctx context.Context, params UpdateUserParams) (*m
 	var u models.User
 	var returnedAudioPrefsJSON []byte
 	var returnedConnectionsJSON []byte
-	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		// Locked first, as DeleteAccount locks it, before any file.
-		var oldAvatar, oldBanner string
-		if err := tx.QueryRow(ctx,
-			`SELECT COALESCE(avatar_url, ''), COALESCE(banner_url, '') FROM users
-			  WHERE id = $1 AND deleted_at IS NULL FOR NO KEY UPDATE`,
-			params.UserID).Scan(&oldAvatar, &oldBanner); err != nil {
-			return err
-		}
-		if err := tx.QueryRow(ctx,
-			`UPDATE users
+	// The URLs it had, read under the row lock the update takes anyway.
+	var oldAvatar, oldBanner string
+	err := s.pool.QueryRow(ctx,
+		`WITH old AS (SELECT avatar_url AS old_avatar, banner_url AS old_banner FROM users
+		               WHERE id = $1 AND deleted_at IS NULL FOR NO KEY UPDATE)
+		 UPDATE users
 		 SET display_name = COALESCE($2, display_name),
 		     avatar_url = COALESCE($3, avatar_url),
 		     emoji_scale = COALESCE($4, emoji_scale),
@@ -194,45 +189,48 @@ func (s *AuthStore) UpdateUser(ctx context.Context, params UpdateUserParams) (*m
 		     friend_request_privacy = COALESCE($14, friend_request_privacy),
 		     profile_privacy = COALESCE($15, profile_privacy),
 		     updated_at = now()
+		 FROM old
 		 WHERE id = $1 AND deleted_at IS NULL
 		 RETURNING id, COALESCE(email,''), username, COALESCE(display_name,''), COALESCE(avatar_url,''), emoji_scale, created_at,
 		           COALESCE(bio,''), COALESCE(pronouns,''), COALESCE(banner_url,''), COALESCE(theme_color_primary,''), COALESCE(theme_color_secondary,''), simple_mode,
-		           audio_preferences, dm_privacy, connections, friend_request_privacy, profile_privacy`,
-			params.UserID, params.DisplayName, params.AvatarURL, params.EmojiScale, params.Bio, params.Pronouns, params.BannerURL, params.ThemeColorPrimary, params.ThemeColorSecondary, params.SimpleMode, audioPrefsJSON, params.DMPrivacy, connectionsJSON, params.FriendRequestPrivacy, params.ProfilePrivacy,
-		).Scan(&u.ID, &u.Email, &u.Username, &u.DisplayName, &u.AvatarURL, &u.EmojiScale, &u.CreatedAt,
-			&u.Bio, &u.Pronouns, &u.BannerURL, &u.ThemeColorPrimary, &u.ThemeColorSecondary, &u.SimpleMode,
-			&returnedAudioPrefsJSON, &u.DMPrivacy, &returnedConnectionsJSON, &u.FriendRequestPrivacy, &u.ProfilePrivacy); err != nil {
-			return err
-		}
-		// A replaced avatar or banner is freed, if it was their own upload
-		// and nothing else uses it.
-		var replaced []string
-		for _, c := range [][2]string{{oldAvatar, u.AvatarURL}, {oldBanner, u.BannerURL}} {
-			if c[0] != c[1] && strings.HasPrefix(c[0], "/media/") {
-				replaced = append(replaced, strings.TrimPrefix(c[0], "/media/"))
-			}
-		}
-		if len(replaced) == 0 {
-			return nil
-		}
-		rows, err := tx.Query(ctx,
-			`SELECT id FROM attachments
-			  WHERE id = ANY($1) AND uploader_id = $2 AND upload_purpose IN ('profile_avatar', 'profile_banner')`,
-			replaced, params.UserID)
-		if err != nil {
-			return fmt.Errorf("find replaced files: %w", err)
-		}
-		own, err := pgx.CollectRows(rows, pgx.RowTo[string])
-		if err != nil {
-			return fmt.Errorf("find replaced files: %w", err)
-		}
-		return releaseFiles(ctx, tx, own)
-	})
+		           audio_preferences, dm_privacy, connections, friend_request_privacy, profile_privacy,
+		           COALESCE(old_avatar, ''), COALESCE(old_banner, '')`,
+		params.UserID, params.DisplayName, params.AvatarURL, params.EmojiScale, params.Bio, params.Pronouns, params.BannerURL, params.ThemeColorPrimary, params.ThemeColorSecondary, params.SimpleMode, audioPrefsJSON, params.DMPrivacy, connectionsJSON, params.FriendRequestPrivacy, params.ProfilePrivacy,
+	).Scan(&u.ID, &u.Email, &u.Username, &u.DisplayName, &u.AvatarURL, &u.EmojiScale, &u.CreatedAt,
+		&u.Bio, &u.Pronouns, &u.BannerURL, &u.ThemeColorPrimary, &u.ThemeColorSecondary, &u.SimpleMode,
+		&returnedAudioPrefsJSON, &u.DMPrivacy, &returnedConnectionsJSON, &u.FriendRequestPrivacy, &u.ProfilePrivacy,
+		&oldAvatar, &oldBanner)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, fmt.Errorf("user not found")
 		}
 		return nil, fmt.Errorf("update user: %w", err)
+	}
+
+	// A replaced avatar or banner is freed, if it was their own upload and
+	// nothing else uses it. Releasing can wait until after the update, as
+	// releasable reads what links to the file when it runs.
+	var replaced []string
+	for _, c := range [][2]string{{oldAvatar, u.AvatarURL}, {oldBanner, u.BannerURL}} {
+		if c[0] != c[1] && strings.HasPrefix(c[0], "/media/") {
+			replaced = append(replaced, strings.TrimPrefix(c[0], "/media/"))
+		}
+	}
+	if len(replaced) > 0 {
+		if err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+			rows, err := tx.Query(ctx, `SELECT id FROM attachments WHERE id = ANY($2) AND `+ownProfileUpload, params.UserID, replaced)
+			if err != nil {
+				return err
+			}
+			own, err := pgx.CollectRows(rows, pgx.RowTo[string])
+			if err != nil {
+				return err
+			}
+			return releaseFiles(ctx, tx, own)
+		}); err != nil {
+			// The profile is saved; the file stays until the account goes.
+			slog.Error("releasing replaced profile files", "err", err, "user", params.UserID)
+		}
 	}
 	u.AudioPreferences = models.DefaultAudioPreferences()
 	unmarshalJSONField(returnedAudioPrefsJSON, &u.AudioPreferences, "audio_preferences", u.ID)

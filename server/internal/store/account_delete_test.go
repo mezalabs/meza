@@ -286,6 +286,9 @@ func TestDeleteAccount(t *testing.T) {
 	if got, err := perms.FilterChannelAccess(ctx, dm.ID, []string{user, friend}); err != nil || got[user] || !got[friend] {
 		t.Errorf("FilterChannelAccess(DM) = %v, %v; want only the friend", got, err)
 	}
+	if v, err := perms.GetChannelView(ctx, dm.ID, user); err != nil || v.Member {
+		t.Errorf("GetChannelView(DM, tombstone): member = %v, %v; want false", v != nil && v.Member, err)
+	}
 
 	// What others hold.
 	for what, n := range map[string]int{
@@ -424,43 +427,34 @@ func TestUpdateUserFreesReplacedProfileFiles(t *testing.T) {
 	}
 }
 
-// Two DM partners deleted at the same moment each see the other as still
-// there, so neither deletes the DM; DeleteAbandonedDMs does, and leaves any
-// DM someone can still read.
-func TestDeleteAbandonedDMs(t *testing.T) {
+// Two DM partners deleted at the same moment: the second waits for the
+// first, so one of them sees nobody left and deletes the DM.
+func TestDeleteAccountsAtOnceDeleteTheirDM(t *testing.T) {
 	f := newFixture(t, newTestPool(t))
 	ctx := context.Background()
 	auth, chat := NewAuthStore(f.pool), NewChatStore(f.pool)
-	a, b, live := f.addUser(t, "a"), f.addUser(t, "b"), f.addUser(t, "live")
-	f.withPassword(t, a)
-	f.withPassword(t, b)
-	abandoned, _, err := chat.CreateDMChannel(ctx, a, b, "active", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	kept, _, err := chat.CreateDMChannel(ctx, a, live, "active", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	// As the race leaves it: both tombstones, the DM still there.
-	for _, u := range []string{a, b} {
-		f.exec(t, `UPDATE users SET deleted_at = now(), email = NULL WHERE id = $1`, u)
-	}
-
-	n, err := auth.DeleteAbandonedDMs(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if n != 1 {
-		t.Errorf("deleted %d DMs, want 1", n)
-	}
-	if got := f.count(t, `SELECT count(*) FROM channels WHERE id = $1`, abandoned.ID); got != 0 {
-		t.Error("the DM with nobody left is still there")
-	}
-	if got := f.count(t, `SELECT count(*) FROM channel_message_purges WHERE channel_id = $1`, abandoned.ID); got != 1 {
-		t.Error("its messages aren't queued for purging")
-	}
-	if got := f.count(t, `SELECT count(*) FROM channels WHERE id = $1`, kept.ID); got != 1 {
-		t.Error("a DM someone can still read was deleted")
+	for i := range 10 {
+		a, b := f.addUser(t, "a"), f.addUser(t, "b")
+		f.withPassword(t, a)
+		f.withPassword(t, b)
+		dm, _, err := chat.CreateDMChannel(ctx, a, b, "active", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		errs := make(chan error, 2)
+		for _, u := range []string{a, b} {
+			go func() {
+				_, err := auth.DeleteAccount(ctx, u, testAuthHash)
+				errs <- err
+			}()
+		}
+		for range 2 {
+			if err := <-errs; err != nil {
+				t.Fatalf("round %d: DeleteAccount: %v", i, err)
+			}
+		}
+		if n := f.count(t, `SELECT count(*) FROM channels WHERE id = $1`, dm.ID); n != 0 {
+			t.Fatalf("round %d: the DM outlived both its members", i)
+		}
 	}
 }
